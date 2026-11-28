@@ -234,9 +234,10 @@ class QuickIntentRouter(
         """\b(?:no\b(?!-)|not|never|without|don'?t|doesn'?t|do\s+not|does\s+not|can'?t|cannot|won'?t|will\s+not|why|what|how\s+(?:do|can|should|would)\s+i|(?:should|can|could|would|do)\s+i)\b""",
         RegexOption.IGNORE_CASE,
     )
-    // #2205 — a preposition in a timer name means a different sentence ("remove the batteries from the kitchen timer").
+    // #2205 — a preposition followed by a determiner marks a timer name that is a different sentence: "batteries from
+    // the kitchen", "calendar for the", "reminder for the 5 minute". "cup of tea", "time to go", "fish and chips" are names.
     private val TIMER_NAME_UNSAFE_RE = Regex(
-        """\b(?:from|off|with|and|into|onto|for|to|of)\b""",
+        """\b(?:from|off|with|into|onto|for|to|of)\s+(?:the|my|our|your|a|an)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -4938,16 +4939,21 @@ class QuickIntentRouter(
         }
     }
 
-    private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>): RouteResult? {
+    private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>, routeInput: String): RouteResult? {
         for (pattern in candidates) {
             val match = pattern.regex.find(trimmed) ?: continue
             val extracted = pattern.paramExtractor(match, trimmed)
             // #2155 — a list_name that spans a sentence or carries a negation is a mis-capture; keep trying.
             if (pattern.intentName in LIST_INTENTS && extracted["list_name"]?.let { UNSAFE_LIST_NAME_RE.containsMatchIn(it) } == true) continue
-            // #2205 — a timer cancel is skipped when a negation or question lead precedes its verb in the clause, or its
-            // name carries a preposition. The next pattern (or the LLM) answers instead.
-            if (pattern.intentName in TIMER_CANCEL_INTENTS && timerCancelVetoed(trimmed, match.range.first)) continue
-            if (pattern.intentName in TIMER_CANCEL_INTENTS && extracted["name"]?.let { TIMER_NAME_UNSAFE_RE.containsMatchIn(it) } == true) continue
+            // #2205 — a vetoed timer cancel ends the whole route. Skipping to the next pattern let the set_timer duration
+            // rule create a timer for "don't cancel the 5 minute timer". Lead veto: negation or question before the verb.
+            // Name veto: a preposition followed by a determiner inside the name.
+            if (pattern.intentName in TIMER_CANCEL_INTENTS &&
+                (timerCancelVetoed(trimmed, match.range.first) ||
+                    extracted["name"]?.let { TIMER_NAME_UNSAFE_RE.containsMatchIn(it) } == true)
+            ) {
+                return RouteResult.FallThrough(input = routeInput)
+            }
             // #1453 — weather parameter-semantic normalisation: every deterministic
             // get_weather match shares one conservative normaliser so forecast
             // horizons, "tomorrow", "this week", and named locations survive
@@ -5227,7 +5233,7 @@ class QuickIntentRouter(
         // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
         val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(apostropheNormalized)
         if (removalRequest && !negatedListMention) {
-            tryMatchPatterns(fractionNormalized, patterns.filter { it.intentName == "remove_from_list" })?.let { return it }
+            tryMatchPatterns(fractionNormalized, patterns.filter { it.intentName == "remove_from_list" }, trimmed)?.let { return it }
         }
         val specificPatterns = patterns.filter {
             !it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
@@ -5239,8 +5245,8 @@ class QuickIntentRouter(
                 !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
         }
 
-        tryMatchPatterns(fractionNormalized, specificPatterns)?.let { return it }
-        tryMatchPatterns(fractionNormalized, fallbackPatterns)?.let { return it }
+        tryMatchPatterns(fractionNormalized, specificPatterns, trimmed)?.let { return it }
+        tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
 
 
         // Stage 2: BERT-tiny classifier (if available)
@@ -5262,8 +5268,9 @@ class QuickIntentRouter(
             if (removalRequest && result != null && result.intentName in REMOVAL_BLOCKED_INTENTS) {
                 return RouteResult.FallThrough(input = trimmed)
             }
-            // #2205 — a negated or question-framed timer cancel ("don't remove the timer") is not a cancel. Same veto as the regex path.
-            if (result != null && result.intentName in TIMER_CANCEL_INTENTS && timerCancelVetoed(apostropheNormalized)) {
+            // #2205 — a vetoed timer cancel anywhere in the sentence ("don't cancel the 5 minute timer") sends the whole route
+            // to the LLM. The classifier's answer is dropped whatever it is: set_timer, set_alarm, add_reminder or a cancel.
+            if (result != null && timerCancelVetoed(apostropheNormalized)) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             if (result != null && result.confidence >= similarityThreshold) {

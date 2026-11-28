@@ -71,4 +71,16 @@ class QuickIntentRouterRemovalDeviceTest {
         assertFallsThrough("Should I get rid of the egg timer")
         assertFallsThrough("Remove the batteries from the kitchen timer")
     }
+
+    @Test
+    fun vetoedTimerCancelFallsThroughInsteadOfCreatingATimer() {
+        assertFallsThrough("don't cancel the 5 minute timer")
+        assertFallsThrough("how do I cancel the 5 minute timer")
+    }
+
+    @Test
+    fun timerNameWithAPrepositionWithoutADeterminerIsCancelled() {
+        assertRegexRoute("stop the 2 minutes to go timer", "cancel_timer_named")
+        assertRegexRoute("cancel the 5 minutes of rest timer", "cancel_timer_named")
+    }
 }
