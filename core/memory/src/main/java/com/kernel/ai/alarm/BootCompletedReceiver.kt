@@ -7,6 +7,7 @@ import com.kernel.ai.core.memory.clock.ClockRepository
 import com.kernel.ai.core.memory.dao.ImportantDateDao
 import com.kernel.ai.core.memory.dao.ListItemDao
 import com.kernel.ai.core.memory.dao.ListNameDao
+import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.notification.ImportantDateNotificationPreferences
 import com.kernel.ai.core.memory.notification.ImportantDateNotificationScheduler
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
@@ -36,18 +37,21 @@ open class BootCompletedReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 clockRepository.restoreScheduledEntries()
-                listItemDao.getAllActiveWithNotification().forEach { item ->
-                    val listName = listNameDao.getById(item.listId)?.name ?: ""
-                    scheduleBootReminder {
-                        listNotificationScheduler.schedule(
-                            itemId = item.id,
-                            itemText = item.text,
-                            listId = item.listId,
-                            listName = listName,
-                            triggerAtMs = item.notificationTime!!,
-                        )
+                val now = System.currentTimeMillis()
+                listItemDao.getAllActiveWithNotification()
+                    .filter { isBootReminderRearmable(it, now) }
+                    .forEach { item ->
+                        val listName = listNameDao.getById(item.listId)?.name ?: ""
+                        scheduleBootReminder {
+                            listNotificationScheduler.schedule(
+                                itemId = item.id,
+                                itemText = item.text,
+                                listId = item.listId,
+                                listName = listName,
+                                triggerAtMs = item.notificationTime!!,
+                            )
+                        }
                     }
-                }
 
                 val (hour, minute) = importantDateNotificationPreferences.getNotificationTime()
                 importantDateDao.getAllWithNotificationEnabled().forEach { date ->
@@ -80,4 +84,15 @@ internal inline fun scheduleBootReminder(schedule: () -> Unit) {
     } catch (_: SecurityException) {
         // Do not let one denied exact alarm abort restoration of other reminders.
     }
+}
+
+/**
+ * Whether a persisted list reminder is re-armed on boot. Only unchecked items whose time is strictly
+ * after boot are armed. AlarmManager fires a past trigger immediately, so re-arming an old reminder
+ * would re-deliver it on every reboot. Past reminders are skipped, not marked delivered: skipping
+ * needs no schema or row change, and the reminder row stays as the user set it.
+ */
+internal fun isBootReminderRearmable(item: ListItemEntity, nowMs: Long): Boolean {
+    val triggerAtMs = item.notificationTime ?: return false
+    return !item.checked && triggerAtMs > nowMs
 }
