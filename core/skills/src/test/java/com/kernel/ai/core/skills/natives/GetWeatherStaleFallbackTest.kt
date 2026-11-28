@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills.natives
 import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
@@ -89,7 +90,7 @@ class GetWeatherStaleFallbackTest {
         forecastStatus = null
 
         val stale = assertInstanceOf(SkillResult.DirectReply::class.java, ask("Wellington"))
-        val time = staleForecastTimeText(cachedAt, now, is24Hour = false, zone = ZoneId.systemDefault())
+        val time = staleForecastTimeText(cachedAt, now, DateTimeDisplaySettings.current(), zone = ZoneId.systemDefault())
 
         assertTrue(
             stale.content.startsWith("The weather service isn't answering, so here's the forecast from $time:"),
@@ -122,9 +123,8 @@ class GetWeatherStaleFallbackTest {
         now += 12 * HOUR_MS
         forecastStatus = null
 
-        assertTrue(
-            direct(ask("Wellington")).content.contains(staleForecastTimeText(cachedAt, now, false, ZoneId.systemDefault())),
-        )
+        val served = direct(ask("Wellington")).content
+        assertTrue(served.contains(staleForecastTimeText(cachedAt, now, DateTimeDisplaySettings.current(), ZoneId.systemDefault())), "content=$served")
     }
 
     @Test
@@ -178,7 +178,7 @@ class GetWeatherStaleFallbackTest {
         forecastBody = FORECAST_JSON
         forecastStatus = null
 
-        val time = staleForecastTimeText(cachedAt, now, is24Hour = false, zone = ZoneId.systemDefault())
+        val time = staleForecastTimeText(cachedAt, now, DateTimeDisplaySettings.current(), zone = ZoneId.systemDefault())
         assertTrue(stale.content.contains(time), "content=${stale.content}")
         assertTrue(direct(ask("Wellington")).content.contains(time))
     }

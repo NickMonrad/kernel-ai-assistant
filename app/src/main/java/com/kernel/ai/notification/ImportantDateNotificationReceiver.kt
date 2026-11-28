@@ -8,14 +8,14 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.kernel.ai.MainActivity
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.notification.ImportantDateNotificationScheduler
 import com.kernel.ai.core.memory.notification.ImportantDateNotificationScheduler.Companion.YEAR_RECURRING
 import com.kernel.ai.core.memory.notification.toNotificationId
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -86,7 +86,7 @@ class ImportantDateNotificationReceiver : BroadcastReceiver() {
         val year = LocalDate.now().year
         val clampedDay = minOf(day, YearMonth.of(year, month).lengthOfMonth())
         val date = LocalDate.of(year, month, clampedDay)
-        return date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH))
+        return JandalDateTimeFormat.formatDateWithWeekday(date, DateTimeDisplaySettings.current())
     }
 
     private fun ensureChannel(notificationManager: NotificationManager) {

@@ -5,6 +5,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.permissions.PermissionRequestStore
 import com.kernel.ai.core.permissions.PermissionRoute
 import com.kernel.ai.core.permissions.decidePermissionRoute
@@ -81,8 +83,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -816,7 +816,7 @@ private fun ImportantDateTimePickerDialog(
     val state = rememberTimePickerState(
         initialHour = initialHour,
         initialMinute = initialMinute,
-        is24Hour = true,
+        is24Hour = DateTimeDisplaySettings.current().twentyFourHour,
     )
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -837,12 +837,12 @@ private fun ImportantDateTimePickerDialog(
 
 private fun formatStoredDate(month: Int, day: Int, year: Int?): String {
     val date = LocalDate.of(year ?: 2000, month, day)
-    val pattern = if (year == null) "d MMMM" else "d MMMM yyyy"
-    return date.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+    if (year == null) return JandalDateTimeFormat.formatDayMonth(date, DateTimeDisplaySettings.current())
+    return JandalDateTimeFormat.formatDate(date, DateTimeDisplaySettings.current())
 }
 
 private fun formatNextOccurrence(date: LocalDate): String =
-    "Next: ${date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))}"
+    "Next: ${JandalDateTimeFormat.formatDate(date, DateTimeDisplaySettings.current())}"
 
 private fun Context.openAppPermissionSettings() {
     val intent = Intent(

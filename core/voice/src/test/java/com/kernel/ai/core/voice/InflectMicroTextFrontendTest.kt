@@ -10,10 +10,11 @@ class InflectMicroTextFrontendTest {
     fun normalize_matches_runtime_expansion_contract() {
         val normalized = InflectMicroTextFrontend.normalize(
             "At 7:05 p.m., send \$1.50 to Dr. Qwen.",
+            false,
         )
 
         assertEquals(
-            "At seven oh five p m. , send one dollar and fifty cents to doctor Qwen.",
+            "At seven oh five pm. , send one dollar and fifty cents to doctor Qwen.",
             normalized,
         )
     }
@@ -22,32 +23,33 @@ class InflectMicroTextFrontendTest {
     fun normalize_expands_bare_hour_identifiers_and_street_numbers() {
         val normalized = InflectMicroTextFrontend.normalize(
             "Meet me at 8 pm in Apt 4B, on 101 North.",
+            false,
         )
 
-        assertTrue(normalized.contains("eight p m"))
+        assertTrue(normalized.contains("eight pm"))
         assertTrue(normalized.contains("Apt four bee"))
         assertTrue(normalized.contains("one oh one North"))
     }
 
     @Test
     fun feet_inches_and_fraction_miles_read_the_same_through_inflect() {
-        assertEquals("He is five feet ten inches tall.", InflectMicroTextFrontend.normalize("He is 5 ft 10 in tall."))
-        assertEquals("Walk half a mile.", InflectMicroTextFrontend.normalize("Walk 1/2 mi."))
-        assertEquals("Walk one and a half miles.", InflectMicroTextFrontend.normalize("Walk 1 1/2 mi."))
+        assertEquals("He is five feet ten inches tall.", InflectMicroTextFrontend.normalize("He is 5 ft 10 in tall.", false))
+        assertEquals("Walk half a mile.", InflectMicroTextFrontend.normalize("Walk 1/2 mi.", false))
+        assertEquals("Walk one and a half miles.", InflectMicroTextFrontend.normalize("Walk 1 1/2 mi.", false))
     }
 
     @Test
     fun bare_in_after_spelled_feet_and_plural_fractions_read_the_same_through_inflect() {
-        assertEquals("She was five feet four in nine teen ninety.", InflectMicroTextFrontend.normalize("She was 5 feet 4 in 1990."))
-        assertEquals("He was six feet two in the photo.", InflectMicroTextFrontend.normalize("He was 6 feet 2 in the photo."))
-        assertEquals("Cut three quarters of a foot.", InflectMicroTextFrontend.normalize("Cut 3/4 feet."))
-        assertEquals("Buy half a yard.", InflectMicroTextFrontend.normalize("Buy 1/2 yards."))
-        assertEquals("Add half an ounce.", InflectMicroTextFrontend.normalize("Add 1/2 ounces."))
+        assertEquals("She was five feet four in nine teen ninety.", InflectMicroTextFrontend.normalize("She was 5 feet 4 in 1990.", false))
+        assertEquals("He was six feet two in the photo.", InflectMicroTextFrontend.normalize("He was 6 feet 2 in the photo.", false))
+        assertEquals("Cut three quarters of a foot.", InflectMicroTextFrontend.normalize("Cut 3/4 feet.", false))
+        assertEquals("Buy half a yard.", InflectMicroTextFrontend.normalize("Buy 1/2 yards.", false))
+        assertEquals("Add half an ounce.", InflectMicroTextFrontend.normalize("Add 1/2 ounces.", false))
     }
 
     @Test
     fun normalize_preserves_non_ascii_letters_and_translates_smart_punctuation() {
-        assertEquals("It's, café, ready. . .", InflectMicroTextFrontend.normalize("It’s (café) ready…"))
+        assertEquals("It's, café, ready. . .", InflectMicroTextFrontend.normalize("It’s (café) ready…", false))
     }
 
     @Test
@@ -73,15 +75,15 @@ class InflectMicroTextFrontendTest {
         val teens = listOf("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
         val split = listOf("thir teen", "four teen", "fif teen", "six teen", "seven teen", "eigh teen", "nine teen")
         teens.zip(split).forEach { (word, expected) ->
-            assertEquals("$expected thousand people", InflectMicroTextFrontend.normalize("$word thousand people"))
+            assertEquals("$expected thousand people", InflectMicroTextFrontend.normalize("$word thousand people", false))
         }
     }
 
     @Test
     fun normalize_splits_teen_digits_and_keeps_capitalised_teen_and_fifteenth() {
-        assertTrue(InflectMicroTextFrontend.normalize("The stadium holds 15,000 people.").contains("fif teen thousand people"))
-        assertTrue(InflectMicroTextFrontend.normalize("Fifteen people came.").startsWith("Fif teen people"))
-        assertFalse(InflectMicroTextFrontend.normalize("the fifteenth row").contains("fif teen"))
+        assertTrue(InflectMicroTextFrontend.normalize("The stadium holds 15,000 people.", false).contains("fif teen thousand people"))
+        assertTrue(InflectMicroTextFrontend.normalize("Fifteen people came.", false).startsWith("Fif teen people"))
+        assertFalse(InflectMicroTextFrontend.normalize("the fifteenth row", false).contains("fif teen"))
     }
 
     @Test
@@ -96,7 +98,7 @@ class InflectMicroTextFrontendTest {
         )
 
         vectors.forEach { (input, expected) ->
-            assertEquals(expected, InflectMicroTextFrontend.normalize(input), input)
+            assertEquals(expected, InflectMicroTextFrontend.normalize(input, false), input)
         }
     }
 
@@ -156,7 +158,7 @@ class InflectMicroTextFrontendTest {
             Triple("\$49.95", "forty nine dollars and ninety five cents", "forty nine dollars and ninety five cents"),
         )
         cases.forEach { (input, _, after) ->
-            assertEquals(after, InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input)), input)
+            assertEquals(after, InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input), false), input)
         }
     }
 
@@ -164,21 +166,21 @@ class InflectMicroTextFrontendTest {
     fun normalize_preserves_token_boundary_after_expanded_time() {
         assertEquals(
             "three thirty this afternoon",
-            InflectMicroTextFrontend.normalize("3:30 this afternoon"),
+            InflectMicroTextFrontend.normalize("3:30 this afternoon", false),
         )
         assertEquals(
             "nine ten the next morning",
-            InflectMicroTextFrontend.normalize("9:10 the next morning"),
+            InflectMicroTextFrontend.normalize("9:10 the next morning", false),
         )
         assertEquals(
             "eight o clock your meeting",
-            InflectMicroTextFrontend.normalize("8:00 your meeting"),
+            InflectMicroTextFrontend.normalize("8:00 your meeting", false),
         )
     }
 
     @Test
     fun normalize_preserves_time_boundary_before_apostrophe() {
-        val normalized = InflectMicroTextFrontend.normalize("11:15 there's ...")
+        val normalized = InflectMicroTextFrontend.normalize("11:15 there's ...", false)
         assertTrue(normalized.contains("eleven fif teen there's"))
         assertFalse(normalized.contains("fifteenthere's"))
         assertFalse(normalized.contains("thirtythis"))
@@ -186,13 +188,24 @@ class InflectMicroTextFrontendTest {
 
     @Test
     fun normalize_keeps_punctuation_following_time() {
-        assertEquals("four o clock,", InflectMicroTextFrontend.normalize("4:00,"))
-        assertEquals("seven o clock.", InflectMicroTextFrontend.normalize("7:00."))
+        assertEquals("four o clock,", InflectMicroTextFrontend.normalize("4:00,", false))
+        assertEquals("seven o clock.", InflectMicroTextFrontend.normalize("7:00.", false))
+    }
+
+    @Test
+    fun twelve_hour_setting_keeps_pm_through_the_inflect_acronym_step() {
+        assertEquals("Meet at seven thirty pm.", InflectMicroTextFrontend.normalize("Meet at 19:30.", false))
+    }
+
+    @Test
+    fun twenty_four_hour_setting_reads_clock_through_the_inflect_frontend() {
+        // Inflect's teen split runs after the shared normaliser, so "nineteen" reaches eSpeak as "nine teen".
+        assertEquals("Meet at nine teen thirty.", InflectMicroTextFrontend.normalize("Meet at 19:30.", true))
     }
 
     @Test
     fun normalize_expands_grouped_digit_sequence_digit_by_digit() {
-        val normalized = InflectMicroTextFrontend.normalize("1300 555 019")
+        val normalized = InflectMicroTextFrontend.normalize("1300 555 019", false)
         assertEquals("one three oh oh, five five five, oh one nine", normalized)
         assertFalse(normalized.contains("one thousand"))
         assertFalse(normalized.contains("nineteen"))
@@ -203,7 +216,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_keeps_ordinary_cardinal_for_single_quantity() {
         assertEquals(
             "one thousand three hundred people",
-            InflectMicroTextFrontend.normalize("1300 people"),
+            InflectMicroTextFrontend.normalize("1300 people", false),
         )
     }
 
@@ -212,11 +225,11 @@ class InflectMicroTextFrontendTest {
         // "3 20-minute" and "2 500" are ordinary quantities, not grouped identifiers.
         assertEquals(
             "I found three twenty-minute slots",
-            InflectMicroTextFrontend.normalize("I found 3 20-minute slots"),
+            InflectMicroTextFrontend.normalize("I found 3 20-minute slots", false),
         )
         assertEquals(
             "Use two five hundred millilitres bottles",
-            InflectMicroTextFrontend.normalize("Use 2 500 ml bottles"),
+            InflectMicroTextFrontend.normalize("Use 2 500 ml bottles", false),
         )
     }
 
@@ -224,7 +237,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_keeps_two_group_numeric_pair_cardinal() {
         assertEquals(
             "use four six volt batteries",
-            InflectMicroTextFrontend.normalize("use 4 6 volt batteries"),
+            InflectMicroTextFrontend.normalize("use 4 6 volt batteries", false),
         )
     }
 
@@ -232,7 +245,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_preserves_currency_expansion_regression() {
         assertEquals(
             "forty nine dollars and ninety five cents",
-            InflectMicroTextFrontend.normalize("$49.95"),
+            InflectMicroTextFrontend.normalize("$49.95", false),
         )
     }
 
@@ -240,19 +253,19 @@ class InflectMicroTextFrontendTest {
     @Test
     fun normalize_preserves_boundary_for_am_pm_time_suffix_variants() {
         assertEquals(
-            "six forty five p m tomorrow",
-            InflectMicroTextFrontend.normalize("6:45 pm tomorrow"),
+            "six forty five pm tomorrow",
+            InflectMicroTextFrontend.normalize("6:45 pm tomorrow", false),
         )
         // A "p.m." (with periods) between words keeps its final period attached to the am/pm
         // token (pre-existing behaviour, unchanged by the #1486 boundary fix). An end-of-input
         // "p.m." stays clean.
         assertEquals(
-            "six forty five p m. tomorrow",
-            InflectMicroTextFrontend.normalize("6:45 p.m. tomorrow"),
+            "six forty five pm. tomorrow",
+            InflectMicroTextFrontend.normalize("6:45 p.m. tomorrow", false),
         )
         assertEquals(
-            "six forty five p m.",
-            InflectMicroTextFrontend.normalize("6:45 p.m."),
+            "six forty five pm.",
+            InflectMicroTextFrontend.normalize("6:45 p.m.", false),
         )
     }
 
@@ -260,19 +273,19 @@ class InflectMicroTextFrontendTest {
     fun normalize_leaves_non_target_number_paths_unchanged() {
         assertEquals(
             "two thousand and twenty five",
-            InflectMicroTextFrontend.normalize("2025"),
+            InflectMicroTextFrontend.normalize("2025", false),
         )
         assertEquals(
             "two oh three, oh six seven eight",
-            InflectMicroTextFrontend.normalize("203-0678"),
+            InflectMicroTextFrontend.normalize("203-0678", false),
         )
         assertEquals(
             "two hundred and fifty millilitres",
-            InflectMicroTextFrontend.normalize("250 millilitres"),
+            InflectMicroTextFrontend.normalize("250 millilitres", false),
         )
         assertEquals(
             "three point seven five kilograms",
-            InflectMicroTextFrontend.normalize("3.75 kilograms"),
+            InflectMicroTextFrontend.normalize("3.75 kilograms", false),
         )
     }
 
@@ -388,6 +401,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_respelled_teens_are_not_split_from_their_and_join_end_to_end() {
         val normalized = InflectMicroTextFrontend.normalize(
             "The club added 2,018 new members this spring, then 1,213 more after the fees were paid, and 115 others joined in autumn.",
+            false,
         )
         assertTrue(normalized.length > 100)
         val chunks = InflectMicroTextFrontend.phonemizeChunks(normalizedText = normalized, phonemize = { it })
@@ -401,7 +415,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_splits_million_cents_clause_for_inflect() {
         assertEquals(
             "The stadium holds fif teen thousand people and cost one million, two hundred thousand dollars. And fifty cents.",
-            InflectMicroTextFrontend.normalize("The stadium holds 15,000 people and cost \$1,200,000.50."),
+            InflectMicroTextFrontend.normalize("The stadium holds 15,000 people and cost \$1,200,000.50.", false),
         )
     }
 
@@ -409,7 +423,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_does_not_split_money_clause_when_words_before_dollars_are_not_numbers() {
         assertEquals(
             "Five million people paid five dollars and ten cents each.",
-            InflectMicroTextFrontend.normalize("Five million people paid \$5 and 10 cents each."),
+            InflectMicroTextFrontend.normalize("Five million people paid \$5 and 10 cents each.", false),
         )
     }
 
@@ -417,15 +431,15 @@ class InflectMicroTextFrontendTest {
     fun normalize_splits_money_clause_with_and_and_teen_words_for_inflect() {
         assertEquals(
             "It cost one million, two hundred and fifty thousand dollars. And fifty cents.",
-            InflectMicroTextFrontend.normalize("It cost \$1,250,000.50."),
+            InflectMicroTextFrontend.normalize("It cost \$1,250,000.50.", false),
         )
         assertEquals(
             "It cost one million, fif teen thousand dollars. And fifty cents.",
-            InflectMicroTextFrontend.normalize("It cost \$1,015,000.50."),
+            InflectMicroTextFrontend.normalize("It cost \$1,015,000.50.", false),
         )
         assertEquals(
             "It cost three million, four hundred and twenty thousand dollars. And five cents.",
-            InflectMicroTextFrontend.normalize("It cost \$3,420,000.05."),
+            InflectMicroTextFrontend.normalize("It cost \$3,420,000.05.", false),
         )
     }
 
@@ -433,7 +447,7 @@ class InflectMicroTextFrontendTest {
     fun normalize_does_not_split_people_sentence_with_decimal_dollars_and_cents() {
         assertEquals(
             "Five million people paid five dollars and ten cents each.",
-            InflectMicroTextFrontend.normalize("Five million people paid \$5.10 each."),
+            InflectMicroTextFrontend.normalize("Five million people paid \$5.10 each.", false),
         )
     }
 
@@ -544,12 +558,12 @@ class InflectMicroTextFrontendTest {
             "It happened in nine teen ninety nine." to "ɪt hˈæpənd ɪn nˈaɪn tˈiːn nˈaɪnti nˈaɪn.",
         )
         val people = InflectMicroTextFrontend.phonemizeChunks(
-            InflectMicroTextFrontend.normalize("nineteen thousand people"),
+            InflectMicroTextFrontend.normalize("nineteen thousand people", false),
         ) { text -> InflectMicroTextFrontend.applyPhonemeOverrides(fakeEspeak.getValue(text)) }
         assertEquals(listOf("naɪntˈiːn θˈaʊzˌænd pˈiːpəl"), people.map { it.phonemes })
 
         val year = InflectMicroTextFrontend.phonemizeChunks(
-            InflectMicroTextFrontend.normalize("It happened in 1999."),
+            InflectMicroTextFrontend.normalize("It happened in 1999.", false),
         ) { text -> InflectMicroTextFrontend.applyPhonemeOverrides(fakeEspeak.getValue(text)) }
         assertEquals(listOf("ɪt hˈæpənd ɪn naɪntˈiːn nˈaɪnti nˈaɪn."), year.map { it.phonemes })
     }
@@ -591,7 +605,7 @@ class InflectMicroTextFrontendTest {
             "16:9" to "six teen by nine",
             "4/5 stars" to "four out of five stars",
             "\$5/month" to "five dollars a month",
-            "9am-5pm" to "nine a m to five p m",
+            "9am-5pm" to "nine am to five pm",
             "18 – 22°C" to "eigh teen to twenty two degrees",
             "5 km" to "five kilometres",
             "10 min" to "ten minutes",
@@ -620,7 +634,7 @@ class InflectMicroTextFrontendTest {
             "+3°C" to "plus three degrees",
         )
         cases.forEach { (input, expected) ->
-            assertEquals(expected, InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input)), input)
+            assertEquals(expected, InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input), false), input)
         }
     }
 
@@ -640,7 +654,7 @@ class InflectMicroTextFrontendTest {
             "It costs €30 and £4.20." to "It costs thirty euros and four pounds and twenty pence.",
             "Pay ¥1000 today." to "Pay one thousand yen today.",
             "It costs \$0.99." to "It costs ninety nine cents.",
-            "Open 9am-5pm." to "Open nine a m to five p m",
+            "Open 9am-5pm." to "Open nine am to five pm",
             "Meeting 10:30–11:30." to "Meeting ten thirty to eleven thirty.",
             "Run time 1:30:45." to "Run time one hour, thirty minutes and forty five seconds.",
             "Cool to 18 – 22°C." to "Cool to eigh teen to twenty two degrees.",
@@ -658,7 +672,7 @@ class InflectMicroTextFrontendTest {
         assertEquals(23, approved.size)
         approved.forEach { (input, expected) ->
             val chunks = InflectMicroTextFrontend.speechChunks(
-                InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input)),
+                InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input), false),
             )
             assertEquals(listOf(expected), chunks, input)
         }
@@ -670,6 +684,7 @@ class InflectMicroTextFrontendTest {
             var skipped = 0
             val pieces = InflectMicroTextFrontend.speechPieces(
                 input,
+                false,
                 onSkip = { skipped++ },
                 phonemize = { it },
             ).toList()
@@ -698,14 +713,14 @@ class InflectMicroTextFrontendTest {
             "2/10 Ponsonby Road" to "two, ten Ponsonby Road",
             "Japan 5 km away" to "Japan five kilometres away",
             "Logan 10 min drive" to "Logan ten minutes drive",
-            "Starts at 14:30:00" to "Starts at two thirty p m",
+            "Starts at 14:30:00" to "Starts at two thirty pm",
             "18+ only" to "eigh teen plus only",
             "4x4 ute" to "four by four ute",
         )
         cases.forEach { (input, expected) ->
             assertEquals(
                 expected,
-                InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input)),
+                InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input), false),
                 input,
             )
         }
@@ -740,7 +755,7 @@ class InflectMicroTextFrontendTest {
             "A 5–10 km ride." to "A five to ten kilometre ride.",
         )
         cases.forEach { (input, expected) ->
-            assertEquals(expected, InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input)), input)
+            assertEquals(expected, InflectMicroTextFrontend.normalize(SpeechCardText.speakable(input), false), input)
         }
     }
 }

@@ -37,11 +37,11 @@ class WikipediaReplySpeechTest {
         assertEquals("Mount Ruapehu is 23 km northeast of Ohakune.", SpeechCardText.speakable(reply))
         assertEquals(
             "Mount Ruapehu is twenty three kilometres northeast of Ohakune.",
-            EnglishSpeechTextNormaliser.normalize(SpeechCardText.speakable(reply)),
+            EnglishSpeechTextNormaliser.normalize(SpeechCardText.speakable(reply), false),
         )
         assertEquals(
             "Mount Ruapehu is twenty three kilometres northeast of Ohakune.",
-            InflectMicroTextFrontend.normalize(SpeechCardText.speakable(reply)),
+            InflectMicroTextFrontend.normalize(SpeechCardText.speakable(reply), false),
         )
     }
 }

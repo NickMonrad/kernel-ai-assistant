@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice.kokoro
 
 import android.content.Context
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.inference.InferenceEngine
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -109,7 +110,7 @@ class KokoroVoiceOutputController @Inject constructor(
                 )
             val result = measureKokoroSpeed(
                 sentences = KOKORO_SPEED_TEST_SENTENCES,
-                splitText = { sentence -> loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale)) },
+                splitText = { sentence -> loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour)) },
                 synthesizeChunk = { chunk -> loaded.synthesizeChunk(chunk) },
                 sampleRate = KokoroTts.SAMPLE_RATE_HZ,
                 peakMemoryMb = ::readPeakMemoryMb,
@@ -187,7 +188,7 @@ class KokoroVoiceOutputController @Inject constructor(
                 chunker = { text, _ ->
                     kokoroSentenceUnits(text, handoff) { sentence ->
                         val started = System.currentTimeMillis()
-                        loaded?.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale)).orEmpty().also {
+                        loaded?.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour)).orEmpty().also {
                             val splitMs = System.currentTimeMillis() - started
                             timing.mark("split", "chars=${sentence.length} chunks=${it.size} splitMs=$splitMs")
                         }
@@ -365,7 +366,7 @@ class KokoroVoiceOutputController @Inject constructor(
      */
     private fun primeInference(loaded: KokoroEngine, voice: KokoroVoice) {
         try {
-            val chunks = loaded.splitText(KokoroTextFrontend.phonemizerInput(PRIME_TEXT, voice.locale))
+            val chunks = loaded.splitText(KokoroTextFrontend.phonemizerInput(PRIME_TEXT, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
             loaded.synthesizeChunk(chunks.first())
         } catch (error: Throwable) {
             Log.w(TAG, "Kokoro warm-up inference failed: ${error.message}")

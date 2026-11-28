@@ -1,6 +1,8 @@
 package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.datetime.DateFormatChoice
+import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.skills.ToolPresentation
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -10,10 +12,13 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.Locale
 
 /** #1921 — pure cache policy: day-relative keys, pruning, and stale time labels. */
 class GetWeatherCachePolicyTest {
     private val auckland = ZoneId.of("Pacific/Auckland")
+    private val twentyFourHour = DateTimeStyle(twentyFourHour = true, date = DateFormatChoice.DAY_MONTH_YEAR, locale = Locale.ENGLISH)
+    private val twelveHour = DateTimeStyle(twentyFourHour = false, date = DateFormatChoice.DAY_MONTH_YEAR, locale = Locale.ENGLISH)
 
     private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int): Long =
         ZonedDateTime.of(year, month, day, hour, minute, 0, 0, auckland).toInstant().toEpochMilli()
@@ -71,7 +76,7 @@ class GetWeatherCachePolicyTest {
         val cachedAt = millis(2027, 1, 15, 9, 40)
         val now = millis(2027, 1, 15, 12, 0)
 
-        assertEquals("09:40", staleForecastTimeText(cachedAt, now, is24Hour = true, zone = auckland))
+        assertEquals("09:40", staleForecastTimeText(cachedAt, now, twentyFourHour, zone = auckland))
     }
 
     @Test
@@ -79,14 +84,14 @@ class GetWeatherCachePolicyTest {
         val cachedAt = millis(2027, 1, 15, 9, 40)
         val now = millis(2027, 1, 16, 9, 0)
 
-        assertEquals("Fri 15 Jan 09:40", staleForecastTimeText(cachedAt, now, is24Hour = true, zone = auckland))
+        assertEquals("Fri 15 Jan 2027 at 09:40", staleForecastTimeText(cachedAt, now, twentyFourHour, zone = auckland))
     }
 
     @Test
     fun `stale time follows the 12-hour device setting`() {
         val cachedAt = millis(2027, 1, 15, 21, 5)
 
-        assertEquals("9:05 PM", staleForecastTimeText(cachedAt, cachedAt, is24Hour = false, zone = auckland))
+        assertEquals("9:05 pm", staleForecastTimeText(cachedAt, cachedAt, twelveHour, zone = auckland))
     }
 
     @Test

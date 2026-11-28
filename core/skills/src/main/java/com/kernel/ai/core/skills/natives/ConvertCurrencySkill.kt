@@ -5,10 +5,10 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillParameter
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import kotlinx.coroutines.CancellationException
 import java.math.RoundingMode
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -69,12 +69,12 @@ class ConvertCurrencySkill @Inject constructor(
 
             val roundedAmount = result.outputAmount.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
             val roundedRate = result.rate.setScale(4, RoundingMode.HALF_UP).stripTrailingZeros()
-            val spokenDate = result.rateDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
+            val rateDate = JandalDateTimeFormat.formatDate(result.rateDate, DateTimeDisplaySettings.current())
             val content = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code}. " +
                 "1 ${result.fromCurrency.code} = ${roundedRate.toPlainString()} ${result.toCurrency.code}. " +
-                "This uses the latest ${result.sourceLabel} from ${result.rateDate}. " +
+                "This uses the latest ${result.sourceLabel} from $rateDate. " +
                 "Exchange rates are not real-time and may have moved since then."
-            val spokenSummary = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code} at the $spokenDate ${result.sourceLabel}."
+            val spokenSummary = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code} at the $rateDate ${result.sourceLabel}."
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: CancellationException) {
             throw e

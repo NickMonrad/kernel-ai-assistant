@@ -9,12 +9,13 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.kernel.ai.MainActivity
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.clock.ClockEventType
 import com.kernel.ai.core.memory.clock.ClockRepository
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,9 +127,10 @@ class AlarmBroadcastReceiver : BroadcastReceiver() {
         val triggerAtMillis = occurrenceTriggerAtMillis ?: return
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         ensurePreAlarmChannel(notificationManager)
-        val formattedTime = DateTimeFormatter.ofPattern("h:mma")
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(triggerAtMillis))
+        val formattedTime = JandalDateTimeFormat.formatTime(
+            Instant.ofEpochMilli(triggerAtMillis).atZone(ZoneId.systemDefault()).toLocalTime(),
+            DateTimeDisplaySettings.current(),
+        )
         val notification = NotificationCompat.Builder(context, ClockAlertContract.PRE_ALARM_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Alarm in 30 minutes")

@@ -3,12 +3,15 @@ package com.kernel.ai.core.skills.natives
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import com.kernel.ai.core.datetime.DateFormatChoice
+import com.kernel.ai.core.datetime.DateTimeStyle
 
 class CalendarEventRepliesTest {
 
@@ -16,6 +19,7 @@ class CalendarEventRepliesTest {
     private val PAUSE = com.kernel.ai.core.skills.SpeechPause.MARKER
     private val nz = ZoneId.of("Pacific/Auckland")
     private val west = ZoneId.of("America/New_York")
+    private val style = DateTimeStyle(twentyFourHour = false, date = DateFormatChoice.DAY_MONTH_YEAR, locale = Locale.ENGLISH)
 
     /** All-day rows are stored as UTC midnight of their calendar date (CalendarContract convention). */
     private fun allDay(date: LocalDate) = CalendarEventRecord(
@@ -255,9 +259,9 @@ class CalendarEventRepliesTest {
         @DisplayName("speech is one sentence per event with no dotted AM, no colon and no calendar or location")
         fun oneSentencePerEvent() {
             val events = listOf(event(1, "Dentist", 7, 7), event(2, "Standup", 9, 10))
-            val spoken = CalendarEventReplies.formatSpokenRead(CalendarRange.TODAY, null, events, utc)
+            val spoken = CalendarEventReplies.formatSpokenRead(CalendarRange.TODAY, null, events, utc, style)
             assertEquals(
-                "You have 2 events today.$PAUSE" + "7:30 to 7:35 AM, Dentist. 9:30 to 10:35 AM, Standup.",
+                "You have 2 events today.$PAUSE" + "7:30 to 7:35 am, Dentist. 9:30 to 10:35 am, Standup.",
                 spoken,
             )
             assertFalse(spoken.contains("AM."))
@@ -270,11 +274,11 @@ class CalendarEventRepliesTest {
         @DisplayName("the count sentence is followed by exactly one pause, before the first event")
         fun pauseAfterCount() {
             val events = listOf(event(1, "Dentist", 7, 7), event(2, "Standup", 9, 10), event(3, "Gym", 17, 18))
-            val spoken = CalendarEventReplies.formatSpokenRead(CalendarRange.TODAY, null, events, utc)
+            val spoken = CalendarEventReplies.formatSpokenRead(CalendarRange.TODAY, null, events, utc, style)
             val parts = spoken.split(PAUSE)
             assertEquals(2, parts.size, "one pause: $spoken")
             assertEquals("You have 3 events today.", parts[0])
-            assertTrue(parts[1].startsWith("7:30 to 7:35 AM, Dentist."), parts[1])
+            assertTrue(parts[1].startsWith("7:30 to 7:35 am, Dentist."), parts[1])
         }
 
         @Test
@@ -289,8 +293,8 @@ class CalendarEventRepliesTest {
         fun meridiemCrossing() {
             val events = listOf(event(1, "Lunch", 11, 12))
             assertEquals(
-                "You have 1 event today.$PAUSE" + "11:30 AM to 12:35 PM, Lunch.",
-                CalendarEventReplies.formatSpokenRead(CalendarRange.TODAY, null, events, utc),
+                "You have 1 event today.$PAUSE" + "11:30 am to 12:35 pm, Lunch.",
+                CalendarEventReplies.formatSpokenRead(CalendarRange.TODAY, null, events, utc, style),
             )
         }
 
@@ -300,8 +304,8 @@ class CalendarEventRepliesTest {
             val monday = LocalDate.of(2025, 11, 17)
             val events = listOf(event(1, "Review", 7, 8, monday))
             assertEquals(
-                "You have 1 event this week.$PAUSE" + "On Monday 17 November, 7:30 to 8:35 AM, Review.",
-                CalendarEventReplies.formatSpokenRead(CalendarRange.THIS_WEEK, null, events, utc),
+                "You have 1 event this week.$PAUSE" + "On Mon 17 Nov 2025, 7:30 to 8:35 am, Review.",
+                CalendarEventReplies.formatSpokenRead(CalendarRange.THIS_WEEK, null, events, utc, style),
             )
         }
 
@@ -407,7 +411,7 @@ class CalendarEventRepliesTest {
             val work = event(7, "Soccer", 9, 10).copy(calendarName = "Work")
             val family = event(42, "Soccer", 9, 10).copy(calendarName = "Family")
             val merged = CalendarEventReplies.dedupeInstances(listOf(work, family))
-            val agenda = CalendarEventReplies.agendaPresentation(CalendarRange.TODAY, merged, utc)
+            val agenda = CalendarEventReplies.agendaPresentation(CalendarRange.TODAY, merged, utc, style)
             assertEquals("Work, Family \u00b7 Room 2", agenda.days.single().rows.single().detail)
         }
 
@@ -425,10 +429,10 @@ class CalendarEventRepliesTest {
             val monday = LocalDate.of(2025, 11, 17)
             val tuesday = LocalDate.of(2025, 11, 18)
             val events = listOf(event(1, "A", 7, 8, monday), event(2, "B", 9, 10, tuesday))
-            val agenda = CalendarEventReplies.agendaPresentation(CalendarRange.THIS_WEEK, events, utc)
+            val agenda = CalendarEventReplies.agendaPresentation(CalendarRange.THIS_WEEK, events, utc, style)
             assertEquals(2, agenda.days.size)
-            assertEquals("Monday 17 November", agenda.days[0].label)
-            assertEquals("7:30 \u2013 8:35 AM", agenda.days[0].rows[0].timeText)
+            assertEquals("Mon 17 Nov 2025", agenda.days[0].label)
+            assertEquals("7:30 \u2013 8:35 am", agenda.days[0].rows[0].timeText)
             assertEquals("Test calendar \u00b7 Room 2", agenda.days[0].rows[0].detail)
             assertEquals(2, agenda.totalCount)
         }

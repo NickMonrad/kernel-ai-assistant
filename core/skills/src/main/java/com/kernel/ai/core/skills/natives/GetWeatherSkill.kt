@@ -7,6 +7,9 @@ import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.LocationServices
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.DateTimeStyle
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillParameter
@@ -53,21 +56,17 @@ internal fun nominatimReverseCoordinateQuery(latitude: Double, longitude: Double
 
 // ── Top-level internal helpers (extracted for JVM testability) ────────────────
 
-/** Format an ISO date string "YYYY-MM-DD" to "EEE d MMM" (e.g. "Mon 1 Jun"). */
-internal fun formatForecastDate(dateStr: String): String {
-    return try {
-        val parts = dateStr.split("-")
-        if (parts.size != 3) return dateStr
-        val year = parts[0].toInt()
-        val month = parts[1].toInt() - 1  // 0-based
-        val day = parts[2].toInt()
-        val cal = java.util.Calendar.getInstance().apply { set(year, month, day) }
-        val dayNames = arrayOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-        val monthNames = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-        "${dayNames[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1]} $day ${monthNames[month]}"
-    } catch (e: Exception) {
-        dateStr
+/**
+ * Format an ISO date string "YYYY-MM-DD" as a forecast day label, e.g. "Mon 1 Jun 2026" (#2202).
+ * Unparseable input is returned unchanged.
+ */
+internal fun formatForecastDate(dateStr: String, style: DateTimeStyle = DateTimeDisplaySettings.current()): String {
+    val date = try {
+        LocalDate.parse(dateStr)
+    } catch (_: java.time.DateTimeException) {
+        return dateStr
     }
+    return JandalDateTimeFormat.formatDateWithWeekday(date, style)
 }
 
 /**
@@ -435,20 +434,22 @@ internal fun decodeWeatherCacheEntry(raw: String): WeatherCacheEntry? = try {
 internal var weatherClockMillis: () -> Long = System::currentTimeMillis
 
 /**
- * Local time of a cached forecast for speech and cards, e.g. "9:40 AM" or, from an earlier day,
- * "Sat 14 Nov 9:40 AM" (#1921). [is24Hour] follows the device clock setting.
+ * Local time of a cached forecast for speech and cards, e.g. "9:40 am" or, from an earlier day,
+ * "Sat 14 Nov 2026 at 9:40 am" (#1921). [style] is the Date & time setting (#2202).
  */
 internal fun staleForecastTimeText(
     cachedAtMillis: Long,
     nowMillis: Long,
-    is24Hour: Boolean,
+    style: DateTimeStyle,
     zone: java.time.ZoneId,
 ): String {
     val cached = java.time.Instant.ofEpochMilli(cachedAtMillis).atZone(zone)
     val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-    val clock = if (is24Hour) "HH:mm" else "h:mm a"
-    val pattern = if (cached.toLocalDate() == today) clock else "EEE d MMM $clock"
-    return cached.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.ENGLISH))
+    return if (cached.toLocalDate() == today) {
+        JandalDateTimeFormat.formatTime(cached.toLocalTime(), style)
+    } else {
+        JandalDateTimeFormat.formatWeekdayDateAtTime(cached.toLocalDateTime(), style)
+    }
 }
 
 /**
@@ -1015,13 +1016,9 @@ class GetWeatherSkill @Inject constructor(
             return null
         }
         Log.i(TAG, "Serving stale weather cache after ${failureReason.name}")
-        val timeText = staleForecastTimeText(entry.cachedAtMillis, now, uses24HourClock(), ZoneId.systemDefault())
+        val timeText = staleForecastTimeText(entry.cachedAtMillis, now, DateTimeDisplaySettings.current(), ZoneId.systemDefault())
         return markStaleWeather(reparsed, timeText)
     }
-
-    /** Device 12/24-hour setting; falls back to 12-hour when the platform call is unavailable (unit tests). */
-    private fun uses24HourClock(): Boolean =
-        runCatching { android.text.format.DateFormat.is24HourFormat(context) }.getOrDefault(false)
 
     // ── Location ──────────────────────────────────────────────────────────────
 

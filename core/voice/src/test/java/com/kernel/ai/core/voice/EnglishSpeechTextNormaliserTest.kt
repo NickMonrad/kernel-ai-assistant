@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Test
  * output for the same phrasings is pinned in [InflectMicroTextFrontendTest].
  */
 class EnglishSpeechTextNormaliserTest {
-    private fun kokoroText(input: String): String =
-        EnglishSpeechTextNormaliser.normalize(SpeechCardText.speakable(input))
+    private fun kokoroText(input: String, twentyFourHour: Boolean = false): String =
+        EnglishSpeechTextNormaliser.normalize(SpeechCardText.speakable(input), twentyFourHour)
 
     @Test
     fun years_after_a_year_cue_read_as_year_pairs() {
@@ -215,12 +215,37 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun times_and_timer_phrasings() {
-        assertEquals("Sunrise seven oh five a m.", kokoroText("Sunrise 7:05 am."))
+        assertEquals("Sunrise seven oh five am.", kokoroText("Sunrise 7:05 am."))
         assertEquals("Timer set for two minutes thirty seconds.", kokoroText("Timer set for 2 minutes 30 seconds."))
         assertEquals("Meet at eight o clock.", kokoroText("Meet at 8:00."))
-        assertEquals("Ready at six forty five p m.", kokoroText("Ready at 6:45 pm."))
-        assertEquals("Meeting at three p m.", kokoroText("Meeting at 15:00."))
+        assertEquals("Ready at six forty five pm.", kokoroText("Ready at 6:45 pm."))
+        assertEquals("Meeting at three pm.", kokoroText("Meeting at 15:00."))
         assertEquals("Opens at midnight.", kokoroText("Opens at 00:00."))
+    }
+
+    @Test
+    fun clock_times_read_24_hour_words_when_the_setting_is_24_hour() {
+        assertEquals("nineteen thirty", kokoroText("19:30", twentyFourHour = true))
+        assertEquals("nineteen hundred", kokoroText("19:00", twentyFourHour = true))
+        assertEquals("oh seven oh five", kokoroText("07:05", twentyFourHour = true))
+        assertEquals("midnight", kokoroText("00:00", twentyFourHour = true))
+        assertEquals("twelve hundred", kokoroText("12:00", twentyFourHour = true))
+    }
+
+    @Test
+    fun clock_times_read_12_hour_words_when_the_setting_is_12_hour() {
+        assertEquals("seven thirty pm", kokoroText("19:30", twentyFourHour = false))
+        assertEquals("three pm", kokoroText("15:00", twentyFourHour = false))
+        assertEquals("eight o clock", kokoroText("8:00", twentyFourHour = false))
+        assertEquals("midnight", kokoroText("00:00", twentyFourHour = false))
+    }
+
+    @Test
+    fun explicit_am_or_pm_stays_12_hour_in_both_settings() {
+        assertEquals("seven oh five am", kokoroText("7:05 am", twentyFourHour = true))
+        assertEquals("seven oh five am", kokoroText("7:05 am", twentyFourHour = false))
+        assertEquals("nine am", kokoroText("9am", twentyFourHour = true))
+        assertEquals("nine am", kokoroText("9am", twentyFourHour = false))
     }
 
     @Test
@@ -343,7 +368,7 @@ class EnglishSpeechTextNormaliserTest {
     fun durations_time_ranges_and_spaced_ranges() {
         assertEquals("one hour, thirty minutes and forty five seconds", kokoroText("1:30:45"))
         assertEquals("ten thirty to eleven thirty", kokoroText("10:30–11:30"))
-        assertEquals("nine a m to five p m", kokoroText("9am-5pm"))
+        assertEquals("nine am to five pm", kokoroText("9am-5pm"))
         assertEquals("eighteen to twenty two degrees", kokoroText("18 – 22°C"))
     }
 
@@ -474,7 +499,7 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun clock_times_with_seconds_after_at_read_as_clock_times() {
-        assertEquals("Starts at two thirty p m", kokoroText("Starts at 14:30:00"))
+        assertEquals("Starts at two thirty pm", kokoroText("Starts at 14:30:00"))
         assertEquals("Run time one hour and thirty minutes", kokoroText("Run time 1:30:00"))
     }
 
