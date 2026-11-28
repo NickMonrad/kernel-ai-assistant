@@ -13,6 +13,7 @@ import com.kernel.ai.core.memory.dao.ListItemDao
 import com.kernel.ai.core.memory.dao.ListNameDao
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.entity.ListNameEntity
+import com.kernel.ai.core.memory.lists.ListLifecycle
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.notification.toNotificationId
 import dagger.hilt.android.AndroidEntryPoint
@@ -114,8 +115,8 @@ internal data class DueReminder(val itemId: Long, val itemText: String, val list
  * Reads only database rows, so renamed lists and edited items show their current text.
  */
 internal fun dueReminderFor(item: ListItemEntity?, list: ListNameEntity?): DueReminder? {
-    if (item == null || item.lifecycle != "ACTIVE" || item.checked) return null
-    if (list == null || list.lifecycle != "ACTIVE" || list.archivedAt != null) return null
+    if (item == null || item.lifecycle != ListLifecycle.ACTIVE.name || item.checked) return null
+    if (list == null || list.lifecycle != ListLifecycle.ACTIVE.name || list.archivedAt != null) return null
     return DueReminder(itemId = item.id, itemText = item.text, listId = list.id, listName = list.name)
 }
 

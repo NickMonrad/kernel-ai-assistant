@@ -304,6 +304,7 @@ class ClockAlertService : Service() {
     private val voiceAttemptIds = AtomicLong(0L)
     private var voiceJournal: WakeSessionJournal? = null
     private val activeAlerts = linkedSetOf<TriggeredClockAlert>()
+    private val actionGate = ClockAlertActionGate()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var voiceEventsJob: Job? = null
     /** Collects notes for the current alert capture (#1853 native hand-off to asr4all, #1866). */
@@ -373,7 +374,13 @@ class ClockAlertService : Service() {
 
             ClockAlertContract.ACTION_STOP_ALERT -> {
                 intent.toTriggeredClockAlert()?.let { alert ->
-                    dismissAlert(alert)
+                    if (actionGate.tryBegin(alert.ownerId)) {
+                        try {
+                            dismissAlert(alert)
+                        } finally {
+                            actionGate.finish(alert.ownerId)
+                        }
+                    }
                 } ?: stopAlertSession()
             }
 
@@ -383,29 +390,37 @@ class ClockAlertService : Service() {
             }
             ClockAlertContract.ACTION_SNOOZE_ALERT -> {
                 val alert = intent.toTriggeredClockAlert()?.let { findActiveAlert(it.ownerId) } ?: currentAlert()
-                if (alert != null) {
+                if (alert != null && actionGate.tryBegin(alert.ownerId)) {
                     serviceScope.launch {
-                        runSnoozeAction(
-                            snooze = {
-                                performSnooze(
-                                    alert,
-                                    snoozeDurationFor(alert),
-                                )
-                            },
-                            dismiss = { dismissAlert(alert) },
-                        )
+                        try {
+                            runSnoozeAction(
+                                snooze = {
+                                    performSnooze(
+                                        alert,
+                                        snoozeDurationFor(alert),
+                                    )
+                                },
+                                dismiss = { dismissAlert(alert) },
+                            )
+                        } finally {
+                            actionGate.finish(alert.ownerId)
+                        }
                     }
                 }
             }
 
             ClockAlertContract.ACTION_ADD_MINUTE_ALERT -> {
                 val alert = intent.toTriggeredClockAlert()?.let { findActiveAlert(it.ownerId) } ?: currentAlert()
-                if (alert != null) {
+                if (alert != null && actionGate.tryBegin(alert.ownerId)) {
                     serviceScope.launch {
-                        runAddOneMinuteAction(
-                            addOneMinute = { performAddOneMinute(alert) },
-                            dismiss = { dismissAlert(alert) },
-                        )
+                        try {
+                            runAddOneMinuteAction(
+                                addOneMinute = { performAddOneMinute(alert) },
+                                dismiss = { dismissAlert(alert) },
+                            )
+                        } finally {
+                            actionGate.finish(alert.ownerId)
+                        }
                     }
                 }
             }
