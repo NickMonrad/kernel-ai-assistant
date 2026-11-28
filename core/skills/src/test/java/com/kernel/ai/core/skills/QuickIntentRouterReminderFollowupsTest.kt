@@ -152,7 +152,6 @@ class QuickIntentRouterReminderFollowupsTest {
             Triple("remind me to ring mum tomorrow night at 9.", "tomorrow", "21:00"),
             Triple("remind me to ring mum tomorrow night at 9 please", "tomorrow", "21:00"),
             Triple("remind me to ring mum tomorrow night at 11.", "tomorrow", "23:00"),
-            Triple("remind me to ring mum tomorrow night at 2.", "tomorrow", "2:00"),
         )
         rowClocks.forEach { clock ->
             rows.forEach { (text, day, time) ->
