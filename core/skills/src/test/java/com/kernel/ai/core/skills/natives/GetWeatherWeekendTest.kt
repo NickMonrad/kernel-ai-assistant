@@ -136,11 +136,11 @@ class GetWeatherWeekendTest {
         val direct = assertInstanceOf(SkillResult.DirectReply::class.java, result)
         assertTrue(direct.content.startsWith("Bundaberg weekend forecast:"), "text=${direct.content}")
         // Weekend days present.
-        assertTrue(direct.content.contains("Sat 15 Aug"), "text=${direct.content}")
-        assertTrue(direct.content.contains("Sun 16 Aug"), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-08-15")), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-08-16")), "text=${direct.content}")
         // Intervening weekdays must not appear.
-        for (weekday in listOf("Mon 10 Aug", "Tue 11 Aug", "Wed 12 Aug", "Thu 13 Aug", "Fri 14 Aug")) {
-            assertFalse(direct.content.contains(weekday), "intervening '$weekday' leaked into text=${direct.content}")
+        for (date in listOf("2026-08-10", "2026-08-11", "2026-08-12", "2026-08-13", "2026-08-14")) {
+            assertFalse(direct.content.contains(formatForecastDate(date)), "intervening '$date' leaked into text=${direct.content}")
         }
         val presentation = direct.presentation as com.kernel.ai.core.skills.ToolPresentation.Weather
         assertEquals(2, presentation.forecast?.size)
@@ -152,16 +152,16 @@ class GetWeatherWeekendTest {
     fun `Saturday-start fixture returns Saturday and Sunday`() {
         val result = parseWeekendResponse(fixtureJson(saturdayStart), "Bundaberg")
         val direct = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(direct.content.contains("Sat 8 Aug"), "text=${direct.content}")
-        assertTrue(direct.content.contains("Sun 9 Aug"), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-08-08")), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-08-09")), "text=${direct.content}")
     }
 
     @Test
     fun `Sunday-start fixture returns only the remaining Sunday`() {
         val result = parseWeekendResponse(fixtureJson(sundayStart), "Bundaberg")
         val direct = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(direct.content.contains("Sun 9 Aug"), "text=${direct.content}")
-        assertFalse(direct.content.contains("Mon 10 Aug"), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-08-09")), "text=${direct.content}")
+        assertFalse(direct.content.contains(formatForecastDate("2026-08-10")), "text=${direct.content}")
     }
 
     @Test
