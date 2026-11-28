@@ -3,6 +3,7 @@ package com.kernel.ai
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,5 +83,23 @@ class QuickIntentRouterRemovalDeviceTest {
     fun timerNameWithAPrepositionWithoutADeterminerIsCancelled() {
         assertRegexRoute("stop the 2 minutes to go timer", "cancel_timer_named")
         assertRegexRoute("cancel the 5 minutes of rest timer", "cancel_timer_named")
+    }
+
+    @Test
+    fun commaSplitStopThenSetTimerCreatesA300SecondTimer() {
+        val result = router.route("don't stop the music, set a timer for 5 minutes")
+
+        assertTrue("expected a regex set_timer match but routed: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("set_timer", intent.intentName)
+        assertEquals("300", intent.params["duration_seconds"])
+    }
+
+    @Test
+    fun cancelVerbInAQuestionWithoutATimerIsNotATimerCancel() {
+        val result = router.route("what time does the rain stop")
+
+        val intentName = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+        assertFalse("\"what time does the rain stop\" routed to a timer cancel: $result", intentName?.startsWith("cancel_timer") == true)
     }
 }
