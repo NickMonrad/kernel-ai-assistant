@@ -2060,23 +2060,6 @@ internal fun ItemDetailsSheet(
     val nameFocusRequester = remember { FocusRequester() }
     val hintVisible = quick != null && addedCount == 0 && text.isNotEmpty() &&
         !quick.hintRetired && !hintDismissedHere
-    // The paste dialog takes focus; hand it back to the name box once the dialog has closed and the sheet
-    // window is focused again, then raise the keyboard. Focus alone does not raise it: the box still
-    // counts as focused, and a show request made while the dialog window holds input is lost.
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(pastedCandidates, windowFocused) {
-        if (pastedCandidates == null && restoreNameFocus && windowFocused) {
-            restoreNameFocus = false
-            // Clear focus first: after the dialog the box still counts as focused, so a plain requestFocus() is a
-            // no-op and the IME is not re-bound. Clearing, then requesting, starts a new input session.
-            focusManager.clearFocus()
-            nameFocusRequester.requestFocus()
-            keyboard?.show()
-        }
-    }
-
     fun draft(): ListItemEntity = item.copy(
         text = text,
         description = description,
@@ -2122,6 +2105,24 @@ internal fun ItemDetailsSheet(
         onDismissRequest = { if (quick != null) finishQuick() else onDismiss() },
         sheetState = sheetState,
     ) {
+        // The paste dialog takes focus; hand it back to the name box once the dialog has closed and the sheet
+        // window is focused again, then raise the keyboard. Focus alone does not raise it: the box still
+        // counts as focused, and a show request made while the dialog window holds input is lost.
+        // Read inside the sheet content so the composition locals belong to the sheet's own window.
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(pastedCandidates, windowFocused) {
+            if (pastedCandidates == null && restoreNameFocus && windowFocused) {
+                restoreNameFocus = false
+                // Clear focus first: after the dialog the box still counts as focused, so a plain
+                // requestFocus() is a no-op and the IME is not re-bound. Clearing, then requesting, starts a session.
+                focusManager.clearFocus()
+                nameFocusRequester.requestFocus()
+                keyboard?.show()
+            }
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2485,7 +2486,9 @@ internal fun ItemDetailsSheet(
                     onClick = {
                         // Each line keeps the star and due date only; description and reminder stay behind.
                         quick?.onAddItems(
-                            candidates.map { entry -> draft().copy(text = entry, description = "", notificationTime = null) },
+                            candidates.map { entry ->
+                                draft().copy(text = entry, description = "", notificationTime = null)
+                            },
                             false,
                         )
                         pastedCandidates = null
@@ -2640,7 +2643,11 @@ private fun QuickEntryCounter(added: Int, descriptionFocused: Boolean) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .testTag("list_item_details_quick_counter")
-                .semantics { contentDescription = quickEntryCounterSpokenText(added, descriptionFocused) },
+                .semantics {
+                    contentDescription = quickEntryCounterSpokenText(added, descriptionFocused)
+                    // The counter changes as a property of this node, so TalkBack needs the live region here too.
+                    liveRegion = LiveRegionMode.Polite
+                }
         )
     }
 }
