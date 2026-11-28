@@ -2317,7 +2317,7 @@ class NativeIntentHandlerTest {
         val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
         coEvery { listNameDao.getByName(any()) } returns null
         coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
-        val reminder = ListItemEntity(id = 9L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L)
+        val reminder = ListItemEntity(id = 9L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
         coEvery { listItemDao.getByList(1L) } returns emptyList()
         coEvery { listItemDao.getByList(2L) } returnsMany listOf(listOf(reminder), emptyList())
         val mutations = mockk<ListMutationRepository>(relaxed = true)
@@ -2361,6 +2361,92 @@ class NativeIntentHandlerTest {
         )
         coVerify(exactly = 1) { mutations.deleteItem(7L) }
         coVerify(exactly = 0) { mutations.deleteItem(9L) }
+    }
+
+    @Test
+    fun `remove_from_list never removes a to-do item that is not a reminder for it, a or dog`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
+        coEvery { listItemDao.getByList(1L) } returns emptyList()
+        coEvery { listItemDao.getByList(2L) } returns listOf(
+            ListItemEntity(id = 4L, listId = 2L, text = "Buy a dog", createdAt = 0L, updatedAt = 0L),
+            ListItemEntity(id = 5L, listId = 2L, text = "Visit the vet", createdAt = 0L, updatedAt = 0L),
+        )
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        for (item in listOf("it", "a", "dog")) {
+            val result = handleIntent(
+                handlerWithListMutations(mutations),
+                "remove_from_list",
+                mapOf("item" to item, "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+            )
+            assertEquals(
+                "I couldn't find $item in your reminders.",
+                (result as SkillResult.DirectReply).content,
+            )
+        }
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list takes an exact to-do reminder before a substring match in the reminders list`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
+        val substringMatch = ListItemEntity(id = 7L, listId = 1L, text = "Walk the dog and feed the cat", createdAt = 0L, updatedAt = 0L)
+        val exactReminder = ListItemEntity(
+            id = 9L,
+            listId = 2L,
+            text = "Walk the dog",
+            createdAt = 0L,
+            updatedAt = 0L,
+            notificationTime = 1_700_000_000_000L,
+        )
+        coEvery { listItemDao.getByList(1L) } returns listOf(substringMatch)
+        coEvery { listItemDao.getByList(2L) } returnsMany listOf(listOf(exactReminder), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(9L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "walk the dog", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        assertEquals(
+            "Removed Walk the dog from your to-do list.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { mutations.deleteItem(9L) }
+        coVerify(exactly = 0) { mutations.deleteItem(7L) }
+    }
+
+    @Test
+    fun `remove_from_list does not resolve the fallback list when the reminders list has an exact match`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todoA = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        val todoB = com.kernel.ai.core.memory.entity.ListNameEntity(id = 3L, name = "To-Do List", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todoA, todoB)
+        val reminderItem = ListItemEntity(id = 7L, listId = 1L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getByList(1L) } returnsMany listOf(listOf(reminderItem), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(7L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "walk the dog", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        assertEquals(
+            "Removed Walk the dog from your reminders.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { mutations.deleteItem(7L) }
     }
 
     @Test

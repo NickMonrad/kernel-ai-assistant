@@ -23,6 +23,11 @@ class QuickIntentRouterRemovalDeviceTest {
         assertEquals(expectedIntent, (result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
     }
 
+    private fun assertFallsThrough(input: String) {
+        val result = router.route(input)
+        assertTrue("\"$input\" should fall through but routed: $result", result is QuickIntentRouter.RouteResult.FallThrough)
+    }
+
     @Test
     fun removeWalkTheDogFromRemindersRoutesToRemoveFromList() {
         assertRegexRoute("Remove walk the dog from my reminders", "remove_from_list")
@@ -39,6 +44,7 @@ class QuickIntentRouterRemovalDeviceTest {
         assertRegexRoute("Remove the 5 minute timer", "cancel_timer_named")
         assertRegexRoute("um remove the 5 minute timer", "cancel_timer_named")
         assertRegexRoute("Get rid of the 5 minute timer", "cancel_timer_named")
+        assertRegexRoute("thanks, remove the 5 minute timer", "cancel_timer_named")
     }
 
     @Test
@@ -50,5 +56,19 @@ class QuickIntentRouterRemovalDeviceTest {
     @Test
     fun createPhrasingWithARemovalVerbKeepsItsCreateIntent() {
         assertRegexRoute("remind me to remove the bins at 7pm", "add_reminder")
+    }
+
+    @Test
+    fun pronounOrOneLetterRemovedFromRemindersFallsThrough() {
+        assertFallsThrough("Remove it from my reminders")
+        assertFallsThrough("delete a from my reminders")
+    }
+
+    @Test
+    fun negatedQuestionFramedOrPrepositionNamedTimerRemovalDoesNotCancel() {
+        assertFallsThrough("How do I remove a timer")
+        assertFallsThrough("don't remove the timer")
+        assertFallsThrough("Should I get rid of the egg timer")
+        assertFallsThrough("Remove the batteries from the kitchen timer")
     }
 }

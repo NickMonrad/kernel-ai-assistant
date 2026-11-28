@@ -14,16 +14,16 @@ import org.junit.jupiter.params.provider.ValueSource
  * No regex matched the phrase, so it reached the BERT-tiny classifier, which returned set_timer.
  *
  * The regex-layer tests use a null classifier, so a RegexMatch can only come from a pattern: a passing
- * test there proves the regex layer decided the route. Only the classifier-block test uses a stub, which
- * answers set_timer at high confidence to prove a removal lead never passes that answer through.
+ * test there proves the regex layer decided the route. Classifier stubs answer set_timer or a timer cancel
+ * at high confidence to prove a removal lead or a negated cancel never passes that answer through.
  */
 class QuickIntentRouterRemovalTest {
 
     private val regexRouter = QuickIntentRouter()
 
-    private val setTimerClassifier = object : QuickIntentRouter.IntentClassifier {
+    private fun classifierReturning(intentName: String) = object : QuickIntentRouter.IntentClassifier {
         override fun classify(input: String) =
-            QuickIntentRouter.IntentClassifier.Classification("set_timer", 0.95f)
+            QuickIntentRouter.IntentClassifier.Classification(intentName, 0.95f)
     }
 
     private fun regexMatch(input: String): QuickIntentRouter.RouteResult.RegexMatch =
@@ -66,7 +66,48 @@ class QuickIntentRouterRemovalTest {
     @ParameterizedTest(name = "[{index}] \"{0}\" falls through when the classifier says set_timer")
     @ValueSource(strings = ["Remove my reminders", "um remove my reminders", "Delete the reminder to walk the dog"])
     fun `classifier set_timer answer is discarded for a removal lead`(input: String) {
-        val router = QuickIntentRouter(classifier = setTimerClassifier)
+        val router = QuickIntentRouter(classifier = classifierReturning("set_timer"))
+
+        val result = router.route(input)
+
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result)
+    }
+
+    @ParameterizedTest(name = "[{index}] \"{0}\" falls through instead of removing a reminder")
+    @ValueSource(
+        strings = [
+            "Remove it from my reminders",
+            "delete a from my reminders",
+            "Remove that from the reminders",
+            "um remove them from my reminders",
+        ],
+    )
+    fun `pronoun or one-letter item removed from reminders falls through`(input: String) {
+        val result = regexRouter.route(input)
+
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result)
+    }
+
+    @ParameterizedTest(name = "[{index}] \"{0}\" does not cancel or remove")
+    @ValueSource(
+        strings = [
+            "How do I remove a timer",
+            "don't remove the timer",
+            "Should I get rid of the egg timer",
+            "Remove the batteries from the kitchen timer",
+            "don't remove walk the dog from my reminders",
+        ],
+    )
+    fun `negated, question-framed or preposition-named timer removals do not cancel`(input: String) {
+        val result = regexRouter.route(input)
+
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result)
+    }
+
+    @ParameterizedTest(name = "[{index}] \"{0}\" discards a classifier cancel")
+    @ValueSource(strings = ["don't remove the timer", "How do I remove a timer"])
+    fun `classifier cancel answer is discarded for a negated or question-framed timer removal`(input: String) {
+        val router = QuickIntentRouter(classifier = classifierReturning("cancel_timer_named"))
 
         val result = router.route(input)
 
@@ -119,6 +160,9 @@ class QuickIntentRouterRemovalTest {
             route("Delete the 10 minute timer", "cancel_timer_named", mapOf("name" to "10 minute")),
             route("Cancel the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
             route("Remove the pasta timer", "cancel_timer_named", mapOf("name" to "pasta")),
+            // A comma ends the clause, so a leading "thanks," or "no," does not veto the cancel.
+            route("thanks, remove the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
+            route("no, remove the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
             route("Remove the timer for 5 minutes", "cancel_timer"),
             route("Remove all timers", "cancel_timer", mapOf("all" to "true")),
             route("Cancel my timers", "cancel_timer", mapOf("all" to "true")),

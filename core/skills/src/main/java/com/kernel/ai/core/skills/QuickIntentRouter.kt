@@ -216,6 +216,39 @@ class QuickIntentRouter(
     // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
     private val REMOVAL_LEAD_RE = Regex("""${REMOVAL_LEAD}(?:remove|delete)\b""", RegexOption.IGNORE_CASE)
     private val REMOVAL_BLOCKED_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
+    // #2205 — "remove it from my reminders" / "delete a from my reminders" name no reminder. Fall through
+    // before any pattern runs, the same way ANAPHORIC_LIST_FOLLOW_UP_RE sends "add it to …" to the LLM.
+    private val ANAPHORIC_REMINDER_REMOVAL_RE = Regex(
+        """${REMOVAL_LEAD}(?:remove|delete)\s+(?:it|that|this|them|these|those|[a-z])\s+(?:from|off)\s+(?:(?:my|the|our)\s+)?reminders\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TIMER_CANCEL_INTENTS = setOf("cancel_timer", "cancel_timer_named")
+    private val TIMER_CANCEL_VERB_RE = Regex(
+        """\b(?:cancel|stop|dismiss|delete|remove|clear|end|get\s+rid\s+of)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2155-style lead veto for timer cancels. A negation or question lead in the same clause, before the verb
+    // ("don't remove the timer", "how do I cancel my timer", "should I get rid of the egg timer"), means the user
+    // asks about cancelling, so the model answers. A verb elsewhere in the sentence still cancels.
+    private val TIMER_CANCEL_VETO_LEAD_RE = Regex(
+        """\b(?:no\b(?!-)|not|never|without|don'?t|doesn'?t|do\s+not|does\s+not|can'?t|cannot|won'?t|will\s+not|why|what|how\s+(?:do|can|should|would)\s+i|(?:should|can|could|would|do)\s+i)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2205 — a preposition in a timer name means a different sentence ("remove the batteries from the kitchen timer").
+    private val TIMER_NAME_UNSAFE_RE = Regex(
+        """\b(?:from|off|with|and|into|onto|for|to|of)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun timerCancelVetoed(text: String, verbStart: Int): Boolean {
+        val clauseBefore = text.substring(0, verbStart).takeLastWhile { it !in ".!?,;:" }
+        return TIMER_CANCEL_VETO_LEAD_RE.containsMatchIn(clauseBefore)
+    }
+
+    private fun timerCancelVetoed(text: String): Boolean {
+        val verb = TIMER_CANCEL_VERB_RE.find(text) ?: return false
+        return timerCancelVetoed(text, verb.range.first)
+    }
     private val LIST_INTENTS = MUTATING_LIST_INTENTS + "get_list_items"
 
 
@@ -4911,6 +4944,10 @@ class QuickIntentRouter(
             val extracted = pattern.paramExtractor(match, trimmed)
             // #2155 — a list_name that spans a sentence or carries a negation is a mis-capture; keep trying.
             if (pattern.intentName in LIST_INTENTS && extracted["list_name"]?.let { UNSAFE_LIST_NAME_RE.containsMatchIn(it) } == true) continue
+            // #2205 — a timer cancel is skipped when a negation or question lead precedes its verb in the clause, or its
+            // name carries a preposition. The next pattern (or the LLM) answers instead.
+            if (pattern.intentName in TIMER_CANCEL_INTENTS && timerCancelVetoed(trimmed, match.range.first)) continue
+            if (pattern.intentName in TIMER_CANCEL_INTENTS && extracted["name"]?.let { TIMER_NAME_UNSAFE_RE.containsMatchIn(it) } == true) continue
             // #1453 — weather parameter-semantic normalisation: every deterministic
             // get_weather match shares one conservative normaliser so forecast
             // horizons, "tomorrow", "this week", and named locations survive
@@ -5119,7 +5156,8 @@ class QuickIntentRouter(
     fun route(input: String): RouteResult {
         val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
-            INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed)
+            INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
+            ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed)
         ) {
             return RouteResult.FallThrough(input = trimmed)
         }
@@ -5222,6 +5260,10 @@ class QuickIntentRouter(
             }
             // #2205 — a removal request never becomes a timer, alarm or reminder create, even when the classifier says so.
             if (removalRequest && result != null && result.intentName in REMOVAL_BLOCKED_INTENTS) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            // #2205 — a negated or question-framed timer cancel ("don't remove the timer") is not a cancel. Same veto as the regex path.
+            if (result != null && result.intentName in TIMER_CANCEL_INTENTS && timerCancelVetoed(apostropheNormalized)) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             if (result != null && result.confidence >= similarityThreshold) {
