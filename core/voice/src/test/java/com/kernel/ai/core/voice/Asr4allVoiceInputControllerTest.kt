@@ -883,6 +883,37 @@ class Asr4allVoiceInputControllerTest {
         }
 
     @Test
+    fun `a cold load that never returns ends at the wall limit with a deadline error and one stop`() =
+        runBlocking(Dispatchers.IO) {
+            // The model load is held past the wall limit: the deadline must end the session without waiting for the load.
+            val c = controller(captureWallLimitMs = 300L, captureJoinTimeoutMs = 200L)
+            val scope = CoroutineScope(Dispatchers.IO)
+            val collected = Collected(c.events, scope)
+            val gate = CountDownLatch(1)
+            engineGate = gate
+            try {
+                val start = async { c.startListening(VoiceCaptureMode.Command) }
+                assertTrue(engineEntered.await(5, TimeUnit.SECONDS))
+                collected.awaitStops(1)
+                val error = collected.events.filterIsInstance<VoiceInputEvent.Error>().single()
+                assertEquals("Voice input took too long. Try again.", error.message)
+                assertEquals(CAPTURE_DEADLINE_CATEGORY, error.category)
+                assertTrue(collected.events.filterIsInstance<VoiceInputEvent.ListeningStopped>().single().cancelled)
+
+                gate.countDown()
+                start.await()
+                assertEquals(1, collected.events.filterIsInstance<VoiceInputEvent.ListeningStopped>().size)
+                assertEquals(emptyList<String>(), collected.transcripts())
+                assertEquals(0, log.count { it == "finish#1" })
+            } finally {
+                gate.countDown()
+                engineGate = null
+                collected.job.cancel()
+                scope.cancel()
+            }
+        }
+
+    @Test
     fun `a capture at the 20 s cap with text heard and an empty final is not a microphone failure`() =
         runBlocking(Dispatchers.IO) {
             val c = controller()
