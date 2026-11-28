@@ -211,11 +211,10 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
+    // Optional lead shared by the removal patterns: fillers ("um", "so", "okay"), "can you", "please".
+    private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"""
     // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
-    private val REMOVAL_LEAD_RE = Regex(
-        """^(?:please\s+)?(?:remove|delete)\b""",
-        RegexOption.IGNORE_CASE,
-    )
+    private val REMOVAL_LEAD_RE = Regex("""${REMOVAL_LEAD}(?:remove|delete)\b""", RegexOption.IGNORE_CASE)
     private val REMOVAL_BLOCKED_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
     private val LIST_INTENTS = MUTATING_LIST_INTENTS + "get_list_items"
 
@@ -1012,7 +1011,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete)\s+the\s+(?!timer\b)(.+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+the\s+(?!timer\b)(.+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1023,7 +1022,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete)\s+(?:my\s+)?(?!(?:my|the|our|that)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+(?:my\s+)?(?!(?:my|the|our|that)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1034,7 +1033,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """(?:cancel|stop|clear|delete|end|dismiss)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
+                """(?:cancel|stop|clear|delete|end|dismiss|remove|get\s+rid\s+of)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -4449,14 +4448,17 @@ class QuickIntentRouter(
             },
         ),
         // "remove walk the dog from my reminders" (#2205) — reminders are a list container without the word "list".
+        // Reminders made with "remind me to … at <time>" land in the to-do list, so that list is searched second.
         IntentPattern(
             intentName = "remove_from_list",
             regex = Regex(
-                """^(?:remove|delete)\s+(.+?)\s+(?:from|off)\s+(?:(?:my|the|our)\s+)?(reminders)[.!?]*$""",
+                """${REMOVAL_LEAD}(?:remove|delete)\s+(.+?)\s+(?:from|off)\s+(?:(?:my|the|our)\s+)?(reminders)(?:\s+please)?[.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                mapOf("item" to match.groupValues[1].trim()) + listNameWithDescriptor(match.groupValues[2], "list")
+                mapOf("item" to match.groupValues[1].trim()) +
+                    listNameWithDescriptor(match.groupValues[2], "list") +
+                    mapOf("fallback_list_name" to "to-do list")
             },
         ),
         // "display list called shopping" / "show list called groceries"

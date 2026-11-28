@@ -128,7 +128,7 @@ interface ClockAlertController {
  *   bulk_add_to_list        — Insert multiple items at once (params: items (CSV or JSON array), list_name?) — returns DirectReply
  *   create_list             — Create a named list (params: list_name)
  *   get_list_items          — Retrieve unchecked items from a list (params: list_name?)
- *   remove_from_list        — Remove an item from a list (params: item, list_name?)
+ *   remove_from_list        — Remove an item from a list (params: item, list_name?, fallback_list_name?)
  *   add_reminder            — Creates a reminder notification (params: item, day, time)
  *   smart_home_on/off       — Stub pending HA/Google Home (#311/#312) (params: device)
  *   cancel_alarm            — App-owned alarm cancellation (params: label?)
@@ -2476,27 +2476,30 @@ class NativeIntentHandler @Inject constructor(
     private fun removeFromList(params: Map<String, String>): SkillResult {
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
-        val resolution = runBlocking { resolveActiveList(raw) }
-        if (resolution.isAmbiguous) return ambiguousListReply()
-        val list = resolution.match
-        val requestedName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
-        val listName = list?.name ?: requestedName
-        val listId = list?.id
-        val all = list?.let { runBlocking { listItemDao.getByList(it.id) } } ?: emptyList()
-        val match = all.firstOrNull { it.text.equals(item, ignoreCase = true) }
-            ?: all.firstOrNull { it.text.contains(item, ignoreCase = true) }
-            ?: return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
-        val remaining = runBlocking {
-            if (listId == null) return@runBlocking emptyList()
-            listMutations?.deleteItem(match.id) ?: listItemDao.deleteItem(match.id)
-            listNotificationScheduler.cancel(match.id)
-            listItemDao.getByList(listId)
+        val resolutions = listOfNotNull(raw, params["fallback_list_name"]).map { runBlocking { resolveActiveList(it) } }
+        if (resolutions.any { it.isAmbiguous }) return ambiguousListReply()
+        // The fallback list (reminders made with "remind me to …" live in the to-do list) is searched only
+        // when the requested list does not hold the item; the first list with a match gives the removal.
+        for (resolution in resolutions) {
+            val list = resolution.match ?: continue
+            val all = runBlocking { listItemDao.getByList(list.id) }
+            val match = all.firstOrNull { it.text.equals(item, ignoreCase = true) }
+                ?: all.firstOrNull { it.text.contains(item, ignoreCase = true) }
+                ?: continue
+            val remaining = runBlocking {
+                listMutations?.deleteItem(match.id) ?: listItemDao.deleteItem(match.id)
+                listNotificationScheduler.cancel(match.id)
+                listItemDao.getByList(list.id)
+            }
+            ListsDataChanged.broadcast(context)
+            return SkillResult.DirectReply(
+                ListConfirmationText.removed(match.text, list.name),
+                presentation = buildListPreview(list.name, remaining, "No items left."),
+            )
         }
-        ListsDataChanged.broadcast(context)
-        return SkillResult.DirectReply(
-            ListConfirmationText.removed(match.text, listName),
-            presentation = buildListPreview(listName, remaining, "No items left."),
-        )
+        val listName = resolutions.first().match?.name
+            ?: normalizeListName(params["list_name_for_creation"] ?: raw)
+        return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
     }
 
 

@@ -1,0 +1,54 @@
+package com.kernel.ai
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.skills.QuickIntentRouter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * #2205 on device: the regex layer of [QuickIntentRouter] runs on the Android regex engine, which
+ * differs from the JVM engine in unit tests. A null classifier means every RegexMatch below comes
+ * from a pattern, so a pass proves the on-device regex layer routed the phrase.
+ */
+@RunWith(AndroidJUnit4::class)
+class QuickIntentRouterRemovalDeviceTest {
+
+    private val router = QuickIntentRouter()
+
+    private fun assertRegexRoute(input: String, expectedIntent: String) {
+        val result = router.route(input)
+        assertTrue("\"$input\" did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        assertEquals(expectedIntent, (result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
+    }
+
+    @Test
+    fun removeWalkTheDogFromRemindersRoutesToRemoveFromList() {
+        assertRegexRoute("Remove walk the dog from my reminders", "remove_from_list")
+    }
+
+    @Test
+    fun fillerAndPleaseLeadsStillRouteToRemoveFromList() {
+        assertRegexRoute("um remove walk the dog from my reminders", "remove_from_list")
+        assertRegexRoute("can you please remove walk the dog from my reminders please", "remove_from_list")
+    }
+
+    @Test
+    fun removingATimerNeverCreatesOne() {
+        assertRegexRoute("Remove the 5 minute timer", "cancel_timer_named")
+        assertRegexRoute("um remove the 5 minute timer", "cancel_timer_named")
+        assertRegexRoute("Get rid of the 5 minute timer", "cancel_timer_named")
+    }
+
+    @Test
+    fun removingAlarmsAndRemindersNeverCreatesThem() {
+        assertRegexRoute("Remove the 10 minute alarm", "cancel_alarm")
+        assertRegexRoute("Remove all timers", "cancel_timer")
+    }
+
+    @Test
+    fun createPhrasingWithARemovalVerbKeepsItsCreateIntent() {
+        assertRegexRoute("remind me to remove the bins at 7pm", "add_reminder")
+    }
+}
