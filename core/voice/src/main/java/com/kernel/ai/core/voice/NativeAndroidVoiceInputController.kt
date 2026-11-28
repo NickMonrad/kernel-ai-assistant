@@ -35,6 +35,10 @@ private const val ON_DEVICE_READY_TIMEOUT_MS = 1_500L
  * handing over, so allow slower on-device recognizers more time to become ready.
  */
 internal const val ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS = 5_000L
+
+/** #2030: a platform recognizer that never reports ready ends its session after this long (no fallback left). */
+internal const val PLATFORM_READY_TIMEOUT_MS = 5_000L
+
 private const val SESSION_RESULT_TIMEOUT_MS = 6_000L
 
 /**
@@ -635,12 +639,11 @@ class NativeAndroidVoiceInputController @Inject constructor(
         backend: RecognizerBackend,
     ) {
         startupFallbackJob?.cancel()
-        if (backend != RecognizerBackend.OnDevice) {
-            startupFallbackJob = null
-            return
+        val readyTimeoutMs = when {
+            backend == RecognizerBackend.Platform -> PLATFORM_READY_TIMEOUT_MS
+            allowPlatformFallback -> ON_DEVICE_READY_TIMEOUT_MS
+            else -> ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS
         }
-        val readyTimeoutMs =
-            if (allowPlatformFallback) ON_DEVICE_READY_TIMEOUT_MS else ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS
         startupFallbackJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate).launch {
             delay(readyTimeoutMs)
             if (activeSessionId != sessionId) return@launch
@@ -649,16 +652,20 @@ class NativeAndroidVoiceInputController @Inject constructor(
                 return@launch
             }
             if (!shouldRetryWithPlatformAfterStartupTimeout(backend, allowPlatformFallback)) {
-                // Online fallback not allowed: end the session instead of leaving it waiting
-                // on a recognizer that never became ready.
-                Log.w(TAG, "On-device recognizer never became ready for sessionId=$sessionId; platform fallback disabled")
+                // No recognizer to hand over to (platform backend, or platform fallback disabled): end the
+                // session instead of leaving it waiting on a recognizer that never became ready.
+                Log.w(TAG, "Recognizer never became ready: sessionId=$sessionId backend=$backend")
                 endNotReadySession(
                     sessionId = sessionId,
                     mode = mode,
                     error = VoiceInputEvent.Error(
                         mode = mode,
                         captureSessionId = sessionId,
-                        message = "On-device speech recognition didn't start. Please try again.",
+                        message = if (backend == RecognizerBackend.OnDevice) {
+                            "On-device speech recognition didn't start. Please try again."
+                        } else {
+                            "Android speech recognition didn't start. Please try again."
+                        },
                         category = NATIVE_NOT_READY,
                     ),
                 )

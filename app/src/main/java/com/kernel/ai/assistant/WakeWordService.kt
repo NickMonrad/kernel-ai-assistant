@@ -1359,6 +1359,12 @@ class WakeWordService : Service() {
             Log.i(TAG, "WakeWordService: paused by user — not re-arming")
             return
         }
+        // #2030: a voice session owns the mic and its own ListeningStopped re-arms (WakeMicYieldGate). A handoff
+        // terminal or a notification Resume that lands during that session must not take the mic back from it.
+        if (micGate.voiceSessionActive) {
+            Log.i(TAG, "WakeWordService: voice session holds the mic — not re-arming")
+            return
+        }
         // #2108: another app is recording (or our capture is silenced); WakeMicContentionGate re-arms.
         // Re-read the clients first, so a missed callback cannot keep wake paused (#2109). If the gate
         // unpauses here it re-arms through rearmMic, so this path returns without arming a second time.

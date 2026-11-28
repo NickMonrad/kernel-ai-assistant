@@ -833,6 +833,36 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
     }
 
     @Test
+    fun `a platform recognizer that never becomes ready ends the session with one ListeningStopped`() = runTest {
+        // #2030: the platform backend had no readiness timeout, so a silent platform service held the session
+        // open and the wake detector stayed released with it. It now ends like the on-device no-fallback path.
+        every { recognitionSupport.getCaptureAvailability() } returns unconfirmedAvailability()
+        every { recognitionSupport.hasLocaleCheckResult("en-NZ") } returns true
+        every { recognitionSupport.hasExternalPlatformRecognizer() } returns true
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns mockk<SpeechRecognizer>(relaxed = true)
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { events += it } }
+        runCurrent()
+
+        val started = controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true)
+            as VoiceInputStartResult.Started
+        advanceTimeBy(PLATFORM_READY_TIMEOUT_MS - 100)
+        runCurrent()
+        assertTrue(events.none { it is VoiceInputEvent.Error }, "no error before the timeout")
+
+        advanceTimeBy(200)
+        runCurrent()
+        val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+        assertEquals(started.captureSessionId, error.captureSessionId)
+        assertEquals(NATIVE_NOT_READY, error.category)
+        val stopped = events.filterIsInstance<VoiceInputEvent.ListeningStopped>().single()
+        assertEquals(started.captureSessionId, stopped.captureSessionId)
+        assertFalse(stopped.cancelled)
+        verify(exactly = 0) { recognitionSupport.createOnDeviceSpeechRecognizer() }
+        collector.cancel()
+    }
+
+    @Test
     fun `superseded offline startup timeout retires its current session as cancelled`() = runTest {
         val recognizer = mockk<SpeechRecognizer>(relaxed = true)
         var wanted = true

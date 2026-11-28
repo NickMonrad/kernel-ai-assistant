@@ -167,4 +167,22 @@ class WakeMicYieldGateTest {
 
         assertEquals(listOf("ended", "rearm"), trace)
     }
+
+    @Test
+    fun `a handoff that ends while another session owns the yield does not re-arm until that owner stops (#2030)`() {
+        // The wake handoff's session (1) is replaced by a voice session (2) before the handoff terminal runs.
+        // The terminal re-arm reads voiceSessionActive, so it must see the live owner and stand down.
+        rearmAllowedNow = false
+        gate.onVoiceEvent(VoiceInputEvent.ListeningRequested(mode, 1L))
+        gate.onVoiceEvent(VoiceInputEvent.ListeningRequested(mode, 2L))
+        gate.onVoiceEvent(VoiceInputEvent.ListeningStopped(mode, 1L))
+        rearmAllowedNow = true
+
+        assertTrue(gate.voiceSessionActive)
+        assertEquals(0, rearmed)
+
+        gate.onVoiceEvent(VoiceInputEvent.ListeningStopped(mode, 2L))
+        assertEquals(1, rearmed)
+        assertFalse(gate.voiceSessionActive)
+    }
 }
