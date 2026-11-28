@@ -9,7 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-private const val TAG = "CameraMonitor"
+private const val TAG = "ForegroundMonitor"
 
 /** Whether a usage event put a package in front of the user or took it away. */
 enum class ForegroundTransition { ENTER, EXIT }
@@ -47,7 +47,7 @@ fun interface ForegroundPackageSource {
  * package to enter the foreground wins, and an exit clears it only if that package was the one
  * held. Holds nothing but the current foreground package name (#1502).
  */
-class ForegroundPackageTracker(private val targetPackage: String) {
+class ForegroundPackageTracker(private val targetPackages: Set<String>) {
 
     private var foregroundPackage: String? = null
 
@@ -58,8 +58,8 @@ class ForegroundPackageTracker(private val targetPackage: String) {
         return before != isTargetForeground
     }
 
-    /** True when [targetPackage] currently owns the foreground. */
-    val isTargetForeground: Boolean get() = foregroundPackage == targetPackage
+    /** True when one of [targetPackages] currently owns the foreground. */
+    val isTargetForeground: Boolean get() = foregroundPackage?.let { it in targetPackages } == true
 
     /**
      * Starts from a package known to be in front right now, without replaying history (#1502).
@@ -91,13 +91,14 @@ internal fun applyForegroundTransitions(from: String?, events: List<ForegroundEv
 }
 
 /**
- * #1502: watches for [targetPackage] becoming/leaving the foreground app and reports the
- * transitions to [onCameraEntered] / [onCameraExited].
+ * #1502 / #2108: watches for any of [targetPackages] becoming or leaving the foreground app and
+ * reports the transitions to [onTargetEntered] / [onTargetExited]. The Honor camera and the voice
+ * recorders (#2108) each run one monitor with their own package set.
  *
  * Invariants:
  * - **State before capture.** [run] first establishes the current foreground package from
  *   [currentForegroundPackage] and reports it, so a caller that arms wake capture only in response
- *   to [onCameraExited] can never take the microphone while the target is already in front —
+ *   to [onTargetExited] can never take the microphone while a target is already in front —
  *   including a service/process restart during a target session that is already running, which the
  *   monitor's own poll window alone cannot see. How far back that reconstruction reaches is the
  *   source's lookback (see [SEED_LOOKBACK_MS]); while the state cannot be read, nothing is
@@ -109,23 +110,23 @@ internal fun applyForegroundTransitions(from: String?, events: List<ForegroundEv
  * - **Fail-safe termination.** Monitoring ends only after [onUnavailable] completes; a cleanup
  *   that threw is retried on the next cadence rather than dropping the fail-safe silently.
  * - **Privacy minimal.** Only the current foreground package name is held in memory, for the
- *   lifetime of the poll window. Nothing is persisted, exported, transmitted, or logged — the
- *   only package name that may appear in a log is [targetPackage].
+ *   lifetime of the poll window. Nothing is persisted, exported, transmitted, or logged, and no
+ *   package name is ever logged.
  * - **Off the main thread.** [run] suspends; callers must launch it on a background dispatcher.
  */
-class CameraForegroundMonitor(
+class ForegroundAppMonitor(
     private val source: ForegroundEventSource,
-    private val targetPackage: String,
+    private val targetPackages: Set<String>,
     private val pollIntervalMs: Long,
     private val currentForegroundPackage: ForegroundPackageSource,
     private val isReady: () -> Boolean = { true },
-    private val onCameraEntered: suspend () -> Unit,
-    private val onCameraExited: suspend () -> Unit,
+    private val onTargetEntered: suspend () -> Unit,
+    private val onTargetExited: suspend () -> Unit,
     private val onUnavailable: suspend () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
 
-    private val tracker = ForegroundPackageTracker(targetPackage)
+    private val tracker = ForegroundPackageTracker(targetPackages)
     private var appliedTargetForeground = false
     private var windowStart = 0L
     private var seeded = false
@@ -137,7 +138,7 @@ class CameraForegroundMonitor(
     suspend fun run() {
         while (currentCoroutineContext().isActive) {
             if (!isReady()) {
-                // Without Usage Access Jandal can no longer protect the camera: clean up and stop
+                // Without Usage Access Jandal can no longer see the foreground: clean up and stop
                 // polling rather than spinning against a revoked capability. The cleanup has to
                 // complete before monitoring ends — it is the only thing that releases the
                 // microphone and stops the service — so a failed attempt is retried, not dropped.
@@ -181,7 +182,7 @@ class CameraForegroundMonitor(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w(TAG, "camera-coexistence cleanup failed; retrying next tick", e)
+        Log.w(TAG, "foreground cleanup failed; retrying next tick", e)
         false
     }
 
@@ -207,7 +208,7 @@ class CameraForegroundMonitor(
         val desired = tracker.isTargetForeground
         if (!force && desired == appliedTargetForeground) return
         try {
-            if (desired) onCameraEntered() else onCameraExited()
+            if (desired) onTargetEntered() else onTargetExited()
             appliedTargetForeground = desired
         } catch (e: CancellationException) {
             throw e

@@ -120,3 +120,24 @@ Open questions for the PR:
 - Samsung Voice Recorder refuses to start while Jandal listens. The recorder checks its own `AnotherRecordActive` before it opens a capture. A third-party app gets no signal to pause first, so Jandal's callback design cannot make the recorder start while Jandal listens. Only a user pause does that.
 - Jandal logged `another app is recording — releasing wake mic` at 08:29:55 while the user pause was active. The gate re-ran its release during the pause. Not investigated.
 - The S21 wake-after-Resume check is still open: the clip must be played through a player that starts on its own.
+
+## Recorder watcher check (build versionCode 4951, S21 `R5CR605B71K`)
+
+Filtered logs: `s21-recorder-watch-logcat.txt` (KernelAI, WakeRearm, AudioService, VR#Recorder, ForegroundMonitor lines, from `logcat -c` at 09:33). Usage Access was granted for the run with `appops set ai.jandal.assistant.debug GET_USAGE_STATS allow` and set back to `default` at cleanup (the baseline was "No operations"). No recording from this run was saved: the save dialog was cancelled. Do Not Disturb (`zen_mode`) was 1 at the start of the session and read 0 at cleanup; this run did not change it on purpose, and the cause is not established.
+
+| Check | Result |
+|---|---|
+| Voice recorder in foreground releases the wake mic | 09:33:15.713 `WakeWordService: voice recorder in foreground — releasing wake mic`; detector stopped 09:33:15.728. |
+| Samsung Voice Recorder records with Jandal listening | 09:33:22.771 `rec update … src:MIC not silenced pack:com.sec.android.app.voicenote` (uid 10279). `AnotherRecordActive: false` at 09:33:22.488. Recorded 13.8 s before Cancel. |
+| Re-arm after the recorder leaves the foreground | Not at Home. The recorder kept its MIC session open after Stop, save dialog, Cancel and Home (no `rec stop` for riid 91964071). Jandal stayed paused, as the spec requires while another app records. `am force-stop com.sec.android.app.voicenote` closed the session at 09:34:32.044. The detector re-armed at 09:34:32.234 (`recording started`, VOICE_RECOGNITION uid 10649). This matches the earlier run: Stop, Home, Back and Recents do not close the MIC session. |
+| Hey Jandal after the recorder closes | Not verified. No wake clip was played. On the S23U, VLC had no audio read permission (`READ_MEDIA_AUDIO granted=false`). A grant was tried and reverted. `am start -n org.videolan.vlc/.StartActivity` requested no audio focus and logged no `START`. No `detected` line on the S21. |
+| Stray log at 08:29:55 during a user pause | Explained: the detector was already stopped by the user pause, and the gate's release logged a stop on a stopped detector. The log now says `wake mic already off (user pause)`. The message change is not device-verified in this run. |
+| Usage Access fallback (no grant) | Not run on device. The grant was revoked after the run. |
+
+Gaps for the PR:
+- The S23U has no evidence for this change. `.docs/agents/review-gates-voice.md` requires S23U evidence for voice changes.
+- The wake-after-recorder check is open. A clip must reach the S21 mic through a working player on the S23U.
+- The 1 s recorder poll (`RECORDER_FOREGROUND_POLL_INTERVAL_MS`) has no battery measurement.
+- The watcher starts in `onStartCommand`. Granting Usage Access while the service runs needs a service restart.
+
+Locks: `/tmp/jandal-s21.lock` and `/tmp/jandal-s23u.lock` were released after the run. The S21 still runs the 4951 debug build.

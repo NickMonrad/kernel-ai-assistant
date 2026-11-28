@@ -13,10 +13,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * #1502: transition behaviour of the Honor camera foreground monitor — the mechanism that decides
+ * #1502 / #2108: transition behaviour of the foreground-app monitor — the mechanism that decides
  * when Jandal yields the microphone and when it takes it back.
  */
-class CameraForegroundMonitorTest {
+class ForegroundAppMonitorTest {
 
     private val camera = HonorCameraCoexistence.CAMERA_PACKAGE
     private val otherApp = "com.example.other"
@@ -87,20 +87,21 @@ class CameraForegroundMonitorTest {
     private fun monitor(
         source: ForegroundEventSource,
         recorder: Recorder,
+        targets: Set<String> = setOf(camera),
         current: ForegroundPackageSource = FakeCurrent.of(otherApp),
         isReady: () -> Boolean = { true },
-        onCameraEntered: suspend () -> Unit = { recorder.entered += 1 },
-        onCameraExited: suspend () -> Unit = { recorder.exited += 1 },
+        onTargetEntered: suspend () -> Unit = { recorder.entered += 1 },
+        onTargetExited: suspend () -> Unit = { recorder.exited += 1 },
         onUnavailable: suspend () -> Unit = { recorder.unavailable += 1 },
         clock: () -> Long = { NOW },
-    ) = CameraForegroundMonitor(
+    ) = ForegroundAppMonitor(
         source = source,
-        targetPackage = camera,
+        targetPackages = targets,
         pollIntervalMs = pollIntervalMs,
         currentForegroundPackage = current,
         isReady = isReady,
-        onCameraEntered = onCameraEntered,
-        onCameraExited = onCameraExited,
+        onTargetEntered = onTargetEntered,
+        onTargetExited = onTargetExited,
         onUnavailable = onUnavailable,
         clock = clock,
     )
@@ -192,7 +193,7 @@ class CameraForegroundMonitorTest {
                     source = source,
                     recorder = recorder,
                     current = FakeCurrent.of(camera),
-                    onCameraExited = { armed = true },
+                    onTargetExited = { armed = true },
                 ).run()
             }
 
@@ -335,7 +336,7 @@ class CameraForegroundMonitorTest {
             monitor(
                 source = source,
                 recorder = recorder,
-                onCameraEntered = {
+                onTargetEntered = {
                     attempts += 1
                     if (attempts == 1) throw IllegalStateException("release failed")
                     recorder.entered += 1
@@ -432,7 +433,7 @@ class CameraForegroundMonitorTest {
             monitor(
                 source = source,
                 recorder = recorder,
-                onCameraEntered = { throw CancellationException("cancelled") },
+                onTargetEntered = { throw CancellationException("cancelled") },
             ).run()
         }
 
@@ -473,7 +474,7 @@ class CameraForegroundMonitorTest {
 
     @Test
     fun `the tracker follows the last package that entered the foreground`() {
-        val tracker = ForegroundPackageTracker(camera)
+        val tracker = ForegroundPackageTracker(setOf(camera))
 
         assertFalse(tracker.isTargetForeground)
         assertTrue(tracker.apply(listOf(enter(otherApp), enter(camera))), "entering the target flips state")
@@ -485,5 +486,81 @@ class CameraForegroundMonitorTest {
         assertTrue(tracker.apply(listOf(enter(camera))), "re-entering the target flips state back")
         assertFalse(tracker.apply(listOf(enter(camera))), "repeated events are idempotent")
         assertTrue(tracker.isTargetForeground)
+    }
+
+    // ── Voice recorders (#2108): any package in the target set counts as the target in front ──
+
+    private val recorderA = "com.sec.android.app.voicenote"
+    private val recorderB = "com.google.android.apps.recorder"
+    private val recorders = setOf(recorderA, recorderB)
+
+    @Test
+    fun `a voice recorder entering the foreground reports the target once`() = runTest {
+        val source = FakeSource.of(listOf(enter(recorderA)))
+        val recorder = Recorder()
+        val job = launch { monitor(source, recorder, targets = recorders).run() }
+
+        runCurrent()
+        advanceTimeBy(pollIntervalMs * 5)
+        runCurrent()
+
+        assertEquals(1, recorder.entered)
+        assertEquals(1, recorder.exited, "the startup report, then the recorder entering")
+        job.cancel()
+    }
+
+    @Test
+    fun `switching between two recorder apps is one foreground session`() = runTest {
+        val source = FakeSource.of(listOf(enter(recorderA)), listOf(exit(recorderA), enter(recorderB)))
+        val recorder = Recorder()
+        val job = launch { monitor(source, recorder, targets = recorders).run() }
+
+        runCurrent()
+        advanceTimeBy(pollIntervalMs * 4)
+        runCurrent()
+
+        assertEquals(1, recorder.entered, "exit and entry in one batch must not re-arm between recorders")
+        assertEquals(1, recorder.exited, "only the startup report: a recorder never left the target set")
+        job.cancel()
+    }
+
+    @Test
+    fun `a recorder already in front when the watcher starts is reported at once`() = runTest {
+        val source = FakeSource.of(emptyList())
+        val recorder = Recorder()
+        val job = launch {
+            monitor(source, recorder, targets = recorders, current = FakeCurrent.of(recorderB)).run()
+        }
+
+        runCurrent()
+
+        assertEquals(1, recorder.entered, "a recorder in front before the watcher started must suspend at once")
+        assertEquals(0, recorder.exited)
+        job.cancel()
+    }
+
+    @Test
+    fun `an app outside the recorder set never reports the target`() = runTest {
+        val source = FakeSource.of(listOf(enter(otherApp)))
+        val recorder = Recorder()
+        val job = launch { monitor(source, recorder, targets = recorders).run() }
+
+        runCurrent()
+        advanceTimeBy(pollIntervalMs * 3)
+        runCurrent()
+
+        assertEquals(0, recorder.entered)
+        job.cancel()
+    }
+
+    @Test
+    fun `the tracker treats any package in the set as the target`() {
+        val tracker = ForegroundPackageTracker(recorders)
+
+        assertTrue(tracker.apply(listOf(enter(recorderB))), "entering a target flips state")
+        assertFalse(tracker.apply(listOf(enter(recorderA))), "moving between targets keeps the state")
+        assertTrue(tracker.isTargetForeground)
+        assertTrue(tracker.apply(listOf(enter(otherApp))), "a non-target taking over clears the state")
+        assertFalse(tracker.isTargetForeground)
     }
 }

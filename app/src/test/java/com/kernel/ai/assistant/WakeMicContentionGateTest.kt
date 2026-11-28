@@ -39,7 +39,7 @@ class WakeMicContentionGateTest {
             ownSessionIds = { ownIds },
             clockMs = { now },
             scheduleRecheck = { scheduled += it },
-            onOtherAppResumed = { source, heldMs -> otherResumes += source to heldMs },
+            onContentionResumed = { _, source, heldMs -> otherResumes += source to heldMs },
             onSilenceRunStarted = { silenceStarts++ },
             onSilenceRunEnded = { end, probes, heldMs -> silenceRuns += Triple(end, probes, heldMs) },
         )
@@ -238,6 +238,7 @@ class WakeMicContentionGateTest {
     private inner class FakeAudioSource {
         fun clients(list: List<MicRecordingClient>) = gate.onRecordingClients(list)
         fun inCall(value: Boolean) = gate.onAudioMode(value)
+        fun foregroundRecorder(value: Boolean) = gate.onForegroundRecorder(value)
     }
 
     @Test
@@ -245,7 +246,7 @@ class WakeMicContentionGateTest {
         FakeAudioSource().inCall(true)
 
         assertTrue(gate.paused)
-        assertEquals(listOf(MicContention.OTHER_APP), causes)
+        assertEquals(listOf(MicContention.PHONE_CALL), causes)
     }
 
     @Test
@@ -364,5 +365,40 @@ class WakeMicContentionGateTest {
         assertEquals(listOf(ContentionResumeSource.RECORDING_CHANGED to 500L), otherResumes)
         assertEquals(0, silenceStarts)
         assertTrue(silenceRuns.isEmpty())
+    }
+
+    @Test
+    fun `a recorder app in the foreground pauses the wake mic with no recording client`() {
+        FakeAudioSource().foregroundRecorder(true)
+
+        assertTrue(gate.paused)
+        assertEquals(listOf(MicContention.RECORDER_FOREGROUND), causes)
+    }
+
+    @Test
+    fun `the recorder leaving the foreground re-arms the wake mic`() {
+        val source = FakeAudioSource()
+        source.foregroundRecorder(true)
+        source.foregroundRecorder(false)
+
+        assertFalse(gate.paused)
+        assertEquals(1, released)
+        assertEquals(1, rearmed)
+    }
+
+    @Test
+    fun `a recorder that leaves the foreground while still recording keeps the mic released`() {
+        val source = FakeAudioSource()
+        source.foregroundRecorder(true)
+        source.clients(listOf(otherClient(mic)))
+        source.foregroundRecorder(false)
+
+        assertTrue(gate.paused, "the other app's MIC client still holds the mic")
+        assertEquals(0, rearmed)
+
+        source.clients(emptyList())
+
+        assertFalse(gate.paused)
+        assertEquals(1, rearmed)
     }
 }
