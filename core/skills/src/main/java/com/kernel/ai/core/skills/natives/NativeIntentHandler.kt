@@ -128,7 +128,7 @@ interface ClockAlertController {
  *   bulk_add_to_list        — Insert multiple items at once (params: items (CSV or JSON array), list_name?) — returns DirectReply
  *   create_list             — Create a named list (params: list_name)
  *   get_list_items          — Retrieve unchecked items from a list (params: list_name?)
- *   remove_from_list        — Remove an item from a list (params: item, list_name?)
+ *   remove_from_list        — Remove an item from a list (params: item, list_name?, fallback_list_name?)
  *   add_reminder            — Creates a reminder notification (params: item, day, time)
  *   smart_home_on/off       — Stub pending HA/Google Home (#311/#312) (params: device)
  *   cancel_alarm            — App-owned alarm cancellation (params: label?)
@@ -2476,26 +2476,44 @@ class NativeIntentHandler @Inject constructor(
     private fun removeFromList(params: Map<String, String>): SkillResult {
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
-        val resolution = runBlocking { resolveActiveList(raw) }
-        if (resolution.isAmbiguous) return ambiguousListReply()
-        val list = resolution.match
-        val requestedName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
-        val listName = list?.name ?: requestedName
-        val listId = list?.id
-        val all = list?.let { runBlocking { listItemDao.getByList(it.id) } } ?: emptyList()
-        val match = all.firstOrNull { it.text.equals(item, ignoreCase = true) }
-            ?: all.firstOrNull { it.text.contains(item, ignoreCase = true) }
-            ?: return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
+        val primary = runBlocking { resolveActiveList(raw) }
+        if (primary.isAmbiguous) return ambiguousListReply()
+        val list = primary.match
+        val listItems = list?.let { runBlocking { listItemDao.getByList(it.id) } }.orEmpty()
+        // 1. Exact match in the requested list.
+        if (list != null) {
+            listItems.firstOrNull { it.text.equals(item, ignoreCase = true) }
+                ?.let { return removeListItem(list, it) }
+        }
+        // 2. Exact match among reminders in the fallback list (to-do items made by "remind me to …").
+        //    The fallback is resolved only here, so its ambiguity matters only when the search reaches it.
+        //    Only items with a notification time are reminders; other to-do items are never removed by this path.
+        val fallback = params["fallback_list_name"]?.let { runBlocking { resolveActiveList(it) } }
+        if (fallback?.isAmbiguous == true) return ambiguousListReply()
+        fallback?.match?.let { fallbackList ->
+            runBlocking { listItemDao.getByList(fallbackList.id) }
+                .firstOrNull { it.notificationTime != null && it.text.equals(item, ignoreCase = true) }
+                ?.let { return removeListItem(fallbackList, it) }
+        }
+        // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
+        if (list != null) {
+            listItems.firstOrNull { it.text.contains(item, ignoreCase = true) }
+                ?.let { return removeListItem(list, it) }
+        }
+        val listName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
+        return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
+    }
+
+    private fun removeListItem(list: ListNameEntity, match: ListItemEntity): SkillResult {
         val remaining = runBlocking {
-            if (listId == null) return@runBlocking emptyList()
             listMutations?.deleteItem(match.id) ?: listItemDao.deleteItem(match.id)
             listNotificationScheduler.cancel(match.id)
-            listItemDao.getByList(listId)
+            listItemDao.getByList(list.id)
         }
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            ListConfirmationText.removed(match.text, listName),
-            presentation = buildListPreview(listName, remaining, "No items left."),
+            ListConfirmationText.removed(match.text, list.name),
+            presentation = buildListPreview(list.name, remaining, "No items left."),
         )
     }
 
