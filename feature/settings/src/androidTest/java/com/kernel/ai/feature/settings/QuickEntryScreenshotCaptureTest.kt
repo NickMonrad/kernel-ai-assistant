@@ -1,7 +1,6 @@
 package com.kernel.ai.feature.settings
 
 import android.graphics.Bitmap
-import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -22,12 +21,8 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assume
 import org.junit.Rule
 import org.junit.Test
@@ -70,7 +65,7 @@ class QuickEntryScreenshotCaptureTest {
                     onAddSubItem = {},
                     quickEntry = ItemQuickEntry(
                         hintRetired = false,
-                        onAddNext = { item, _ -> items += item.text },
+                        onAddItems = { batch, _ -> items += batch.map { it.text } },
                         onHintDismissed = {},
                     ),
                     onSave = {},
@@ -90,14 +85,6 @@ class QuickEntryScreenshotCaptureTest {
         val top = barPx("status_bar_height")
         val bitmap = Bitmap.createBitmap(full, 0, top, full.width, full.height - top - barPx("navigation_bar_height"))
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    /** Waits up to [timeoutMs] for the default soft keyboard's window; the IME animates in after focus moves. */
-    private fun keyboardShown(timeoutMs: Long = 5_000): Boolean {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val ime = Settings.Secure.getString(instrumentation.targetContext.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.substringBefore('/') ?: return false
-        return UiDevice.getInstance(instrumentation).wait(Until.hasObject(By.pkg(ime)), timeoutMs)
     }
 
     @Test
@@ -139,22 +126,5 @@ class QuickEntryScreenshotCaptureTest {
         composeTestRule.onNodeWithTag("list_item_details_title")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
         capture(dir, "5-after-split")
-    }
-
-    @Test
-    fun captureHardwareEnterAddsOnceAndKeepsKeyboard() {
-        val dir = outputDir()
-        val items = mutableStateListOf("Pasta", "Rice")
-        setHost(items)
-
-        composeTestRule.onNodeWithTag("list_item_details_title").performTextInput("milk")
-        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressEnter()
-        composeTestRule.waitForIdle()
-
-        assertEquals(listOf("Pasta", "Rice", "milk"), items)
-        composeTestRule.onNodeWithTag("list_item_details_title")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
-        assertTrue("soft keyboard should stay up after hardware Enter", keyboardShown())
-        capture(dir, "6-hardware-enter-keeps-keyboard")
     }
 }

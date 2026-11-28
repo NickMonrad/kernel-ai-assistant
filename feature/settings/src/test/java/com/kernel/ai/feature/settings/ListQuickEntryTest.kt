@@ -52,16 +52,28 @@ class ListQuickEntryTest {
 
     @Test
     fun retiredHintStaysHiddenWhileQuickEntryIsRecent() {
-        val occasions = activeQuickEntryOccasions(storedOccasions = 3, lastAddAtMs = NOW - DAY_MS, nowMs = NOW)
+        val occasions = activeQuickEntryOccasions(storedOccasions = 3, lastUsedMs = NOW - DAY_MS, nowMs = NOW)
 
         assertTrue(quickEntryHintRetired(occasions, dismissed = false))
     }
 
     @Test
     fun retiredHintComesBackAfterThirtyOneDaysIdle() {
-        val occasions = activeQuickEntryOccasions(storedOccasions = 3, lastAddAtMs = NOW - 31 * DAY_MS, nowMs = NOW)
+        val occasions = activeQuickEntryOccasions(storedOccasions = 3, lastUsedMs = NOW - 31 * DAY_MS, nowMs = NOW)
 
         assertFalse(quickEntryHintRetired(occasions, dismissed = false))
+    }
+
+    @Test
+    fun dismissalHidesTheHintUntilQuickEntryIsIdleForThirtyOneDays() {
+        assertTrue(activeQuickEntryDismissed(storedDismissed = true, lastUsedMs = NOW - DAY_MS, nowMs = NOW))
+        assertFalse(activeQuickEntryDismissed(storedDismissed = true, lastUsedMs = NOW - 31 * DAY_MS, nowMs = NOW))
+        assertFalse(activeQuickEntryDismissed(storedDismissed = false, lastUsedMs = NOW - DAY_MS, nowMs = NOW))
+    }
+
+    @Test
+    fun dismissalWithoutAnyRecordedUseStaysHidden() {
+        assertTrue(activeQuickEntryDismissed(storedDismissed = true, lastUsedMs = null, nowMs = NOW))
     }
 
     @Test

@@ -116,13 +116,19 @@ class ListsUiPreferences @Inject constructor(
             } else throw error
         }
         .map { preferences ->
+            val lastUsed = preferences[QUICK_ENTRY_LAST_USED_KEY]
+            val now = clock()
             quickEntryHintRetired(
                 sheetsWithEnterAdd = activeQuickEntryOccasions(
                     storedOccasions = preferences[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] ?: 0,
-                    lastAddAtMs = preferences[QUICK_ENTRY_LAST_ADD_KEY],
-                    nowMs = clock(),
+                    lastUsedMs = lastUsed,
+                    nowMs = now,
                 ),
-                dismissed = preferences[QUICK_ENTRY_HINT_DISMISSED_KEY] == true,
+                dismissed = activeQuickEntryDismissed(
+                    storedDismissed = preferences[QUICK_ENTRY_HINT_DISMISSED_KEY] == true,
+                    lastUsedMs = lastUsed,
+                    nowMs = now,
+                ),
             )
         }
 
@@ -131,21 +137,36 @@ class ListsUiPreferences @Inject constructor(
         withContext(ioDispatcher) {
             val now = clock()
             dataStore.edit { prefs ->
+                val lastUsed = prefs[QUICK_ENTRY_LAST_USED_KEY]
                 prefs[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] = quickEntryOccasionsAfterAdd(
                     storedOccasions = prefs[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] ?: 0,
-                    lastAddAtMs = prefs[QUICK_ENTRY_LAST_ADD_KEY],
+                    lastUsedMs = lastUsed,
                     nowMs = now,
                     countsAsOccasion = countsAsOccasion,
                 )
-                prefs[QUICK_ENTRY_LAST_ADD_KEY] = now
+                // An idle gap restarts the count above, so it also un-dismisses the hint.
+                if (quickEntryIdle(lastUsed, now)) prefs.remove(QUICK_ENTRY_HINT_DISMISSED_KEY)
+                prefs[QUICK_ENTRY_LAST_USED_KEY] = now
             }
         }
     }
 
-    /** Retires the Enter hint for good on this device. */
+    /**
+     * Retires the Enter hint on this device. Dismissal counts as quick-entry use, so the hint returns
+     * only after a full idle period from the dismissal itself.
+     */
     suspend fun dismissQuickEntryHint() {
         withContext(ioDispatcher) {
-            dataStore.edit { it[QUICK_ENTRY_HINT_DISMISSED_KEY] = true }
+            val now = clock()
+            dataStore.edit { prefs ->
+                prefs[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] = activeQuickEntryOccasions(
+                    storedOccasions = prefs[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] ?: 0,
+                    lastUsedMs = prefs[QUICK_ENTRY_LAST_USED_KEY],
+                    nowMs = now,
+                )
+                prefs[QUICK_ENTRY_HINT_DISMISSED_KEY] = true
+                prefs[QUICK_ENTRY_LAST_USED_KEY] = now
+            }
         }
     }
 
@@ -174,5 +195,5 @@ private val QUICK_ENTRY_SHEET_ENTER_ADDS_KEY = intPreferencesKey("quick_entry_sh
 /** Preference key: whether the Enter hint was dismissed on this device. */
 private val QUICK_ENTRY_HINT_DISMISSED_KEY = booleanPreferencesKey("quick_entry_hint_dismissed")
 
-/** Preference key: epoch millis of the latest quick-entry add; an idle gap restarts the hint count. */
-private val QUICK_ENTRY_LAST_ADD_KEY = longPreferencesKey("quick_entry_last_add_at_ms")
+/** Preference key: epoch millis of the latest quick-entry add or hint dismissal; an idle gap resets quick entry. */
+private val QUICK_ENTRY_LAST_USED_KEY = longPreferencesKey("quick_entry_last_used_at_ms")

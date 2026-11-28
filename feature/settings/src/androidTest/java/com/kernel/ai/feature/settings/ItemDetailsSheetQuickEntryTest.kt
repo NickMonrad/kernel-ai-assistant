@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.settings
 
+import android.provider.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -17,7 +18,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -34,6 +37,15 @@ class ItemDetailsSheetQuickEntryTest {
     private var hintDismissals = 0
     private var saved: ListItemEntity? = null
     private var dismissed = false
+    private val addBatchSizes = mutableListOf<Int>()
+
+    /** Waits up to [timeoutMs] for the default soft keyboard's window; the IME animates in after focus moves. */
+    private fun keyboardShown(timeoutMs: Long = 5_000): Boolean {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val ime = Settings.Secure.getString(instrumentation.targetContext.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/') ?: return false
+        return UiDevice.getInstance(instrumentation).wait(Until.hasObject(By.pkg(ime)), timeoutMs)
+    }
 
     private fun setAddSheet(
         title: String = "Add item",
@@ -50,8 +62,9 @@ class ItemDetailsSheetQuickEntryTest {
                     onAddSubItem = {},
                     quickEntry = ItemQuickEntry(
                         hintRetired = hintRetired,
-                        onAddNext = { item, countsAsOccasion ->
-                            added += item
+                        onAddItems = { batch, countsAsOccasion ->
+                            added += batch
+                            addBatchSizes += batch.size
                             if (countsAsOccasion) enterAdds++
                         },
                         onHintDismissed = { hintDismissals++ },
@@ -207,6 +220,7 @@ class ItemDetailsSheetQuickEntryTest {
             listOf("tacos", "carnitas", "fried chicken", "wagyu brisket"),
             added.map { it.text },
         )
+        assertEquals(listOf(4), addBatchSizes) // the whole Split goes through one batch call
         composeTestRule.onNodeWithText("Add as 4 separate items?").assertDoesNotExist()
         composeTestRule.onNodeWithText("Done").assertIsDisplayed()
     }
@@ -283,11 +297,11 @@ class ItemDetailsSheetQuickEntryTest {
     fun hintAndCounterAreSpokenAsPoliteLiveRegions() {
         setAddSheet()
         composeTestRule.onNodeWithTag("list_item_details_title").performTextInput("milk")
-        composeTestRule.onNodeWithTag("list_item_details_quick_hint")
+        composeTestRule.onNodeWithTag("list_item_details_quick_live")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
 
         composeTestRule.onNodeWithTag("list_item_details_title").performImeAction()
-        composeTestRule.onNodeWithTag("list_item_details_quick_counter")
+        composeTestRule.onNodeWithTag("list_item_details_quick_live")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         composeTestRule.onNodeWithContentDescription("1 added. Press Enter for the next one").assertIsDisplayed()
     }
@@ -323,6 +337,19 @@ class ItemDetailsSheetQuickEntryTest {
         composeTestRule.onNodeWithTag("list_item_details_save").performClick()
 
         assertEquals("tacos\ncarnitas", saved?.text)
+    }
+
+    @Test
+    fun hardwareEnterAddsOnceAndKeepsKeyboard() {
+        setAddSheet()
+        composeTestRule.onNodeWithTag("list_item_details_title").performTextInput("milk")
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressEnter()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf("milk"), added.map { it.text })
+        composeTestRule.onNodeWithTag("list_item_details_title")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+        assertTrue("soft keyboard should stay up after hardware Enter", keyboardShown())
     }
 
 }

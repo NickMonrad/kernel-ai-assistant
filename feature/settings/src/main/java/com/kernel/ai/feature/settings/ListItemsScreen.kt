@@ -123,6 +123,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
@@ -1400,8 +1401,8 @@ fun ListItemsScreen(
             onAddSubItem = {},
             quickEntry = ItemQuickEntry(
                 hintRetired = quickEntryHintRetired,
-                onAddNext = { created, countsAsOccasion ->
-                    addDraft(created)
+                onAddItems = { created, countsAsOccasion ->
+                    created.forEach { addDraft(it) }
                     viewModel.recordQuickEntryAdd(countsAsOccasion)
                 },
                 onHintDismissed = viewModel::dismissQuickEntryHint,
@@ -2062,14 +2063,15 @@ internal fun ItemDetailsSheet(
     // The paste dialog takes focus; hand it back to the name box once the dialog has closed and the sheet
     // window is focused again, then raise the keyboard. Focus alone does not raise it: the box still
     // counts as focused, and a show request made while the dialog window holds input is lost.
+    val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(pastedCandidates, windowFocused) {
         if (pastedCandidates == null && restoreNameFocus && windowFocused) {
             restoreNameFocus = false
-            // Leave and regain focus so the field starts a new input session; a focus-only request is a no-op
-            // because the box still counts as focused, and the IME is not re-bound after the dialog window.
-            nameFocusRequester.freeFocus()
+            // Clear focus first: after the dialog the box still counts as focused, so a plain requestFocus() is a
+            // no-op and the IME is not re-bound. Clearing, then requesting, starts a new input session.
+            focusManager.clearFocus()
             nameFocusRequester.requestFocus()
             keyboard?.show()
         }
@@ -2107,7 +2109,7 @@ internal fun ItemDetailsSheet(
         if (text.isBlank()) return
         val countsAsOccasion = enterAdd && !enterAddCounted
         if (countsAsOccasion) enterAddCounted = true
-        entry.onAddNext(draft(), countsAsOccasion)
+        entry.onAddItems(listOf(draft()), countsAsOccasion)
         resetForNextItem(added = 1)
     }
 
@@ -2183,19 +2185,28 @@ internal fun ItemDetailsSheet(
                     else KeyboardActions(onDone = { addAndNext(enterAdd = true) }),
                 )
                 if (quick != null) {
-                    if (addedCount == 0) {
-                        if (hintVisible) {
+                    // One polite live region for the hint and the counter, so TalkBack announces the
+                    // hint giving way to the first count.
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                            .testTag("list_item_details_quick_live"),
+                    ) {
+                        if (addedCount == 0) {
+                            if (hintVisible) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                QuickEntryHintStrip(
+                                    onDismiss = {
+                                        hintDismissedHere = true
+                                        quick.onHintDismissed()
+                                    },
+                                )
+                            }
+                        } else {
                             Spacer(modifier = Modifier.height(8.dp))
-                            QuickEntryHintStrip(
-                                onDismiss = {
-                                    hintDismissedHere = true
-                                    quick.onHintDismissed()
-                                },
-                            )
+                            QuickEntryCounter(added = addedCount, descriptionFocused = descriptionFocused)
                         }
-                    } else {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        QuickEntryCounter(added = addedCount, descriptionFocused = descriptionFocused)
                     }
                 }
 
@@ -2444,7 +2455,15 @@ internal fun ItemDetailsSheet(
                         .heightIn(max = 240.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    candidates.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    candidates.take(QUICK_ENTRY_MAX_SPLIT_LINES).forEach {
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (candidates.size > QUICK_ENTRY_MAX_SPLIT_LINES) {
+                        Text(
+                            "and ${candidates.size - QUICK_ENTRY_MAX_SPLIT_LINES} more",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     if (!canSplit) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -2465,12 +2484,10 @@ internal fun ItemDetailsSheet(
                 Button(
                     onClick = {
                         // Each line keeps the star and due date only; description and reminder stay behind.
-                        candidates.forEach { entry ->
-                            quick?.onAddNext(
-                                draft().copy(text = entry, description = "", notificationTime = null),
-                                false,
-                            )
-                        }
+                        quick?.onAddItems(
+                            candidates.map { entry -> draft().copy(text = entry, description = "", notificationTime = null) },
+                            false,
+                        )
                         pastedCandidates = null
                         resetForNextItem(added = candidates.size)
                         restoreNameFocus = true
@@ -2568,8 +2585,7 @@ private fun QuickEntryHintStrip(onDismiss: () -> Unit) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("list_item_details_quick_hint")
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .testTag("list_item_details_quick_hint"),
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
@@ -2624,10 +2640,7 @@ private fun QuickEntryCounter(added: Int, descriptionFocused: Boolean) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .testTag("list_item_details_quick_counter")
-                .semantics {
-                    contentDescription = quickEntryCounterSpokenText(added, descriptionFocused)
-                    liveRegion = LiveRegionMode.Polite
-                },
+                .semantics { contentDescription = quickEntryCounterSpokenText(added, descriptionFocused) },
         )
     }
 }

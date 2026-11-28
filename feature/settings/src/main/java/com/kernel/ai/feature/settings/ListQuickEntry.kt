@@ -8,7 +8,7 @@ internal const val QUICK_ENTRY_HINT_RETIRE_AFTER_SHEETS = 3
 /** A pasted list is split into items only up to this many lines; longer lists stay one name. */
 internal const val QUICK_ENTRY_MAX_SPLIT_LINES = 50
 
-/** Idle time after which the quick-entry hint returns, since people forget; the occasion count restarts. */
+/** Idle time after which the quick-entry hint returns, retired or dismissed; the occasion count restarts. */
 internal const val QUICK_ENTRY_HINT_IDLE_RESET_MS = 30L * 24 * 60 * 60 * 1000
 
 /** Hint shown under the item box before the first Enter-add. */
@@ -20,33 +20,41 @@ private val LEADING_LIST_MARKER = Regex("^\\s*(?:[-*•·–]|\\d{1,3}[.)])\\s+"
 /**
  * Add-flow behaviour for [ItemDetailsSheet]. Null for Edit, which keeps its multi-line name.
  *
- * [onAddNext] adds one item and leaves the sheet open. Its flag is true only for a sheet's first
- * Enter-add, the one occasion that counts toward hint retirement.
+ * [onAddItems] adds the items in order and leaves the sheet open. A Split passes every line in one call,
+ * so it is recorded once. [countsAsOccasion] is true only for a sheet's first Enter-add.
  */
 internal data class ItemQuickEntry(
     val hintRetired: Boolean,
-    val onAddNext: (ListItemEntity, countsAsOccasion: Boolean) -> Unit,
+    val onAddItems: (items: List<ListItemEntity>, countsAsOccasion: Boolean) -> Unit,
     val onHintDismissed: () -> Unit,
 )
 
 /**
- * Whether the Enter hint is hidden: dismissed, or Enter was used on enough sheets. The occasion
- * count comes from [activeQuickEntryOccasions], so an idle gap brings the hint back.
+ * Whether the Enter hint is hidden: dismissed, or Enter was used on enough sheets. Both inputs come
+ * from the `active*` helpers, so an idle gap brings the hint back.
  */
 internal fun quickEntryHintRetired(sheetsWithEnterAdd: Int, dismissed: Boolean): Boolean =
     dismissed || sheetsWithEnterAdd >= QUICK_ENTRY_HINT_RETIRE_AFTER_SHEETS
 
+/** Whether quick entry has been idle for the reset period since its last add or dismissal. */
+internal fun quickEntryIdle(lastUsedMs: Long?, nowMs: Long): Boolean =
+    lastUsedMs != null && nowMs - lastUsedMs >= QUICK_ENTRY_HINT_IDLE_RESET_MS
+
 /** Occasions still counting toward retirement: none once quick entry has been idle for the reset period. */
-internal fun activeQuickEntryOccasions(storedOccasions: Int, lastAddAtMs: Long?, nowMs: Long): Int =
-    if (lastAddAtMs != null && nowMs - lastAddAtMs >= QUICK_ENTRY_HINT_IDLE_RESET_MS) 0 else storedOccasions
+internal fun activeQuickEntryOccasions(storedOccasions: Int, lastUsedMs: Long?, nowMs: Long): Int =
+    if (quickEntryIdle(lastUsedMs, nowMs)) 0 else storedOccasions
+
+/** A dismissal still hides the hint, but an idle gap brings the hint back, like the occasion count. */
+internal fun activeQuickEntryDismissed(storedDismissed: Boolean, lastUsedMs: Long?, nowMs: Long): Boolean =
+    storedDismissed && !quickEntryIdle(lastUsedMs, nowMs)
 
 /** Occasion count to store after a quick-entry add. The idle reset applies first, so the count restarts. */
 internal fun quickEntryOccasionsAfterAdd(
     storedOccasions: Int,
-    lastAddAtMs: Long?,
+    lastUsedMs: Long?,
     nowMs: Long,
     countsAsOccasion: Boolean,
-): Int = activeQuickEntryOccasions(storedOccasions, lastAddAtMs, nowMs) + if (countsAsOccasion) 1 else 0
+): Int = activeQuickEntryOccasions(storedOccasions, lastUsedMs, nowMs) + if (countsAsOccasion) 1 else 0
 
 /** One entry per non-blank line of [raw], with leading bullet or number markers removed. */
 internal fun splitPastedLines(raw: String): List<String> =
