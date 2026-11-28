@@ -1,15 +1,14 @@
 package com.kernel.ai.feature.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,8 +50,10 @@ class ItemDetailsSheetQuickEntryTest {
                     onAddSubItem = {},
                     quickEntry = ItemQuickEntry(
                         hintRetired = hintRetired,
-                        onAddNext = { added += it },
-                        onEnterAdded = { enterAdds++ },
+                        onAddNext = { item, countsAsOccasion ->
+                            added += item
+                            if (countsAsOccasion) enterAdds++
+                        },
                         onHintDismissed = { hintDismissals++ },
                     ),
                     onSave = { saved = it },
@@ -96,6 +97,7 @@ class ItemDetailsSheetQuickEntryTest {
 
         assertEquals(listOf("milk", "eggs"), added.map { it.text })
         composeTestRule.onNodeWithText("2 added · ↵ for the next one").assertIsDisplayed()
+        assertEquals(1, enterAdds) // a sheet counts once, on its first Enter-add
     }
 
     @Test
@@ -196,7 +198,6 @@ class ItemDetailsSheetQuickEntryTest {
     fun pastedListOffersSplitAndSplitAddsEachLineWithoutBullets() {
         setAddSheet()
         val raw = "- tacos\n• carnitas\n1. fried chicken\n2) wagyu brisket"
-        clipboard().setPrimaryClip(ClipData.newPlainText("list", raw))
 
         composeTestRule.onNodeWithTag("list_item_details_title").performTextInput(raw)
         composeTestRule.onNodeWithText("Add as 4 separate items?").assertIsDisplayed()
@@ -214,7 +215,6 @@ class ItemDetailsSheetQuickEntryTest {
     fun pastedListKeepAsOneJoinsLinesWithCommaSpace() {
         setAddSheet()
         val raw = "tacos\ncarnitas\nfried chicken"
-        clipboard().setPrimaryClip(ClipData.newPlainText("list", raw))
 
         composeTestRule.onNodeWithTag("list_item_details_title").performTextInput(raw)
         composeTestRule.onNodeWithTag("list_item_details_paste_keep").performClick()
@@ -225,6 +225,71 @@ class ItemDetailsSheetQuickEntryTest {
         )
         assertTrue(added.isEmpty())
         assertNull(saved)
+    }
+
+    @Test
+    fun splitCopiesOnlyStarAndDueDateToEachLine() {
+        val due = 1_700_000_000_000L
+        setAddSheet(
+            item = ListItemEntity(
+                listId = 1L,
+                text = "",
+                description = "ask for the fatty end",
+                isFavourite = true,
+                dueAt = due,
+                notificationTime = due + 3_600_000L,
+            ),
+        )
+        composeTestRule.onNodeWithTag("list_item_details_title").performTextInput("tacos\ncarnitas")
+        composeTestRule.onNodeWithTag("list_item_details_paste_split").performClick()
+
+        assertEquals(listOf("tacos", "carnitas"), added.map { it.text })
+        added.forEach {
+            assertEquals("", it.description)
+            assertTrue(it.isFavourite)
+            assertEquals(due, it.dueAt)
+            assertNull(it.notificationTime)
+        }
+    }
+
+    @Test
+    fun splitIsDisabledAboveTheLineCapAndTheListStaysInTheBox() {
+        setAddSheet()
+        val count = QUICK_ENTRY_MAX_SPLIT_LINES + 1
+        composeTestRule.onNodeWithTag("list_item_details_title")
+            .performTextInput((1..count).joinToString("\n") { "item $it" })
+
+        composeTestRule.onNodeWithText("Add as $count separate items?").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("list_item_details_paste_split").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("list_item_details_paste_keep").performClick()
+
+        assertTrue(added.isEmpty())
+        assertNull(saved)
+        composeTestRule.onNodeWithTag("list_item_details_title")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+    }
+
+    @Test
+    fun splitReturnsFocusToTheNameBox() {
+        setAddSheet()
+        composeTestRule.onNodeWithTag("list_item_details_title").performTextInput("tacos\ncarnitas")
+        composeTestRule.onNodeWithTag("list_item_details_paste_split").performClick()
+
+        composeTestRule.onNodeWithTag("list_item_details_title")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+    }
+
+    @Test
+    fun hintAndCounterAreSpokenAsPoliteLiveRegions() {
+        setAddSheet()
+        composeTestRule.onNodeWithTag("list_item_details_title").performTextInput("milk")
+        composeTestRule.onNodeWithTag("list_item_details_quick_hint")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+
+        composeTestRule.onNodeWithTag("list_item_details_title").performImeAction()
+        composeTestRule.onNodeWithTag("list_item_details_quick_counter")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        composeTestRule.onNodeWithContentDescription("1 added. Press Enter for the next one").assertIsDisplayed()
     }
 
     @Test
@@ -260,7 +325,4 @@ class ItemDetailsSheetQuickEntryTest {
         assertEquals("tacos\ncarnitas", saved?.text)
     }
 
-    private fun clipboard(): ClipboardManager =
-        InstrumentationRegistry.getInstrumentation().targetContext
-            .getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 }

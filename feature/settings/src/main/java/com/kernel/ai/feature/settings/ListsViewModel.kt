@@ -935,9 +935,9 @@ class ListsViewModel @Inject constructor(
         }
     }
 
-    /** Records one Enter-add; after enough of them the quick-entry hint retires. */
-    fun recordQuickEntryEnterAdd() {
-        viewModelScope.launch { listsUiPreferences.recordQuickEntryEnterAdd() }
+    /** Records one quick-entry add; a sheet's first Enter-add counts toward hint retirement. */
+    fun recordQuickEntryAdd(countsAsOccasion: Boolean) {
+        viewModelScope.launch { listsUiPreferences.recordQuickEntryAdd(countsAsOccasion) }
     }
 
     /** Retires the quick-entry hint for good on this device. */

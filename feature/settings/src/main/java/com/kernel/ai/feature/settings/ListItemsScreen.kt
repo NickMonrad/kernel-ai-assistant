@@ -121,12 +121,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.AnnotatedString
@@ -1397,8 +1400,10 @@ fun ListItemsScreen(
             onAddSubItem = {},
             quickEntry = ItemQuickEntry(
                 hintRetired = quickEntryHintRetired,
-                onAddNext = { addDraft(it) },
-                onEnterAdded = viewModel::recordQuickEntryEnterAdd,
+                onAddNext = { created, countsAsOccasion ->
+                    addDraft(created)
+                    viewModel.recordQuickEntryAdd(countsAsOccasion)
+                },
                 onHintDismissed = viewModel::dismissQuickEntryHint,
             ),
             onSave = { created ->
@@ -2048,15 +2053,26 @@ internal fun ItemDetailsSheet(
     val quick = quickEntry
     var addedCount by remember(item.id) { mutableStateOf(0) }
     var hintDismissedHere by remember(item.id) { mutableStateOf(false) }
-    var nameFocused by remember { mutableStateOf(false) }
+    var enterAddCounted by remember(item.id) { mutableStateOf(false) }
+    var restoreNameFocus by remember { mutableStateOf(false) }
     var pastedCandidates by remember { mutableStateOf<List<String>?>(null) }
     val nameFocusRequester = remember { FocusRequester() }
-    val clipboard = LocalClipboardManager.current
-    val view = LocalView.current
     val hintVisible = quick != null && addedCount == 0 && text.isNotEmpty() &&
         !quick.hintRetired && !hintDismissedHere
-    LaunchedEffect(nameFocused) {
-        if (nameFocused && hintVisible) view.announceForAccessibility(QUICK_ENTRY_HINT_TEXT)
+    // The paste dialog takes focus; hand it back to the name box once the dialog has closed and the sheet
+    // window is focused again, then raise the keyboard. Focus alone does not raise it: the box still
+    // counts as focused, and a show request made while the dialog window holds input is lost.
+    val keyboard = LocalSoftwareKeyboardController.current
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(pastedCandidates, windowFocused) {
+        if (pastedCandidates == null && restoreNameFocus && windowFocused) {
+            restoreNameFocus = false
+            // Leave and regain focus so the field starts a new input session; a focus-only request is a no-op
+            // because the box still counts as focused, and the IME is not re-bound after the dialog window.
+            nameFocusRequester.freeFocus()
+            nameFocusRequester.requestFocus()
+            keyboard?.show()
+        }
     }
 
     fun draft(): ListItemEntity = item.copy(
@@ -2078,12 +2094,20 @@ internal fun ItemDetailsSheet(
         nameFocusRequester.requestFocus()
     }
 
-    /** Adds the typed item and keeps the sheet open. [enterAdd] counts toward hint retirement. */
+    /** Keeps a pasted list as one name in the box; focus returns to it once the dialog closes. */
+    fun keepPastedAsOne(candidates: List<String>) {
+        text = candidates.joinToString(", ")
+        pastedCandidates = null
+        restoreNameFocus = true
+    }
+
+    /** Adds the typed item and keeps the sheet open. The sheet's first Enter-add counts toward hint retirement. */
     fun addAndNext(enterAdd: Boolean) {
         val entry = quick ?: return
         if (text.isBlank()) return
-        entry.onAddNext(draft())
-        if (enterAdd) entry.onEnterAdded()
+        val countsAsOccasion = enterAdd && !enterAddCounted
+        if (countsAsOccasion) enterAddCounted = true
+        entry.onAddNext(draft(), countsAsOccasion)
         resetForNextItem(added = 1)
     }
 
@@ -2137,9 +2161,7 @@ internal fun ItemDetailsSheet(
                         if (quick == null) {
                             text = newText
                         } else {
-                            // Only a long insertion can be a paste; the clipboard confirms it is a list.
-                            val clip = if (newText.length - text.length >= 2) clipboard.getText()?.text else null
-                            val lines = pastedNameLines(oldText = text, newText = newText, clipboardText = clip)
+                            val lines = pastedNameLines(newText)
                             if (lines != null) {
                                 pastedCandidates = lines
                             } else {
@@ -2150,16 +2172,15 @@ internal fun ItemDetailsSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(nameFocusRequester)
-                        .onFocusChanged { nameFocused = it.isFocused }
                         .testTag("list_item_details_title"),
                     label = { Text("Item") },
                     minLines = 1,
                     maxLines = if (quick == null) 6 else 1,
                     singleLine = quick != null,
                     keyboardOptions = if (quick == null) KeyboardOptions.Default
-                    else KeyboardOptions.Default.copy(imeAction = ImeAction.Next),
+                    else KeyboardOptions.Default.copy(imeAction = ImeAction.Done),
                     keyboardActions = if (quick == null) KeyboardActions.Default
-                    else KeyboardActions(onNext = { addAndNext(enterAdd = true) }),
+                    else KeyboardActions(onDone = { addAndNext(enterAdd = true) }),
                 )
                 if (quick != null) {
                     if (addedCount == 0) {
@@ -2174,7 +2195,7 @@ internal fun ItemDetailsSheet(
                         }
                     } else {
                         Spacer(modifier = Modifier.height(8.dp))
-                        QuickEntryCounter(quickEntryCounterText(addedCount, descriptionFocused))
+                        QuickEntryCounter(added = addedCount, descriptionFocused = descriptionFocused)
                     }
                 }
 
@@ -2413,29 +2434,48 @@ internal fun ItemDetailsSheet(
 
     // Pasted list in the name box: keep it as one item, or add each line as its own item.
     pastedCandidates?.let { candidates ->
+        val canSplit = canSplitPaste(candidates)
         AlertDialog(
-            onDismissRequest = {
-                text = candidates.joinToString(", ")
-                pastedCandidates = null
-            },
+            onDismissRequest = { keepPastedAsOne(candidates) },
             title = { Text("Add as ${candidates.size} separate items?") },
-            text = { Text(candidates.joinToString(" · ")) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    candidates.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    if (!canSplit) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Split works up to $QUICK_ENTRY_MAX_SPLIT_LINES lines. Keep as one, or trim the list.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        text = candidates.joinToString(", ")
-                        pastedCandidates = null
-                    },
+                    onClick = { keepPastedAsOne(candidates) },
                     modifier = Modifier.testTag("list_item_details_paste_keep"),
                 ) { Text("Keep as one") }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        candidates.forEach { entry -> quick?.onAddNext(draft().copy(text = entry)) }
+                        // Each line keeps the star and due date only; description and reminder stay behind.
+                        candidates.forEach { entry ->
+                            quick?.onAddNext(
+                                draft().copy(text = entry, description = "", notificationTime = null),
+                                false,
+                            )
+                        }
                         pastedCandidates = null
                         resetForNextItem(added = candidates.size)
+                        restoreNameFocus = true
                     },
+                    enabled = canSplit,
                     modifier = Modifier.testTag("list_item_details_paste_split"),
                 ) { Text("Split") }
             },
@@ -2526,7 +2566,10 @@ internal fun ItemDetailsSheet(
 @Composable
 private fun QuickEntryHintStrip(onDismiss: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().testTag("list_item_details_quick_hint"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("list_item_details_quick_hint")
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
     ) {
@@ -2561,11 +2604,11 @@ private fun QuickEntryHintStrip(onDismiss: () -> Unit) {
     }
 }
 
-/** Running count of items added in this sheet session. */
+/** Running count of items added in this sheet session. Spoken as words, never as the ↵ symbol. */
 @Composable
-private fun QuickEntryCounter(text: String) {
+private fun QuickEntryCounter(added: Int, descriptionFocused: Boolean) {
     Row(
-        modifier = Modifier.fillMaxWidth().testTag("list_item_details_quick_counter"),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -2576,9 +2619,15 @@ private fun QuickEntryCounter(text: String) {
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = text,
+            text = quickEntryCounterText(added, descriptionFocused),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .testTag("list_item_details_quick_counter")
+                .semantics {
+                    contentDescription = quickEntryCounterSpokenText(added, descriptionFocused)
+                    liveRegion = LiveRegionMode.Polite
+                },
         )
     }
 }

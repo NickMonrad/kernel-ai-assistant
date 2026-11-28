@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.CoroutineDispatcher
@@ -40,6 +41,9 @@ class ListsUiPreferences @Inject constructor(
 ) {
     /** Dispatcher for DataStore IO; replaced by the test scheduler in unit tests. */
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+    /** Epoch millis for the quick-entry hint's idle reset; replaced by a fixed value in unit tests. */
+    internal var clock: () -> Long = { System.currentTimeMillis() }
 
     /**
      * Saved item sort for [listId], or [DEFAULT_ITEM_SORT] when unset or undecodable.
@@ -101,8 +105,8 @@ class ListsUiPreferences @Inject constructor(
     }
 
     /**
-     * Whether the Enter-to-add hint is retired on this device: dismissed, or Enter used on enough
-     * adds. Shared across lists, because the hint is taught once per device.
+     * Whether the Enter-to-add hint is retired on this device: dismissed, or Enter used on the first
+     * add of enough sheets. Shared across lists, because the hint is taught once per device.
      */
     fun observeQuickEntryHintRetired(): Flow<Boolean> = dataStore.data
         .catch { error ->
@@ -113,15 +117,28 @@ class ListsUiPreferences @Inject constructor(
         }
         .map { preferences ->
             quickEntryHintRetired(
-                enterAdds = preferences[QUICK_ENTRY_ENTER_ADDS_KEY] ?: 0,
+                sheetsWithEnterAdd = activeQuickEntryOccasions(
+                    storedOccasions = preferences[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] ?: 0,
+                    lastAddAtMs = preferences[QUICK_ENTRY_LAST_ADD_KEY],
+                    nowMs = clock(),
+                ),
                 dismissed = preferences[QUICK_ENTRY_HINT_DISMISSED_KEY] == true,
             )
         }
 
-    /** Counts one Enter-add toward hint retirement. */
-    suspend fun recordQuickEntryEnterAdd() {
+    /** Records one quick-entry add. [countsAsOccasion] marks a sheet's first Enter-add. */
+    suspend fun recordQuickEntryAdd(countsAsOccasion: Boolean) {
         withContext(ioDispatcher) {
-            dataStore.edit { it[QUICK_ENTRY_ENTER_ADDS_KEY] = (it[QUICK_ENTRY_ENTER_ADDS_KEY] ?: 0) + 1 }
+            val now = clock()
+            dataStore.edit { prefs ->
+                prefs[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] = quickEntryOccasionsAfterAdd(
+                    storedOccasions = prefs[QUICK_ENTRY_SHEET_ENTER_ADDS_KEY] ?: 0,
+                    lastAddAtMs = prefs[QUICK_ENTRY_LAST_ADD_KEY],
+                    nowMs = now,
+                    countsAsOccasion = countsAsOccasion,
+                )
+                prefs[QUICK_ENTRY_LAST_ADD_KEY] = now
+            }
         }
     }
 
@@ -151,8 +168,11 @@ internal fun itemSortKeyOf(listId: Long) = stringPreferencesKey("item_sort_$list
 private fun decodeItemSort(value: String): ItemSort =
     ItemSort.entries.firstOrNull { it.name == value } ?: DEFAULT_ITEM_SORT
 
-/** Preference key: how many Enter-adds have happened on this device. */
-private val QUICK_ENTRY_ENTER_ADDS_KEY = intPreferencesKey("quick_entry_enter_adds")
+/** Preference key: how many sheets have had an Enter-add on this device. */
+private val QUICK_ENTRY_SHEET_ENTER_ADDS_KEY = intPreferencesKey("quick_entry_sheets_with_enter_add")
 
 /** Preference key: whether the Enter hint was dismissed on this device. */
 private val QUICK_ENTRY_HINT_DISMISSED_KEY = booleanPreferencesKey("quick_entry_hint_dismissed")
+
+/** Preference key: epoch millis of the latest quick-entry add; an idle gap restarts the hint count. */
+private val QUICK_ENTRY_LAST_ADD_KEY = longPreferencesKey("quick_entry_last_add_at_ms")
