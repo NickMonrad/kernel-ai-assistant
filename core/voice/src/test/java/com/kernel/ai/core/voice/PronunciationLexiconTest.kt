@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.text.Normalizer
 
 class PronunciationLexiconTest {
 
@@ -43,7 +44,7 @@ class PronunciationLexiconTest {
         // Unit tests run with the module directory as the working directory.
         val json = File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()
         val petone = PronunciationLexicon.parse(json).single { it.word == "Petone" }
-        assertEquals("Pih-toe-nee", petone.say)
+        assertEquals("Pit-oh-nee", petone.say)
         assertEquals(false, petone.verify)
     }
 
@@ -188,5 +189,111 @@ class PronunciationLexiconTest {
             "Pih-toe-nee is twelve minutes away.",
             SherpaSpeechText.prepare("Petone is 12 minutes away."),
         )
+    }
+
+    /**
+     * Owner picks by ear for Kokoro Emma, 2026-11-29 (#2193): the written form and the respelling the voice reads.
+     * Invercargill is the plain word, so it has no entry.
+     */
+    private val ownerPicks = listOf(
+        "Aotearoa" to "Ow-tee-ah-row-ah",
+        "Coromandel" to "Corra-mandul",
+        "Hāwera" to "Hah-wer-a",
+        "Hokitika" to "Hoh-ki-ti-ka",
+        "Jandal" to "Jandle",
+        "Kaikōura" to "Kye-kora",
+        "Kaitaia" to "Kye-tie-a",
+        "Kāpiti" to "Car-pity",
+        "Kerikeri" to "Kerry-kerry",
+        "Kia ora" to "Kee-ora",
+        "mahi" to "ma-hee",
+        "Manawatū" to "Manna-wa-too",
+        "Mangawhai" to "Mong-a-wye",
+        "Māori" to "Mao-ree",
+        "Matamata" to "Mat-a-mat-a",
+        "Mataura" to "Mah-tow-rah",
+        "Mount Maunganui" to "Mount Mong-a-noo-ee",
+        "Ngāruawāhia" to "Nah-roo-wah-hee-ah",
+        "Ōamaru" to "Oh-a-ma-roo",
+        "Ohakune" to "Oh-ah-koo-nee",
+        "Ōhope" to "Oh-hoe-pee",
+        "Ōpōtiki" to "Oh-puh-ticky",
+        "Ōtaki" to "Oh-tacky",
+        "Ōtautahi" to "Oh-toe-ta-hee",
+        "Paekākāriki" to "Pie-ka-ka-ree-kee",
+        "Pāpāmoa" to "Papper-moa",
+        "Paraparaumu" to "Para-puh-ram",
+        "Petone" to "Pit-oh-nee",
+        "Porirua" to "Pory-roo-ah",
+        "Pūkekohe" to "Pooky-co-hee",
+        "Rangiora" to "Rangee-ora",
+        "Rangitīkei" to "Rangee-ticky",
+        "Remutaka" to "Reh-moo-ta-ka",
+        "Rotorua" to "Roe-tuh-roo-ah",
+        "Ruapehu" to "Roo-ah-pay-hoo",
+        "Taihape" to "Tie-happy",
+        "Tāmaki Makaurau" to "Tah-ma-kee mah-ka-row",
+        "Taranaki" to "Tarra-nacky",
+        "Taumarunui" to "Toe-mah-ruh-noo-ee",
+        "Taupō" to "Tau-po",
+        "Tauranga" to "Tau-ronga",
+        "Te Awamutu" to "Tee Ah-wah-moo-too",
+        "Te Papa" to "Tee Pah-pah",
+        "Te Puke" to "Tee Pu-key",
+        "Tokoroa" to "Toe-kah-row-ah",
+        "Tongariro" to "Tong-a-ree-roe",
+        "Tūrangi" to "Too-rangi",
+        "Waiheke" to "Why-heh-kee",
+        "Waikato" to "Why-ka-toe",
+        "Waiouru" to "Why-oo-roo",
+        "Waipukurau" to "Why-pook-a-rao",
+        "Wairoa" to "Why-row-a",
+        "Waitākere" to "Why-tak-a-ree",
+        "Waitaki" to "Why-tacky",
+        "Whakarewarewa" to "Fah-ka-ray-wah-ray-wah",
+        "Whakatāne" to "Fukka-tarn-ay",
+        "whānau" to "Far-noe",
+        "Whanganui" to "Wonga-noo-ee",
+        "Whangārei" to "Fong-a-ray",
+    )
+
+    private fun shippedAsset(): String = File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()
+
+    private fun withoutMacrons(s: String): String =
+        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}"), "")
+
+    @Test
+    fun `shipped asset respells every owner-picked place name, with and without macrons`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        ownerPicks.forEach { (word, say) ->
+            assertEquals(say, PronunciationLexicon.apply(word), "written: $word")
+            assertEquals(say, PronunciationLexicon.apply(withoutMacrons(word)), "without macrons: $word")
+        }
+    }
+
+    @Test
+    fun `shipped asset marks every owner pick verify false`() {
+        val entries = PronunciationLexicon.parse(shippedAsset())
+        ownerPicks.forEach { (word, _) ->
+            assertEquals(false, entries.single { it.word == word }.verify, "verify: $word")
+        }
+    }
+
+    @Test
+    fun `shipped asset matches multi-word names as whole phrases in sentences`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals(
+            "Off to Mount Mong-a-noo-ee, then Tee Pah-pah.",
+            PronunciationLexicon.apply("Off to Mount Maunganui, then Te Papa."),
+        )
+        assertEquals("Tee Pu-key", PronunciationLexicon.apply("Te\u00A0Puke"))
+        assertEquals("Tah-ma-kee mah-ka-row", PronunciationLexicon.apply("tamaki  makaurau"))
+        assertEquals("Te Pukeko", PronunciationLexicon.apply("Te Pukeko"))
+    }
+
+    @Test
+    fun `shipped asset leaves Invercargill as written`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Invercargill", PronunciationLexicon.apply("Invercargill"))
     }
 }

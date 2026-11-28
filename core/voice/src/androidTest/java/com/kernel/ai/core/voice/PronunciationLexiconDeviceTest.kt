@@ -26,7 +26,7 @@ class PronunciationLexiconDeviceTest {
 
         // "Te\u00A0Awamutu" checks a no-break space between the words of a multi-word place name.
         assertEquals(
-            "Kee-ora, Jandle, from Tee Ah-wa-moo-too.",
+            "Kee-ora, Jandle, from Tee Ah-wah-moo-too.",
             SherpaSpeechText.prepare("Kia ora, Jandal, from Te\u00A0Awamutu."),
         )
         // Plain-number, money and clock-time patterns use \w, \d and lookarounds (the same engine

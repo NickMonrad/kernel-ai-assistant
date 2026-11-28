@@ -22,7 +22,7 @@ internal object KokoroTextFrontend {
 
     /**
      * Makes each piece of a hyphen- or slash-joined token its own word. phonemis drops the pieces it does not
-     * know, such as "ee" in the respelling "Pore-ee-roo-uh", and keeps the rest, so only a word boundary lets the
+     * know, such as "ee" in the respelling "Pit-oh-nee", and keeps the rest, so only a word boundary lets the
      * fallback see each piece (#2175).
      */
     internal fun separateJoinedWords(text: String): String = text.replace(JOINED_PIECES, " ")
