@@ -14,8 +14,8 @@ import org.junit.jupiter.params.provider.ValueSource
  * No regex matched the phrase, so it reached the BERT-tiny classifier, which returned set_timer.
  *
  * The regex-layer tests use a null classifier, so a RegexMatch can only come from a pattern: a passing
- * test there proves the regex layer decided the route. Classifier stubs answer set_timer or a timer cancel
- * at high confidence to prove a removal lead or a vetoed cancel never passes that answer through.
+ * test there proves the regex layer decided the route. Classifier stubs answer set_timer, get_weather or a
+ * timer cancel at high confidence to prove a removal lead or a vetoed cancel never passes that answer through.
  */
 class QuickIntentRouterRemovalTest {
 
@@ -158,6 +158,41 @@ class QuickIntentRouterRemovalTest {
         assertFalse(routedIntent(setTimerRouter, input) == "set_timer", "classifier path routed \"$input\" to set_timer")
     }
 
+    @ParameterizedTest(name = "[{index}] \"{0}\" falls through with both routers, never cancels")
+    @ValueSource(
+        strings = [
+            "don't stop the music and set a timer for 5 minutes",
+            "stop the music and set a timer for 5 minutes",
+        ],
+    )
+    fun `stop joined to a set-timer clause by and falls through instead of naming a timer`(input: String) {
+        val setTimerRouter = QuickIntentRouter(classifier = classifierReturning("set_timer"))
+
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, regexRouter.route(input))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, setTimerRouter.route(input))
+    }
+
+    @Test
+    fun `classifier answer survives a cancel verb in a sentence that names no timer`() {
+        val weatherRouter = QuickIntentRouter(classifier = classifierReturning("get_weather"))
+
+        assertEquals("get_weather", routedIntent(weatherRouter, "what time does the rain stop"))
+    }
+
+    @Test
+    fun `classifier set_timer answer is dropped when a vetoed cancel names a timer`() {
+        val setTimerRouter = QuickIntentRouter(classifier = classifierReturning("set_timer"))
+
+        assertInstanceOf(
+            QuickIntentRouter.RouteResult.FallThrough::class.java,
+            setTimerRouter.route("don't cancel the 5 minute timer"),
+        )
+        assertInstanceOf(
+            QuickIntentRouter.RouteResult.FallThrough::class.java,
+            setTimerRouter.route("why does my timer stop"),
+        )
+    }
+
     companion object {
         private val CREATE_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
 
@@ -214,6 +249,8 @@ class QuickIntentRouterRemovalTest {
             // A comma ends the clause, so a leading "thanks," or "no," does not veto the cancel.
             route("thanks, remove the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
             route("no, remove the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
+            // A comma also ends the name: "stop the music, set a timer" is a set, not a cancel of "music, set a".
+            route("don't stop the music, set a timer for 5 minutes", "set_timer", mapOf("duration_seconds" to "300")),
             route("Remove the timer for 5 minutes", "cancel_timer"),
             route("Remove all timers", "cancel_timer", mapOf("all" to "true")),
             route("Cancel my timers", "cancel_timer", mapOf("all" to "true")),

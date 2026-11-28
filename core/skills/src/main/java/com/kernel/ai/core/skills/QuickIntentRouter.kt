@@ -235,11 +235,16 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     // #2205 — a preposition followed by a determiner marks a timer name that is a different sentence: "batteries from
-    // the kitchen", "calendar for the", "reminder for the 5 minute". "cup of tea", "time to go", "fish and chips" are names.
+    // the kitchen", "calendar for the", "reminder for the 5 minute". "and set/start/make/create" opens a second clause:
+    // "stop the music and set a timer" is not a cancel of "music and set a". "cup of tea", "time to go", "fish and chips"
+    // are names.
     private val TIMER_NAME_UNSAFE_RE = Regex(
-        """\b(?:from|off|with|into|onto|for|to|of)\s+(?:the|my|our|your|a|an)\b""",
+        """\b(?:from|off|with|into|onto|for|to|of)\s+(?:the|my|our|your|a|an)\b|\band\s+(?:set|start|make|create)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // #2205 — the classifier drop only applies when the sentence names a timer. Without one, a cancel verb after
+    // "what" or "how do I" is not about a timer ("what time does the rain stop", "how do I end a call").
+    private val TIMER_MENTION_RE = Regex("""\b(?:timers?|countdowns?)\b""", RegexOption.IGNORE_CASE)
 
     private fun timerCancelVetoed(text: String, verbStart: Int): Boolean {
         val clauseBefore = text.substring(0, verbStart).takeLastWhile { it !in ".!?,;:" }
@@ -1045,7 +1050,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+the\s+(?!timer\b)(.+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+the\s+(?!timer\b)([^,.;:!?]+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5268,9 +5273,12 @@ class QuickIntentRouter(
             if (removalRequest && result != null && result.intentName in REMOVAL_BLOCKED_INTENTS) {
                 return RouteResult.FallThrough(input = trimmed)
             }
-            // #2205 — a vetoed timer cancel anywhere in the sentence ("don't cancel the 5 minute timer") sends the whole route
-            // to the LLM. The classifier's answer is dropped whatever it is: set_timer, set_alarm, add_reminder or a cancel.
-            if (result != null && timerCancelVetoed(apostropheNormalized)) {
+            // #2205 — a vetoed timer cancel in a sentence that names a timer ("don't cancel the 5 minute timer") sends the
+            // whole route to the LLM. The classifier's answer is dropped whatever it is: set_timer, set_alarm, add_reminder
+            // or a cancel. Without a timer mention the answer stands ("what time does the rain stop" → get_weather).
+            if (result != null && TIMER_MENTION_RE.containsMatchIn(apostropheNormalized) &&
+                timerCancelVetoed(apostropheNormalized)
+            ) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             if (result != null && result.confidence >= similarityThreshold) {
