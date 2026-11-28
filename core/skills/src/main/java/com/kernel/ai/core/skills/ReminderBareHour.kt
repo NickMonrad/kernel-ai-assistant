@@ -55,7 +55,6 @@ private val TRAILING_EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\s*[.!?]
 private val DAY_PART = Regex("""\b(?:morning|afternoon|evening|night)\b""", RegexOption.IGNORE_CASE)
 private val AM_PM = Regex("""(?<![a-z])(?:am|pm|a\.m\.?|p\.m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
 private val NIGHT_WORD = Regex("""\bnight\b""", RegexOption.IGNORE_CASE)
-private val AT_NIGHT = Regex("""\bat\s+night\b""", RegexOption.IGNORE_CASE)
 
 /** "N to H" or "quarter to H" with the spoken hour H, after [normalizeSpokenClock]. */
 private val TO_HOUR_PHRASE = Regex("""\b(quarter|\d{1,2})\s+to\s+(\d{1,2})(?![\d:])""", RegexOption.IGNORE_CASE)
@@ -225,12 +224,15 @@ internal fun reminderScheduleParams(
     dayPart: String? = null,
 ): Map<String, String> {
     val phrase = timeWithDayPart(timePhrase, dayPart)
-    val parsed = QuickIntentRouter.parseAlarmTime(phrase)
+    val clock = QuickIntentRouter.parseClockTime(phrase)
+    val parsed = clock.params
     val day = dayWord ?: parsed["day"]
     val evening = eveningCue || day == "tonight"
     val sameDay = day == null || day == "today" || day == "tonight"
     val schedule = scheduleFromPhrase(timePhrase, phrase, parsed, day, evening, sameDay, now)
-    val nextDay = day?.takeIf { schedule["hours"] == "0" && schedule["minutes"] == "0" && NIGHT_WORD.containsMatchIn(phrase) && it != "tonight" }
+    // "<day> night at 12:xx" is 00:xx at the end of that night, so the day after (#2164). Only the 12-to-0 night
+    // conversion moves the day: an am/pm time, or a night word in the label or task, does not.
+    val nextDay = day?.takeIf { clock.midnightOfNight && schedule["hours"] == "0" && it != "tonight" }
         ?.let { dayAfterIso(it, now) }
     return if (nextDay != null) schedule + ("day" to nextDay) else schedule
 }
@@ -247,7 +249,7 @@ private fun scheduleFromPhrase(
     val hours = parsed["hours"]?.toInt()
     val minutes = parsed["minutes"]?.toInt() ?: 0
     // "tomorrow night at 2" is 2 am or 2 at night on that day: ask which, as "tonight at 2" does.
-    if (day != null && !sameDay && hours != null && hours in 1..4 && AT_NIGHT.containsMatchIn(phrase)) {
+    if (day != null && !sameDay && hours != null && hours in 1..4 && NIGHT_WORD.containsMatchIn(phrase) && !AM_PM.containsMatchIn(phrase)) {
         return mapOf(BARE_TIME_PARAM to clockText(hours, minutes), "day" to day, DAY_PART_PARAM to "night")
     }
     val bare = bareHourIn(phrase, evening)

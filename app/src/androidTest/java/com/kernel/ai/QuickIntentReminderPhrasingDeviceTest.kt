@@ -26,6 +26,12 @@ class QuickIntentReminderPhrasingDeviceTest {
         return matched.params
     }
 
+    private fun askedSlot(input: String): QuickIntentRouter.RouteResult.NeedsSlot {
+        val result = router.route(input)
+        assertTrue("\"$input\" did not ask for a slot: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        return result as QuickIntentRouter.RouteResult.NeedsSlot
+    }
+
     @Test
     fun nightAtTwelveIsMidnightOnTheDayAfter() {
         val params = regexParams("remind me to ring mum tomorrow night at 12", "add_reminder")
@@ -52,5 +58,23 @@ class QuickIntentReminderPhrasingDeviceTest {
     fun wakeUpRemindersFallThroughToTheModel() {
         val result = router.route("remind me to wake up tomorrow morning at 7")
         assertTrue("wake-up reminder should fall through but routed: $result", result is QuickIntentRouter.RouteResult.FallThrough)
+    }
+
+    @Test
+    fun tomorrowAtTenToTwelveKeepsTheTaskAndAsksMorningOrEvening() {
+        val needsSlot = askedSlot("remind me tomorrow at 10 to 12 to ring mum")
+        assertEquals("time_of_day", needsSlot.missingSlot.name)
+        assertEquals("ring mum", needsSlot.intent.params["item"])
+        assertEquals("tomorrow", needsSlot.intent.params["day"])
+        assertEquals("11:50", needsSlot.intent.params["bare_time"])
+    }
+
+    @Test
+    fun fridayNightBookingWithoutATimeAsksWhatTime() {
+        val needsSlot = askedSlot("remind me to book a table for friday night")
+        assertEquals("time", needsSlot.missingSlot.name)
+        assertEquals("book a table", needsSlot.intent.params["item"])
+        assertEquals("friday", needsSlot.intent.params["day"])
+        assertEquals("night", needsSlot.intent.params["day_part"])
     }
 }

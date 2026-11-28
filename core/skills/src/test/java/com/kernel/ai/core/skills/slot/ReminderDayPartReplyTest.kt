@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
+import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -99,6 +100,31 @@ class ReminderDayPartReplyTest {
             )
             assertEquals("02:00", reply.schedule["time"], "at $clock")
             assertEquals("2026-11-29", reply.schedule["day"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `time reply 12 30 with a night day part is 00 30 on the day after`() {
+        clocks.forEach { clock ->
+            val reply = parseReminderSlotReply(
+                "12:30",
+                "time",
+                mapOf("day" to "tomorrow", DAY_PART_PARAM to "night"),
+                now(clock),
+            )
+            assertEquals("0:30", reply.schedule["time"], "at $clock")
+            assertEquals("2026-11-29", reply.schedule["day"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `item reply with tomorrow night at 2 asks morning or night`() {
+        clocks.forEach { clock ->
+            val reply = parseReminderSlotReply("ring mum tomorrow night at 2", "item", now = now(clock))
+            assertEquals("ring mum", reply.value, "at $clock")
+            assertEquals("02:00", reply.schedule[BARE_TIME_PARAM], "at $clock")
+            assertEquals("tomorrow", reply.schedule["day"], "at $clock")
+            assertEquals("night", reply.schedule[DAY_PART_PARAM], "at $clock")
         }
     }
 }

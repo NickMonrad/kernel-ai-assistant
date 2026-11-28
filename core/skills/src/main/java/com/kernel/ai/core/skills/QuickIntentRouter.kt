@@ -72,12 +72,12 @@ class QuickIntentRouter(
      * its day is the day after (#2164). "tonight at 12" has no day word and stays on today.
      */
     private fun alarmParams(raw: String): Map<String, String> {
-        val params = parseAlarmTime(raw)
-        val day = params["day"]
+        val parsed = parseClockTime(raw)
+        val day = parsed.params["day"]
         val nextDay = day
-            ?.takeIf { params["hours"] == "0" && it != "today" && it != "tonight" && raw.contains("night", ignoreCase = true) }
+            ?.takeIf { parsed.midnightOfNight && it != "today" && it != "tonight" }
             ?.let { dayAfterIso(it, clock()) }
-        return if (nextDay != null) params + ("day" to nextDay) else params
+        return if (nextDay != null) parsed.params + ("day" to nextDay) else parsed.params
     }
 
     // ── Result types ──────────────────────────────────────────────────────────
@@ -5701,7 +5701,16 @@ class QuickIntentRouter(
             return "$previous:$minute $flipped"
         }
 
-        fun parseAlarmTime(raw: String): Map<String, String> {
+        fun parseAlarmTime(raw: String): Map<String, String> = parseClockTime(raw).params
+
+        /**
+         * A parsed time. [midnightOfNight] is set only when a bare "12" became 00:xx because a night phrase is adjacent
+         * ("tomorrow night at 12", "12 at night"): that midnight ends the night, so its day is the day after (#2164).
+         * An am/pm time never sets it, so "12am tomorrow for night shift" keeps its named day.
+         */
+        internal data class ClockTime(val params: Map<String, String>, val midnightOfNight: Boolean)
+
+        internal fun parseClockTime(raw: String): ClockTime {
             val params = mutableMapOf<String, String>()
             val cleaned = normalizeCompactAlarmText(normalizeClockPhrases(normalizeSpokenClock(raw.lowercase().trim())))
                 .replace(Regex("""\s*(o'clock|oclock)"""), "")
@@ -5709,14 +5718,14 @@ class QuickIntentRouter(
 
             // Try patterns: "10pm", "10:30pm", "22:00", "9:05 am", "7"
             val timeRegex = Regex("""(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?m\.?|p\.?m\.?)?""")
-            val match = timeRegex.find(cleaned) ?: return params
+            val match = timeRegex.find(cleaned) ?: return ClockTime(params, false)
 
-            val rawHours = match.groupValues[1].toIntOrNull() ?: return params
+            val rawHours = match.groupValues[1].toIntOrNull() ?: return ClockTime(params, false)
             val minutes = match.groupValues[2].toIntOrNull() ?: 0
             val meridiem = match.groupValues[3].replace(".", "").lowercase()
-            if (minutes !in 0..59) return params
-            if (meridiem.isNotBlank() && rawHours !in 1..12) return params
-            if (meridiem.isBlank() && rawHours !in 0..23) return params
+            if (minutes !in 0..59) return ClockTime(params, false)
+            if (meridiem.isNotBlank() && rawHours !in 1..12) return ClockTime(params, false)
+            if (meridiem.isBlank() && rawHours !in 0..23) return ClockTime(params, false)
 
             var hours = rawHours
 
@@ -5736,8 +5745,9 @@ class QuickIntentRouter(
             ) {
                 hours += 12
             }
-            if (hours !in 0..23) return params
+            if (hours !in 0..23) return ClockTime(params, false)
             // "tomorrow night at 12" and "12 at night" are midnight, the end of that night (#2164).
+            var midnightOfNight = false
             if (meridiem.isBlank() && hours == 12 && (
                     AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) ||
                         NIGHT_DAY_AFTER_HOUR.containsMatchIn(afterHour) ||
@@ -5745,6 +5755,7 @@ class QuickIntentRouter(
                     )
             ) {
                 hours = 0
+                midnightOfNight = true
             }
 
             params["hours"] = hours.toString()
@@ -5806,7 +5817,7 @@ class QuickIntentRouter(
                 }
             }
 
-            return params
+            return ClockTime(params, midnightOfNight)
         }
 
         private fun normalizeCompactAlarmText(raw: String): String {
