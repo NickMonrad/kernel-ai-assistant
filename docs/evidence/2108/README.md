@@ -103,3 +103,20 @@ Stream volumes, ringer, zen mode and stay-on were restored and checked against t
 - Silence-caused release probes again after a 10 s hold, doubling to a 120 s cap while the silence repeats. Accept, or change the cap?
 - Both phones now have evidence, but the S21-hears-S23U wake miss is open. Accept this PR with that gap, or block on it?
 - Clear VLC's media-library data on the S21 after the scan incident?
+
+## Phone-call check and S21 re-run (build versionCode 2406)
+
+Filtered logs: `s21-callcheck-filtered-logcat.txt` (KernelAI, WakeRearm, AudioService, VR#Recorder lines only). Test recordings were deleted from the phone. Do Not Disturb was turned on for the run and set back to off.
+
+| Check | Result |
+|---|---|
+| Phone call (MODE_IN_CALL) pauses and re-arms the wake mic | Unit-tested only (`WakeMicContentionGateTest`, 3 new cases). Not run on a real call. |
+| Camcorder with Jandal listening | Released at 08:32:54.156 (`audio server silenced wake capture`), re-armed at 08:33:23.168 after the camera stopped. |
+| Samsung Voice Recorder with Jandal listening | Refused: `AnotherRecordActive: true` at 08:29:06 and 08:34:51. |
+| Samsung Voice Recorder after Jandal's notification Pause (08:29:43) | Recorded: `AnotherRecordActive: false` at 08:29:54, 20.7 s AAC mono saved, MIC for uid 10279. |
+| Hey Jandal after Resume (08:31:00) | Not verified. Detector re-armed (`recording started` 08:31:00.428), but no `detected` line followed. The clip could not be played: opening it from the Voice Recorder shows an app chooser. |
+
+Open questions for the PR:
+- Samsung Voice Recorder refuses to start while Jandal listens. The recorder checks its own `AnotherRecordActive` before it opens a capture. A third-party app gets no signal to pause first, so Jandal's callback design cannot make the recorder start while Jandal listens. Only a user pause does that.
+- Jandal logged `another app is recording — releasing wake mic` at 08:29:55 while the user pause was active. The gate re-ran its release during the pause. Not investigated.
+- The S21 wake-after-Resume check is still open: the clip must be played through a player that starts on its own.

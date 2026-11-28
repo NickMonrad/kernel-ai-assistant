@@ -782,15 +782,20 @@ class WakeWordService : Service() {
     /** Set first in [onDestroy]; a re-arm that started on the worker checks it again after its start (see [armUnlessDestroyed]). */
     @Volatile private var serviceDestroyed = false
 
-    /** Active microphone clients from [recordingCallback], consumed in order by [recordingClientsJob]. */
-    private val recordingClients = Channel<List<MicRecordingClient>>(Channel.UNLIMITED)
-    private var recordingClientsJob: Job? = null
+    /** Audio-framework events from [recordingCallback] and [audioModeListener], consumed in order by [contentionEventsJob]. */
+    private val contentionEvents = Channel<MicContentionEvent>(Channel.UNLIMITED)
+    private var contentionEventsJob: Job? = null
     @Volatile private var recordingCallbackRegistered = false
 
     private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
-            recordingClients.trySend(configs.map { it.toMicClient() })
+            contentionEvents.trySend(MicContentionEvent.Clients(configs.map { it.toMicClient() }))
         }
+    }
+
+    /** A phone call (MODE_IN_CALL) pauses the wake mic like another app's recording does (#2108). */
+    private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
+        contentionEvents.trySend(MicContentionEvent.AudioMode(inCall = mode == AudioManager.MODE_IN_CALL))
     }
 
     /**
@@ -985,9 +990,14 @@ class WakeWordService : Service() {
             }
         }
         // #2108: step aside while another app records. One consumer keeps callback updates in order.
-        recordingClientsJob = serviceScope.launch {
-            for (clients in recordingClients) {
-                micLock.withLock { contentionGate.onRecordingClients(clients) }
+        contentionEventsJob = serviceScope.launch {
+            for (event in contentionEvents) {
+                micLock.withLock {
+                    when (event) {
+                        is MicContentionEvent.Clients -> contentionGate.onRecordingClients(event.clients)
+                        is MicContentionEvent.AudioMode -> contentionGate.onAudioMode(event.inCall)
+                    }
+                }
             }
         }
 
@@ -1288,19 +1298,24 @@ class WakeWordService : Service() {
         if (recordingCallbackRegistered) return
         val audioManager = getSystemService(AudioManager::class.java) ?: return
         audioManager.registerAudioRecordingCallback(recordingCallback, Handler(Looper.getMainLooper()))
+        audioManager.addOnModeChangedListener(mainExecutor, audioModeListener)
         recordingCallbackRegistered = true
         // Synchronous: the detector is not armed yet, so this only sets the initial pause state.
         contentionGate.onRecordingClients(
             audioManager.activeRecordingConfigurations.map { it.toMicClient() },
         )
+        contentionGate.onAudioMode(audioManager.mode == AudioManager.MODE_IN_CALL)
     }
 
     private fun unregisterRecordingCallback() {
-        recordingClientsJob?.cancel()
-        recordingClientsJob = null
+        contentionEventsJob?.cancel()
+        contentionEventsJob = null
         if (!recordingCallbackRegistered) return
         recordingCallbackRegistered = false
-        getSystemService(AudioManager::class.java)?.unregisterAudioRecordingCallback(recordingCallback)
+        getSystemService(AudioManager::class.java)?.let { audioManager ->
+            audioManager.unregisterAudioRecordingCallback(recordingCallback)
+            audioManager.removeOnModeChangedListener(audioModeListener)
+        }
     }
 
     private fun AudioRecordingConfiguration.toMicClient() = MicRecordingClient(

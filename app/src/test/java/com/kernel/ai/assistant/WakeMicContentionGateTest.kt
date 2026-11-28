@@ -234,6 +234,47 @@ class WakeMicContentionGateTest {
         assertEquals(0, rearmed)
     }
 
+    /** Fake audio-recording source: drives the gate the way the service's recording callback and mode listener do. */
+    private inner class FakeAudioSource {
+        fun clients(list: List<MicRecordingClient>) = gate.onRecordingClients(list)
+        fun inCall(value: Boolean) = gate.onAudioMode(value)
+    }
+
+    @Test
+    fun `an active phone call pauses the wake mic with no recording client`() {
+        FakeAudioSource().inCall(true)
+
+        assertTrue(gate.paused)
+        assertEquals(listOf(MicContention.OTHER_APP), causes)
+    }
+
+    @Test
+    fun `leaving the phone call re-arms the wake mic`() {
+        val source = FakeAudioSource()
+        source.inCall(true)
+        source.inCall(false)
+
+        assertFalse(gate.paused)
+        assertEquals(1, released)
+        assertEquals(1, rearmed)
+    }
+
+    @Test
+    fun `a call and a recorder hold the pause together until both have ended`() {
+        val source = FakeAudioSource()
+        source.clients(listOf(otherClient(mic)))
+        source.inCall(true)
+        assertEquals(1, released)
+
+        source.clients(emptyList())
+        assertTrue(gate.paused)
+        assertEquals(0, rearmed)
+
+        source.inCall(false)
+        assertFalse(gate.paused)
+        assertEquals(1, rearmed)
+    }
+
     @Test
     fun `a second contention after a re-arm releases again`() {
         gate.onRecordingClients(listOf(otherClient(mic)))

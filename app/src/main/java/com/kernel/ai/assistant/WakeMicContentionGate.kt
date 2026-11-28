@@ -5,6 +5,12 @@ import android.media.MediaRecorder
 /** One active microphone client from `AudioRecordingCallback`, reduced to what arbitration needs (#2108). */
 internal data class MicRecordingClient(val sessionId: Int, val source: Int, val silenced: Boolean)
 
+/** One audio-framework event for the gate. The service feeds both kinds through one channel, under its mic lock (#2108). */
+internal sealed interface MicContentionEvent {
+    data class Clients(val clients: List<MicRecordingClient>) : MicContentionEvent
+    data class AudioMode(val inCall: Boolean) : MicContentionEvent
+}
+
 /** Why the gate released the wake mic: another app's recording, or the audio server silencing our capture (#2109). */
 internal enum class MicContention { OTHER_APP, SILENCED }
 
@@ -71,8 +77,20 @@ internal class WakeMicContentionGate(
     /** Probes started in the current back-off run. */
     private var silenceRunProbes: Int = 0
 
+    /** Last client list seen, so a call-state change re-evaluates against the current recorders. */
+    private var lastClients: List<MicRecordingClient> = emptyList()
+
+    /** True while a phone call holds the audio mode (MODE_IN_CALL). Other audio modes never pause the wake mic. */
+    private var inCall: Boolean = false
+
     /** Called with the full active-client list on every recording-configuration change, and on re-sync. */
     fun onRecordingClients(clients: List<MicRecordingClient>) = evaluate(clients, ContentionResumeSource.RECORDING_CHANGED)
+
+    /** The audio mode changed; only [inCall] (MODE_IN_CALL) matters here. VoIP apps still show as recorders (#2108). */
+    fun onAudioMode(inCall: Boolean) {
+        this.inCall = inCall
+        evaluate(lastClients, ContentionResumeSource.RECORDING_CHANGED)
+    }
 
     /** A scheduled recheck ran, so a time-based hold may have ended. */
     fun onHoldRecheck(clients: List<MicRecordingClient>) = evaluate(clients, ContentionResumeSource.HOLD_EXPIRED)
@@ -93,11 +111,12 @@ internal class WakeMicContentionGate(
     }
 
     private fun evaluate(clients: List<MicRecordingClient>, source: ContentionResumeSource) {
+        lastClients = clients
         val own = ownSessionIds()
         val ownClients = clients.filter { it.sessionId in own }
         val others = clients.filter { it.sessionId !in own }
         val silenced = ownClients.any { it.silenced }
-        val contended = silenced || others.any { it.source !in ALWAYS_ON_SOURCES }
+        val contended = silenced || inCall || others.any { it.source !in ALWAYS_ON_SOURCES }
 
         if (!paused) {
             if (contended) {
