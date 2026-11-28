@@ -211,6 +211,12 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
+    // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
+    private val REMOVAL_LEAD_RE = Regex(
+        """^(?:please\s+)?(?:remove|delete)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMOVAL_BLOCKED_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
     private val LIST_INTENTS = MUTATING_LIST_INTENTS + "get_list_items"
 
 
@@ -4442,6 +4448,17 @@ class QuickIntentRouter(
                 params
             },
         ),
+        // "remove walk the dog from my reminders" (#2205) — reminders are a list container without the word "list".
+        IntentPattern(
+            intentName = "remove_from_list",
+            regex = Regex(
+                """^(?:remove|delete)\s+(.+?)\s+(?:from|off)\s+(?:(?:my|the|our)\s+)?(reminders)[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf("item" to match.groupValues[1].trim()) + listNameWithDescriptor(match.groupValues[2], "list")
+            },
+        ),
         // "display list called shopping" / "show list called groceries"
         IntentPattern(
             intentName = "get_list_items",
@@ -5166,9 +5183,16 @@ class QuickIntentRouter(
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
         val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(apostropheNormalized)
+        // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
+        // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
+        val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(apostropheNormalized)
+        if (removalRequest && !negatedListMention) {
+            tryMatchPatterns(fractionNormalized, patterns.filter { it.intentName == "remove_from_list" })?.let { return it }
+        }
         val specificPatterns = patterns.filter {
             !it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
-                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
+                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
+                !(removalRequest && it.intentName in REMOVAL_BLOCKED_INTENTS)
         }
         val fallbackPatterns = patterns.filter {
             it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
@@ -5192,6 +5216,10 @@ class QuickIntentRouter(
             if (result != null && result.intentName in MUTATING_LIST_INTENTS &&
                 NEGATED_LIST_MENTION_RE.containsMatchIn(apostropheNormalized)
             ) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            // #2205 — a removal request never becomes a timer, alarm or reminder create, even when the classifier says so.
+            if (removalRequest && result != null && result.intentName in REMOVAL_BLOCKED_INTENTS) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             if (result != null && result.confidence >= similarityThreshold) {
