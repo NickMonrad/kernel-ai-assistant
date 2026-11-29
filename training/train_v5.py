@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""
+Hey Jandal Stage 3 retrain with a hard-negative stage (#1669).
+
+This is our implementation of the hard-negative fine-tuning step described in the #1669 issue. The
+upstream openWakeWord 0.6.0 package has no such stage; see docs/evidence/wake-retrain-v5/README.md.
+
+Steps:
+  1. Positives: each clip is trimmed of trailing silence, left-padded to 3 s with faint noise, and
+     embedded with openWakeWord's own AudioFeatures (the Stage 1/2 models in the app assets). Only
+     the windows whose right edge falls in the last 6 frames are kept as positives, so the window
+     ends on the wake phrase. train.py labels every sliding window, including leading silence.
+  2. Negatives: random windows from the ACAV100M feature set (CC BY-NC-SA 4.0, see NOTICE). A 10%
+     holdout split of the ACAV rows is never trained on.
+  3. Base model: openwakeword.train.Model (layer_dim=32, n_blocks=1), the same graph as the bundled
+     hey_jandal.onnx. Balanced sampling: 64 positives and 448 negatives per step.
+  4. Hard negatives: score every ACAV train row with the base model, keep the top-K windows. Add
+     the adversarial near-miss windows from --adversarial_root (all windows are negatives).
+  5. Fine-tune from the base weights on the augmented negative pool.
+  6. Report false accepts per 1M holdout windows at each threshold, and recall on held-out voices.
+  7. Export to ONNX with the bundled I/O ([batch,16,96] -> [batch,1]) and verify against onnxruntime.
+
+Inputs are private and stay outside git (positives and adversarial clips under
+~/private-acoustic-fixtures/wake-v5/). Outputs go to training/wakeword/output-v5/ (gitignored).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+import torch
+
+from openwakeword.train import Model as OWWModel
+from openwakeword.utils import AudioFeatures
+
+SR = 16_000
+WINDOW = 16          # embedding frames per classifier window (EMBEDDING_FRAMES)
+MIN_SAMPLES = 3 * SR
+TRAIL_KEEP = int(0.2 * SR)
+FRAME_10MS = 160
+ACTIVE_DBFS = -45.0
+PAD_NOISE = 1e-3
+POS_LAST_WINDOWS = 6  # right edges of the last 6 windows per positive clip
+THRESHOLDS = [round(t, 2) for t in np.arange(0.50, 0.96, 0.05)]
+
+
+def load_clip(path: Path) -> np.ndarray:
+    x, sr = sf.read(str(path), dtype="float32", always_2d=False)
+    if sr != SR:
+        raise ValueError(f"{path}: sample rate {sr}, expected {SR}")
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    return x
+
+
+def trim_trailing(x: np.ndarray) -> np.ndarray:
+    """Cut trailing silence, keeping TRAIL_KEEP seconds after the last active 10 ms frame."""
+    n = len(x) // FRAME_10MS * FRAME_10MS
+    if n == 0:
+        return x
+    rms = np.sqrt((x[:n].reshape(-1, FRAME_10MS) ** 2).mean(axis=1) + 1e-12)
+    active = np.nonzero(rms > 10 ** (ACTIVE_DBFS / 20))[0]
+    if len(active) == 0:
+        return x
+    end = min(len(x), (int(active[-1]) + 1) * FRAME_10MS + TRAIL_KEEP)
+    return x[:end]
+
+
+def pad_clip(x: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Left-pad with faint noise so the clip is at least 3 s and ends on the speech."""
+    if len(x) >= MIN_SAMPLES:
+        return x
+    pad = MIN_SAMPLES - len(x)
+    return np.concatenate([rng.standard_normal(pad).astype(np.float32) * PAD_NOISE, x])
+
+
+class Embedder:
+    """openWakeWord's Stage 1/2 features; one instance, reset between clips."""
+
+    def __init__(self, mel: Path, emb: Path):
+        self.af = AudioFeatures(melspec_model_path=str(mel), embedding_model_path=str(emb))
+
+    def windows(self, x: np.ndarray, last: int | None) -> np.ndarray:
+        x = np.clip(x * 32768.0, -32768.0, 32767.0).astype(np.float32)  # openwakeword expects int16-scale samples
+        af = self.af
+        af.reset()
+        af.feature_buffer = np.zeros((0, 96), dtype=np.float32)
+        af._streaming_features(x)
+        feats = np.array(af.get_features(n_feature_frames=len(af.feature_buffer), start_ndx=0)).squeeze(0)
+        n_windows = len(feats) - WINDOW + 1
+        if n_windows <= 0:
+            return np.zeros((0, WINDOW, 96), dtype=np.float16)
+        starts = range(n_windows) if last is None else range(max(0, n_windows - last), n_windows)
+        return np.stack([feats[s : s + WINDOW] for s in starts]).astype(np.float16)
+
+
+def embed_dir(embedder: Embedder, root: Path, rng: np.random.Generator, last: int | None) -> tuple[np.ndarray, list[str]]:
+    chunks, names = [], []
+    for path in sorted(root.rglob("*.wav")):
+        try:
+            x = pad_clip(trim_trailing(load_clip(path)), rng)
+        except Exception as exc:  # noqa: BLE001 - report and skip, count reported below
+            print(f"    SKIP {path}: {exc}")
+            continue
+        w = embedder.windows(x, last)
+        if len(w):
+            chunks.append(w)
+            names.append(str(path.relative_to(root)))
+    if not chunks:
+        return np.zeros((0, WINDOW, 96), np.float16), names
+    return np.concatenate(chunks), names
+
+
+def make_model(device: torch.device) -> OWWModel:
+    m = OWWModel(n_classes=1, input_shape=(WINDOW, 96), model_type="dnn", layer_dim=32, n_blocks=1)
+    m.model.to(device)
+    return m
+
+
+def predict(net: torch.nn.Module, X: np.ndarray, device: torch.device, batch: int = 65536) -> np.ndarray:
+    net.eval()
+    out = np.empty(len(X), dtype=np.float32)
+    with torch.no_grad():
+        for i in range(0, len(X), batch):
+            xb = torch.from_numpy(X[i : i + batch].astype(np.float32)).to(device)
+            out[i : i + batch] = net(xb).squeeze(1).cpu().numpy()
+    return out
+
+
+def train_balanced(net, pos: np.ndarray, neg_pools: list[tuple[np.ndarray, float]], steps: int,
+                   lr: float, device: torch.device, rng: np.random.Generator, log: list[str]) -> None:
+    """Each step: 64 positives plus 448 negatives drawn from the pools with the given shares."""
+    net.train()
+    opt = torch.optim.Adam(net.parameters(), lr=lr)
+    loss_fn = torch.nn.BCELoss()
+    shares = np.array([s for _, s in neg_pools], dtype=np.float64)
+    shares = shares / shares.sum()
+    n_pos, n_neg = 64, 448
+    for step in range(steps):
+        pi = rng.integers(0, len(pos), size=n_pos)
+        counts = rng.multinomial(n_neg, shares)
+        parts = [pos[pi]]
+        labels = [np.ones(n_pos, dtype=np.float32)]
+        for (pool, _), k in zip(neg_pools, counts):
+            if k:
+                parts.append(pool[rng.integers(0, len(pool), size=k)])
+                labels.append(np.zeros(k, dtype=np.float32))
+        xb = torch.from_numpy(np.concatenate(parts).astype(np.float32)).to(device)
+        yb = torch.from_numpy(np.concatenate(labels)).to(device).unsqueeze(1)
+        opt.zero_grad()
+        loss = loss_fn(net(xb), yb)
+        loss.backward()
+        opt.step()
+        if (step + 1) % max(1, steps // 10) == 0:
+            msg = f"    step {step + 1}/{steps} loss={loss.item():.4f}"
+            print(msg, flush=True)
+            log.append(msg)
+
+
+def fp_table(scores: np.ndarray) -> dict[str, float]:
+    return {f"{t:.2f}": float((scores >= t).sum()) * 1e6 / len(scores) for t in THRESHOLDS}
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--positives_root", type=Path, required=True,
+                    help="positives/<engine>/<voice>/*.wav (private)")
+    ap.add_argument("--holdout_voices", nargs="*", default=[],
+                    help="engine/voice dirs held out of training, for recall (e.g. kokoro/bf_emma)")
+    ap.add_argument("--adversarial_root", type=Path, required=True,
+                    help="negatives_adversarial/<engine>/<voice>/*.wav (private)")
+    ap.add_argument("--acav", type=Path, required=True,
+                    help="openwakeword_features_ACAV100M_2000_hrs_16bit.npy (float16, (N,16,96))")
+    ap.add_argument("--assets", type=Path, default=Path("app/src/main/assets/models/wakeword"))
+    ap.add_argument("--out", type=Path, default=Path("training/wakeword/output-v5"))
+    ap.add_argument("--neg_train", type=int, default=500_000, help="ACAV windows sampled for training")
+    ap.add_argument("--hard_k", type=int, default=20_000, help="hard-negative windows kept from mining")
+    ap.add_argument("--base_steps", type=int, default=6000)
+    ap.add_argument("--ft_steps", type=int, default=4000)
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--device", default="cpu", help="cpu by default: ROCm kernels stalled on this box (see training README)")
+    args = ap.parse_args()
+
+    t0 = time.time()
+    rng = np.random.default_rng(args.seed)
+    torch.manual_seed(args.seed)
+    device = torch.device(args.device)
+    args.out.mkdir(parents=True, exist_ok=True)
+    log: list[str] = [f"device={device}"]
+    print(f"device={device}", flush=True)
+
+    mel, emb = args.assets / "melspectrogram.onnx", args.assets / "embedding_model.onnx"
+    embedder = Embedder(mel, emb)
+
+    # 1. Positives, with held-out voices split out.
+    print("== positives", flush=True)
+    pos_all, pos_names, pos_hold, hold_names = [], [], [], []
+    for path in sorted(args.positives_root.glob("*/*")):
+        if not path.is_dir():
+            continue
+        key = f"{path.parent.name}/{path.name}"
+        w, names = embed_dir(embedder, path, rng, POS_LAST_WINDOWS)
+        if key in args.holdout_voices:
+            pos_hold.append(w)
+            hold_names.append(key)
+        else:
+            pos_all.append(w)
+            pos_names.extend(names)
+    if not pos_all:
+        raise SystemExit("no training positives")
+    pos = np.concatenate(pos_all)
+    pos_hold_w = np.concatenate(pos_hold) if pos_hold else np.zeros((0, WINDOW, 96), np.float16)
+    print(f"  train positive windows={len(pos)} from {len(pos_names)} clips; "
+          f"held-out windows={len(pos_hold_w)} voices={hold_names}", flush=True)
+
+    # 2. Adversarial negatives: every window is a negative.
+    print("== adversarial negatives", flush=True)
+    adv, adv_names = embed_dir(embedder, args.adversarial_root, rng, None)
+    print(f"  adversarial windows={len(adv)} from {len(adv_names)} clips", flush=True)
+
+    # 3. ACAV rows: 10% holdout, the rest train.
+    print("== ACAV negatives", flush=True)
+    acav = np.load(str(args.acav), mmap_mode="r")
+    perm = rng.permutation(len(acav))
+    n_hold = len(acav) // 10
+    hold_idx = np.sort(perm[:n_hold])
+    train_idx = np.sort(perm[n_hold:])
+    neg_sample_idx = np.sort(rng.choice(train_idx, size=min(args.neg_train, len(train_idx)), replace=False))
+    neg = np.asarray(acav[neg_sample_idx])
+    print(f"  holdout rows={len(hold_idx)} train rows={len(train_idx)} sampled negatives={len(neg)}", flush=True)
+
+    # 4. Base model.
+    print("== base model", flush=True)
+    model = make_model(device)
+    base_log: list[str] = []
+    train_balanced(model.model, pos, [(neg, 1.0)], args.base_steps, 1e-3, device, rng, base_log)
+    base_state = {k: v.clone() for k, v in model.model.state_dict().items()}
+
+    # 5. Hard-negative mining over the full ACAV train split.
+    print("== hard-negative mining over ACAV train split", flush=True)
+    scores = np.empty(len(train_idx), dtype=np.float32)
+    chunk = 200_000
+    for i in range(0, len(train_idx), chunk):
+        rows = train_idx[i : i + chunk]
+        scores[i : i + len(rows)] = predict(model.model, np.asarray(acav[rows[0] : rows[-1] + 1])[rows - rows[0]], device)
+        if (i // chunk) % 5 == 0:
+            print(f"    mined {i + len(rows)}/{len(train_idx)}", flush=True)
+    top = np.argpartition(-scores, min(args.hard_k, len(scores) - 1))[: args.hard_k]
+    top_rows = np.sort(train_idx[top])
+    hard = np.asarray(acav[top_rows])
+    print(f"  hard negatives k={len(hard)} score range [{scores[top].min():.4f}, {scores[top].max():.4f}]",
+          flush=True)
+
+    # 6. Fine-tune from base weights on the augmented pool.
+    print("== fine-tune with hard and adversarial negatives", flush=True)
+    model.model.load_state_dict(base_state)
+    ft_log: list[str] = []
+    pools = [(neg, 0.60), (hard, 0.25)] + ([(adv, 0.15)] if len(adv) else [])
+    train_balanced(model.model, pos, pools, args.ft_steps, 3e-4, device, rng, ft_log)
+
+    # 7. Evaluate on holdout ACAV rows and held-out positive voices.
+    print("== evaluate", flush=True)
+    hold = np.asarray(acav[hold_idx])
+    hold_scores_ft = predict(model.model, hold, device)
+    report = {
+        "holdout_fp_per_1M_windows_finetuned": fp_table(hold_scores_ft),
+        "holdout_windows": int(len(hold)),
+    }
+    if len(pos_hold_w):
+        report["heldout_voice_recall_finetuned"] = {
+            f"{t:.2f}": float((predict(model.model, pos_hold_w, device) >= t).mean()) for t in THRESHOLDS
+        }
+    base_model = make_model(device)
+    base_model.model.load_state_dict(base_state)
+    report["holdout_fp_per_1M_windows_base"] = fp_table(predict(base_model.model, hold, device))
+    if len(pos_hold_w):
+        report["heldout_voice_recall_base"] = {
+            f"{t:.2f}": float((predict(base_model.model, pos_hold_w, device) >= t).mean()) for t in THRESHOLDS
+        }
+
+    # 8. Export with the bundled I/O.
+    print("== export", flush=True)
+    net = model.model.cpu().eval()
+    onnx_path = args.out / "hey_jandal_v5.onnx"
+    dummy = torch.zeros(1, WINDOW, 96)
+    torch.onnx.export(
+        net, dummy, str(onnx_path), input_names=["input"], output_names=["output"],
+        dynamic_axes={"input": {0: "batch"}, "output": {0: "batch"}}, opset_version=13, dynamo=False,
+    )
+    import onnxruntime as ort
+
+    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    probe = np.asarray(acav[:64]).astype(np.float32)
+    ort_out = sess.run(None, {"input": probe})[0]
+    torch_out = net(torch.from_numpy(probe)).detach().numpy()
+    max_diff = float(np.abs(ort_out - torch_out).max())
+    if max_diff > 1e-4:
+        raise SystemExit(f"ONNX output differs from torch by {max_diff}")
+
+    meta = {
+        "onnx": str(onnx_path),
+        "sha256": sha256(onnx_path),
+        "bytes": onnx_path.stat().st_size,
+        "ort_vs_torch_max_abs_diff": max_diff,
+        "architecture": "openwakeword.train.Model layer_dim=32 n_blocks=1 (matches bundled graph)",
+        "args": {k: str(v) for k, v in vars(args).items()},
+        "positive_clips": len(pos_names),
+        "positive_windows": int(len(pos)),
+        "heldout_positive_voices": hold_names,
+        "adversarial_clips": len(adv_names),
+        "adversarial_windows": int(len(adv)),
+        "hard_negatives": int(len(hard)),
+        "acav_rows": int(len(acav)),
+        "acav_train_rows": int(len(train_idx)),
+        "acav_holdout_rows": int(len(hold_idx)),
+        "report": report,
+        "base_log": base_log,
+        "ft_log": ft_log,
+        "seconds": round(time.time() - t0, 1),
+    }
+    (args.out / "metrics.json").write_text(json.dumps(meta, indent=2))
+    print(json.dumps({k: meta[k] for k in ("sha256", "bytes", "ort_vs_torch_max_abs_diff", "seconds")}, indent=2))
+    print(f"wrote {onnx_path} and metrics.json")
+
+
+if __name__ == "__main__":
+    main()

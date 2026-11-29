@@ -57,4 +57,79 @@ Status: **stopped before heavy compute.** No training, no package installs, no d
 
 ## Validation
 
-No code changed. The only change in this PR is this record. No check was run beyond reading the sources above.
+Phase 1: no code changed. Phase 2–4 validation is in the sections below.
+
+## Phase 2–4 outcome (29 Nov)
+
+**Result: the candidate is not clearly better. The bundled `hey_jandal.onnx` stays.** The on-device gate (S21, S23U) was not run, because the offline gate failed. No device lock taken, nothing installed.
+
+Commits: `bb0d90b41` (Phase 1 threshold correction), this PR's follow-up commit (trainer, ignore rules, this record).
+
+### Engine choice
+
+- **livekit-wakeword: rejected.** It uses LiveKit's own encoders (`livekit-wakeword-encoder-standard`/`-micro`), not the openWakeWord mel→embedding→classifier ONNX chain that `OnnxWakeWordDetector` runs. Its README says the openWakeWord-based implementation is deprecated and incompatible. Training also depends on LiveKit Inference TTS (cloud). Verified at `livekit/livekit-wakeword` v2.1.3, Apache-2.0.
+- **openWakeWord stack: chosen.** Upstream `dscripka/openWakeWord` (Apache-2.0 code, last push 2025-12-30) has no V5 recipe. "V5 here" means our hard-negative mining plus fine-tune in `training/train_v5.py`.
+
+### Positives (ASR-verified with faster-whisper tiny.en; keep = jandal/jandle/jandel only)
+
+| Engine | Kept | Attempted | Keep rate | Voices |
+|---|---|---|---|---|
+| Piper | 120 | 256 | 46.9% | 8 (cori, jenny_dioco, alba, aru, northern_english_male, semaine, joe, lessac) |
+| Kokoro-82M | 45 | 45 | 100% (small sample, timer templates, forced phonemes) | 8 |
+| Qwen3-TTS (owner clone) | 0 | 0 | unavailable | `from_pretrained` hung on ROCm; CPU load then cuda move stalled; host had 1–2 GiB free |
+| Inflect | 0 | 0 | unavailable | Micro v2 needs the patched sherpa-onnx AAR; stock sherpa-onnx 1.13 has no Inflect model type |
+
+- Adversarial near-miss negatives: **0 generated.** Not reached.
+- Piper exclusions: alan, amy (no licence), bryce (undocumented base), hfc_female (not covered by the review). Lessac-derived, semaine (CC BY-NC-SA) and cori are used but flagged as not releasable as downloaded (owner decision).
+- Kokoro spelling comparison is invalid: misaki markup `[Jandal](/ʤˈændəl/)` forces the same phonemes, so only the label changes. Without markup Kokoro rendered "Jandles"/"Jamdle".
+- The tiny.en gate rejects about half of Piper clips as `asr-mismatch` (135 rejects, 1 `handle-like`). The kept set therefore favours speech tiny.en already understands.
+- Per-engine tables (aggregate only): `positives-keep-rates.md`.
+
+### Training (`training/train_v5.py`)
+
+- Positives: 151 clips, 906 training windows; held-out voices `piper/en_GB-aru-medium` and `kokoro-82m/bm_lewis` (84 windows). Only the last 6 window right-edges per clip are used.
+- Negatives: ACAV100M features (CC BY-NC-SA 4.0), 90/10 row split, 500k sampled for training, 562,500 holdout rows. Hard mining over 5,062,500 train rows; top 20,000 kept.
+- Architecture: `openwakeword.train.Model(layer_dim=32, n_blocks=1)`. This matches the bundled graph. The export is 205,429 bytes, opset 13, input `[1,16,96]`, ORT vs torch max diff 8.3e-8. SHA-256 `87c6a410789c8b0ab7eb4cbb9da90bd4245fd00dc4caaf568631df7365e6a82e`. The runtime I/O is unchanged, so no Kotlin change is needed.
+- Base 6000 steps (lr 1e-3), fine-tune 4000 steps (lr 3e-4, neg pool 0.60 random / 0.25 hard, adversarial pool dropped because it is empty).
+- Offline holdout: FP per 1M windows is 0 at all thresholds 0.50–0.95 for both base and fine-tuned. Held-out voice recall is 1.0 for both. **These holdouts do not discriminate.** The #2012 corpus is the decision basis.
+
+### Bugs found and fixed during Phase 2
+
+- `load_clip` returned float in [-1, 1], but openwakeword's feature extractor expects int16-scale samples. The first candidate scored 0 on all speech and 1.00 on silence. Fixed in `Embedder.windows` (`x * 32768`). ACAV features are already int16-derived and are unchanged.
+- An empty adversarial pool crashed the sampler. Fixed: the pool is dropped when empty.
+- ROCm training on this box stalled: 50 steps did not finish in 200 s on the GPU, while CPU ran 50 steps in 0.16 s. Default is now `--device cpu`.
+- `training/train.py` (current pipeline) labels every sliding window positive, and its docstring says its 1536→128→1 net matches the official openWakeWord classifier. The bundled graph is the 32-wide, 1-block net (205 KB), so that docstring is wrong. Recorded as a finding; `train.py` is unchanged.
+
+### #2012 corpus re-score (1,476 items over full streams; production verifier: tiny.en in the 0.50 band)
+
+Baseline is the bundled model (items and verdicts from the #2012 spike, same asset hashes). Candidate is re-run through `wake_eval.py prepare --assets` and `engine whisper-tiny-en`. Sweep: `scripts/wake_threshold_sweep.py` (PR #2232 branch).
+
+Verifier-accepted rates (%), genuine / near-miss, and background-speech accepts (of 118):
+
+| Threshold | Bundled genuine | Candidate genuine | Bundled near-miss | Candidate near-miss | Bundled bg | Candidate bg |
+|---|---|---|---|---|---|---|
+| 0.70 | 70.2 | 58.2 | 12.0 | 6.3 | 0 | 4 |
+| 0.75 (current fast path) | 69.6 | 58.1 | 10.9 | 6.3 | 0 | 4 |
+| 0.80 | 68.5 | 58.1 | 10.6 | 6.0 | 0 | 4 |
+| 0.85 | 66.2 | 57.6 | 8.4 | 5.7 | 0 | 4 |
+| 0.90 | 63.5 | 56.8 | 6.9 | 5.4 | 0 | 4 |
+| 0.95 | 37.1 | 56.3 | 0.0 | 5.3 | 0 | 4 |
+
+Owner-natural accepted (of 5) and owner-clone accepted (of 20) at 0.75: bundled 4/5 and 19/20; candidate 2/5 and 17/20.
+
+Above 0.92, the candidate keeps more genuine items (56% at 0.95 versus 37%), but its near-miss rate is also higher there (5.3% versus 0.0%). Below 0.92 it is worse on genuine recall, and it adds 4 background-speech false accepts at every threshold.
+
+**Decision.** The shipped threshold (0.75) loses 11.5 points of genuine recall and two of five owner-natural clips, to buy a 4.6-point near-miss reduction and 4 background false accepts. That fails the owner's rule (fewer false accepts without losing genuine recall). The bundled model is not replaced. The threshold also stays at the current value; this run does not justify a change.
+
+### Open items for the owner
+
+1. **"Handle-like" positives.** The owner's wording includes handle-like clips. #2012 measured "Hey Handle" at 0.93 on the bundled model, so those clips are excluded from positives here. This is a deliberate departure: confirm before any retrain includes them.
+2. **Piper voices.** Lessac-derived, semaine (CC BY-NC-SA) and cori are flagged as not releasable as downloaded. Confirm they are acceptable under the non-commercial basis (#2025).
+3. **What would change the call.** More ASR-verified positives (Qwen3-TTS needs more RAM or a CPU-only load; Inflect needs the patched AAR), clean-licensed negatives (LibriSpeech, Speech Commands, not yet downloaded), and adversarial near-miss negatives (0 generated).
+
+### Not done
+
+- Device run on S21 and S23U: skipped (offline gate not met).
+- Adversarial near-miss negatives: not generated.
+- Clean negatives: not added. ACAV is the only negative source.
+- No model replacement, NOTICE change, or Kotlin change.

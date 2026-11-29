@@ -81,3 +81,7 @@ scripts/private-acoustic-fixtures/
 scripts/private-acoustic-runs/
 # asr4all tier measurement: the ExecuTorch lane (EtLane) wraps the private, unlicensed FUTO driver. Never commit it.
 tools/asr4all-tier-measurement/probe/src/et/
+
+# Wake V5 retrain (#1669): run logs and candidate exports stay local; the bundled model is the only shipped one.
+training/venv-logs/
+training/wakeword/output-v5/
