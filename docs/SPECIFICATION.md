@@ -17,7 +17,7 @@ intent routing, a local RAG memory pipeline, and a modular skill framework for e
 
 **Design principles:**
 - Local-first: inference and core processing stay on-device; app data is local by default, with explicit integrations opt-in
-- Resident model: Gemma-4 stays loaded on GPU between queries, and is released only under memory pressure — no cold-start per query
+- Resident model: Gemma-4 stays loaded on GPU between queries, and is released under memory pressure or when the app is backgrounded — no cold-start per query
 - Deterministic fast path: simple device actions handled by regex, then a MiniLM classifier, before any LLM call
 - Context-window managed: recursive summarisation, never truncate history
 - Security-first: no silent sending of messages, Wasm sandboxing, no prompt-injection exfiltration
@@ -35,7 +35,7 @@ The assistant is built on a **Brain–Memory–Action** triad, orchestrated cent
                              │
                     ┌────────▼────────┐
                     │  Tier 1          │  Wake word, on-device ONNX ("Hey Jandal")
-                    │  "Hey Jandal"   │  Verified by Whisper tiny.en; triggers Tier 2
+                    │  "Hey Jandal"   │  Verified by Whisper tiny.en (scores below the 0.75 fast path); triggers Tier 2
                     └────────┬────────┘
                              │
                     ┌────────▼────────┐
@@ -113,7 +113,7 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 | Embeddings | Arctic Embed M v1.5 (768-dim) | Arctic Embed M v1.5 (768-dim; 256-dim Matryoshka deferred to #429) |
 | GPU backend | OpenCL (Adreno 740) | OpenCL |
 | Context window | 4,000 tokens | 2,000 tokens |
-| Model file size | ~3.7GB (E4B) plus Arctic process increase measured separately | ~2.6GB (E2B) plus Arctic process increase measured separately |
+| Model file size | ~3.7GB (E4B) | ~2.6GB (E2B) |
 
 > **Token alignment guard:** Exact powers of 2 (4096, 8192) are avoided for `maxNumTokens`.
 > `safeTokenCount()` nudges values down by ~2.4% (e.g. 4096→4000) to prevent a LiteRT GPU
@@ -395,7 +395,7 @@ best-matching intent wins if it clears both a confidence floor and an ambiguity 
 | `MiniLMIntentScorer.CONFIDENCE_THRESHOLD` | 0.50 | Minimum cosine similarity for the classifier to return a match. Kept at or below the soft-fallback threshold so low-confidence guesses reach E4B |
 | `AMBIGUITY_MARGIN` | 0.05 | Gap between top-1 and top-2 scores; below this → ambiguous → `null` |
 | `QuickIntentRouter` `similarityThreshold` | 0.85 | Gate: a classifier result becomes `ClassifierMatch` only if `confidence ≥ 0.85`. Below it, the result is a `FallThrough` with a best guess |
-| `FAST_PATH_THRESHOLD` | 0.75 | For `FAST_PATH_INTENTS` (no-param intents), a match at or above this executes without LLM confirmation (#620). Otherwise a match below 0.90 needs confirmation |
+| `FAST_PATH_THRESHOLD` | 0.75 | For `FAST_PATH_INTENTS` (no-param intents), a match at or above this executes without LLM confirmation (#620). Otherwise a match below 0.90 needs confirmation. **Currently has no effect:** the 0.85 router gate (`QuickIntentRouter.kt:5433`) runs first, and the fast-path check (`:5435`) is reached only at 0.85 or above. Bug #2248 (issue to be linked) |
 | `IntentContractRegistry.SOFT_FALLBACK_THRESHOLD` | 0.55 | Minimum best-guess confidence for the Intent Recovery Orchestrator to attempt recovery |
 
 If the classifier is absent or returns `null`, there is no best guess. The input goes straight to
@@ -883,7 +883,7 @@ The following skills are all shipped and registered in `SkillRegistry` / `Native
 | `set_timer` | `run_intent` → `ClockRepository` | App-owned timer scheduler; PR #257/#262 |
 | `toggle_flashlight` | `run_intent` → `CameraManager` | On/off; PR #247 |
 | `send_email` | `run_intent` → `ACTION_SENDTO` (`mailto:`) | User-mediated email composer; no silent send; PR #247 |
-| `send_sms` | `run_intent` → `ACTION_SENDTO` (`smsto:`) | User-mediated SMS composer; `SEND_SMS` not declared (#1794); PR #247 |
+| `send_sms` | `run_intent` → `ACTION_SENDTO` (`smsto:`) | User-mediated SMS composer; `SEND_SMS` not declared (Play-restricted, #1822); PR #247 |
 | `get_weather` | `getWeather()` (unified) | GPS + city + profile location fallback + colloquial QIR routing + indirect-location Nominatim; PR #274, #412, #667 |
 | `query_wikipedia` | `queryWikipedia()` → `QueryWikipediaSkill` → `run_js` → WebView | PR #257, hardened PR #946 |
 | `save_memory` | `SaveMemorySkill` | Explicit user trigger; PR #257/#270 |
@@ -1028,7 +1028,7 @@ This browser intentionally reuses the planner's canonical Room state instead of 
 
 ### 4.4 Extensible Skills (WebAssembly — Phase 5)
 
-Community-extensible skills run sandboxed via **Chicory** (pure JVM Wasm runtime, v1.0+).
+Community-extensible skills are **deferred**: Wasm was deferred on 13 Nov 2026 (#706), and the runtime engine is not chosen (ADR-0006, ADR-0018). The design below is the intended one for a future runtime.
 
 - **Sandboxing:** Wasm modules have no direct OS access; all capabilities via explicit Kotlin bridge functions
 - **Resource limits:** 5s wall-clock timeout (coroutine), 16MB memory cap, 1MB output limit
@@ -1042,7 +1042,7 @@ Community-extensible skills run sandboxed via **Chicory** (pure JVM Wasm runtime
 
 | Area | Requirement |
 |------|-------------|
-| **Intents** | SMS and email open a user-mediated composer (`ACTION_SENDTO` with `smsto:` or `mailto:`). Jandal never sends SMS or email silently, and does not declare `SEND_SMS` (#1794) |
+| **Intents** | SMS and email open a user-mediated composer (`ACTION_SENDTO` with `smsto:` or `mailto:`). Jandal never sends SMS or email silently, and does not declare `SEND_SMS` (Play-restricted, #1822) |
 | **Wasm sandboxing** | Non-negotiable: no direct OS capabilities in Wasm modules |
 | **Network in Wasm** | Domain-scoped bridge functions with URL allowlist validation |
 | **Email exfiltration guard** | No silent send: the recipient, subject and body open in the user's mail app (`ACTION_SENDTO`, `mailto:`), and the user reviews them and taps Send there. The recipient is either an address in the model's `contact` parameter or one resolved from Contacts by name, so the review step is the guard. Jandal does not use `EXTRA_EMAIL` |

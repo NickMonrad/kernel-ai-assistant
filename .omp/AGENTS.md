@@ -1,6 +1,6 @@
 # Jandal AI Assistant — Agent Context
 
-Android-native, local-first AI assistant. All inference on-device via LiteRT. Kotlin host; Wasm guest-only. **Repo:** `NickMonrad/kernel-ai-assistant` | **Min SDK:** 35 (Android 15)
+Android-native, local-first AI assistant. All inference on-device (LiteRT-LM for Gemma, ExecuTorch, ONNX Runtime). Kotlin host; any future Wasm is guest-only. **Repo:** `NickMonrad/kernel-ai-assistant` | **Min SDK:** 35 (Android 15)
 
 ## Architecture
 
@@ -35,7 +35,7 @@ Batch fallback: NPU → GPU (Adreno 740) → CPU. E-4B and E-2B support thinking
 | `:core:inference` | LiteRT-LM engine, model manager, HW tier detection |
 | `:core:voice` | STT, TTS, voice mode, push-to-talk |
 | `:core:memory` | Room-canonical memory, sqlite-vec cosine indexes, Arctic Embed M v1.5 RAG pipeline |
-| `:core:wasm` | Chicory Wasm host, bridge functions, resource limits |
+| `:core:wasm` | Placeholder: Wasm deferred (ADR-0018); capability rule in ADR-0006 |
 | `:core:model-availability` | ModelAvailabilityState, StateBadge, ModelCard, GatedModelStatusRepo |
 | `:core:ui` | Shared Compose components, Material 3 theme |
 | `:core:skills` | SkillInterface, SkillRegistry, JSON schema gen |

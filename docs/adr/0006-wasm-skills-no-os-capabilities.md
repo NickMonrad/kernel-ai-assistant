@@ -1,7 +1,7 @@
 ---
-status: accepted (not yet built)
+status: accepted
 date: 2026-04-08
-decided-by: owner, in the original architecture (commit f0c94ca00)
+decided-by: owner, in the original architecture (commit f0c94ca00); Wasm deferred on 13 Nov 2026 (#706, see ADR-0018)
 ---
 
 # Community skills get no OS capabilities: only explicit, domain-scoped Kotlin host bridges
@@ -9,17 +9,18 @@ decided-by: owner, in the original architecture (commit f0c94ca00)
 Third-party ("community") skills will run as WebAssembly modules in a sandbox. A module receives no Android or OS
 capability directly. Everything it can do goes through an explicit Kotlin host function the app defines. Network
 access is per domain against an allowlist. There is never a generic `fetch()`. Every skill declares a
-`SkillSchema` before its logic is written. This rule binds any future skill runtime, whichever engine is chosen.
+`SkillSchema` before its logic is written. This rule binds any future Wasm (or other third-party code) runtime,
+whichever engine is chosen. Wasm itself is deferred (see ADR-0018).
 
-**Not built yet.** `:core:wasm` is a placeholder, and the Chicory dependency is commented out. The work is
-Phase 5 (#706, store #29). The skills that ship today are native Kotlin, plus JS skills in a WebView
+**Not built, and deferred.** `:core:wasm` is a placeholder, and the Chicory dependency is commented out. The 13 Nov
+2026 design review deferred Wasm (#706, store #29, Phase 5). The skills that ship today are native Kotlin, plus JS skills in a WebView
 (`run_js`), which this ADR does not cover.
 
-**The runtime engine is not decided by this ADR.** The original plan names Chicory, a pure-JVM interpreter. It
-replaced Extism in an early planning commit (`b11e2b3c2`), and no reason for that switch was recorded. #232 notes
-Chicory is safe and easy to bridge from Kotlin, but slower than JIT engines (Wasmtime, Wasmer) that need NDK
-bindings. The owner asked for a fresh options analysis before committing to an engine (29 Nov 2026, #2244). Record that
-choice in a new ADR.
+**The runtime engine is not decided by this ADR.** The first commit (`f0c94ca00`) named "Extism or Wasmtime". Commit
+`b11e2b3c2` then recorded the change to Chicory, a pure-JVM interpreter, as a spec correction. No reason for that
+change was recorded. #232 notes Chicory is safe and easy to bridge from Kotlin, but slower than JIT engines
+(Wasmtime, Wasmer) that need NDK bindings. The extension strategy is in ADR-0018, and #2244 is the extension-strategy
+options paper. Record the engine choice in a new ADR when it is made.
 
 ## Consequences
 
@@ -31,5 +32,5 @@ choice in a new ADR.
 
 ## References
 
-Commits `f0c94ca00`, `b11e2b3c2`; #29, #232, #706, #2008; spec §4.4 and §5 in
+Commits `f0c94ca00`, `b11e2b3c2`; #29, #232, #706, #2008, #2244; spec §4.4 and §5 in
 [`../SPECIFICATION.md`](../SPECIFICATION.md); `.docs/agents/decision-heuristics.md` (Wasm section).

@@ -7,7 +7,8 @@ decided-by: owner (#20, commit bf682a5e3)
 # Downloaded models live in app-specific external storage
 
 Model files go in `getExternalFilesDir("models")`, falling back to `filesDir`. The motivation (#20) was to stop
-re-pushing about 6 GB of models over ADB after every reinstall during development. The alternative in #20, an
+re-pushing about 6 GB of models over ADB during development. The uninstalls that forced those re-pushes came from
+changing debug signing keys. Commit `bf682a5e3` fixed that with a committed debug keystore. The alternative in #20, an
 in-app download manager, was deferred then and has since been built. The wake-word, embedding, STT and Inflect
 models later followed the same location.
 
@@ -25,6 +26,8 @@ claimed benefit is withdrawn, and the spec and the `KernelModel.kt` comment are 
   a decision.
 - The path is "app-specific external storage", not "shared storage": other apps cannot read it, and it needs no
   storage permission.
+- Testers can also `adb push` models straight into `/sdcard/Android/data/<pkg>/files/models`
+  (`docs/testing/PR-72-settings-model-info-selection.md`).
 
 ## References
 

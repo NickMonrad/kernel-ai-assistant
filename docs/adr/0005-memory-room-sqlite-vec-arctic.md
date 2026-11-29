@@ -11,8 +11,9 @@ database with `sqlite-vec` `vec0` tables, because Room cannot host virtual table
 data: it is rebuilt from Room whenever the embedding model changes. The embedding model is Snowflake Arctic
 Embed M v1.5 (#1559). It replaced EmbeddingGemma-300M, which is gated behind a Gemma licence and a Hugging Face
 token. #1559 requires that memory "must not require a Hugging Face account, token, or gated licence acceptance".
-Distance is cosine. The original thresholds were cosine values, and under L2 they became magic numbers
-(#301, #647). The production thresholds are calibrated only for Arctic with cosine.
+Distance is cosine. The original thresholds were cosine values. The `vec0` tables ran on L2 instead, and the thresholds
+became magic numbers (#647). #301, the switch to cosine, was closed without being implemented. Cosine landed with
+#1559. The production thresholds are calibrated only for Arctic with cosine.
 
 ## Considered options
 
@@ -21,7 +22,7 @@ Distance is cosine. The original thresholds were cosine values, and under L2 the
 - **Arctic Embed v2.0:** rejected for device fit, at 305M parameters (about 311 MB INT8) against 109M (#1559).
   That is "not a claim that v2.0 is lower quality".
 - **Gecko:** cloud-only, which rules it out (PR #1 and [ADR-0003](0003-local-first-no-cloud-inference.md)).
-- **Universal Sentence Encoder:** dropped in #358. No reason was recorded.
+- **Universal Sentence Encoder:** dropped in #358, because MiniLM was chosen for intent routing and EmbeddingGemma for RAG.
 - **sqlite-vec against other vector stores:** no comparison was recorded. SQLite-VSS was replaced via the NDK
   (PR #1).
 - **A graph database:** deferred (#419). It is justified only if it unlocks two or more features and adds less

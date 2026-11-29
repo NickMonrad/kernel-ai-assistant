@@ -6,7 +6,7 @@ Scope: every `SherpaPiperVoice` entry except `CoriHigh`, which #1268 had made re
 
 ## Result
 
-**No voice is release-OK as Jandal downloads it today.** Every reviewed voice other than Cori stays `releaseVisible = false`. No code, test, NOTICE or `app/release-attribution-metadata.json` change follows from this review.
+**No voice is release-OK as Jandal downloads it today.** Every reviewed voice stays `releaseVisible = false`. Cori is not reviewed here (see Scope). No code, test, NOTICE or `app/release-attribution-metadata.json` change follows from this review.
 
 Six voices (Jenny, Alba, Aru, VCTK, Joe, Amy) were retrained upstream between 9 and 20 Nov 2026 on a base that does not descend from Lessac. Jandal does not download those retrained weights. It downloads Sherpa-ONNX archives published between June 2025 and April 2026, and every one of those archives contains the older pre-retrain weights (verified below). Ten were fine-tuned from Lessac or Ryan. Lessac and Ryan are themselves trained from scratch on those restricted datasets. Jenny, Alba, Aru, VCTK and Joe could become release-OK with conditions (see "Path to release"). Amy cannot, whatever it is trained on.
 

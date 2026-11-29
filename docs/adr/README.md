@@ -49,7 +49,7 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | [0003](0003-local-first-no-cloud-inference.md) | Inference runs on the device; network use is limited to named, bounded exceptions | accepted |
 | [0004](0004-resident-gemma-on-litert-lm.md) | Gemma-4 E4B/E2B is the one resident language model, on the GPU through LiteRT-LM | accepted |
 | [0005](0005-memory-room-sqlite-vec-arctic.md) | Memory lives in Room; sqlite-vec holds a rebuildable cosine index of Arctic Embed vectors | accepted |
-| [0006](0006-wasm-skills-no-os-capabilities.md) | Community skills get no OS capabilities, only domain-scoped host bridges (runtime engine open) | accepted, not built |
+| [0006](0006-wasm-skills-no-os-capabilities.md) | Third-party code gets no OS capabilities, only domain-scoped host bridges (Wasm deferred, see ADR-0018) | accepted |
 | [0007](0007-models-in-app-specific-external-storage.md) | Downloaded models live in app-specific external storage (they do not survive uninstall) | accepted |
 | [0008](0008-drop-functiongemma.md) | No second resident model for device actions: FunctionGemma-270M is dropped | accepted |
 | [0009](0009-deterministic-routing-before-llm.md) | Requests go through a deterministic router before the language model | accepted |
@@ -60,3 +60,6 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | [0014](0014-clean-room-asr4all-engine.md) | The asr4all speech engine is a clean-room implementation | accepted |
 | [0015](0015-repo-native-specs.md) | Specs stay as repo-native Markdown with an authority index, not OpenSpec | accepted |
 | [0016](0016-onnx-runtime-retention.md) | Keep ONNX Runtime alongside ExecuTorch, or converge? | proposed (options paper first) |
+| [0017](0017-licence-position.md) | GPLv3 Sherpa/eSpeak ships with a source bundle; the wake word ships on a non-commercial basis | accepted |
+| [0018](0018-extension-strategy.md) | Extensions use MCP, bundled JS skills and prompt-only skills; Wasm is deferred | accepted |
+| [0019](0019-app-owned-alarms-and-exact-alarm.md) | Alarms and timers run on Jandal's own clock backend; exact alarms use USE_EXACT_ALARM | accepted |

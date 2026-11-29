@@ -23,11 +23,13 @@ not using a single ML router.
 
 ## Consequences
 
-- Deterministic intents are fast, cheap and testable without a model, and most of the NL test corpus exercises
-  them.
+- Deterministic intents are fast, cheap and testable without a model.
 - Regex patterns must use `find()`, not `matchEntire()` (#353).
-- Thresholds are tuned together and documented in spec §4.1: router gate 0.85, fast path 0.75, MiniLM confidence
-  0.50 (lowered in #1094 so that the orchestrator sees weak guesses).
+- Thresholds are documented in spec §4.1: router gate 0.85, fast path 0.75, MiniLM confidence 0.50 (lowered in #1094
+  so that the orchestrator sees weak guesses).
+- `FAST_PATH_THRESHOLD` (0.75) currently has no effect. The 0.85 gate (`QuickIntentRouter.kt:5433`) runs before the
+  fast-path check (`:5435`), so every fast-path intent that reaches the check already has confidence of at least 0.85.
+  Filed as #2248.
 - The latency claims ("<5 ms" for regex, "~12 ms" for the classifier) are estimates, not measurements. Only the
   classifier's start-up time is measured (6.2 s, then 0.25 s with precomputed vectors, PR #1632).
 

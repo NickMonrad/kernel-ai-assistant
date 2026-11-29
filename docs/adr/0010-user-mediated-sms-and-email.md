@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-04-13
-decided-by: owner (#247; reinforced by #1794 and #1811 in Nov 2026)
+decided-by: owner (#247); #1822 (Play restriction and the send rule) and #1811 (tool tiers) in Nov 2026
 ---
 
 # Jandal drafts SMS and email; the user sends them
@@ -14,11 +14,12 @@ only messaging or mail apps are offered.
 
 Two later decisions hold this in place:
 
-- **Play policy:** `SEND_SMS` and `READ_SMS` are restricted permissions, and the manifest no longer declares
-  `SEND_SMS` (#1794, PR #1795).
-- **Safety rule for any future direct send** (#1811): every send is the highest-risk tier (T4). It is always
-  confirmed with the recipient and the full text, and never sent from a locked phone. Composer hand-off
-  satisfies this, because the user confirms in the other app.
+- **Play policy:** `SEND_SMS` and `READ_SMS` are restricted Google Play permissions, normally limited to the default
+  SMS handler and a short list of exceptions (#1822). The main manifest does not declare `SEND_SMS`, and its git
+  history has never added it.
+- **Safety rule for any future direct send** (#1822, "Fixed design rule", built on the #1811 tier T4): every send
+  is always confirmed with the recipient and the full text, and is never sent from a locked phone. Composer
+  hand-off satisfies this, because the user confirms in the other app.
 
 ## Consequences
 
@@ -33,5 +34,5 @@ Two later decisions hold this in place:
 
 ## References
 
-#247, #1794, PR #1795, #1811, #1822; `NativeIntentHandler.kt`; spec §5 in
+#247, #1811, #1822; `NativeIntentHandler.kt`; spec §5 in
 [`../SPECIFICATION.md`](../SPECIFICATION.md); `.docs/agents/decision-heuristics.md`.

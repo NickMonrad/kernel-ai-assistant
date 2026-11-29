@@ -24,10 +24,11 @@ Entries without a widely documented form are marked `verify: true` rather than i
 
 ## Consequences
 
-- Picks are per voice. A form chosen for Cori may need its own round for Kokoro or other voices (#2193 rounds 5–6).
+- Picks are per voice. A form chosen for Cori may need its own round for Kokoro or other voices (rounds 5–6 are in
+  PR #2227).
 - Some names are still unsolved after six rounds: Jandal, Rotorua, Taumarunui, Tokoroa and whānau (#2226).
 - The lexicon is shared by the Piper and Kokoro front ends ([`../pronunciation-lexicon.md`](../pronunciation-lexicon.md)).
 
 ## References
 
-#1852, PR #1882, #1993, #2193, PR #2227, #2226, #784.
+#1852, PR #1882, #1993, PR #2227, #2226, #784.

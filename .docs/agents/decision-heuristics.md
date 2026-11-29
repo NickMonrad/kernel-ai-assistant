@@ -35,3 +35,4 @@ Load this when multiple valid approaches exist.
 
 - Update `.omp/AGENTS.md` first when architecture or conventions change — other files follow
 - Update the relevant authoritative spec under `docs/`, starting from `docs/SPEC_INDEX.md`, when API contracts change
+- Record a decision as an ADR in `docs/adr/` when it is hard to reverse, surprising without context, and the result of a real trade-off (rules in `docs/adr/README.md`). Read the relevant ADRs before changing what they cover; supersede, don't silently contradict

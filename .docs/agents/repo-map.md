@@ -32,7 +32,7 @@ Load this when navigating unfamiliar modules.
 | `core/inference/` | LiteRT-LM engine wrapper, model manager |
 | `core/voice/` | STT, TTS, voice mode, push-to-talk |
 | `core/memory/` | Room-canonical memory, sqlite-vec cosine, Arctic Embed M v1.5 RAG pipeline |
-| `core/wasm/` | Chicory Wasm host, bridge functions |
+| `core/wasm/` | Placeholder: Wasm deferred (ADR-0018), no runtime yet |
 | `core/ui/` | Shared Compose components, Material 3 |
 | `core/skills/` | SkillInterface, SkillRegistry, schema generation |
 | `core/executorch/` | Shared ExecuTorch runtime: `.pte` load, typed tensors, output-shape assertions ([docs](../../docs/architecture/executorch-runtime.md)) |
