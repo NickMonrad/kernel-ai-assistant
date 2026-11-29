@@ -45,7 +45,7 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](0001-executorch-shared-runtime.md) | asr4all STT runs on ExecuTorch INT8 through one shared `:core:executorch` runtime | accepted |
-| [0002](0002-generation-service-holds-for-speech.md) | The reply's generation service stays up while the reply is spoken, with a time limit | accepted (keeps speech alive; gaps are synthesis speed, #2265) |
+| [0002](0002-generation-service-holds-for-speech.md) | The reply's generation service stays up while the reply is spoken, with a time limit | accepted (keeps speech alive; does not remove chunk gaps, #2267) |
 | [0003](0003-local-first-no-cloud-inference.md) | Inference runs on the device; network use is limited to named, bounded exceptions | accepted |
 | [0004](0004-resident-gemma-on-litert-lm.md) | Gemma-4 E4B/E2B is the one resident language model, on the GPU through LiteRT-LM | accepted |
 | [0005](0005-memory-room-sqlite-vec-arctic.md) | Memory lives in Room; sqlite-vec holds a rebuildable cosine index of Arctic Embed vectors | accepted |
