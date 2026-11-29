@@ -146,14 +146,20 @@ internal class PlaceSlotMatcher(
     /**
      * The NZ name to offer as a suggestion for [heard], or null. Never a rewrite.
      *
-     * Competitors take part only when spelling-plausible (spelling within [maxDistance]); a sound-only
+     * Competitors take part only when spelling-plausible (spelling within [competitorBlockDistance]); a sound-only
      * match neither wins nor blocks. Any exact match, or a heard place that spells a known locality in full,
      * gives no suggestion. When the top two are tied on distance (within [TIE_EPSILON]), the margin is taken
      * on spelling distance.
      */
-    fun suggest(heard: String, maxDistance: Double, margin: Double, competitorsBlock: Boolean = true): Scored? {
+    fun suggest(
+        heard: String,
+        maxDistance: Double,
+        margin: Double,
+        competitorsBlock: Boolean = true,
+        competitorBlockDistance: Double = maxDistance,
+    ): Scored? {
         if (PlaceSpelling.fold(heard) in knownFolds) return null
-        val ranked = rank(heard).filter { it.nz || (competitorsBlock && it.spelling <= maxDistance) }
+        val ranked = rank(heard).filter { it.nz || (competitorsBlock && it.spelling <= competitorBlockDistance) }
         if (ranked.any { it.exact }) return null
         val top = ranked.firstOrNull() ?: return null
         if (!top.nz || top.distance > maxDistance) return null

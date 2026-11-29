@@ -131,6 +131,31 @@ class PlaceDidYouMeanNzAssetsTest {
         assertEquals("Ruapehu", suggester.suggestForMissedLocation("Rupeo")?.place)
     }
 
+    @Test
+    fun australianMisspellingsAreNotOfferedAsNzTowns() {
+        listOf("Brisbun", "Perrth", "Woolongong", "Gold Cost", "Canbera", "Hobbart", "Toowomba").forEach {
+            assertNull(suggester.suggestForMissedLocation(it), it)
+        }
+    }
+
+    @Test
+    fun holidayNamesAreNotOfferedAsNzTowns() {
+        listOf("Christmas Day", "Waitangi Day").forEach {
+            assertNull(suggester.suggestForMissedLocation(it), it)
+        }
+    }
+
+    @Test
+    fun nzMissMisspellingsAreStillOffered() {
+        assertEquals("Auckland", suggester.suggestForMissedLocation("Aukland")?.place)
+        assertEquals("Wellington", suggester.suggestForMissedLocation("Welington")?.place)
+        assertEquals("Hamilton", suggester.suggestForMissedLocation("Hamelton")?.place)
+        assertEquals("New Plymouth", suggester.suggestForMissedLocation("Nu Plymouth")?.place)
+        assertEquals("Whakatāne", suggester.suggestForMissedLocation("Fakatarni")?.place)
+        assertEquals("Whakatāne", suggester.suggestForMissedLocation("Fakatane")?.place)
+        assertEquals("Whakatāne", suggester.suggestForMissedLocation("Fakatani")?.place)
+    }
+
     private fun assetLines(name: String): List<String> =
         File("src/main/assets/place_dym/$name").readLines().map { it.trim() }.filter { it.isNotEmpty() }
 }

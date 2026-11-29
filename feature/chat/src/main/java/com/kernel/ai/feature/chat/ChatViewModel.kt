@@ -398,8 +398,6 @@ class ChatViewModel @Inject constructor(
      * "Did you mean" setting is on. Never acted on without an explicit yes.
      */
     private var pendingPlaceDidYouMean: PendingPlaceDidYouMean? = null
-    /** The previous turn's text. A geocoder-miss yes replays it with the place swapped (#2230). */
-    private var lastRoutedUserText: String? = null
 
     /**
      * Set true by [submitInitialQueryIfNeeded] to signal [sendMessage] that the upcoming
@@ -2473,10 +2471,10 @@ class ChatViewModel @Inject constructor(
 
             // #2079: a reply to a pending "Did you mean" question routes as the suggested place (yes) or
             // the heard text (no). Any other reply drops the question and routes as typed.
-            // #2093: a geocoder-miss offer from the weather skill's last reply is asked here too.
+            // #2093/#2233: a geocoder-miss offer is taken when the turn that ran the weather skill ends (below).
+            // An offer still waiting here is from an earlier turn and is stale: discard it so a later reply cannot act on it.
+            placeQuestionOffers?.take()
             val placeQuestion = pendingPlaceDidYouMean
-                ?: placeQuestionOffers?.take()?.shapedAfter(lastRoutedUserText ?: text)
-            lastRoutedUserText = text
             val placeAnswer = placeQuestion?.let { PlaceDidYouMeanReply.interpret(text) }
             pendingPlaceDidYouMean = null
             val routedText = placeQuestion?.let { question ->
@@ -3136,6 +3134,9 @@ class ChatViewModel @Inject constructor(
                             else -> IntentRoute.OTHER
                         },
                     )
+                    // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
+                    // DirectReply below, and the question waits for yes/no on the next turn.
+                    placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
                     when (skillResult) {
                         is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
                             // Skill produced a complete, self-contained reply — show it verbatim

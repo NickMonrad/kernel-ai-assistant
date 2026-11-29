@@ -26,6 +26,12 @@ class WeatherOnPlaceRoutingTest {
         // Regression: the same place with "in" must keep routing, including macrons.
         "weather in Whakatāne, Whakatāne",
         "What's the weather in Pūkekohe, Pūkekohe",
+        "weather on Waiheke Island, Waiheke Island",
+        "weather on Mount Ruapehu, Mount Ruapehu",
+        // "the" before a place is not part of the place, so it resolves the way the bare name does.
+        "what's the weather on the West Coast, West Coast",
+        // A double space after "on" still leaves a place.
+        "weather on  Waiheke Island, Waiheke Island",
     )
     fun `place after on or in routes to get_weather with that location`(input: String, location: String) {
         val result = router.route(input)
@@ -45,6 +51,23 @@ class WeatherOnPlaceRoutingTest {
         "forecast on Saturday",
         "weather on tomorrow",
         "weather on the 5th",
+        "weather on Christmas Day",
+        "weather on Boxing Day",
+        "weather on Good Friday",
+        "weather on Easter Sunday",
+        "weather on Easter Monday",
+        "weather on Anzac Day",
+        "weather on Waitangi Day",
+        "weather on Labour Day",
+        "weather on Christmas Eve",
+        "weather on Matariki",
+        "weather on December 25",
+        "weather on Sundays",
+        "weather on Fri",
+        "weather on Mon",
+        "what's the weather on the long weekend",
+        "weather on Friday in Taupō",
+        "weather on Saturday morning",
     )
     fun `on before a day or weekend never becomes a place`(input: String) {
         val result = router.route(input)

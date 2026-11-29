@@ -26,8 +26,8 @@ internal object PlaceDidYouMeanConfig {
     const val MAX_DISTANCE = 0.30
 
     /**
-     * Looser bound for the geocoder-miss path (#2093). That path runs only after a failed lookup and always ends in a
-     * yes or no, and competitor names do not block it: the geocoder has already found no place of that name anywhere.
+     * Looser bound for the geocoder-miss path (#2093), for NZ names only. Competitor names block the miss path only
+     * within [MAX_DISTANCE], so a misspelled Australian city is not offered as an NZ town.
      */
     const val MISS_MAX_DISTANCE = 0.45
 
@@ -236,18 +236,18 @@ class PlaceDidYouMeanSuggester internal constructor(private val matcherProvider:
      * rewrite. Blocking: call off the main thread.
      */
     fun suggest(heardPlace: String): PlaceSuggestion? =
-        suggestWithin(heardPlace, PlaceDidYouMeanConfig.MAX_DISTANCE, competitorsBlock = true)
+        suggestWithin(heardPlace, PlaceDidYouMeanConfig.MAX_DISTANCE, PlaceDidYouMeanConfig.MAX_DISTANCE)
 
     /** The NZ place to offer after the geocoder found nothing for [heardPlace] (#2093). Looser than [suggest]. */
     fun suggestForMissedLocation(heardPlace: String): PlaceSuggestion? =
-        suggestWithin(heardPlace, PlaceDidYouMeanConfig.MISS_MAX_DISTANCE, competitorsBlock = false)
+        suggestWithin(heardPlace, PlaceDidYouMeanConfig.MISS_MAX_DISTANCE, PlaceDidYouMeanConfig.MAX_DISTANCE)
 
-    private fun suggestWithin(heardPlace: String, maxDistance: Double, competitorsBlock: Boolean): PlaceSuggestion? =
+    private fun suggestWithin(heardPlace: String, maxDistance: Double, competitorBlockDistance: Double): PlaceSuggestion? =
         matcher.suggest(
             heard = heardPlace,
             maxDistance = maxDistance,
             margin = PlaceDidYouMeanConfig.MARGIN,
-            competitorsBlock = competitorsBlock,
+            competitorBlockDistance = competitorBlockDistance,
         )?.let { PlaceSuggestion(place = it.name, heardRange = it.heardRange) }
 
     private companion object {

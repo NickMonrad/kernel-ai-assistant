@@ -769,6 +769,11 @@ class QuickIntentRouter(
          * daypart forecast the skill cannot represent.
          */
         val exemptFromDaypartVeto: Boolean = false,
+        /**
+         * #2233 — when this returns true for a match, the match is skipped and the next pattern is tried, as for a
+         * non-match. The "weather on <date>" pattern uses it so "on Christmas Day" never becomes a place.
+         */
+        val reject: (MatchResult) -> Boolean = { false },
     )
 
     private val patterns: List<IntentPattern> = listOf(
@@ -2506,13 +2511,21 @@ class QuickIntentRouter(
         ),
         // City-named weather: "weather in Auckland" / "what's the weather in London" /
         // "weather forecast for Paris" — captures city into `location` param.
+        // #2233: "on <place>" is its own pattern so a date ("on Christmas Day", "on Friday") can be rejected without
+        // touching "in"/"for"/"at". The "on" place drops a leading "the", so "on the West Coast" is "West Coast".
+        IntentPattern(
+            intentName = "get_weather",
+            regex = Regex(WEATHER_CITY_PREFIX + """(?:in|for|at)\s+""" + WEATHER_CITY_TAIL, RegexOption.IGNORE_CASE),
+            paramExtractor = { match, _ -> mapOf("location" to match.groupValues[1].trim()) },
+        ),
         IntentPattern(
             intentName = "get_weather",
             regex = Regex(
-                """(?:what(?:'s| is)\s+(?:the\s+)?weather(?:\s+(?:like|today|tonight|now))?\s+|how(?:'s|\s+is)\s+(?:the\s+)?weather\s+|weather(?:\s+forecast)?\s+)(?:(?:in|for|at)\s+|on\s+(?!(?:the\s+)?(?:\d|(?:weekend|today|tonight|tomorrow|now|next|this|morning|afternoon|evening|night|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)))([\p{L}\p{M}\p{Nd}_\s,]+?)(?:\s+today|\s+tonight|\s+now|\s+forecast|\s+this\s+week)?[.!?]*$""",
+                WEATHER_CITY_PREFIX + """on\s++(?!(?:the\s+)?\d)(?:the\s+)?""" + WEATHER_CITY_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("location" to match.groupValues[1].trim()) },
+            reject = { match -> WEATHER_TIME_WORD_RE.containsMatchIn(match.groupValues[1]) },
         ),
         // GPS weather: current location queries with no city mentioned.
         IntentPattern(
@@ -5065,6 +5078,7 @@ class QuickIntentRouter(
     private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>, routeInput: String): RouteResult? {
         for (pattern in candidates) {
             val match = pattern.regex.find(trimmed) ?: continue
+            if (pattern.reject(match)) continue
             val extracted = pattern.paramExtractor(match, trimmed)
             // #2155 — a list_name that spans a sentence or carries a negation is a mis-capture; keep trying.
             if (pattern.intentName in LIST_INTENTS && extracted["list_name"]?.let { UNSAFE_LIST_NAME_RE.containsMatchIn(it) } == true) continue
@@ -5709,6 +5723,22 @@ class QuickIntentRouter(
         val NEGATIONS = setOf(
             "no", "nope", "nah", "negative", "wrong", "incorrect", "not that",
             "no that's wrong", "no thats wrong",
+            "no thanks", "no thank you", "nah thanks", "yeah nah",
+        )
+
+        /** #2233: the start and place tail of the city-named weather pattern, shared by its "in" and "on" forms. */
+        private const val WEATHER_CITY_PREFIX =
+            """(?:what(?:'s| is)\s+(?:the\s+)?weather(?:\s+(?:like|today|tonight|now))?\s+|how(?:'s|\s+is)\s+(?:the\s+)?weather\s+|weather(?:\s+forecast)?\s+)"""
+        private const val WEATHER_CITY_TAIL =
+            """([\p{L}\p{M}\p{Nd}_\s,]+?)(?:\s+today|\s+tonight|\s+now|\s+forecast|\s+this\s+week)?[.!?]*$"""
+
+        /**
+         * #2233: a time word anywhere in a captured "on" place makes it a date, not a place ("Christmas Day", "the long
+         * weekend", "Friday in Taupō"). Whole words only, Unicode-aware, so "Mons" and "Dayton" are not matched.
+         */
+        private val WEATHER_TIME_WORD_RE = Regex(
+            """(?<![\p{L}\p{M}\p{Nd}])(?:days?|eve|weekends?|holidays?|birthday|christmas|xmas|boxing|easter|anzac|waitangi|matariki|labou?r|today|tonight|tomorrow|now|next|this|morning|afternoon|evening|nights?|weeks?|mon(?:days?)?|tues?(?:days?)?|wed(?:nesdays?)?|thu(?:rs?(?:days?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![\p{L}\p{M}\p{Nd}])""",
+            RegexOption.IGNORE_CASE,
         )
 
         /** Returns true if [input] is a simple affirmation (case-insensitive, trims whitespace). */
