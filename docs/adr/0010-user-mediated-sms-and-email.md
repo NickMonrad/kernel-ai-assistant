@@ -24,8 +24,10 @@ Two later decisions hold this in place:
 
 - The spec's earlier "explicit intents only" wording for SMS and email was wrong for this design and is corrected:
   the rule is user-mediated composers, never silent sending.
-- A recipient comes from contact resolution, never from text the model produced directly, which guards against
-  exfiltration (spec §5).
+- The recipient can come straight from the model. An email address or a raw phone number in the `contact`
+  parameter is used as is; a name is resolved through Contacts. The composer hand-off is therefore the only
+  exfiltration guard: the user sees the recipient and the full text before sending. An earlier spec line claiming
+  the model never supplies the recipient was wrong and is corrected (spec §5, 29 Nov 2026).
 - #1822 is an open spike on sending directly, including Notification `RemoteInput` replies. Any direct send needs
   a new ADR that supersedes this one.
 

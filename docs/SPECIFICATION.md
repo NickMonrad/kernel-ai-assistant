@@ -1045,7 +1045,7 @@ Community-extensible skills run sandboxed via **Chicory** (pure JVM Wasm runtime
 | **Intents** | SMS and email open a user-mediated composer (`ACTION_SENDTO` with `smsto:` or `mailto:`). Jandal never sends SMS or email silently, and does not declare `SEND_SMS` (#1794) |
 | **Wasm sandboxing** | Non-negotiable: no direct OS capabilities in Wasm modules |
 | **Network in Wasm** | Domain-scoped bridge functions with URL allowlist validation |
-| **Email exfiltration guard** | `EXTRA_EMAIL` never populated from LLM output — user enters recipient manually |
+| **Email exfiltration guard** | No silent send: the recipient, subject and body open in the user's mail app (`ACTION_SENDTO`, `mailto:`), and the user reviews them and taps Send there. The recipient is either an address in the model's `contact` parameter or one resolved from Contacts by name, so the review step is the guard. Jandal does not use `EXTRA_EMAIL` |
 | **Prompt injection** | All tool call output validated against `SkillRegistry` schema before execution; `run_intent` params validated before OS dispatch |
 | **Sideloaded skills** | Wasm import section audited; user must acknowledge "Accept Risk" |
 | **LeakCanary** | Integrated from day one — model weight leaks caught early |
@@ -1219,7 +1219,7 @@ and the final fallback.
 
 - **Voice packs are download-only** — voices are not bundled in the APK. `:core:voice` packages no assets; voice packs are fetched on demand from the voice pack server and cached on-device.
 - **Release visibility** — Cori is the only Piper voice visible in release builds (`releaseVisible`, restored by #2024). Other Piper voices, including the VCTK and Semaine speaker banks, are debug-only.
-- **Pitch control** — a pitch slider (0.5–2.0×) is exposed in Settings → Voice (Sherpa only).
+- **Sound controls** — pitch (0.5–2.0×) and speech rate (0.5–1.5×) sliders appear in Settings → Voice when Piper or Kokoro is selected (`SpeakingSection.kt`). Inflect and Android TTS have no sliders.
 
 #### 6.2.2 STT Engine — Sherpa-ONNX Family (#1022, PR #1044)
 
@@ -1231,12 +1231,12 @@ Whisper tiny.en is the only wake-word verifier.
 
 **Sherpa STT family:**
 
-| Engine | Mode | Size | Latency | Quality Notes |
+| Engine | Mode | Size | Latency (estimate, not measured) | Quality Notes |
 |--------|------|------|---------|---------------|
 | **Zipformer** (removed in #1982) | Removed | — | — | Removed from Jandal; Whisper tiny.en is now the only wake-word verifier |
-| **SenseVoice** | Offline (final only) | ~100 MB | ~500ms after stop | Good multilingual coverage (ZH/EN/JA/KO/YUE); gated HF downloads from `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
+| **SenseVoice** | Offline (final only) | ~100 MB | ~500ms after stop | Good multilingual coverage (ZH/EN/JA/KO/YUE); public (not gated) HF downloads from `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
 | **Whisper tiny.en** | Offline (final only) | ~117 MB | ~1s after stop | Strong single-shot accuracy; pauses until speech ends or timeout |
-| **Paraformer** | Streaming (online) | ~226 MB | ~200ms | Continuous decoding; largest footprint |
+| **Paraformer** | Streaming (online) | ~220 MB | ~200ms | Continuous decoding; largest footprint |
 
 **VAD (voice activity detection):** Offline engines (SenseVoice, Whisper) use a local
 silence-based endpointing scheme: audio is buffered in 100ms chunks, speech is detected
