@@ -28,8 +28,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** If a TTS utterance callback (onDone/onError/onStop) never fires, force SpeakingStopped after this delay. */
+/**
+ * Safety-net window for a TTS engine that never calls back. Armed when the final chunk is queued and re-armed on
+ * every utterance callback, so it measures silence rather than reply length.
+ */
 internal const val PLAYBACK_TIMEOUT_MS = 30_000L
+
+/** Extra safety-net window per character of the next pending utterance: 200 ms is about 5 chars/s, well below speech. */
+internal const val PLAYBACK_TIMEOUT_MS_PER_CHAR = 200L
+
+/** Safety-net window for an utterance of [textLength] characters. */
+internal fun playbackWatchdogDelayMs(textLength: Int): Long =
+    PLAYBACK_TIMEOUT_MS + textLength * PLAYBACK_TIMEOUT_MS_PER_CHAR
 
 private const val TAG = "KernelAI"
 
@@ -132,8 +142,9 @@ class AndroidTextToSpeechController @Inject constructor(
     private var nextPlaybackToken: Long = 0L
 
     /**
-     * Scheduled when the final chunk is queued; cancelled on natural completion ([SpeakingStopped] emitted)
-     * or when [stop] is called. Prevents the "Speaking response…" stuck state if TTS callbacks drop.
+     * Safety net for a TTS engine that never calls back. Armed when the final chunk is queued and re-armed on every
+     * utterance callback (see [schedulePlaybackTimeoutFor]). Cancelled on natural completion ([SpeakingStopped]
+     * emitted) or when [stop] is called.
      */
     @Volatile
     private var playbackTimeoutJob: Job? = null
@@ -510,6 +521,7 @@ class AndroidTextToSpeechController @Inject constructor(
                             ?: return@synchronized null
                         val firstStart = !playback.startLogged
                         playback.startLogged = true
+                        schedulePlaybackTimeoutFor(meta.playbackToken)
                         Triple(playback.firstChunkText ?: meta.text, meta.text, firstStart)
                     }
                     started?.let { (eventText, chunkText, firstStart) ->
@@ -586,6 +598,8 @@ class AndroidTextToSpeechController @Inject constructor(
             meta.playbackToken
         } ?: return
         completePlaybackIfDrained(playbackToken)
+        // Progress: re-arm the safety net for the next pending utterance. A no-op once the playback has ended.
+        schedulePlaybackTimeoutFor(playbackToken)
     }
 
     private fun completePlaybackIfDrained(playbackToken: Long) {
@@ -636,24 +650,36 @@ class AndroidTextToSpeechController @Inject constructor(
     }
 
     /**
-     * Schedules a safety-net timeout that forces [VoiceOutputEvent.SpeakingStopped] if TTS
-     * utterance callbacks never arrive after the final chunk was queued.
+     * Arms the safety net for the playback that owns [playbackToken]. It arms only once the final chunk is queued
+     * and utterances are still pending, and only while [playbackToken] still owns [activePlayback]: a stale session
+     * (superseded by a newer speak/stream) must not arm or cancel the newer playback's timer.
      *
-     * Cancelled automatically when [stop] is called or [SpeakingStopped] is naturally emitted
-     * via [completePlaybackIfDrained].
+     * The window is [playbackWatchdogDelayMs] for the next pending utterance. Each utterance callback re-arms it for
+     * the utterance now next in line, so a long reply that keeps reporting progress is never stopped.
      */
-    private fun schedulePlaybackTimeout() {
+    private fun schedulePlaybackTimeoutFor(playbackToken: Long) {
+        synchronized(playbackLock) {
+            val playback = activePlayback?.takeIf { it.token == playbackToken } ?: return
+            if (!playback.finalChunkQueued || playback.utteranceIds.isEmpty()) return
+            val nextTextLength = activeUtterances.values
+                .firstOrNull { it.playbackToken == playbackToken }
+                ?.text?.length ?: 0
+            schedulePlaybackTimeout(playbackWatchdogDelayMs(nextTextLength))
+        }
+    }
+
+    /** Cancels any armed safety net and arms one that forces [VoiceOutputEvent.SpeakingStopped] after [delayMs]. */
+    private fun schedulePlaybackTimeout(delayMs: Long) {
         cancelPlaybackTimeout()
         playbackTimeoutJob = scope.launch {
-            delay(PLAYBACK_TIMEOUT_MS)
+            delay(delayMs)
             val shouldEmit = synchronized(playbackLock) {
                 val pb = activePlayback ?: return@synchronized false
                 if (pb.finalChunkQueued && pb.utteranceIds.isNotEmpty()) {
                     Log.w(
                         TAG,
-                        "AndroidTextToSpeechController: playback timeout — $PLAYBACK_TIMEOUT_MS ms " +
-                            "elapsed with ${pb.utteranceIds.size} pending utterance(s) — " +
-                            "forcing SpeakingStopped",
+                        "AndroidTextToSpeechController: playback timeout — $delayMs ms without utterance " +
+                            "callbacks, ${pb.utteranceIds.size} pending utterance(s) — forcing SpeakingStopped",
                     )
                     activePlayback = null
                     activeUtterances.clear()
@@ -666,16 +692,6 @@ class AndroidTextToSpeechController @Inject constructor(
                 releaseAudioFocus()
                 _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
             }
-        }
-    }
-
-    /**
-     * Arms the safety-net timeout only while [playbackToken] still owns [activePlayback]. A stale
-     * session (superseded by a newer speak/stream) must not cancel the newer playback's timeout.
-     */
-    private fun schedulePlaybackTimeoutFor(playbackToken: Long) {
-        synchronized(playbackLock) {
-            if (activePlayback?.token == playbackToken) schedulePlaybackTimeout()
         }
     }
 

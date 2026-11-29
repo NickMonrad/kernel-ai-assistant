@@ -308,10 +308,85 @@ class AndroidTextToSpeechControllerTest {
         // The superseded session closes with an empty final append; it must not disarm the newer timeout.
         stale.append("", isFinal = true)
 
-        advanceTimeBy(PLAYBACK_TIMEOUT_MS + 1)
+        advanceTimeBy(playbackWatchdogDelayMs("current reply".length) + 1)
         runCurrent()
 
         assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
+    }
+
+    @Test
+    fun `streamed reply longer than the playback timeout is not force-stopped while callbacks arrive`() =
+        runTest(dispatcher) {
+            val (controller, factory) = buildController()
+            val events = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch { controller.events.collect { events += it } }
+            runCurrent()
+
+            // 12 chunks at 5 s of speech each: 60 s of audio, twice PLAYBACK_TIMEOUT_MS.
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "", locale = Locale.US))
+            repeat(12) { index ->
+                session.append("Sentence ${index + 1} of a long streamed reply.", isFinal = index == 11)
+            }
+            runCurrent()
+
+            val engine = factory.created.single()
+            val listener = slot<UtteranceProgressListener>()
+            verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+            val ids = mutableListOf<String>()
+            verify(exactly = 12) { engine.speak(any(), any(), any(), capture(ids)) }
+            ids.forEachIndexed { index, id ->
+                advanceTimeBy(5_000)
+                listener.captured.onStart(id)
+                advanceTimeBy(5_000)
+                listener.captured.onDone(id)
+                runCurrent()
+                val stops = events.count { it == VoiceOutputEvent.SpeakingStopped }
+                assertEquals(if (index == ids.lastIndex) 1 else 0, stops, "SpeakingStopped count after utterance ${index + 1}")
+            }
+        }
+
+    @Test
+    fun `a silent engine still forces SpeakingStopped after the playback timeout`() = runTest(dispatcher) {
+        val (controller, _) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "hello", locale = Locale.US))
+        runCurrent()
+        advanceTimeBy(PLAYBACK_TIMEOUT_MS - 1)
+        runCurrent()
+        assertEquals(emptyList<VoiceOutputEvent>(), events)
+
+        advanceTimeBy(PLAYBACK_TIMEOUT_MS)
+        runCurrent()
+        assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
+    }
+
+    @Test
+    fun `a single long utterance is not stopped while its engine is still speaking`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        // about 1000 characters: roughly a minute of speech with no progress callback until onDone
+        controller.speak(VoiceSpeakRequest(text = "word ".repeat(200).trim(), locale = Locale.US))
+        runCurrent()
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+
+        listener.captured.onStart(ids.single())
+        advanceTimeBy(60_000)
+        runCurrent()
+        assertEquals(0, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+        listener.captured.onDone(ids.single())
+        runCurrent()
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
     }
 
     @Test
