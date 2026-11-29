@@ -60,11 +60,14 @@ import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.natives.isPersonalMemoryRecallQuery
 import com.kernel.ai.core.skills.natives.isCurrentConversationRecallQuery
 import com.kernel.ai.core.skills.intent.IntentCandidate
+import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanReply
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.placeDidYouMeanQuestionWithin
+import com.kernel.ai.core.skills.intent.shapedAfter
 import com.kernel.ai.core.skills.intent.RecoveryResult
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
@@ -226,6 +229,7 @@ class ChatViewModel @Inject constructor(
     private val intentContractRegistry: IntentContractRegistry,
     private val slotFillerManager: SlotFillerManager,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
+    private val placeQuestionOffers: PlaceQuestionOffers? = null,
     private val slotValidationRegistry: SlotValidationRegistry,
     private val kernelAIToolSet: KernelAIToolSet,
     private val localToolDiagnosticCapture: LocalToolDiagnosticCapture = LocalToolDiagnosticCapture(kernelAIToolSet),
@@ -2467,6 +2471,9 @@ class ChatViewModel @Inject constructor(
 
             // #2079: a reply to a pending "Did you mean" question routes as the suggested place (yes) or
             // the heard text (no). Any other reply drops the question and routes as typed.
+            // #2093/#2233: a geocoder-miss offer is taken when the turn that ran the weather skill ends (below).
+            // An offer still waiting here is from an earlier turn and is stale: discard it so a later reply cannot act on it.
+            placeQuestionOffers?.take()
             val placeQuestion = pendingPlaceDidYouMean
             val placeAnswer = placeQuestion?.let { PlaceDidYouMeanReply.interpret(text) }
             pendingPlaceDidYouMean = null
@@ -2479,6 +2486,11 @@ class ChatViewModel @Inject constructor(
             } ?: text
             // Yes/No already answered the question: do not ask about the same place again this turn.
             val placeCheckSkipped = placeAnswer == PlaceDidYouMeanAnswer.Yes || placeAnswer == PlaceDidYouMeanAnswer.No
+            // #2093: "no" to a geocoder-miss offer ends it. Re-routing the heard place would miss again and ask again.
+            if (placeQuestion?.lookupMiss == true && placeAnswer == PlaceDidYouMeanAnswer.No) {
+                appendAssistantMessage(convId, PLACE_MISS_ENDED_REPLY, shouldIndex = false)
+                return@launch
+            }
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             val mealPlannerRoute = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                 QuickIntentRouter.RouteResult.FallThrough(input = text)
@@ -3122,6 +3134,9 @@ class ChatViewModel @Inject constructor(
                             else -> IntentRoute.OTHER
                         },
                     )
+                    // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
+                    // DirectReply below, and the question waits for yes/no on the next turn.
+                    placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
                     when (skillResult) {
                         is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
                             // Skill produced a complete, self-contained reply — show it verbatim

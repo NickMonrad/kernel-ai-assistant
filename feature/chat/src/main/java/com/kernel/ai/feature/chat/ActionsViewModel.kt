@@ -37,11 +37,14 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
+import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanReply
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.placeDidYouMeanQuestionWithin
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
+import com.kernel.ai.core.skills.intent.shapedAfter
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.VoiceInputStartResult
@@ -119,6 +122,7 @@ class ActionsViewModel @Inject constructor(
     private val startListeningCuePlayer: StartListeningCuePlayer,
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
+    private val placeQuestionOffers: PlaceQuestionOffers? = null,
 ) : ViewModel() {
 
     // ── Action history ──────────────────────────────────────────────────────
@@ -1750,6 +1754,13 @@ class ActionsViewModel @Inject constructor(
     private fun executeActionInternal(query: String, inputMode: InputMode, replayOfPlaceQuestion: Boolean) {
         val normalizedQuery = if (inputMode == InputMode.Voice) normalizeVoiceCommand(query) else query.trim()
         if (normalizedQuery.isBlank()) return
+        // #2230: a typed reply answers a pending place question. Voice replies arrive through onSlotReply.
+        pendingPlaceQuestion?.let { question ->
+            if (!replayOfPlaceQuestion && inputMode == InputMode.Text) {
+                handlePlaceReply(normalizedQuery, question, InputMode.Text)
+                return
+            }
+        }
         if (!replayOfPlaceQuestion && inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(normalizedQuery)) {
             Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command \"$normalizedQuery\"")
             _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -1839,7 +1850,7 @@ class ActionsViewModel @Inject constructor(
     fun onSlotReply(text: String) {
         cancelPendingVoiceSpeech()
         pendingPlaceQuestion?.let { question ->
-            handlePlaceReply(text, question)
+            handlePlaceReply(text, question, InputMode.Voice)
             return
         }
         val pending = _pendingSlot.value ?: return
@@ -2004,23 +2015,49 @@ class ActionsViewModel @Inject constructor(
         speakForVoice(InputMode.Voice, question.prompt, spokenOverride = question.prompt)
     }
 
+    /**
+     * #2230: asks a geocoder-miss offer from the weather skill. Voice speaks it with the #2079 yes/no and silence
+     * rules. Typed input shows the question as a card, and a typed yes or no answers it.
+     */
+    private suspend fun offerPlaceMiss(query: String, question: PendingPlaceDidYouMean, inputMode: InputMode) {
+        val spoken = voiceOutputPreferences.spokenResponsesEnabled.firstOrNull() ?: true
+        if (inputMode == InputMode.Voice && spoken) {
+            askPlaceQuestion(question)
+            return
+        }
+        pendingPlaceQuestion = question
+        quickActionDao.insert(QuickActionEntity(userQuery = query, resultText = question.prompt, isSuccess = true))
+    }
+
     /** True while a voice reply is expected for a slot or a place question; gates the mic re-arm. */
     private fun awaitingVoiceReply(): Boolean =
         _pendingSlot.value?.inputMode == InputMode.Voice || pendingPlaceQuestion != null
 
-    /** Yes runs the suggested utterance and no runs the heard text, both once; anything else is a new command. */
-    private fun handlePlaceReply(text: String, question: PendingPlaceDidYouMean) {
+    /**
+     * Yes runs the suggested utterance and no runs the heard text, both once; anything else is a new command.
+     * For a geocoder-miss offer, no ends the offer instead: the heard place would miss again and ask again (#2230).
+     */
+    private fun handlePlaceReply(text: String, question: PendingPlaceDidYouMean, inputMode: InputMode) {
         pendingPlaceQuestion = null
         setSlotReplyAutoRearmArmed(false, "placeReply")
         clearExpectedSlotPromptSpeech()
         when (PlaceDidYouMeanReply.interpret(text)) {
             PlaceDidYouMeanAnswer.Yes ->
-                executeActionInternal(question.suggestedText, InputMode.Voice, replayOfPlaceQuestion = true)
+                executeActionInternal(question.suggestedText, inputMode, replayOfPlaceQuestion = true)
             PlaceDidYouMeanAnswer.No ->
-                executeActionInternal(question.originalText, InputMode.Voice, replayOfPlaceQuestion = true)
+                if (question.lookupMiss) endPlaceMissOffer(text, inputMode)
+                else executeActionInternal(question.originalText, inputMode, replayOfPlaceQuestion = true)
             PlaceDidYouMeanAnswer.Other ->
-                executeActionInternal(text, InputMode.Voice, replayOfPlaceQuestion = false)
+                executeActionInternal(text, inputMode, replayOfPlaceQuestion = false)
         }
+    }
+
+    /** #2230: "no" to a geocoder-miss offer. Says or shows the polite end; nothing runs. */
+    private fun endPlaceMissOffer(reply: String, inputMode: InputMode) {
+        viewModelScope.launch {
+            quickActionDao.insert(QuickActionEntity(userQuery = reply, resultText = PLACE_MISS_ENDED_REPLY, isSuccess = true))
+        }
+        speakForVoice(inputMode, PLACE_MISS_ENDED_REPLY)
     }
 
     /** A missed reply re-asks up to the slot budget, then drops the question without acting. */
@@ -2334,9 +2371,16 @@ class ActionsViewModel @Inject constructor(
         inputMode: InputMode,
         route: IntentRoute,
     ) {
+        // #2230: an offer left by another surface (chat) is not this command's question; drop it before running.
+        placeQuestionOffers?.take()
         val result = executeIntent(query, intent.intentName, intent.params, inputMode, route)
         if (result.fallThroughToModel) {
             handoffToChatForModel(query, inputMode)
+            return
+        }
+        // #2230: a geocoder miss offers the closest place in place of the miss result.
+        placeQuestionOffers?.take()?.let { offer ->
+            offerPlaceMiss(query, offer.shapedAfter(query), inputMode)
             return
         }
         quickActionDao.insert(result.entity)

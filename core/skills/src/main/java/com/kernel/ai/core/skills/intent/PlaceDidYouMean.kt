@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * #2079 experimental "Did you mean <place>?" for navigation and weather place slots.
@@ -23,6 +24,12 @@ import javax.inject.Singleton
 internal object PlaceDidYouMeanConfig {
     /** Max normalised distance for a suggestion. */
     const val MAX_DISTANCE = 0.30
+
+    /**
+     * Looser bound for the geocoder-miss path (#2093), for NZ names only. Competitor names block the miss path only
+     * within [MAX_DISTANCE], so a misspelled Australian city is not offered as an NZ town.
+     */
+    const val MISS_MAX_DISTANCE = 0.45
 
     /** Longest the matcher may take before the question is dropped and the normal path runs. */
     const val TIMEOUT_MS = 3_000L
@@ -68,6 +75,9 @@ data class PendingPlaceDidYouMean(
     val suggestedText: String,
     val suggestedPlace: String,
     val silentRetries: Int = 0,
+    val lookupMiss: Boolean = false,
+    /** The place the geocoder missed, set only on a geocoder-miss offer; see [shapedAfter]. */
+    val heardPlace: String? = null,
 ) {
     val prompt: String get() = "Did you mean $suggestedPlace?"
 }
@@ -153,6 +163,63 @@ suspend fun placeDidYouMeanQuestionWithin(
     }
 }
 
+/**
+ * The NZ place to offer when the geocoder found no match for [heardPlace] (#2093). Same matcher and bound as
+ * [placeDidYouMeanQuestionWithin]; null if there is no close NZ name, the matcher failed, or it timed out.
+ */
+suspend fun placeSuggestionForMissedLocation(
+    suggester: PlaceDidYouMeanSuggester,
+    heardPlace: String,
+    timeoutMs: Long = PlaceDidYouMeanConfig.TIMEOUT_MS,
+): PlaceSuggestion? = withContext(Dispatchers.Default) {
+    val pending = matcherScope.async { runCatching { suggester.suggestForMissedLocation(heardPlace) } }
+    try {
+        val result = withTimeoutOrNull(timeoutMs) { pending.await() }
+        if (result == null) {
+            Log.w(TAG, "Missed-location matcher gave no result within ${timeoutMs}ms; normal path")
+            null
+        } else {
+            result.onFailure { Log.w(TAG, "Missed-location matcher failed; normal path", it) }.getOrNull()
+        }
+    } finally {
+        pending.cancel()
+    }
+}
+
+/**
+ * The question for a geocoder miss on [heardPlace]: "Did you mean <place>?". A yes fetches the suggested place's
+ * weather. A no is answered without re-running the miss, so it cannot ask again.
+ */
+fun lookupMissQuestion(heardPlace: String, suggestion: PlaceSuggestion): PendingPlaceDidYouMean =
+    PendingPlaceDidYouMean(
+        originalText = "weather in $heardPlace",
+        suggestedText = "weather in ${suggestion.place}",
+        suggestedPlace = suggestion.place,
+        lookupMiss = true,
+        heardPlace = heardPlace,
+    )
+
+/**
+ * #2230: a geocoder-miss offer keeps the shape of the request it came from. "7 day forecast for Rupeo" becomes
+ * "7 day forecast for Ruapehu", so a yes runs the same request for the suggested place. The heard place must be a
+ * whole word in the request, matched case-insensitively. Returns this unchanged when there is no heard place or
+ * the request does not contain it.
+ */
+fun PendingPlaceDidYouMean.shapedAfter(request: String): PendingPlaceDidYouMean {
+    val heard = heardPlace ?: return this
+    val found = Regex(
+        "(?<![\\p{L}\\p{M}\\p{Nd}])${Regex.escape(heard)}(?![\\p{L}\\p{M}\\p{Nd}])",
+        RegexOption.IGNORE_CASE,
+    ).find(request) ?: return this
+    return copy(
+        originalText = request,
+        suggestedText = request.replaceRange(found.range, suggestedPlace),
+    )
+}
+
+/** Spoken or written when the user declines a geocoder-miss offer. Chat and Actions both use it. */
+const val PLACE_MISS_ENDED_REPLY = "Okay. Try another place, like \"weather in Brisbane\"."
+
 private const val TAG = "KernelAI"
 
 /** Suggests NZ places for near-miss heard names. Matcher is loaded once from assets, lazily. */
@@ -169,10 +236,18 @@ class PlaceDidYouMeanSuggester internal constructor(private val matcherProvider:
      * rewrite. Blocking: call off the main thread.
      */
     fun suggest(heardPlace: String): PlaceSuggestion? =
+        suggestWithin(heardPlace, PlaceDidYouMeanConfig.MAX_DISTANCE, PlaceDidYouMeanConfig.MAX_DISTANCE)
+
+    /** The NZ place to offer after the geocoder found nothing for [heardPlace] (#2093). Looser than [suggest]. */
+    fun suggestForMissedLocation(heardPlace: String): PlaceSuggestion? =
+        suggestWithin(heardPlace, PlaceDidYouMeanConfig.MISS_MAX_DISTANCE, PlaceDidYouMeanConfig.MAX_DISTANCE)
+
+    private fun suggestWithin(heardPlace: String, maxDistance: Double, competitorBlockDistance: Double): PlaceSuggestion? =
         matcher.suggest(
             heard = heardPlace,
-            maxDistance = PlaceDidYouMeanConfig.MAX_DISTANCE,
+            maxDistance = maxDistance,
             margin = PlaceDidYouMeanConfig.MARGIN,
+            competitorBlockDistance = competitorBlockDistance,
         )?.let { PlaceSuggestion(place = it.name, heardRange = it.heardRange) }
 
     private companion object {
@@ -188,4 +263,17 @@ class PlaceDidYouMeanSuggester internal constructor(private val matcherProvider:
                 lines.map { it.trim() }.filter { it.isNotEmpty() }.toList()
             }
     }
+}
+
+/**
+ * Hands a question from a skill result to the next chat turn. A skill runs before the reply that asks, so the
+ * question waits here until the user answers. [take] consumes it on the next turn, whatever the answer.
+ */
+@Singleton
+class PlaceQuestionOffers @Inject constructor() {
+    private val pending = AtomicReference<PendingPlaceDidYouMean?>(null)
+
+    fun offer(question: PendingPlaceDidYouMean) = pending.set(question)
+
+    fun take(): PendingPlaceDidYouMean? = pending.getAndSet(null)
 }
