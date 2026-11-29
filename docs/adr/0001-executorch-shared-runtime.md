@@ -36,6 +36,7 @@ path was confirmed on 28 Nov (#1557). No separate reason for choosing ExecuTorch
   sherpa-onnx (Piper, Whisper tiny.en and the other sherpa STT engines) all depend on it. Whether to keep it overall
   is a separate, pending owner decision (#2007). The app ships two neural runtimes side by side. They share only
   `libc++_shared.so`.
+  **Note (30 Nov 2026):** the pending decision is made. ORT is kept permanently, with no convergence goal. See [ADR-0016](0016-onnx-runtime-retention.md).
 - Every ExecuTorch consumer must agree on one thread count while any model is open. The thread pool is shared, so
   its size is set when `LlmModule` is constructed: the 1.5.1 `LlmModule` resets it to (performant cores − 1)
   (`ExecuTorchThreadPool.kt`). asr4all uses `DEFAULT_THREADS = 4` (`Asr4AllEngine.kt`).
