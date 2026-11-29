@@ -564,6 +564,7 @@ class Asr4allVoiceInputController internal constructor(
             silenceSamples = limits.silenceSamples,
             capSamples = limits.capSamples,
             cueGuardSamples = (cueGuardMs * SAMPLE_RATE / 1000).toInt(),
+            shortHangoverSamples = limits.shortHangoverSamples,
         )
         try {
             if (!c.buffer.isClosed) c.recorder.startRecording()

@@ -18,6 +18,12 @@ internal const val ENDPOINT_SILENCE_SAMPLES = 16_000 * 700 / 1000
 /** 300 ms at 16 kHz of consecutive speech before the utterance is armed. A 100 ms start cue or a lone blip cannot arm it. */
 internal const val MIN_SPEECH_SAMPLES = 16_000 * 300 / 1000
 
+/** 1.5 s at 16 kHz of voiced speech: a command that has heard less is short and gets [SHORT_UTTERANCE_HANGOVER_SAMPLES]. */
+internal const val SHORT_UTTERANCE_SAMPLES = 16_000 * 1500 / 1000
+
+/** 300 ms at 16 kHz added to the end silence of a short command, so a quiet final syllable the VAD misses is kept. */
+internal const val SHORT_UTTERANCE_HANGOVER_SAMPLES = 16_000 * 300 / 1000
+
 /**
  * 500 ms: captured audio from capture start that cannot arm the endpoint, because the start cue plays there. The
  * production value for the asr4all reader; [UtteranceEndpointer.cueGuardSamples] defaults to 0 for logic tests.
@@ -31,13 +37,19 @@ internal const val NO_SPEECH_SAMPLES = 16_000 * 10
 internal const val CAPTURE_CAP_SAMPLES = 16_000 * 20
 
 /** Bounds for one capture mode: the audio cap and end-of-speech silence on the captured-audio clock, and the wall limit. */
-internal data class CaptureLimits(val capSamples: Int, val silenceSamples: Int, val wallLimitMs: Long)
+internal data class CaptureLimits(
+    val capSamples: Int,
+    val silenceSamples: Int,
+    val wallLimitMs: Long,
+    val shortHangoverSamples: Int,
+)
 
 /** Commands, slot replies and alert commands: 20 s cap, 700 ms end silence, 30 s wall limit (20 s + 10 s load and decode). */
-internal val COMMAND_CAPTURE_LIMITS = CaptureLimits(CAPTURE_CAP_SAMPLES, ENDPOINT_SILENCE_SAMPLES, 30_000L)
+internal val COMMAND_CAPTURE_LIMITS =
+    CaptureLimits(CAPTURE_CAP_SAMPLES, ENDPOINT_SILENCE_SAMPLES, 30_000L, SHORT_UTTERANCE_HANGOVER_SAMPLES)
 
 /** Chat dictation: 60 s cap and 1.5 s end silence, so a pause to think does not end it. Wall limit 70 s (60 s + 10 s). */
-internal val DICTATION_CAPTURE_LIMITS = CaptureLimits(16_000 * 60, 16_000 * 1500 / 1000, 70_000L)
+internal val DICTATION_CAPTURE_LIMITS = CaptureLimits(16_000 * 60, 16_000 * 1500 / 1000, 70_000L, shortHangoverSamples = 0)
 
 internal fun captureLimitsFor(mode: VoiceCaptureMode): CaptureLimits = when (mode) {
     VoiceCaptureMode.Dictation -> DICTATION_CAPTURE_LIMITS
@@ -54,6 +66,9 @@ internal fun captureLimitsFor(mode: VoiceCaptureMode): CaptureLimits = when (mod
  * Start cue: a chunk that starts inside [cueGuardSamples] is never speech. The cue plays at capture start, and its
  * speech-like tail would otherwise arm the endpoint and end the capture before the user speaks. The audio is still
  * decoded; only the endpoint decision ignores it.
+ *
+ * Hangover: a command that has heard under 1.5 s of speech waits [shortHangoverSamples] longer in silence before the
+ * VAD ends it. A short word's final syllable is quiet, and the VAD can miss it for a few hundred milliseconds.
  */
 internal class UtteranceEndpointer(
     private val silenceSamples: Int = ENDPOINT_SILENCE_SAMPLES,
@@ -61,10 +76,12 @@ internal class UtteranceEndpointer(
     private val capSamples: Int = CAPTURE_CAP_SAMPLES,
     private val minSpeechSamples: Int = MIN_SPEECH_SAMPLES,
     private val cueGuardSamples: Int = 0,
+    private val shortHangoverSamples: Int = 0,
 ) {
     private var captured = 0L
     private var silentSamples = 0L
     private var speechRun = 0L
+    private var voicedSamples = 0L
 
     /** Milliseconds of audio recorded so far, on the captured-audio clock (16 kHz mono). */
     val capturedMs: Long get() = captured * 1000L / 16_000L
@@ -89,6 +106,7 @@ internal class UtteranceEndpointer(
         if (voiced) {
             heardSpeech = true
             speechRun += samples
+            voicedSamples += samples
             if (speechRun >= minSpeechSamples) armed = true
             silentSamples = 0
         } else {
@@ -96,10 +114,13 @@ internal class UtteranceEndpointer(
             silentSamples += samples
         }
         return when {
-            armed && silentSamples >= silenceSamples -> EndpointReason.VAD
+            armed && silentSamples >= silenceSamples + hangoverSamples() -> EndpointReason.VAD
             !armed && captured >= noSpeechSamples -> EndpointReason.NO_SPEECH
             captured >= capSamples -> EndpointReason.CAP
             else -> null
         }
     }
+
+    /** Silence the endpoint adds to [silenceSamples]: [shortHangoverSamples] until the utterance has heard 1.5 s of speech. */
+    private fun hangoverSamples(): Int = if (voicedSamples < SHORT_UTTERANCE_SAMPLES) shortHangoverSamples else 0
 }

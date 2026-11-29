@@ -1354,8 +1354,9 @@ class Asr4allVoiceInputControllerTest {
             collected.awaitStops(1)
 
             val lines = exportedAfter(mark)
-            // 27 reads at 100 ms (10 quiet, 10 speech, 7 silence): the endpoint at read 27 journals 2700 ms.
-            assertTrue(lines.any { " voice stt_endpoint " in it && "reason=VAD" in it && "audio_ms=2700" in it })
+            // 30 reads at 100 ms (10 quiet, 10 speech, 10 silence): the 1.0 s command is short, so its endpoint
+            // waits the 300 ms hangover too, and the endpoint at 3000 ms journals audio_ms=3000.
+            assertTrue(lines.any { " voice stt_endpoint " in it && "reason=VAD" in it && "audio_ms=3000" in it })
             assertTrue(lines.any { " voice stt_decode_done " in it && "endpointed=true" in it })
         } finally {
             collected.job.cancel()
@@ -1377,11 +1378,12 @@ class Asr4allVoiceInputControllerTest {
             c.startListening(VoiceCaptureMode.Command)
             collected.awaitStops(1)
 
-            // Speech at 5.1-6.0 s of captured audio, then 700 ms of silence: the VAD endpoint falls near 6.8 s.
+            // Speech at 5.1-6.0 s of captured audio, then 700 ms of silence plus the 300 ms short-command hangover:
+            // the VAD endpoint falls near 7.1 s.
             val endpoint = exportedAfter(mark).filter { " voice stt_endpoint " in it && "reason=VAD" in it }
             assertEquals(1, endpoint.size, "one VAD endpoint: ${exportedAfter(mark)}")
             val audioMs = Regex("audio_ms=(\\d+)").find(endpoint.single())!!.groupValues[1].toInt()
-            assertTrue(audioMs in 6_500..7_200, "endpoint at ${audioMs} ms")
+            assertTrue(audioMs in 7_000..7_200, "endpoint at ${audioMs} ms")
             assertEquals(listOf("Final text"), collected.transcripts())
         } finally {
             collected.job.cancel()

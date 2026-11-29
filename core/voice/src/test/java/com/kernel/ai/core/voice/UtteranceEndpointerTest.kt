@@ -95,7 +95,11 @@ class UtteranceEndpointerTest {
 
     private fun endpointFor(mode: VoiceCaptureMode): UtteranceEndpointer {
         val limits = captureLimitsFor(mode)
-        return UtteranceEndpointer(silenceSamples = limits.silenceSamples, capSamples = limits.capSamples)
+        return UtteranceEndpointer(
+            silenceSamples = limits.silenceSamples,
+            capSamples = limits.capSamples,
+            shortHangoverSamples = limits.shortHangoverSamples,
+        )
     }
 
     @Test
@@ -133,5 +137,43 @@ class UtteranceEndpointerTest {
         // Sixty seconds in total.
         repeat(350) { dictationEnd = dictationEnd ?: dictation.onChunk(chunk, speech = true) }
         assertEquals(EndpointReason.CAP, dictationEnd)
+    }
+
+    @Test
+    fun `a short command keeps listening past 700 ms of silence so a weak final syllable is not cut`() {
+        val command = endpointFor(VoiceCaptureMode.Command)
+        // "set a timer": 300 ms of clear speech, then a final syllable the VAD misses.
+        repeat(3) { assertNull(command.onChunk(chunk, speech = true)) }
+        // Under 1.5 s of speech heard: the endpoint waits 300 ms past the 700 ms VAD silence, so 1.0 s in total.
+        repeat(9) { assertNull(command.onChunk(chunk, speech = false)) }
+        assertEquals(EndpointReason.VAD, command.onChunk(chunk, speech = false))
+    }
+
+    @Test
+    fun `a weak syllable heard after a 600 ms VAD gap keeps a short command open`() {
+        val command = endpointFor(VoiceCaptureMode.Command)
+        repeat(3) { command.onChunk(chunk, speech = true) }
+        repeat(6) { assertNull(command.onChunk(chunk, speech = false)) }
+        assertNull(command.onChunk(chunk, speech = true))
+        repeat(9) { assertNull(command.onChunk(chunk, speech = false)) }
+        assertEquals(EndpointReason.VAD, command.onChunk(chunk, speech = false))
+    }
+
+    @Test
+    fun `a command that has heard 1 5 s of speech ends on the normal 700 ms silence`() {
+        val command = endpointFor(VoiceCaptureMode.Command)
+        repeat(10) { command.onChunk(chunk, speech = true) }
+        repeat(6) { assertNull(command.onChunk(chunk, speech = false)) }
+        repeat(10) { assertNull(command.onChunk(chunk, speech = true)) }
+        repeat(6) { assertNull(command.onChunk(chunk, speech = false)) }
+        assertEquals(EndpointReason.VAD, command.onChunk(chunk, speech = false))
+    }
+
+    @Test
+    fun `dictation takes no short-utterance hangover`() {
+        val dictation = endpointFor(VoiceCaptureMode.Dictation)
+        repeat(3) { dictation.onChunk(chunk, speech = true) }
+        repeat(14) { assertNull(dictation.onChunk(chunk, speech = false)) }
+        assertEquals(EndpointReason.VAD, dictation.onChunk(chunk, speech = false))
     }
 }
