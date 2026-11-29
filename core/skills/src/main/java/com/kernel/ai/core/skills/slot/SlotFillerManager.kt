@@ -1,5 +1,8 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.BARE_TIME_PARAM
+import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
+import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -74,7 +77,9 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled
-        val reminderReply = if (pending.intentName == "add_reminder") {
+        val reminderReply = if (pending.intentName == "add_reminder" ||
+            (pending.intentName == "set_alarm" && pending.missingSlot.name == TIME_OF_DAY_SLOT)
+        ) {
             parseReminderSlotReply(message, pending.missingSlot.name, pending.existingParams, now)
         } else {
             null
@@ -90,24 +95,15 @@ class SlotFillerManager @Inject constructor(
             reminderReply.value == null &&
             pending.missingSlot.name !in reminderSchedule
         ) {
-            val mergedParams = pending.existingParams + reminderSchedule
-            val nextMissingSlot = intentContractRegistry.nextMissingSlot(
-                intentName = pending.intentName,
-                params = mergedParams,
-            )
-            if (nextMissingSlot != null) {
-                val nextRequest = PendingSlotRequest(
-                    intentName = pending.intentName,
-                    existingParams = mergedParams,
-                    missingSlot = nextMissingSlot,
-                    isRecovery = pending.isRecovery,
-                )
-                pendingRequests[conversationId] = nextRequest
-                return SlotFillResult.NeedsMore(nextRequest)
+            return answerWithSchedule(conversationId, pending, reminderSchedule)
+        }
+        // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
+        // Explicit replies ("5pm") keep the existing path and their raw value.
+        if (pending.intentName == "set_alarm" && pending.missingSlot.name == "time") {
+            val alarmSchedule = alarmTimeParams(message, now)
+            if (alarmSchedule.containsKey(BARE_TIME_PARAM)) {
+                return answerWithSchedule(conversationId, pending, alarmSchedule)
             }
-            // The schedule alone answered the asked slot (e.g. the am/pm question) and nothing else is missing.
-            pendingRequests.remove(conversationId)
-            return SlotFillResult.Completed(pending.intentName, completedSlotParams(mergedParams))
         }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
@@ -168,6 +164,32 @@ class SlotFillerManager @Inject constructor(
                 params = completedSlotParams(mergedParams),
             )
         }
+    }
+
+    /** Stores the schedule that answers [pending], then asks the next missing slot or completes the intent. */
+    private fun answerWithSchedule(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        schedule: Map<String, String>,
+    ): SlotFillResult {
+        val mergedParams = pending.existingParams + schedule
+        val nextMissingSlot = intentContractRegistry.nextMissingSlot(
+            intentName = pending.intentName,
+            params = mergedParams,
+        )
+        if (nextMissingSlot != null) {
+            val nextRequest = PendingSlotRequest(
+                intentName = pending.intentName,
+                existingParams = mergedParams,
+                missingSlot = nextMissingSlot,
+                isRecovery = pending.isRecovery,
+            )
+            pendingRequests[conversationId] = nextRequest
+            return SlotFillResult.NeedsMore(nextRequest)
+        }
+        // The schedule alone answered the asked slot (e.g. the am/pm question) and nothing else is missing.
+        pendingRequests.remove(conversationId)
+        return SlotFillResult.Completed(pending.intentName, completedSlotParams(mergedParams))
     }
 
     fun cancel() {
