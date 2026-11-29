@@ -65,15 +65,15 @@ internal fun interface CancelDelayed {
 /**
  * Decides when the generation service stops (#2000).
  *
- * A reply that completes normally with the screen off or locked keeps the service promoted for [lingerMs]
- * (`lingerAfterCompletion`). That covers the gap before speech starts; the speech itself is foreground-scheduled
- * by SpeechPlaybackService (mediaPlayback), not by this service. The engine does not know whether a reply will be
- * spoken, so the linger applies to every completed reply, typed or spoken. Any other reply end stops the service at
- * once, and a new reply cancels a pending linger.
+ * While speech plays ([onSpeechHeld]) the service stays promoted, so the process keeps foreground priority for the
+ * speech even after the screen turns off. A reply that completes normally with the screen off or locked and no speech
+ * held keeps the service promoted for [lingerMs] (`lingerAfterCompletion`), which covers the gap before speech starts.
+ * Any other reply end stops the service at once, and a new reply cancels a pending linger. The engine does not know
+ * whether a reply will be spoken, so the linger applies to every normally completed reply that ends with the screen
+ * off or locked.
  *
  * Internal generations (chat title, meal planner, note title) never cancel a pending linger, and they do not stop
- * the service while one is pending: the linger runs to its deadline. The linger is the only time-based hold, so a
- * stuck speech state cannot keep this service up.
+ * the service while one is pending: the linger runs to its deadline.
  */
 internal class ReplyLingerGate(
     private val lingerMs: Long,
@@ -83,6 +83,10 @@ internal class ReplyLingerGate(
 ) {
     private val lock = Any()
     private var generationRunning = false
+    private var speechHeld = false
+
+    /** True when a reply end or a linger deadline was deferred because speech was still held. */
+    private var holdingForSpeech = false
     private var pendingLinger: CancelDelayed? = null
 
     /** True while a linger is scheduled. */
@@ -107,25 +111,50 @@ internal class ReplyLingerGate(
         synchronized(lock) {
             generationRunning = false
             cancelLinger()
-            if (!lingerAfterCompletion || !isScreenOffOrLocked()) {
-                stopService()
-            } else {
+            if (speechHeld) {
+                holdingForSpeech = true
+                return@synchronized
+            }
+            holdingForSpeech = false
+            if (lingerAfterCompletion && isScreenOffOrLocked()) {
                 pendingLinger = schedule(lingerMs) {
                     synchronized(lock) {
                         pendingLinger = null
-                        if (!generationRunning) stopService()
+                        if (!generationRunning) stopIfIdle()
                     }
                 }
+            } else {
+                stopService()
             }
         }
     }
 
-    /** Ends an internal generation. A pending linger keeps the service up until its deadline. */
+    /** Ends an internal generation. A pending reply linger keeps the service up until its deadline. */
     fun onInternalEnd() {
         synchronized(lock) {
             generationRunning = false
-            if (pendingLinger == null) stopService()
+            if (pendingLinger == null) stopIfIdle()
         }
+    }
+
+    /**
+     * Speech starts ([held] = true) or finishes. Speech holds the service; when it finishes and nothing else keeps the
+     * service up, a service that was kept only for speech stops. A linger still pending runs to its deadline instead.
+     */
+    fun onSpeechHeld(held: Boolean) {
+        synchronized(lock) {
+            speechHeld = held
+            if (!held && holdingForSpeech && !generationRunning && pendingLinger == null) stopIfIdle()
+        }
+    }
+
+    private fun stopIfIdle() {
+        if (speechHeld) {
+            holdingForSpeech = true
+            return
+        }
+        holdingForSpeech = false
+        stopService()
     }
 
     private fun cancelLinger() {
@@ -259,6 +288,15 @@ class InferenceGenerationService : Service() {
         fun stopInternal(context: Context) {
             appContext = context.applicationContext
             gate.onInternalEnd()
+        }
+
+        /**
+         * Marks speech as playing ([held] = true) or finished. While held, a promoted service stays up past any
+         * linger deadline, so speech that runs with the screen off keeps foreground priority (#2000).
+         */
+        fun setSpeechHeld(context: Context, held: Boolean) {
+            appContext = context.applicationContext
+            gate.onSpeechHeld(held)
         }
 
         private fun isScreenOffOrLocked(context: Context): Boolean {

@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.kernel.ai.R
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -32,7 +33,8 @@ import kotlinx.coroutines.launch
  * card as ID 1873 while it runs. If the OS denies the background start, the manager posts the same card itself
  * so the shade control still exists. Exactly one party posts ID 1873 in either case ([SpeechStopCard]).
  * [close] stops the service, deferred until promotion if the start is still pending. The session and
- * card are released when speech ends. Speech does not hold the generation service (#2000).
+ * card are released when speech ends. While speech plays it holds the generation service promoted, so speech that
+ * runs after the screen turns off keeps foreground priority (#2000).
  */
 @Singleton
 class SpeechStopSessionManager @Inject constructor(
@@ -52,6 +54,7 @@ class SpeechStopSessionManager @Inject constructor(
     }
 
     private fun open() {
+        InferenceGenerationService.setSpeechHeld(context, true)
         val mediaSession = MediaSession(context, SESSION_TAG).apply {
             setCallback(
                 object : MediaSession.Callback() {
@@ -95,6 +98,7 @@ class SpeechStopSessionManager @Inject constructor(
     }
 
     private fun close() {
+        InferenceGenerationService.setSpeechHeld(context, false)
         session?.run {
             isActive = false
             release()

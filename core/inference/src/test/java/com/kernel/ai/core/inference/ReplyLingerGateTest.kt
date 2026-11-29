@@ -153,6 +153,58 @@ class ReplyLingerGateTest {
         assertTrue(delays.pending.isEmpty())
     }
 
+    @Test
+    fun `speech started after the screen turned off keeps the service promoted past the linger deadline`() {
+        screenOff = false
+        gate.onReplyStart()
+        // The screen turns off before the reply's speech starts.
+        screenOff = true
+        gate.onReplyEnd(lingerAfterCompletion = true)
+        gate.onSpeechHeld(true)
+
+        delays.fireLive()
+        assertEquals(0, stops)
+
+        gate.onSpeechHeld(false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `reply ending while its speech is still playing keeps the service until the speech ends`() {
+        screenOff = false
+        gate.onReplyStart()
+        gate.onSpeechHeld(true)
+
+        gate.onReplyEnd(lingerAfterCompletion = true)
+        assertEquals(0, stops)
+
+        gate.onSpeechHeld(false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `speech ending while the reply still runs does not stop the service`() {
+        gate.onReplyStart()
+        gate.onSpeechHeld(true)
+        gate.onSpeechHeld(false)
+
+        assertEquals(0, stops)
+    }
+
+    @Test
+    fun `speech ending during the linger leaves the linger to its deadline`() {
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = true)
+        gate.onSpeechHeld(true)
+        gate.onSpeechHeld(false)
+
+        assertEquals(0, stops)
+        assertTrue(gate.isLingering)
+
+        delays.fireLive()
+        assertEquals(1, stops)
+    }
+
     private companion object {
         const val LINGER_MS = 30_000L
     }
