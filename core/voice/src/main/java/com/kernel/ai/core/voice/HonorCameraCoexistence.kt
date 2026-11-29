@@ -24,8 +24,9 @@ private const val TAG = "HonorCamera"
  * this device is therefore a prerequisite for running the wake word at all.
  *
  * Scope rules — everything here applies to the `HONOR` + `BKQ-N49` pair only:
- * - other devices never require Usage Access, never poll for foreground apps, and keep the
- *   existing wake path unchanged;
+ * - other devices never require Usage Access, and Jandal never asks for it there. If the user grants it
+ *   in Android settings, the voice-recorder watcher (`VoiceRecorderApps`) reads foreground events on that
+ *   device too, watching the grant through AppOps instead of polling it; the camera workaround stays Honor-only;
  * - the workaround is not generalised to other Honor models, other MagicOS releases, or other
  *   camera applications without separate physical evidence.
  */

@@ -28,13 +28,16 @@ import com.kernel.ai.core.voice.NATIVE_NOT_READY
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.NATIVE_STALLED
 import com.kernel.ai.core.voice.AcousticJournalBridge
-import com.kernel.ai.core.voice.CameraForegroundMonitor
+import com.kernel.ai.core.voice.ForegroundAppMonitor
+import com.kernel.ai.core.voice.runWhileUsageAccessGranted
+import com.kernel.ai.core.voice.watchUsageAccess
 import com.kernel.ai.core.voice.HonorCameraCoexistence
 import com.kernel.ai.core.voice.UsageStatsCurrentForegroundSource
 import com.kernel.ai.core.voice.UsageStatsForegroundEventSource
 import com.kernel.ai.core.voice.WakeWordPreferences
 import com.kernel.ai.core.voice.containsWakePhrase
 import com.kernel.ai.core.voice.mayRearmAfterCamera
+import com.kernel.ai.core.voice.VoiceRecorderApps
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.StartListeningCueResult
 import com.kernel.ai.core.voice.StartListeningCueContext
@@ -63,6 +66,8 @@ import com.kernel.ai.feature.widget.VoiceCommandActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
@@ -626,6 +631,12 @@ internal fun chooseWakeOverlayRoute(
 /** #1502: monitor cadence validated on the Honor BKQ-N49 (well below the measured detection need). */
 internal const val HONOR_CAMERA_POLL_INTERVAL_MS = 2_000L
 
+/** #2108: cadence of the voice-recorder foreground watch. A recorder must release the mic before its record press. */
+internal const val RECORDER_FOREGROUND_POLL_INTERVAL_MS = 1_000L
+
+/** #2108: how long the first wake arm waits for the voice-recorder watcher's first report before it arms anyway. */
+internal const val RECORDER_FIRST_REPORT_TIMEOUT_MS = 5_000L
+
 /**
  * #1502: release every Jandal-owned microphone capture so the Honor Camera can record.
  *
@@ -744,6 +755,8 @@ class WakeWordService : Service() {
 
     /** #1502: exactly one Honor-camera foreground monitor per service lifetime. */
     private var cameraMonitorJob: Job? = null
+    /** #2108: exactly one voice-recorder foreground monitor per service lifetime. Not Honor-gated; it needs Usage Access. */
+    private var recorderMonitorJob: Job? = null
 
     /**
      * #1502: latch set while Jandal must not hold the microphone (Honor Camera foreground, or the
@@ -782,15 +795,20 @@ class WakeWordService : Service() {
     /** Set first in [onDestroy]; a re-arm that started on the worker checks it again after its start (see [armUnlessDestroyed]). */
     @Volatile private var serviceDestroyed = false
 
-    /** Active microphone clients from [recordingCallback], consumed in order by [recordingClientsJob]. */
-    private val recordingClients = Channel<List<MicRecordingClient>>(Channel.UNLIMITED)
-    private var recordingClientsJob: Job? = null
+    /** Audio-framework events from [recordingCallback] and [audioModeListener], consumed in order by [contentionEventsJob]. */
+    private val contentionEvents = Channel<MicContentionEvent>(Channel.UNLIMITED)
+    private var contentionEventsJob: Job? = null
     @Volatile private var recordingCallbackRegistered = false
 
     private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
         override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
-            recordingClients.trySend(configs.map { it.toMicClient() })
+            contentionEvents.trySend(MicContentionEvent.Clients(configs.map { it.toMicClient() }))
         }
+    }
+
+    /** A phone call (MODE_IN_CALL) pauses the wake mic like another app's recording does (#2108). */
+    private val audioModeListener = AudioManager.OnModeChangedListener { mode ->
+        contentionEvents.trySend(MicContentionEvent.AudioMode(inCall = mode == AudioManager.MODE_IN_CALL))
     }
 
     /**
@@ -799,15 +817,17 @@ class WakeWordService : Service() {
      */
     private val contentionGate: WakeMicContentionGate = WakeMicContentionGate(
         releaseMic = { cause ->
-            Log.i(
-                TAG,
-                when (cause) {
-                    MicContention.OTHER_APP -> "WakeWordService: another app is recording — releasing wake mic"
-                    MicContention.SILENCED -> "WakeWordService: audio server silenced wake capture — releasing wake mic"
-                },
-            )
+            val reason = when (cause) {
+                MicContention.OTHER_APP -> "another app is recording"
+                MicContention.SILENCED -> "audio server silenced wake capture"
+                MicContention.PHONE_CALL -> "phone call in progress"
+                MicContention.RECORDER_FOREGROUND -> "voice recorder in foreground"
+            }
+            // While the user has paused, the detector is already stopped (#2109): say so rather than log a release.
+            val action = if (userPause.paused) "wake mic already off (user pause)" else "releasing wake mic"
+            Log.i(TAG, "WakeWordService: $reason — $action")
             // A SILENCED pause logs once per back-off run, from onSilenceRunStarted; a failed probe is not a new run.
-            if (cause == MicContention.OTHER_APP) JandalEvents.record("wake", "mic_contention_pause", "cause" to cause)
+            if (cause != MicContention.SILENCED) JandalEvents.record("wake", "mic_contention_pause", "cause" to cause)
             // A silence probe repeats every 10 to 120 s, and a release while the user has paused is expected (#2109).
             if (cause == MicContention.OTHER_APP && !userPause.paused) {
                 recordServiceError(WakeCategory.MIC_CONTENDED_BY_OTHER_APP)
@@ -827,9 +847,9 @@ class WakeWordService : Service() {
                 micLock.withLock { contentionGate.onHoldRecheck(currentMicClients()) }
             }
         },
-        // #2178: other-app pauses log their resume; a SILENCED back-off run logs once at its start and once at its end.
-        onOtherAppResumed = { source, heldMs ->
-            JandalEvents.record("wake", "mic_contention_resume", "cause" to MicContention.OTHER_APP, "source" to source, "held_ms" to heldMs)
+        // #2178: each non-SILENCED pause logs its resume; a SILENCED back-off run logs once at its start and once at its end.
+        onContentionResumed = { cause, source, heldMs ->
+            JandalEvents.record("wake", "mic_contention_resume", "cause" to cause, "source" to source, "held_ms" to heldMs)
         },
         onSilenceRunStarted = { JandalEvents.record("wake", "mic_contention_pause", "cause" to MicContention.SILENCED) },
         onSilenceRunEnded = { end, probeCount, heldMs ->
@@ -893,7 +913,7 @@ class WakeWordService : Service() {
             action = intent?.action,
             setUp = setUp,
             cameraSuspended = isWakeCaptureSuspended,
-            otherAppRecording = contentionGate.paused,
+            contention = contentionGate.currentCause(),
             promote = { text ->
                 startForeground(NOTIFICATION_ID, buildNotification(text))
                 // Recorded only once startForeground has accepted the text, so the dedupe never trusts an unposted one.
@@ -970,6 +990,9 @@ class WakeWordService : Service() {
         // #2108: observe other apps' mic clients before the first arm, so a recorder already running at
         // service start keeps the wake detector paused from the beginning.
         registerRecordingCallback()
+        // #2108: Usage Access is watched through AppOps, so a grant or revoke takes effect without a poll.
+        usageAccessGranted.value = HonorCameraCoexistence.hasUsageAccess(this)
+        stopUsageAccessWatch = watchUsageAccess(this, usageAccessGranted)
         startWakeCapture()
 
         // Automatically yield the AudioRecord whenever another voice session is active.
@@ -985,23 +1008,45 @@ class WakeWordService : Service() {
             }
         }
         // #2108: step aside while another app records. One consumer keeps callback updates in order.
-        recordingClientsJob = serviceScope.launch {
-            for (clients in recordingClients) {
-                micLock.withLock { contentionGate.onRecordingClients(clients) }
+        contentionEventsJob = serviceScope.launch {
+            for (event in contentionEvents) {
+                micLock.withLock {
+                    when (event) {
+                        is MicContentionEvent.Clients -> contentionGate.onRecordingClients(event.clients)
+                        is MicContentionEvent.AudioMode -> contentionGate.onAudioMode(event.inCall)
+                        is MicContentionEvent.ForegroundRecorder -> {
+                            contentionGate.onForegroundRecorder(event.active)
+                            firstRecorderArm.onReport()
+                        }
+                    }
+                }
             }
         }
 
         startHonorCameraMonitor()
+        startRecorderForegroundMonitor()
 
         return START_STICKY
     }
+
+    /** #2108: whether Usage Access is granted, kept current by an AppOps listener rather than a poll. */
+    private val usageAccessGranted = MutableStateFlow(false)
+    private var stopUsageAccessWatch: (() -> Unit)? = null
+
+    /** #2108: the first wake arm after a start with Usage Access waits for the recorder watcher's first report. */
+    private val firstRecorderArm = WakeFirstArmGate { rearmDetectorLocked() }
+
+    private fun currentInCall(): Boolean = getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_IN_CALL
 
     override fun onDestroy() {
         serviceDestroyed = true
         instance = null
         JandalEvents.record("service", "wake_word", "outcome" to LifecycleOutcome.STOPPED)
         cameraMonitorJob = null
+        recorderMonitorJob = null
         unregisterRecordingCallback()
+        stopUsageAccessWatch?.invoke()
+        stopUsageAccessWatch = null
         wakeWordDetector.stop()
         // #2081: a transcript still held when the service dies can no longer be tapped; journal it.
         if (WakeWordHandoff.dropAll() != null) {
@@ -1031,7 +1076,8 @@ class WakeWordService : Service() {
     /**
      * #1502: take the microphone, but only once wake capture may legitimately run.
      *
-     * Unaffected devices arm straight away. On the affected Honor device the camera monitor owns
+     * Unaffected devices arm straight away, unless Usage Access is granted: then the recorder watcher's first report
+     * arms (#2108). On the affected Honor device the camera monitor owns
      * the first arm: it establishes the current foreground package from usage aggregation and
      * reports it, so a service or process restart while the Honor Camera has already been in front
      * cannot take the microphone first and fix it on a later poll — a camera foreground for longer
@@ -1040,6 +1086,14 @@ class WakeWordService : Service() {
     private fun startWakeCapture() {
         if (HonorCameraCoexistence.isAffectedDevice(this)) {
             startHonorCameraMonitor()
+        } else if (usageAccessGranted.value) {
+            // #2108: the recorder watcher's first report says what is in front, and that report arms. The timeout arms
+            // anyway if the report never comes, so an unanswered foreground query cannot keep wake listening off.
+            firstRecorderArm.expectReport()
+            serviceScope.launch {
+                delay(RECORDER_FIRST_REPORT_TIMEOUT_MS)
+                micLock.withLock { firstRecorderArm.onTimeout() }
+            }
         } else {
             requestRearm()
         }
@@ -1056,16 +1110,45 @@ class WakeWordService : Service() {
         if (!HonorCameraCoexistence.isAffectedDevice(this)) return
         if (cameraMonitorJob?.isActive == true) return
         cameraMonitorJob = serviceScope.launch {
-            CameraForegroundMonitor(
+            ForegroundAppMonitor(
                 source = UsageStatsForegroundEventSource(applicationContext),
-                targetPackage = HonorCameraCoexistence.CAMERA_PACKAGE,
+                targetPackages = setOf(HonorCameraCoexistence.CAMERA_PACKAGE),
                 pollIntervalMs = HONOR_CAMERA_POLL_INTERVAL_MS,
                 currentForegroundPackage = UsageStatsCurrentForegroundSource(applicationContext),
                 isReady = { HonorCameraCoexistence.hasUsageAccess(this@WakeWordService) },
-                onCameraEntered = { suspendForHonorCamera() },
-                onCameraExited = { resumeAfterHonorCamera() },
+                onTargetEntered = { suspendForHonorCamera() },
+                onTargetExited = { resumeAfterHonorCamera() },
                 onUnavailable = { onHonorCameraCoexistenceUnavailable() },
             ).run()
+        }
+    }
+
+    /**
+     * #2108: start the single voice-recorder foreground monitor. It runs on any device, not only the Honor
+     * BKQ-N49. It runs while Usage Access is granted and waits on the grant otherwise; the grant is watched through
+     * AppOps, not polled. When the grant is revoked, monitoring ends and waits again. Without Usage Access nothing
+     * else changes: the notification Pause still works. It never stops the service.
+     */
+    private fun startRecorderForegroundMonitor() {
+        if (recorderMonitorJob?.isActive == true) return
+        recorderMonitorJob = serviceScope.launch {
+            val powerManager = getSystemService(PowerManager::class.java)
+            runWhileUsageAccessGranted(usageAccessGranted) {
+                Log.i(TAG, "WakeWordService: usage access present — voice recorder watcher running")
+                ForegroundAppMonitor(
+                    source = UsageStatsForegroundEventSource(applicationContext),
+                    targetPackages = VoiceRecorderApps.PACKAGES,
+                    pollIntervalMs = RECORDER_FOREGROUND_POLL_INTERVAL_MS,
+                    currentForegroundPackage = UsageStatsCurrentForegroundSource(applicationContext),
+                    isReady = { usageAccessGranted.value },
+                    // #2108: no foreground query while the screen is off; the next screen-on poll replays the gap.
+                    pollingEnabled = { powerManager?.isInteractive != false },
+                    onTargetEntered = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(true)) },
+                    onTargetExited = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
+                    onUnavailable = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
+                ).run()
+                Log.i(TAG, "WakeWordService: usage access gone — voice recorder watcher waiting")
+            }
         }
     }
 
@@ -1288,19 +1371,24 @@ class WakeWordService : Service() {
         if (recordingCallbackRegistered) return
         val audioManager = getSystemService(AudioManager::class.java) ?: return
         audioManager.registerAudioRecordingCallback(recordingCallback, Handler(Looper.getMainLooper()))
+        audioManager.addOnModeChangedListener(mainExecutor, audioModeListener)
         recordingCallbackRegistered = true
         // Synchronous: the detector is not armed yet, so this only sets the initial pause state.
         contentionGate.onRecordingClients(
             audioManager.activeRecordingConfigurations.map { it.toMicClient() },
         )
+        contentionGate.onAudioMode(audioManager.mode == AudioManager.MODE_IN_CALL)
     }
 
     private fun unregisterRecordingCallback() {
-        recordingClientsJob?.cancel()
-        recordingClientsJob = null
+        contentionEventsJob?.cancel()
+        contentionEventsJob = null
         if (!recordingCallbackRegistered) return
         recordingCallbackRegistered = false
-        getSystemService(AudioManager::class.java)?.unregisterAudioRecordingCallback(recordingCallback)
+        getSystemService(AudioManager::class.java)?.let { audioManager ->
+            audioManager.unregisterAudioRecordingCallback(recordingCallback)
+            audioManager.removeOnModeChangedListener(audioModeListener)
+        }
     }
 
     private fun AudioRecordingConfiguration.toMicClient() = MicRecordingClient(
@@ -1343,7 +1431,11 @@ class WakeWordService : Service() {
         refreshNotification()
         launchUnderMicLock {
             // A silence hold is the one pause Resume overrides; a recorder on another source still keeps the mic.
-            if (contentionGate.paused) contentionGate.onResumeRequested(currentMicClients()) else rearmDetectorLocked()
+            if (contentionGate.paused) {
+                contentionGate.onResumeRequested(currentMicClients(), currentInCall())
+            } else {
+                rearmDetectorLocked()
+            }
         }
     }
 
@@ -1359,12 +1451,12 @@ class WakeWordService : Service() {
             Log.i(TAG, "WakeWordService: paused by user — not re-arming")
             return
         }
-        // #2108: another app is recording (or our capture is silenced); WakeMicContentionGate re-arms.
-        // Re-read the clients first, so a missed callback cannot keep wake paused (#2109). If the gate
+        // #2108: a recorder, a phone call or the audio server holds the mic (or our capture is silenced); WakeMicContentionGate re-arms.
+        // Re-read the clients and the call state first, so a missed callback cannot keep wake paused (#2109, #2108). If the gate
         // unpauses here it re-arms through rearmMic, so this path returns without arming a second time.
         if (contentionGate.paused) {
-            Log.i(TAG, "WakeWordService: another app is recording — re-syncing before re-arm")
-            contentionGate.onRecordingClients(currentMicClients())
+            Log.i(TAG, "WakeWordService: wake mic contended — re-syncing before re-arm")
+            contentionGate.resync(currentMicClients(), currentInCall())
             return
         }
         // #1502: a camera-driven suspension is a latch — no re-arm path may take the microphone
@@ -1508,7 +1600,7 @@ class WakeWordService : Service() {
     }
 
     private fun currentWakeText(): String =
-        wakeNotificationText(userPause.paused, isWakeCaptureSuspended, contentionGate.paused)
+        wakeNotificationText(userPause.paused, isWakeCaptureSuspended, contentionGate.currentCause())
 
     /**
      * #1502, #2109: keep the ongoing notification truthful about why wake is or is not listening. No-op when
