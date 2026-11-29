@@ -141,3 +141,27 @@ Gaps for the PR:
 - The watcher starts in `onStartCommand`. Granting Usage Access while the service runs needs a service restart.
 
 Locks: `/tmp/jandal-s21.lock` (this run's second lock, 09:49) and `/tmp/jandal-s23u.lock` were released at cleanup. The S21 still runs the 4951 debug build.
+
+## Recorder watcher check with Usage Access granted while running (build versionCode 4952, S21 `R5CR605B71K` and S23U `RFCW11265XH`)
+
+The watcher now starts when Usage Access is granted while the service runs. It no longer waits for `onStartCommand`. Filtered log lines are from `logcat -c` before each step, with the `KernelAI`, `VR#Recorder` and audio-server `rec start`/`rec stop` lines (`dumpsys audio`) as the source of truth. Fixtures come from the owner's own recordings (local only, not in git). Clip IDs are neutral: `owner_hey_5` (4928 ms, from the owner's S21 recording `5. Hey jandal s21.m4a`) and `natural_wake`. The owner's recordings are not committed.
+
+| Check | Result |
+|---|---|
+| Usage Access granted while running (S21) | 10:00:51.900 `WakeWordService: usage access present — voice recorder watcher running`. The grant came after the service started with access `default`. The service was not restarted. |
+| Usage Access granted while running (S23U) | 10:02:16.060 same line. Not restarted. |
+| Run A: S23U plays `owner_hey_5` (volume 8), S21 listens with Voice Recorder on the S21 | Recorder recording with Jandal released: `voice recorder in foreground — releasing wake mic` 10:01:01.978, detector stopped 10:01:02.004, `AnotherRecordActive: false` 10:01:05.157, MIC uid 10279 at 10:01:05.443. Recorder MIC session closed by `am force-stop` at 10:01:25.458. Detector re-armed 10:01:26.277. Playback started after re-arm. `WakeWordDetector: detected (high confidence=0.93)` at 10:01:43.405, then `yielding mic to voice session`. |
+| Run B: S21 plays `natural_wake` (volume 8), S23U listens with Voice Recorder on the S23U | Recorder recording with Jandal released. The first attempt released at 10:02:24.126, which the audio server confirms (`rec stop` riid 7495). Its `KernelAI` log line was cleared by my own `logcat -c`. The MIC session opened at 10:02:36.916 (uid 10279). A repeat with a fresh recorder launch logged `voice recorder in foreground — releasing wake mic` at 10:03:14.382. The recorder recorded at 10:03:37.724 (`AnotherRecordActive: false`). Recorder MIC session closed by `am force-stop` at 10:04:18.681. Detector re-armed 10:04:18.822. Playback at 10:04:40.249 (S21 `completed`). `WakeWordDetector: detected (high confidence=0.80)` at 10:04:40.278. |
+| Samsung Voice Recorder on the S23U records with Jandal listening | Yes, at 10:02:36.916 and 10:03:37.724 (`src:MIC not silenced`, uid 10279). The S23U Voice Recorder is the recorder for the voice-gate evidence. |
+| Recorder close with a wake clip after the recorder closes | Met on both phones: S21 run A (`detected` 0.93) and S23U run B (`detected` 0.80). The recorder was closed with `am force-stop`. Stop, Cancel and Home do not close the MIC session. This was seen before in these runs. |
+
+Caveats:
+- Peak confidence is one clip per phone. The S21 `natural_wake` playback from the earlier run gave no detection. The clip, volume and placement all matter.
+- The S21 `natural_wake.wav` was overwritten during an earlier push. It was restored from the S23U copy (sha256 `c144131e…`, 190542 bytes, 1984 ms). That copy matches the S23U manifest entry, and the restored file's sha was verified on the S21. The S21 `manifest.json` was rebuilt from the four files it lists, so it is not byte-identical to the original.
+- The S23U recording screen is not idle during recording, so `uiautomator dump` fails there. The recorder was closed with `am force-stop`, not Stop/Save.
+- The S21 Voice Recorder opened the debug app's `LeakLauncherActivity` at 10:01:25. Not investigated.
+- S23U DND (`zen_mode`) reads 0. This run did not change it.
+
+Cleanup: test recordings `Voice 261129_100314.m4a` (S23U) and `Voice 261129_100101.m4a` (S21) were created in this run and deleted. The owner's `Voice 261129_083443.m4a` was not touched. The S23U fixture `manifest.json` was restored (sha256 `55604882…`), and `owner_hey_5.wav` was removed from its fixture dir. Usage Access on the S21 is `default`. DND on the S21 reads 1. Both locks were released.
+
+Open after this run: battery impact of the 1 s recorder poll is unmeasured. Each phone has one detection clip, so these peaks are not a rate.

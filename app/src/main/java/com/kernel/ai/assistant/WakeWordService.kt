@@ -64,6 +64,7 @@ import com.kernel.ai.feature.widget.VoiceCommandActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineStart
@@ -630,6 +631,9 @@ internal const val HONOR_CAMERA_POLL_INTERVAL_MS = 2_000L
 /** #2108: cadence of the voice-recorder foreground watch. A recorder must release the mic before its record press. */
 internal const val RECORDER_FOREGROUND_POLL_INTERVAL_MS = 1_000L
 
+/** #2108: how often the voice-recorder watcher re-checks whether Usage Access has been granted. */
+internal const val RECORDER_ACCESS_RECHECK_INTERVAL_MS = 1_000L
+
 /**
  * #1502: release every Jandal-owned microphone capture so the Honor Camera can record.
  *
@@ -1092,22 +1096,30 @@ class WakeWordService : Service() {
 
     /**
      * #2108: start the single voice-recorder foreground monitor. It runs on any device, not only the Honor
-     * BKQ-N49. Without Usage Access it reports the cleared state and ends, which is today's behaviour: the
-     * notification Pause still works and nothing else changes. It never stops the service.
+     * BKQ-N49. Usage Access can be granted while the service is already running, so without it the watcher
+     * waits and polls for the grant, then starts monitoring. If the grant is revoked, monitoring ends and
+     * waits again. Without Usage Access nothing else changes: the notification Pause still works. It never
+     * stops the service.
      */
     private fun startRecorderForegroundMonitor() {
         if (recorderMonitorJob?.isActive == true) return
         recorderMonitorJob = serviceScope.launch {
-            ForegroundAppMonitor(
-                source = UsageStatsForegroundEventSource(applicationContext),
-                targetPackages = VoiceRecorderApps.PACKAGES,
-                pollIntervalMs = RECORDER_FOREGROUND_POLL_INTERVAL_MS,
-                currentForegroundPackage = UsageStatsCurrentForegroundSource(applicationContext),
-                isReady = { HonorCameraCoexistence.hasUsageAccess(this@WakeWordService) },
-                onTargetEntered = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(true)) },
-                onTargetExited = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
-                onUnavailable = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
-            ).run()
+            while (isActive) {
+                while (!HonorCameraCoexistence.hasUsageAccess(this@WakeWordService)) {
+                    delay(RECORDER_ACCESS_RECHECK_INTERVAL_MS)
+                }
+                Log.i(TAG, "WakeWordService: usage access present — voice recorder watcher running")
+                ForegroundAppMonitor(
+                    source = UsageStatsForegroundEventSource(applicationContext),
+                    targetPackages = VoiceRecorderApps.PACKAGES,
+                    pollIntervalMs = RECORDER_FOREGROUND_POLL_INTERVAL_MS,
+                    currentForegroundPackage = UsageStatsCurrentForegroundSource(applicationContext),
+                    isReady = { HonorCameraCoexistence.hasUsageAccess(this@WakeWordService) },
+                    onTargetEntered = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(true)) },
+                    onTargetExited = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
+                    onUnavailable = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
+                ).run()
+            }
         }
     }
 
