@@ -29,6 +29,7 @@ import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.NATIVE_STALLED
 import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.ForegroundAppMonitor
+import com.kernel.ai.core.voice.ScreenOffPollGate
 import com.kernel.ai.core.voice.runWhileUsageAccessGranted
 import com.kernel.ai.core.voice.watchUsageAccess
 import com.kernel.ai.core.voice.HonorCameraCoexistence
@@ -991,7 +992,7 @@ class WakeWordService : Service() {
         // service start keeps the wake detector paused from the beginning.
         registerRecordingCallback()
         // #2108: Usage Access is watched through AppOps, so a grant or revoke takes effect without a poll.
-        usageAccessGranted.value = HonorCameraCoexistence.hasUsageAccess(this)
+        // #2221: the listener is registered before the grant is read; watchUsageAccess reads the first state itself.
         stopUsageAccessWatch = watchUsageAccess(this, usageAccessGranted)
         startWakeCapture()
 
@@ -1010,16 +1011,7 @@ class WakeWordService : Service() {
         // #2108: step aside while another app records. One consumer keeps callback updates in order.
         contentionEventsJob = serviceScope.launch {
             for (event in contentionEvents) {
-                micLock.withLock {
-                    when (event) {
-                        is MicContentionEvent.Clients -> contentionGate.onRecordingClients(event.clients)
-                        is MicContentionEvent.AudioMode -> contentionGate.onAudioMode(event.inCall)
-                        is MicContentionEvent.ForegroundRecorder -> {
-                            contentionGate.onForegroundRecorder(event.active)
-                            firstRecorderArm.onReport()
-                        }
-                    }
-                }
+                micLock.withLock { contentionDispatch.dispatch(event) }
             }
         }
 
@@ -1028,6 +1020,13 @@ class WakeWordService : Service() {
 
         return START_STICKY
     }
+
+    /** #2108, #2221: applies each contention event in order and refreshes the notification after each one. */
+    private val contentionDispatch = MicContentionEventDispatch(
+        gate = contentionGate,
+        onRecorderReport = { firstRecorderArm.onReport() },
+        afterEvent = { refreshNotification() },
+    )
 
     /** #2108: whether Usage Access is granted, kept current by an AppOps listener rather than a poll. */
     private val usageAccessGranted = MutableStateFlow(false)
@@ -1133,6 +1132,7 @@ class WakeWordService : Service() {
         if (recorderMonitorJob?.isActive == true) return
         recorderMonitorJob = serviceScope.launch {
             val powerManager = getSystemService(PowerManager::class.java)
+            val screenOffPoll = ScreenOffPollGate()
             runWhileUsageAccessGranted(usageAccessGranted) {
                 Log.i(TAG, "WakeWordService: usage access present — voice recorder watcher running")
                 ForegroundAppMonitor(
@@ -1141,8 +1141,8 @@ class WakeWordService : Service() {
                     pollIntervalMs = RECORDER_FOREGROUND_POLL_INTERVAL_MS,
                     currentForegroundPackage = UsageStatsCurrentForegroundSource(applicationContext),
                     isReady = { usageAccessGranted.value },
-                    // #2108: no foreground query while the screen is off; the next screen-on poll replays the gap.
-                    pollingEnabled = { powerManager?.isInteractive != false },
+                    // #2108, #2221: one foreground read when the screen turns off, then none until it is on.
+                    pollingEnabled = { screenOffPoll.shouldPoll(powerManager?.isInteractive != false) },
                     onTargetEntered = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(true)) },
                     onTargetExited = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
                     onUnavailable = { contentionEvents.trySend(MicContentionEvent.ForegroundRecorder(false)) },
