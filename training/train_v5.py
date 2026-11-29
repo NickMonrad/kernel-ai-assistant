@@ -14,7 +14,7 @@ Steps:
      (<clip>.words.json). Other windows of a positive clip are dropped, not labelled negative: the
      audio after the wake token is command speech, and the detector is only asked to fire at the wake
      word's end. Clips with no confident "Jandal" timestamp are excluded and counted in metrics.json.
-  2. Negatives: random windows from the ACAV100M feature set (CC BY-NC-SA 4.0, see NOTICE). A 10%
+  2. Negatives: random windows from the ACAV100M feature set (CC BY-NC-SA 4.0, see training/wakeword/README.md). A 10%
      holdout split of the ACAV rows is never trained on.
   3. Base model: openwakeword.train.Model (layer_dim=32, n_blocks=1), the same graph as the bundled
      hey_jandal.onnx. Balanced sampling: 64 positives and 448 negatives per step.
@@ -295,6 +295,15 @@ def train_balanced(net, pos: np.ndarray, neg_pools: list[tuple[np.ndarray, float
             log.append(msg)
 
 
+def cap_negative_pool(pool: np.ndarray, n_pos: int, ratio: float, seed: int) -> np.ndarray:
+    """Subsample a negative pool to at most ratio * n_pos windows; ratio <= 0 disables the cap."""
+    limit = int(ratio * n_pos)
+    if ratio <= 0 or len(pool) <= limit:
+        return pool
+    keep = np.sort(np.random.default_rng(seed).choice(len(pool), size=limit, replace=False))
+    return pool[keep]
+
+
 def fp_table(scores: np.ndarray) -> dict[str, float]:
     return {f"{t:.2f}": float((scores >= t).sum()) * 1e6 / len(scores) for t in THRESHOLDS}
 
@@ -327,6 +336,8 @@ def main() -> None:
                     help="glob(s) under adversarial_root selecting near-miss clips (default: all)")
     ap.add_argument("--adversarial_exclude", nargs="*", default=[],
                     help="substrings of the path relative to adversarial_root; matching clips are dropped")
+    ap.add_argument("--adv_max_ratio", type=float, default=10.0,
+                    help="cap adversarial windows at this multiple of the positive windows (0 = no cap)")
     ap.add_argument("--acav", type=Path, required=True,
                     help="openwakeword_features_ACAV100M_2000_hrs_16bit.npy (float16, (N,16,96))")
     ap.add_argument("--assets", type=Path, default=Path("app/src/main/assets/models/wakeword"))
@@ -393,6 +404,8 @@ def main() -> None:
     else:
         adv, adv_names = np.zeros((0, WINDOW, 96), np.float16), []
         adv_held_paths = []
+    adv_before_cap = len(adv)
+    adv = cap_negative_pool(adv, len(pos), args.adv_max_ratio, args.seed + 1)
     print(f"  adversarial windows={len(adv)} from {len(adv_names)} clips; "
           f"held-out near-miss clips={len(adv_held_paths)} windows={len(adv_held_w)}", flush=True)
 
@@ -523,6 +536,7 @@ def main() -> None:
         "heldout_positive_voices": hold_names,
         "adversarial_clips": len(adv_names),
         "adversarial_windows": int(len(adv)),
+        "adversarial_windows_before_cap": adv_before_cap,
         "clean_clips": len(clean_names),
         "hard_negatives": int(len(hard)),
         "acav_rows": int(len(acav)),

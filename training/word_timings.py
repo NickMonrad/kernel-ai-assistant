@@ -3,8 +3,8 @@
 
 For every wav under --root, faster-whisper tiny.en writes <clip>.words.json next to the clip:
 the word list with start, end and probability, plus the wake-phrase end. The wake phrase is the
-same one the ASR verifier accepts: a wake token preceded by hey, hi or a (WAKE_PHRASE in
-tools/wake_threshold_sweep.py). The end of that token is the time train_v5.py labels from.
+same wake-token rule as the ASR verifier (a wake token preceded by hey, hi or a), with a wider token list
+than the verifier's WAKE_PHRASE (see WAKE_WORDS); the verifier list is unchanged, so eval gating is not.
 A clip is "ok" only if the token probability is at least MIN_PROB; otherwise it is excluded
 from training and counted.
 
@@ -26,7 +26,11 @@ import numpy as np
 import soundfile as sf
 
 SR = 16_000
-WAKE_WORDS = ("jandal", "jandel", "handel", "handal", "hando", "jando")
+# Prompted spellings (gen_v6.py SPELL_CANDIDATES, engines.py: "Jan-dull" normalises to jandull), then
+# Whisper renderings seen in positives (tiny.en, count >= 2, within two edits of a prompted spelling).
+# Matched only inside positives, which are generated from the wake phrase.
+WAKE_WORDS = ("jandal", "jandle", "jandull", "jandel", "jandall", "jandell", "jando", "jondel", "janel",
+              "randall", "handel", "handal", "hando")
 PREFIXES = ("hey", "hi", "a")
 # Whisper's probability for the made-up name sits near 0.48 (5th percentile 0.33) on the 1,633 matched
 # positives checked, so 0.5 would drop about 60% of clips. 0.2 drops the tail (8 of 1,633 matched);
@@ -62,13 +66,29 @@ def read_audio(path: Path) -> np.ndarray:
     return x.mean(axis=1) if x.ndim > 1 else x
 
 
+def rewake(root: Path) -> int:
+    """Recompute each sidecar's wake field from its stored words (no ASR re-run); returns the count."""
+    n = 0
+    for side in sorted(root.rglob("*.wav.words.json")):
+        d = json.loads(side.read_text())
+        d["wake"] = find_wake_end(d["words"])
+        side.write_text(json.dumps(d, indent=1))
+        n += 1
+    return n
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     ap.add_argument("--model", default="tiny.en")
     ap.add_argument("--force", action="store_true", help="rewrite existing sidecars")
     ap.add_argument("--limit", type=int, default=0, help="stop after N clips (testing)")
+    ap.add_argument("--rewake", action="store_true",
+                    help="recompute wake fields from stored words; no ASR, no model load")
     args = ap.parse_args()
+    if args.rewake:
+        print(f"rewake: refreshed {rewake(args.root)} sidecars from stored words (no ASR)", flush=True)
+        return
 
     from faster_whisper import WhisperModel
 

@@ -20,6 +20,7 @@ from train_v5 import (
     FEATURE_HOP_S,
     SR,
     WINDOW,
+    cap_negative_pool,
     embed_positives,
     resolve_holdout,
     select_files,
@@ -27,7 +28,7 @@ from train_v5 import (
     wake_window_mask,
     window_end_s,
 )
-from word_timings import sidecar
+from word_timings import find_wake_end, rewake, sidecar
 
 
 @contextmanager
@@ -203,6 +204,47 @@ def test_adversarial_include_and_exclude(tmp_path: Path) -> None:
     assert sorted(p.name for p in got) == ["a.wav", "b.wav"]
     got = select_files(tmp_path, [], ["v6_", "qwen3-06b"])
     assert sorted(p.name for p in got) == ["a.wav", "b.wav"]
+
+
+def test_negative_pool_under_cap_is_unchanged() -> None:
+    pool = np.arange(5 * 2, dtype=np.float32).reshape(5, 2)
+    got = cap_negative_pool(pool, n_pos=1, ratio=10.0, seed=1)
+    assert np.array_equal(got, pool)
+
+
+def test_negative_pool_over_cap_keeps_ratio_and_unique_rows() -> None:
+    pool = np.arange(100 * 2, dtype=np.float32).reshape(100, 2)
+    got = cap_negative_pool(pool, n_pos=5, ratio=10.0, seed=1)
+    assert len(got) == 50
+    assert len({tuple(r) for r in got}) == 50
+    assert np.isin(got[:, 0], pool[:, 0]).all()
+    assert np.array_equal(got, cap_negative_pool(pool, n_pos=5, ratio=10.0, seed=1))
+
+
+def test_negative_pool_ratio_zero_disables_cap() -> None:
+    pool = np.arange(100 * 2, dtype=np.float32).reshape(100, 2)
+    assert len(cap_negative_pool(pool, n_pos=5, ratio=0.0, seed=1)) == 100
+
+
+def test_wake_matcher_accepts_prompted_spellings() -> None:
+    for spelling in ["Jandle", "Jandull", "Jan-dull"]:
+        got = find_wake_end([_hey(), _word(spelling, 1.0, 1.4, 0.6)])
+        assert got["status"] == "ok", spelling
+
+
+def test_wake_matcher_rejects_unrelated_names() -> None:
+    got = find_wake_end([_hey(), _word("Handle", 1.0, 1.4, 0.9)])
+    assert got["status"] == "no_match"
+
+
+def test_rewake_refreshes_stale_wake_fields(tmp_path: Path) -> None:
+    clip = tmp_path / "piper" / "voice" / "a.wav"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"")
+    sidecar(clip).write_text(json.dumps({"file": "a.wav", "wake": {"status": "no_match"},
+                                         "words": [_hey(), _word("Jandle", 1.0, 1.4, 0.6)]}))
+    rewake(tmp_path)
+    assert json.loads(sidecar(clip).read_text())["wake"]["status"] == "ok"
 
 
 if __name__ == "__main__":
