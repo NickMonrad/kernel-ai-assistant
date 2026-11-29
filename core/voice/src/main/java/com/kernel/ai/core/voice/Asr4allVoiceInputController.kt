@@ -27,6 +27,7 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
@@ -53,6 +55,18 @@ private const val ASR4ALL_TIER = "stream_c16r4"
 private const val CAPTURE_JOIN_TIMEOUT_MS = 3_000L
 /** Pause after a zero-length read, so a reader that gets no samples does not spin the CPU. */
 private const val ZERO_READ_PAUSE_MS = 10L
+/** Longest a start waits to join an engine load that another start began; past it that start fails (#2218). */
+internal const val LOAD_JOIN_WAIT_MS = 5_000L
+private const val LOAD_STILL_RUNNING_MESSAGE = "Offline speech model is still loading. Try again in a moment."
+
+/** How a start's wait on the engine load ended (#2218). */
+private sealed interface LoadOutcome {
+    class Loaded(val engine: Asr4AllEngine?) : LoadOutcome
+    /** The watchdog released this capture: the load outlived the wall limit. */
+    object Released : LoadOutcome
+    /** A joined load outlived [loadJoinWaitMs]. */
+    object Late : LoadOutcome
+}
 
 /** Audio focus held by one capture. [request] is null before API 26. */
 private class FocusHold(val request: AudioFocusRequest?)
@@ -83,6 +97,8 @@ private class Capture(
     @Volatile var consumerStarted = false
     /** Completed when the consumer job ends, whatever the outcome. */
     val consumerDone = CompletableDeferred<Unit>()
+    /** Completed by the watchdog when it releases a start that waits on this capture's load past the wall limit. */
+    val released = CompletableDeferred<Unit>()
     /** Guards the one ListeningStopped for this capture; the consumer and a stalled-decode release both try. */
     val stopEmitted = AtomicBoolean(false)
     /** Guards the one SpeechEnded for this capture; the reader (endpoint) and the consumer both try. */
@@ -155,6 +171,8 @@ class Asr4allVoiceInputController internal constructor(
     private val cueGuardMs: Long,
     /** Whether the Terms of Use are accepted for the shipped version (#1998). Without it the weights are not used. */
     private val termsAccepted: suspend () -> Boolean,
+    /** Longest a start waits to join an engine load another start began; see [LOAD_JOIN_WAIT_MS]. Tests shorten it. */
+    private val loadJoinWaitMs: Long = LOAD_JOIN_WAIT_MS,
 ) : VoiceInputController {
 
     @Inject
@@ -185,6 +203,8 @@ class Asr4allVoiceInputController internal constructor(
     private var engine: Asr4AllEngine? = null // guarded by startLock
     private var engineKey: EngineKey? = null // guarded by startLock
     private var sileroVad: SileroVad? = null // guarded by startLock; loaded once, kept for the controller's life
+    /** The engine load in flight, if any (guarded by startLock). A load that never returns stays here, and no second load starts beside it. */
+    private var pendingLoad: Deferred<Asr4AllEngine?>? = null
     /** Guards the stop count and the mic-open decision, like Sherpa's captureLock. */
     private val captureLock = Any()
     private var stopCount = 0 // guarded by captureLock
@@ -319,22 +339,48 @@ class Asr4allVoiceInputController internal constructor(
             // Bounds the capture from mic open, whatever the reader or the decode is doing (see [watchdog]).
             scope.launch { watchdog(capture, mode, sessionId, discard) }
 
-            // The load runs on the controller scope, so a cancelled caller leaves the await at
-            // once and ends the mic before the blocking native open returns. The load is still
-            // awaited, non-cancellably, so the start lock is not released while it runs.
-            val loading = scope.async(Dispatchers.IO) { ensureEngine() }
-            val eng = try {
-                loading.await()
+            // The load runs on the controller scope, so it holds neither the mic nor the start lock by itself. A start that
+            // begins the load waits for it until the watchdog releases this capture. A start that joins a load another start
+            // began waits [loadJoinWaitMs] only: a hung load must not hold the next tap on "Getting ready" (#2218). The load stays
+            // [pendingLoad] until it returns, so no second load starts beside it.
+            val joined = activeLoad()
+            val loading = joined ?: startLoad()
+            val outcome = try {
+                if (joined == null) {
+                    select<LoadOutcome> {
+                        loading.onAwait { LoadOutcome.Loaded(it) }
+                        capture.released.onAwait { LoadOutcome.Released }
+                    }
+                } else {
+                    withTimeoutOrNull(loadJoinWaitMs) { loading.await() }?.let { LoadOutcome.Loaded(it) } ?: LoadOutcome.Late
+                }
             } catch (e: Throwable) {
                 halt(capture, CaptureEnd.CANCEL)
                 joinReader(capture)
                 clearActive(capture)
                 capture.consumerDone.complete(Unit)
                 emitStoppedOnce(capture, mode, sessionId, cancelled = true)
-                withContext(NonCancellable) {
-                    loading.join()
-                }
                 throw e
+            }
+            val eng = when (outcome) {
+                is LoadOutcome.Loaded -> outcome.engine
+                LoadOutcome.Released -> {
+                    // The watchdog has already emitted the deadline error and the one stop; only the reader is left to join.
+                    joinReader(capture)
+                    clearActive(capture)
+                    capture.consumerDone.complete(Unit)
+                    return@withLock VoiceInputStartResult.Unavailable("Voice input took too long. Try again.")
+                }
+                LoadOutcome.Late -> {
+                    Log.w(TAG, "asr4all load still running after the join bound; this start fails and the load stays pending")
+                    JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+                    halt(capture, CaptureEnd.LOAD_FAILED)
+                    joinReader(capture)
+                    clearActive(capture)
+                    capture.consumerDone.complete(Unit)
+                    emitStoppedOnce(capture, mode, sessionId, cancelled = true)
+                    return@withLock VoiceInputStartResult.Unavailable(LOAD_STILL_RUNNING_MESSAGE)
+                }
             }
             if (eng == null) {
                 halt(capture, CaptureEnd.LOAD_FAILED)
@@ -430,6 +476,7 @@ class Asr4allVoiceInputController internal constructor(
             )
             _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId, cancelled = true))
         }
+        c.released.complete(Unit)
     }
 
     /** Waits for [c]'s reader to exit, giving up after [captureJoinTimeoutMs]; a wedged reader is left running. */
@@ -447,6 +494,12 @@ class Asr4allVoiceInputController internal constructor(
             true
         } ?: false
     }
+
+    /** The load a start began that has not returned yet, else null. Callers hold [startLock]. */
+    private fun activeLoad(): Deferred<Asr4AllEngine?>? = pendingLoad?.takeIf { it.isActive }
+
+    /** Starts the engine load on the controller scope as [pendingLoad]. Callers hold [startLock] and have seen no [activeLoad]. */
+    private fun startLoad(): Deferred<Asr4AllEngine?> = scope.async(Dispatchers.IO) { ensureEngine() }.also { pendingLoad = it }
 
     /**
      * Opens the mic with its own focus hold and starts its reader. Returns null, with the focus
@@ -875,7 +928,9 @@ class Asr4allVoiceInputController internal constructor(
         return startLock.withLock {
             if (!isCurrent()) return@withLock false
             if (hasActiveCapture() || !awaitCaptureEnded()) return@withLock false
-            withContext(Dispatchers.IO) { ensureEngine() }
+            // Waits a bounded time, as a start does: a hung load must not hold the start lock (#2218).
+            val loading = activeLoad() ?: startLoad()
+            withTimeoutOrNull(loadJoinWaitMs) { loading.await() }
             true
         }
     }
@@ -924,6 +979,8 @@ class Asr4allVoiceInputController internal constructor(
         return startLock.withLock {
             supersedeCapture()
             if (!awaitCaptureEnded()) return@withLock null
+            // A load that has not returned may still open an engine after this release, so none is closed under it.
+            if (activeLoad() != null) return@withLock null
             withContext(Dispatchers.IO) {
                 if (engine != null) Log.i(TAG, "asr4all engine released")
                 engine?.close()
@@ -940,12 +997,12 @@ class Asr4allVoiceInputController internal constructor(
 
     /**
      * Like [withEngineReleased], but never supersedes a capture: returns null without running [block]
-     * while a capture is live or still ending past [captureJoinTimeoutMs]. The check runs under
+     * while a capture is live, still ending past [captureJoinTimeoutMs], or an engine load has not returned. The check runs under
      * [startLock], and every capture starts under it, so no capture can begin between the check and
      * [block].
      */
     internal suspend fun <T> withEngineReleasedIfIdle(block: suspend () -> T): T? = startLock.withLock {
-        if (hasActiveCapture() || !awaitCaptureEnded()) return@withLock null
+        if (hasActiveCapture() || !awaitCaptureEnded() || activeLoad() != null) return@withLock null
         withContext(Dispatchers.IO) {
             engine?.close()
             engine = null

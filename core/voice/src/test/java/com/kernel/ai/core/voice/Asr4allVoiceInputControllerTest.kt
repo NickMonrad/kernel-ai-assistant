@@ -116,6 +116,7 @@ class Asr4allVoiceInputControllerTest {
         captureWallLimitMs: Long = 30_000L,
         cueGuardMs: Long = 0L,
         vadDetector: SpeechDetector? = amplitudeDetector,
+        loadJoinWaitMs: Long = LOAD_JOIN_WAIT_MS,
     ): Asr4allVoiceInputController {
         var opened = 0
         val context = mockk<Context>(relaxed = true)
@@ -132,7 +133,7 @@ class Asr4allVoiceInputControllerTest {
         val detector = mockk<HardwareProfileDetector>(relaxed = true) {
             every { profile.tier } answers { tier }
         }
-        return Asr4allVoiceInputController(context, prefs, detector, captureJoinTimeoutMs, captureWallLimitMs, cueGuardMs, { termsAccepted }).apply {
+        return Asr4allVoiceInputController(context, prefs, detector, captureJoinTimeoutMs, captureWallLimitMs, cueGuardMs, { termsAccepted }, loadJoinWaitMs).apply {
             availableForTest = { true }
             micGrantedForTest = true
             recorderForTest = { recorder() }
@@ -905,6 +906,76 @@ class Asr4allVoiceInputControllerTest {
                 assertEquals(1, collected.events.filterIsInstance<VoiceInputEvent.ListeningStopped>().size)
                 assertEquals(emptyList<String>(), collected.transcripts())
                 assertEquals(0, log.count { it == "finish#1" })
+            } finally {
+                gate.countDown()
+                engineGate = null
+                collected.job.cancel()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    fun `a second tap after a model load that never finishes gets an error within the join bound`() =
+        runBlocking(Dispatchers.IO) {
+            // The ViewModel cancels the first start when the second tap arrives. The load stays held for the whole test.
+            val c = controller(loadJoinWaitMs = 300L)
+            val scope = CoroutineScope(Dispatchers.IO)
+            val collected = Collected(c.events, scope)
+            val gate = CountDownLatch(1)
+            engineGate = gate
+            try {
+                val first = launch { c.startListening(VoiceCaptureMode.Command) }
+                assertTrue(engineEntered.await(5, TimeUnit.SECONDS))
+                first.cancel()
+                first.join()
+                val second = withTimeout(10_000) { c.startListening(VoiceCaptureMode.Command) }
+                assertEquals(
+                    "Offline speech model is still loading. Try again in a moment.",
+                    (second as? VoiceInputStartResult.Unavailable)?.message,
+                    "second tap result=$second",
+                )
+                collected.awaitStops(2)
+                assertEquals(2, collected.stoppedCount())
+                assertEquals(emptyList<String>(), collected.transcripts())
+            } finally {
+                gate.countDown()
+                engineGate = null
+                collected.job.cancel()
+                scope.cancel()
+            }
+        }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    fun `a second tap after the wall limit released a hung load gets an error within the join bound`() =
+        runBlocking(Dispatchers.IO) {
+            // No cancel here: the first start is released by the wall limit, then a second tap joins the same hung load.
+            val c = controller(captureWallLimitMs = 300L, captureJoinTimeoutMs = 200L, loadJoinWaitMs = 300L)
+            val scope = CoroutineScope(Dispatchers.IO)
+            val collected = Collected(c.events, scope)
+            val gate = CountDownLatch(1)
+            engineGate = gate
+            try {
+                val first = async { c.startListening(VoiceCaptureMode.Command) }
+                assertTrue(engineEntered.await(5, TimeUnit.SECONDS))
+                val firstResult = withTimeout(10_000) { first.await() }
+                assertEquals(
+                    "Voice input took too long. Try again.",
+                    (firstResult as? VoiceInputStartResult.Unavailable)?.message,
+                    "first start result=$firstResult",
+                )
+                collected.awaitStops(1)
+                val second = withTimeout(10_000) { c.startListening(VoiceCaptureMode.Command) }
+                assertEquals(
+                    "Offline speech model is still loading. Try again in a moment.",
+                    (second as? VoiceInputStartResult.Unavailable)?.message,
+                    "second tap result=$second",
+                )
+                collected.awaitStops(1) // the first stop was consumed above; this is the second tap's
+                assertEquals(2, collected.stoppedCount())
+                assertEquals(1, collected.events.filterIsInstance<VoiceInputEvent.Error>().size, "only the first tap reports the deadline")
+                assertEquals(emptyList<String>(), collected.transcripts())
             } finally {
                 gate.countDown()
                 engineGate = null
