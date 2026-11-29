@@ -1,7 +1,7 @@
 # Skills
 
-**Native (Kotlin/JVM):** flashlight, DND, Bluetooth, alarm/timer, email (`ACTION_SEND`), SMS (`SEND_SMS`), notes (Room), media (MediaSession via NotificationListenerService)
+**Native (Kotlin/JVM):** flashlight, DND, Bluetooth, alarm/timer, email and SMS (`ACTION_SENDTO` with `mailto:` and `smsto:` composers; no silent send, `SEND_SMS` not declared, #1822), notes (Room), media transport keys (play, pause, skip, fast-forward and rewind, sent through `AudioManager.dispatchMediaKeyEvent`, which goes to the active media session; no notification listener)
 
-**Wasm (Chicory, pure JVM v1.0+):** sandboxed — no direct OS access. JSON via shared linear memory. 5s wall-clock timeout, 16MB memory cap, 1MB output limit. HTTP via domain-scoped bridge functions with URL allowlist — never a generic `fetch()`.
+**Wasm: deferred (ADR-0018), no runtime.** `core/wasm` is a placeholder and the Chicory dependency is commented out. The planned design is sandboxed, with no direct OS access, JSON via shared linear memory, a 5s wall-clock timeout, a 16MB memory cap and a 1MB output limit. HTTP would go through domain-scoped bridge functions with a URL allowlist, never a generic `fetch()`.
 
 Contract-first: define `SkillSchema` JSON schema before logic. Version bump in manifest on every change. Schema injected via `SkillRegistry.buildFunctionDeclarationsJson()`.
