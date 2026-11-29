@@ -63,3 +63,5 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | [0017](0017-licence-position.md) | GPLv3 Sherpa/eSpeak ships with a source bundle; the wake word ships on a non-commercial basis | accepted |
 | [0018](0018-extension-strategy.md) | Extensions use MCP, bundled JS skills and prompt-only skills; Wasm is deferred | accepted |
 | [0019](0019-app-owned-alarms-and-exact-alarm.md) | Alarms and timers run on Jandal's own clock backend; exact alarms use USE_EXACT_ALARM | accepted |
+| [0020](0020-release-scope-for-models-and-voices.md) | A model, voice or speech engine ships in release only after four gates | accepted |
+| [0021](0021-read-and-reply-to-messages.md) | Jandal will read the user's messages and reply to them (method open) | proposed (#1822) |
