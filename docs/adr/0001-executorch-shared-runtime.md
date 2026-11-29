@@ -19,8 +19,8 @@ Nothing may add a second ExecuTorch artifact or version.
   The #1988 retest showed it was slower and used more memory at the same accuracy. PR #1987 was closed unmerged.
 - **ONNX Runtime, tuned.** It closed little of the speed gap and raised peak memory to 1.58–1.80× of the shipped
   configuration (#1988 §3.1).
-- **FUTO's transcribe.cpp as the runtime.** Ruled out in #1977 before the comparison. The issue records no reason;
-  add one here if the owner recalls it.
+- **FUTO's transcribe.cpp as the runtime.** Ruled out in #1977 before the comparison because its licence was not
+  confirmed (owner, 29 Nov 2026). The same check still gates porting its vocabulary biasing (#1983).
 - **Separate ExecuTorch copies per feature** (one for STT, one for the LLM). Rejected. ExecuTorch has one XNNPACK
   thread pool per process, and changing its size while another model is open is a use-after-free, so two owners
   cannot coordinate safely. Two copies would also double the APK cost of about 9 MB of native libraries per ABI.

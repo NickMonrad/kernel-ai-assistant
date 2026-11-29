@@ -11,9 +11,33 @@ This audit describes the release manifest and user-triggered paths. It is declar
 | `InferenceLoadingService` — `specialUse` | `LiteRtInferenceEngine` starts it around local model initialization to keep the app process important while GPU/model initialization runs. No standard FGS type represents local model initialization. | “Jandal initializes a user-selected on-device language model for local inference. This short-lived foreground service keeps the app process available during model initialization and stops after initialization completes or fails; no model inference is sent to a cloud LLM.” | Open a conversation requiring a model, show initialization/ready state and the foreground notification, then show notification removal after load/failure. |
 | `InferenceGenerationService` — `specialUse` | Started during local response generation to keep the process alive while the on-device model produces a response. No standard FGS type describes local AI generation. | “Jandal runs the user-requested language-model response locally on the device. The foreground service maintains process priority while generation is active and stops when generation completes or is cancelled.” | Send a prompt, show the generation notification while the model is responding, then show response completion/cancellation and notification removal. |
 | `.alarm.ClockAlertService` — `mediaPlayback` | Started by the scheduled clock alarm/timer receiver to play the user's selected alert sound and maintain the ringing notification with Stop/Snooze/+1 minute/Voice actions. | “When a user-created alarm or timer expires, Jandal plays its alert sound and presents an ongoing notification with controls to stop, snooze, add one minute, or start voice control. The service ends when the alert is dismissed.” | Create a short timer, show its alert notification and all available actions, invoke Stop, then show playback and notification ending. |
+| `.speech.SpeechPlaybackService` — `mediaPlayback` | Added by PR #1995 (#1959). Started while Jandal speaks a reply or readout the user asked for, so speech synthesis keeps foreground scheduling with the screen off; without it, chunks stalled 13–20 s. Short-lived: it stops when speech ends or the user stops it from the notification or a volume key. | Proposed: “When the user asks Jandal something by voice or text, Jandal speaks the answer aloud using on-device speech synthesis. The service plays that spoken reply, including when the screen turns off, shows an ongoing notification with a Stop control, and ends when the reply finishes or the user stops it.” | Ask a question, show the reply being spoken, turn the screen off and show speech continuing, then show Stop from the notification and the notification ending. |
 | `.assistant.WakeWordService` — `microphone` | Starts only after the user enables “Hey Jandal” and microphone access is granted; listens locally for the wake phrase. | “When the user explicitly enables Hey Jandal and grants microphone access, Jandal listens for the wake phrase to begin voice interaction. The persistent notification indicates listening; disabling the feature stops microphone use and the service.” | Enable Hey Jandal from Voice settings, show the microphone/listening notification and wake interaction, then disable it and show the service/notification stop. |
 
 The two inference services remain `specialUse` because `dataSync`, `mediaPlayback`, `microphone`, and `shortService` do not describe model initialization or on-device inference generation. Their subtype descriptions belong on the individual service declarations.
+
+### Play Console status (checked 29 Nov 2026)
+
+Play Console declares foreground service permissions per permission, not per service, with one description and
+one video per permission. The Foreground service permissions declaration was last edited on 12 Nov 2026 and
+declares `DATA_SYNC`, `SPECIAL_USE`, `MEDIA_PLAYBACK` and `MICROPHONE`. Two descriptions are out of date with the
+manifest:
+
+- **`MEDIA_PLAYBACK`** describes only alarm and timer sounds (`ClockAlertService`). It predates
+  `SpeechPlaybackService` (21 Nov). Proposed replacement description:
+
+  > “Jandal uses media playback for two user-requested sounds. (1) When a user-set timer or alarm goes off, it plays
+  > the alert sound immediately, even with the app in the background or the screen off, until the user dismisses or
+  > snoozes it from the ongoing notification; delaying it would make the timer or alarm fail. (2) When the user
+  > asks Jandal something, it speaks the answer aloud using on-device speech synthesis. Playback continues if the
+  > screen turns off, shows an ongoing notification with a Stop control, and ends when the reply finishes or the
+  > user stops it; pausing it would cut the answer off mid-sentence.”
+
+  The video should show both: a timer ringing, then a spoken reply continuing with the screen off.
+- **`SPECIAL_USE`** says the generation service “stops as soon as the reply is complete”. PR #2237 keeps it up
+  while the reply is spoken, with a 5-minute cap ([ADR-0002](../adr/0002-generation-service-holds-for-speech.md)).
+  Update the `InferenceGenerationService` row above, the manifest subtype and the Play Console text together, in
+  #2237 or when it merges. Tracked in #2243.
 
 Other merged services have no `foregroundServiceType` and are not foreground services: the app's `VoiceCommandService`, `JandalRecognitionService` stub, and Play Core `AssetPackExtractionService` (also disabled by default).
 

@@ -45,3 +45,18 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | ADR | Decision | Status |
 |---|---|---|
 | [0001](0001-executorch-shared-runtime.md) | asr4all STT runs on ExecuTorch INT8 through one shared `:core:executorch` runtime | accepted |
+| [0002](0002-generation-service-holds-for-speech.md) | The reply's generation service stays up while the reply is spoken, with a time limit | proposed (PR #2237) |
+| [0003](0003-local-first-no-cloud-inference.md) | Inference runs on the device; network use is limited to named, bounded exceptions | accepted |
+| [0004](0004-resident-gemma-on-litert-lm.md) | Gemma-4 E4B/E2B is the one resident language model, on the GPU through LiteRT-LM | accepted |
+| [0005](0005-memory-room-sqlite-vec-arctic.md) | Memory lives in Room; sqlite-vec holds a rebuildable cosine index of Arctic Embed vectors | accepted |
+| [0006](0006-wasm-skills-no-os-capabilities.md) | Community skills get no OS capabilities, only domain-scoped host bridges (runtime engine open) | accepted, not built |
+| [0007](0007-models-in-app-specific-external-storage.md) | Downloaded models live in app-specific external storage (they do not survive uninstall) | accepted |
+| [0008](0008-drop-functiongemma.md) | No second resident model for device actions: FunctionGemma-270M is dropped | accepted |
+| [0009](0009-deterministic-routing-before-llm.md) | Requests go through a deterministic router before the language model | accepted |
+| [0010](0010-user-mediated-sms-and-email.md) | Jandal drafts SMS and email; the user sends them | accepted |
+| [0011](0011-wake-word-openwakeword-whisper-verifier.md) | "Hey Jandal" uses an openWakeWord detector and a Whisper tiny.en verifier | accepted |
+| [0012](0012-tts-engines-and-cori-default.md) | Speech output: Piper Cori by default, Android TTS on low-power, Inflect and Kokoro optional | accepted |
+| [0013](0013-nz-english-place-name-pronunciations.md) | Common NZ English pronunciations, chosen by ear, not attempted te reo Māori | accepted |
+| [0014](0014-clean-room-asr4all-engine.md) | The asr4all speech engine is a clean-room implementation | accepted |
+| [0015](0015-repo-native-specs.md) | Specs stay as repo-native Markdown with an authority index, not OpenSpec | accepted |
+| [0016](0016-onnx-runtime-retention.md) | Keep ONNX Runtime alongside ExecuTorch, or converge? | proposed (options paper first) |

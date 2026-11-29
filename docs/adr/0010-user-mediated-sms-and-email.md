@@ -1,0 +1,35 @@
+---
+status: accepted
+date: 2026-04-13
+decided-by: owner (#247; reinforced by #1794 and #1811 in Nov 2026)
+---
+
+# Jandal drafts SMS and email; the user sends them
+
+`send_sms` and `send_email` open the user's messaging or mail app with the message filled in, using
+`ACTION_SENDTO` with `smsto:` or `mailto:`. The user reviews it and taps Send there. Jandal never sends a
+message itself. The original plan had background sending with `SEND_SMS`. It was replaced in #247 (13 Apr),
+matching Google AI Edge Gallery. `ACTION_SENDTO` is used instead of the generic share sheet (`ACTION_SEND`), so
+only messaging or mail apps are offered.
+
+Two later decisions hold this in place:
+
+- **Play policy:** `SEND_SMS` and `READ_SMS` are restricted permissions, and the manifest no longer declares
+  `SEND_SMS` (#1794, PR #1795).
+- **Safety rule for any future direct send** (#1811): every send is the highest-risk tier (T4). It is always
+  confirmed with the recipient and the full text, and never sent from a locked phone. Composer hand-off
+  satisfies this, because the user confirms in the other app.
+
+## Consequences
+
+- The spec's earlier "explicit intents only" wording for SMS and email was wrong for this design and is corrected:
+  the rule is user-mediated composers, never silent sending.
+- A recipient comes from contact resolution, never from text the model produced directly, which guards against
+  exfiltration (spec §5).
+- #1822 is an open spike on sending directly, including Notification `RemoteInput` replies. Any direct send needs
+  a new ADR that supersedes this one.
+
+## References
+
+#247, #1794, PR #1795, #1811, #1822; `NativeIntentHandler.kt`; spec §5 in
+[`../SPECIFICATION.md`](../SPECIFICATION.md); `.docs/agents/decision-heuristics.md`.
