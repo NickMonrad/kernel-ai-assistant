@@ -20,7 +20,7 @@ Status: **stopped before heavy compute.** No training, no package installs, no d
 | Piper voices in the current positives | `docs/legal/piper-voice-review.md` (#1263): **no Piper voice is release-OK**. Ten voices descend from Lessac or Ryan (non-commercial research or NC datasets). Amy has no traceable licence. The MIT tag on `rhasspy/piper-voices` is not a grant. | `docs/legal/piper-voice-review.md` |
 | Negative corpus used for the current model | Not recorded in `training/wakeword/README.md` (the #2021 review flags this). `train.py` prefers the ACAV pre-computed features. | `docs/legal/wakeword-licence-review.md`, `training/train.py` |
 | Owner data rule (#1669 comment) | Positives: owner voice (Qwen3-TTS clone, real recordings), Cori, Inflect, retrained Piper voices once cleared (#2019), Qwen3-TTS designed voices, CC BY 4.0 corpora. Negatives: LibriSpeech, Speech Commands, MUSAN/RIR (each to verify). Avoid WHAM! (CC BY-NC) and unrecorded corpora. | #1669 comment, owner, 21 Nov |
-| #2018 / PR #2232 | Fast-path threshold raise to 0.88 is an open PR (`fix/2018-near-miss-verifier`), not merged. | `gh pr view 2232` |
+| #2018 / PR #2232 | Fast-path and default threshold set to 0.75 (owner interim pick, commit `cafa5c955`) on the open PR branch `fix/2018-near-miss-verifier`, not merged. | `git show origin/fix/2018-near-miss-verifier` |
 | This worktree | `training/wakeword/data/` and `piper_voices/` are gitignored and absent here. The 954 positives are not in this checkout. | `ls training/wakeword` |
 
 ## Compute and disk (this PC)
