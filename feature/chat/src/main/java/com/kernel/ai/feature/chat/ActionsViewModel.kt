@@ -24,10 +24,12 @@ import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
+import com.kernel.ai.core.skills.slot.ReminderSlotReply
 import com.kernel.ai.core.skills.slot.apologisedTimeOfDayQuestion
+import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
 import com.kernel.ai.core.skills.slot.completedSlotParams
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
-import com.kernel.ai.core.skills.slot.parseReminderSlotReply
+import com.kernel.ai.core.skills.slot.scheduleSlotReply
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -1844,11 +1846,13 @@ class ActionsViewModel @Inject constructor(
         Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} reply=\"$text\"")
         setSlotReplyAutoRearmArmed(false, "onSlotReply")
         clearExpectedSlotPromptSpeech()
-        val reminderReply = if (pending.request.intentName == "add_reminder") {
-            parseReminderSlotReply(text, pending.request.missingSlot.name, pending.request.existingParams)
-        } else {
-            null
-        }
+        val reminderReply = scheduleSlotReply(
+            pending.request.intentName,
+            pending.request.missingSlot.name,
+            text,
+            pending.request.existingParams,
+        ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text)
+            ?.let { ReminderSlotReply(value = null, schedule = it) }
         // A reply to the am/pm question that is not an answer asks it again; nothing is stored.
         if (reminderReply?.unanswered == true) {
             primePendingSlot(

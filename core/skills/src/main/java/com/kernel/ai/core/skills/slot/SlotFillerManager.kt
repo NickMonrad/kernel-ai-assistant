@@ -74,11 +74,13 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled
-        val reminderReply = if (pending.intentName == "add_reminder") {
-            parseReminderSlotReply(message, pending.missingSlot.name, pending.existingParams, now)
-        } else {
-            null
-        }
+        val reminderReply = scheduleSlotReply(
+            pending.intentName,
+            pending.missingSlot.name,
+            message,
+            pending.existingParams,
+            now,
+        )
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
         if (reminderReply?.unanswered == true) {
             val reask = pending.copy(missingSlot = apologisedTimeOfDayQuestion(pending.missingSlot, pending.existingParams))
@@ -90,24 +92,12 @@ class SlotFillerManager @Inject constructor(
             reminderReply.value == null &&
             pending.missingSlot.name !in reminderSchedule
         ) {
-            val mergedParams = pending.existingParams + reminderSchedule
-            val nextMissingSlot = intentContractRegistry.nextMissingSlot(
-                intentName = pending.intentName,
-                params = mergedParams,
-            )
-            if (nextMissingSlot != null) {
-                val nextRequest = PendingSlotRequest(
-                    intentName = pending.intentName,
-                    existingParams = mergedParams,
-                    missingSlot = nextMissingSlot,
-                    isRecovery = pending.isRecovery,
-                )
-                pendingRequests[conversationId] = nextRequest
-                return SlotFillResult.NeedsMore(nextRequest)
-            }
-            // The schedule alone answered the asked slot (e.g. the am/pm question) and nothing else is missing.
-            pendingRequests.remove(conversationId)
-            return SlotFillResult.Completed(pending.intentName, completedSlotParams(mergedParams))
+            return answerWithSchedule(conversationId, pending, reminderSchedule)
+        }
+        // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
+        // Explicit replies ("5pm") keep the existing path and their raw value.
+        bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)?.let { alarmSchedule ->
+            return answerWithSchedule(conversationId, pending, alarmSchedule)
         }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
@@ -168,6 +158,32 @@ class SlotFillerManager @Inject constructor(
                 params = completedSlotParams(mergedParams),
             )
         }
+    }
+
+    /** Stores the schedule that answers [pending], then asks the next missing slot or completes the intent. */
+    private fun answerWithSchedule(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        schedule: Map<String, String>,
+    ): SlotFillResult {
+        val mergedParams = pending.existingParams + schedule
+        val nextMissingSlot = intentContractRegistry.nextMissingSlot(
+            intentName = pending.intentName,
+            params = mergedParams,
+        )
+        if (nextMissingSlot != null) {
+            val nextRequest = PendingSlotRequest(
+                intentName = pending.intentName,
+                existingParams = mergedParams,
+                missingSlot = nextMissingSlot,
+                isRecovery = pending.isRecovery,
+            )
+            pendingRequests[conversationId] = nextRequest
+            return SlotFillResult.NeedsMore(nextRequest)
+        }
+        // The schedule alone answered the asked slot (e.g. the am/pm question) and nothing else is missing.
+        pendingRequests.remove(conversationId)
+        return SlotFillResult.Completed(pending.intentName, completedSlotParams(mergedParams))
     }
 
     fun cancel() {
