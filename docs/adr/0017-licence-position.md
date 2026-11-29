@@ -27,7 +27,7 @@ attribution. FUTO's asr4all weights carry the restricted-use licence (ADR-0014).
 ## Consequences
 
 - The corresponding-source bundle (PR #1686, merged 30 Oct) is linked from the in-app legal screen and `NOTICE`. Issue
-  #1717 (closed 2 Nov) records eSpeak code in the Sherpa binaries that the bundle did not cover.
+  #1717 found eSpeak code in the Sherpa binaries that the bundle did not cover; PR #1719 fixed it (closed 2 Nov).
 - Only Cori is release-visible among the Piper voices. Every other Piper voice stays hidden
   ([`../legal/piper-voice-review.md`](../legal/piper-voice-review.md)).
 - A commercial release would need a different wake-word model, because the openWakeWord models are non-commercial

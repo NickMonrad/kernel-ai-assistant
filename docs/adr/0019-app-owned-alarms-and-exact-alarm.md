@@ -16,8 +16,8 @@ cannot track (the alarm and timer ownership note in SPECIFICATION §4).
 
 Why `USE_EXACT_ALARM`: on Android 14+, `SCHEDULE_EXACT_ALARM` is denied by default, so timers fell back to inexact
 delivery (PR #2119). The owner's decision on 26 Nov 2026 (#2126) is that timers and alarms must ring at the exact
-time the user set, and that `USE_EXACT_ALARM` is used only for user-created alarms, timers, list due reminders and
-important-date reminders, each scheduled after the user creates or enables it. That reverses the removal made in
+time the user set. #2126's justification names alarms and timers only. In the code, `USE_EXACT_ALARM` also
+schedules list due reminders and important-date reminders, each after the user creates or enables it. That reverses the removal made in
 PR #1795.
 
 ## Considered options

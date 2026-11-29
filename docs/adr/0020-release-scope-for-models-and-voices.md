@@ -23,8 +23,8 @@ Release builds resolve a stored debug-only choice to a release one (`resolveForB
 4. **Owner approval:** the owner approves the item for release in its issue.
 
 The gates apply to items added or changed from 29 Nov 2026 onward. Earlier decisions were made one at a time. The
-Semaine voice was hidden for its licence (#1258, #1268). The voice stack was excluded from v0.1 (#1793), and #1665
-then restricted Piper releases to the reviewed voice (Cori). Cori, Inflect, the Sherpa engines and Hey Jandal were
+Semaine voice was hidden for its licence (#1258, #1268). #1665 (28 Oct) restricted Piper releases to the reviewed voice
+(Cori), and #1793 (20 Nov) then excluded the voice stack from v0.1. Cori, Inflect, the Sherpa engines and Hey Jandal were
 restored (#2024). asr4all became the release default (#1980, PR #2044).
 
 Kokoro is an exception. It was released as "Kokoro (experimental)", an optional download (#2117, owner decision 26
