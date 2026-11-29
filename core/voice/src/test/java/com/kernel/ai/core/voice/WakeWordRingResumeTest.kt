@@ -579,15 +579,15 @@ class WakeWordRingResumeTest {
                 }
                 val confidence = scorer(frame, phraseEndFrame ?: frame)
 
-                when {
-                    confidence >= WAKE_WORD_DEFAULT_THRESHOLD -> {
+                when (decideWakeFrame(confidence, WAKE_WORD_DEFAULT_THRESHOLD, WAKE_WORD_DEFAULT_LOW_THRESHOLD, verifierWired = true)) {
+                    WakeFrameDecision.FAST_ACCEPT -> {
                         candidateFrame = frame
                         events += "ACTIVATION_CANDIDATE"
                         events += "VERIFIED_ACTIVATION"
                         onDetectedCount++
                         activated = true
                     }
-                    confidence >= WAKE_WORD_DEFAULT_LOW_THRESHOLD -> {
+                    WakeFrameDecision.VERIFY -> {
                         candidateFrame = frame
                         verifierInvocations++
                         events += "ACTIVATION_CANDIDATE"
@@ -597,7 +597,7 @@ class WakeWordRingResumeTest {
                             activated = true
                         }
                     }
-                    else -> Unit
+                    WakeFrameDecision.IGNORE -> Unit
                 }
             }
         }

@@ -18,8 +18,13 @@ import kotlinx.coroutines.flow.map
 private const val TAG = "WakeWordPrefs"
 private val Context.wakeWordPrefsDataStore by preferencesDataStore(name = "wake_word_preferences")
 
-/** Detection fires immediately when confidence ≥ this value. */
-const val WAKE_WORD_DEFAULT_THRESHOLD = 0.65f
+/**
+ * Detection fires without STT verification when confidence ≥ this value. Below it, frames in
+ * the verifier band are verified. Raised 0.65 → 0.88 (#2018): on the #2012 corpus the old
+ * fast path accepted 90/700 near-miss phrases unverified; 0.88 leaves 56/700 near-miss
+ * accepted, and no owner-voice item the old path accepted is lost.
+ */
+const val WAKE_WORD_DEFAULT_THRESHOLD = 0.88f
 
 /**
  * Secondary (lower) threshold for the dual-threshold verification path.
