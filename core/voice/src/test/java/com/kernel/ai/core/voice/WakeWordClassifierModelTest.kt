@@ -20,7 +20,7 @@ import java.nio.FloatBuffer
  * Windows are constructed with the production [WakeWordEmbeddingRingState]
  * where the resume path is modelled (preserved sparse-probe history + wake
  * onset). Thresholds are the configured production defaults
- * ([WAKE_WORD_DEFAULT_THRESHOLD] = 0.69 high, [WAKE_WORD_DEFAULT_LOW_THRESHOLD]
+ * ([WAKE_WORD_DEFAULT_THRESHOLD] = 0.75 high, [WAKE_WORD_DEFAULT_LOW_THRESHOLD]
  * = 0.50 low).
  *
  * Purpose: prove the preserved-ring resume path is false-positive safe with

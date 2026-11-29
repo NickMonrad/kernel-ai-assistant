@@ -9,9 +9,10 @@ import org.junit.jupiter.api.Test
  * Scores at or above the high threshold activate without STT verification. Scores in
  * [low, high) go to the verifier when one is wired. Everything else is ignored.
  *
- * The production high threshold is the knee chosen by `scripts/wake_threshold_sweep.py`
- * on the #2012 corpus (see docs/evidence/wake-verifier/fast-path-sweep-2018.md). The pin
- * test below guards against an accidental edit; re-sweep rather than editing it by hand.
+ * The production high threshold is the owner's interim pick from the sweep table produced by
+ * `scripts/wake_threshold_sweep.py` on the #2012 corpus (see
+ * docs/evidence/wake-verifier/fast-path-sweep-2018.md). The pin test below guards against an
+ * accidental edit; re-sweep and update it deliberately rather than editing it by hand.
  * The routing tests derive their scores from the constants so they stay valid after a re-sweep.
  */
 class WakeFrameDecisionTest {
@@ -20,8 +21,8 @@ class WakeFrameDecisionTest {
     private val high = WAKE_WORD_DEFAULT_THRESHOLD
 
     @Test
-    fun `production fast path threshold is the swept knee`() {
-        assertEquals(0.69f, WAKE_WORD_DEFAULT_THRESHOLD)
+    fun `production fast path threshold is the owner-selected sweep value`() {
+        assertEquals(0.75f, WAKE_WORD_DEFAULT_THRESHOLD)
     }
 
     @Test

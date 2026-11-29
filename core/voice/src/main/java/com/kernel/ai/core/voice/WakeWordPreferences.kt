@@ -20,12 +20,17 @@ private val Context.wakeWordPrefsDataStore by preferencesDataStore(name = "wake_
 
 /**
  * Detection fires without STT verification when confidence ≥ this value. Below it, frames in
- * the verifier band are verified. Set to the knee of `scripts/wake_threshold_sweep.py` on the
- * #2012 corpus (#2018): 0.69 removes 6 of 90 near-miss fast-path accepts (84/700 remain) for
- * 3 of 625 genuine items (441/625 kept, 70.6% vs 71.0%), with no owner-voice loss and no
- * background or non-speech acceptances. Re-sweep after any wake model change (#1669).
+ * the verifier band are verified.
+ *
+ * Owner pick, interim (#2018): 0.75 from the sweep table in
+ * docs/evidence/wake-verifier/fast-path-sweep-2018.md, not the knee rule (the rule selects
+ * 0.69). On the #2012 corpus, versus the old 0.65: near-miss accepts 90/700 → 76/700
+ * (12.9% → 10.9%), genuine 444/625 → 435/625 (71.0% → 69.6%), owner-natural 4/5 and
+ * owner-clone 19/20 unchanged, background and non-speech 0. Mean verifier time per genuine
+ * utterance is 97 ms on S21 (+45 ms over 0.65), 42 ms on S23U. Replace after the #1669
+ * retrain by re-running scripts/wake_threshold_sweep.py.
  */
-const val WAKE_WORD_DEFAULT_THRESHOLD = 0.69f
+const val WAKE_WORD_DEFAULT_THRESHOLD = 0.75f
 
 /**
  * Secondary (lower) threshold for the dual-threshold verification path.
