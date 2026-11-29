@@ -6,7 +6,8 @@ This is our implementation of the hard-negative fine-tuning step described in th
 upstream openWakeWord 0.6.0 package has no such stage; see docs/evidence/wake-retrain-v5/README.md.
 
 Steps:
-  1. Positives: each clip is trimmed of trailing silence, left-padded to 3 s with faint noise, and
+  1. Positives: each clip is trimmed of trailing silence, left-padded with faint noise (to 3 s, and further so the
+     token ends at or after 1.28 s, the first window's end), and
      embedded with openWakeWord's own AudioFeatures (the Stage 1/2 models in the app assets). A window
      is positive only if its end lies within POS_LABEL_TOL_S (0.10 s) of the end of the "Jandal" token.
      That end comes from word timestamps that training/word_timings.py writes beside each clip
@@ -110,11 +111,11 @@ def trim_trailing(x: np.ndarray) -> np.ndarray:
     return x[:end]
 
 
-def pad_clip(x: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Left-pad with faint noise so the clip is at least 3 s and ends on the speech."""
-    if len(x) >= MIN_SAMPLES:
+def pad_clip(x: np.ndarray, rng: np.random.Generator, lead_s: float = 0.0) -> np.ndarray:
+    """Left-pad with faint noise: to at least 3 s, and by lead_s seconds if that is longer."""
+    pad = max(MIN_SAMPLES - len(x), int(round(lead_s * SR)))
+    if pad <= 0:
         return x
-    pad = MIN_SAMPLES - len(x)
     return np.concatenate([rng.standard_normal(pad).astype(np.float32) * PAD_NOISE, x])
 
 
@@ -161,7 +162,9 @@ def embed_positives(embedder: Embedder, paths: list[Path], root: Path, rng: np.r
             print(f"    SKIP {path}: {exc}", flush=True)
             excluded["unreadable"] += 1
             continue
-        x = pad_clip(x_trim, rng)
+        # The first window ends at WINDOW * FEATURE_HOP_S; a token that ends earlier has no window in tolerance.
+        lead_s = max(0.0, FEATURE_HOP_S * WINDOW - timing["wake_end"])
+        x = pad_clip(x_trim, rng, lead_s)
         pad_s = (len(x) - len(x_trim)) / SR
         w_all = embedder.windows(x)
         keep = wake_window_mask(len(w_all), timing["wake_end"] + pad_s)

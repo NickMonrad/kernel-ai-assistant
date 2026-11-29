@@ -121,6 +121,19 @@ def test_embed_positives_labels_and_counts_excluded_clips(tmp_path: Path) -> Non
     assert dict(excluded) == {"low_confidence": 1, "no_match": 1}
 
 
+def test_early_wake_end_keeps_its_window(tmp_path: Path) -> None:
+    # Token ends at 0.5 s in a 2.5 s clip. Windows end no earlier than 1.28 s, so the clip must be left-padded
+    # until the token ends at or after 1.28 s; otherwise it is dropped as no_window although window 0 is its wake.
+    root = tmp_path / "positives"
+    clip = root / "piper/en_GB-cori-medium/early.wav"
+    _write_clip(clip, 2.5)
+    _write_words(clip, [_hey(), _word(" Jandal", 0.3, 0.5, 0.9)])
+    w, names, excluded = embed_positives(_FakeEmbedder(40), [clip], root, np.random.default_rng(0), min_prob=0.2)
+    assert names == ["piper/en_GB-cori-medium/early.wav"]
+    assert dict(excluded) == {}
+    assert w[:, 0, 0].astype(int).tolist() == [0, 1]
+
+
 def test_embed_positives_without_word_timings_is_a_hard_error(tmp_path: Path) -> None:
     clip = tmp_path / "piper/en_GB-cori-medium/x.wav"
     _write_clip(clip, 3.0)
