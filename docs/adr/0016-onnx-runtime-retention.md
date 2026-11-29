@@ -56,12 +56,13 @@ change:
 - **The wake word moves anyway.** A retrained or replacement wake-word model (#1669, #2242) is not ONNX, or the wake word
   moves to another runtime (for example LiteRT) for its own reasons.
 - **ExecuTorch catches up.** Equivalent ExecuTorch exports exist for Piper and Inflect with equal or better speed, and the
-  always-on wake word can run without contending with asr4all and Kokoro on one thread pool.
+  always-on wake word no longer has to share the process-wide `ExecuTorchThreadPool` with asr4all, Kokoro and the LLM
+  (one thread count is pinned while any model is open; options paper section 6.1).
 - **ORT has almost no users left.** If its consumers shrink to one small model, its footprint may no longer be worth a
   second runtime.
 
 ## References
 
 #2007 (dependency map), #2245 (options paper), #2254 (PR, `docs/research/2245-onnx-runtime-options.md`), #1557, #1669 (PR #2236),
-#2167, #2259, #2260, #2261; [`../architecture/executorch-runtime.md`](../architecture/executorch-runtime.md)
+#2167, #2242, #2259, #2260, #2261; [`../architecture/executorch-runtime.md`](../architecture/executorch-runtime.md)
 ("Coexistence with ONNX Runtime").
