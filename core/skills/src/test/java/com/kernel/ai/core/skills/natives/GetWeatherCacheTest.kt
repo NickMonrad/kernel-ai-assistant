@@ -385,7 +385,7 @@ class GetWeatherCacheTest {
     @Test
     fun `formatForecastDate formats valid ISO dates`() {
         val style = DateTimeStyle(twentyFourHour = false, date = DateFormatChoice.DAY_MONTH_YEAR, locale = Locale.ENGLISH)
-        assertEquals("Mon 2 Jun 2025", formatForecastDate("2025-06-02", style))
+        assertEquals("Mon 2 Jun", formatForecastDate("2025-06-02", style))
     }
 
     @Test

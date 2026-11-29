@@ -76,10 +76,10 @@ internal fun dateFormatLabel(choice: DateFormatChoice): String = when (choice) {
     DateFormatChoice.YEAR_MONTH_DAY -> "Year-month-day"
 }
 
-/** Second line of the Settings row: "Follow phone · 7:30 pm · 3 Dec 2026". */
+/** Second line of the Settings row: "Follow phone time, Follow phone date · 7:30 pm · 3 Dec 2026". */
 internal fun dateTimeSettingsSummary(state: DateTimeSettingsUiState): String =
     listOf(
-        timeFormatLabel(state.choice.time),
+        "${timeFormatLabel(state.choice.time)} time, ${dateFormatLabel(state.choice.date)} date",
         JandalDateTimeFormat.formatTime(DATE_TIME_SAMPLE_TIME, state.style),
         JandalDateTimeFormat.formatDate(DATE_TIME_SAMPLE_DATE, state.style),
     ).joinToString(" · ")

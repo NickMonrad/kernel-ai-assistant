@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,31 +74,35 @@ fun DateTimeSettingsScreen(
                 .verticalScroll(rememberScrollState()),
         ) {
             SectionHeader("Time format")
-            TIME_FORMAT_CHOICES.forEach { option ->
-                FormatOptionRow(
-                    label = timeFormatLabel(option),
-                    sample = JandalDateTimeFormat.formatTime(
-                        DATE_TIME_SAMPLE_TIME,
-                        viewModel.styleFor(DateTimeChoice(time = option)),
-                    ),
-                    selected = uiState.choice.time == option,
-                    onSelect = { viewModel.setTimeFormat(option) },
-                )
-                HorizontalDivider()
+            Column(modifier = Modifier.selectableGroup()) {
+                TIME_FORMAT_CHOICES.forEach { option ->
+                    FormatOptionRow(
+                        label = timeFormatLabel(option),
+                        sample = JandalDateTimeFormat.formatTime(
+                            DATE_TIME_SAMPLE_TIME,
+                            viewModel.styleFor(DateTimeChoice(time = option)),
+                        ),
+                        selected = uiState.choice.time == option,
+                        onSelect = { viewModel.setTimeFormat(option) },
+                    )
+                    HorizontalDivider()
+                }
             }
 
             SectionHeader("Date format")
-            DATE_FORMAT_CHOICES.forEach { option ->
-                FormatOptionRow(
-                    label = dateFormatLabel(option),
-                    sample = JandalDateTimeFormat.formatDate(
-                        DATE_TIME_SAMPLE_DATE,
-                        viewModel.styleFor(DateTimeChoice(date = option)),
-                    ),
-                    selected = uiState.choice.date == option,
-                    onSelect = { viewModel.setDateFormat(option) },
-                )
-                HorizontalDivider()
+            Column(modifier = Modifier.selectableGroup()) {
+                DATE_FORMAT_CHOICES.forEach { option ->
+                    FormatOptionRow(
+                        label = dateFormatLabel(option),
+                        sample = JandalDateTimeFormat.formatDate(
+                            DATE_TIME_SAMPLE_DATE,
+                            viewModel.styleFor(DateTimeChoice(date = option)),
+                        ),
+                        selected = uiState.choice.date == option,
+                        onSelect = { viewModel.setDateFormat(option) },
+                    )
+                    HorizontalDivider()
+                }
             }
         }
     }
@@ -107,7 +114,7 @@ private fun SectionHeader(title: String) {
         text = title,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).semantics { heading() },
     )
 }
 

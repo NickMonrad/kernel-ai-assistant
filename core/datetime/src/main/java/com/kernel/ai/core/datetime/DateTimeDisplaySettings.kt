@@ -1,26 +1,25 @@
 package com.kernel.ai.core.datetime
 
-import android.content.Context
-import android.text.format.DateFormat
 import java.util.Locale
 
 /**
  * Process-wide snapshot of the Date & time setting, for call sites without DI (speech frontends, skill helpers,
  * notification text). [DateTimeSettingsRepository] keeps it in step with DataStore; before it starts, the choice is
- * [DateTimeChoice] defaults (follow the phone).
+ * [DateTimeChoice] defaults (follow the phone). Code that can run before the repository has started reads it through
+ * [DateTimeSettingsRepository.currentStyle] instead.
  */
 object DateTimeDisplaySettings {
     @Volatile private var choice: DateTimeChoice = DateTimeChoice()
-    @Volatile private var phoneContext: Context? = null
+    @Volatile private var phone24Hour: () -> Boolean = { false }
 
     fun current(): DateTimeStyle = DateTimeStyle.resolve(
         choice = choice,
-        phone24Hour = phoneContext?.let { DateFormat.is24HourFormat(it) } ?: false,
+        phone24Hour = phone24Hour(),
         locale = Locale.getDefault(),
     )
 
-    internal fun attach(context: Context) {
-        phoneContext = context.applicationContext
+    internal fun attachPhoneClock(is24Hour: () -> Boolean) {
+        phone24Hour = is24Hour
     }
 
     internal fun update(value: DateTimeChoice) {

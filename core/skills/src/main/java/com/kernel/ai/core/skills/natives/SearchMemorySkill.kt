@@ -11,8 +11,6 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import com.kernel.ai.core.datetime.DateTimeDisplaySettings
-import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -21,9 +19,9 @@ import javax.inject.Singleton
 
 private const val TAG = "KernelAI"
 
-/** A stored epoch-millis timestamp as its local date, shown on the Date & time setting (#2202). */
-private fun memoryDate(epochMillis: Long, style: DateTimeStyle): String =
-    JandalDateTimeFormat.formatDate(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate(), style)
+/** A stored epoch-millis timestamp as its local date, as an ISO date the model reads the same way whatever the setting (#2202). */
+private fun memoryDate(epochMillis: Long): String =
+    JandalDateTimeFormat.formatModelDate(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate())
 
 private val PERSONAL_PREFERENCE_CUE = Regex(
     """\b(favourite|favorite|prefer|preferred|preference|preferences)\b""",
@@ -213,13 +211,12 @@ remember about me" queries, present the returned saved user facts as a concise l
                     return@withContext SkillResult.DirectReply("No relevant memories found matching '$query'.")
                 }
 
-                val style = DateTimeDisplaySettings.current()
                 val sb = StringBuilder("Relevant memory evidence for the user's question:\n\n")
 
                 // Explicitly saved facts first — these are the most direct answer to "what do you remember".
                 filtered.memoryResults.forEach { result ->
                     val sourceTag = if (result.source == "episodic") "Episodic Memory" else "Core Memory"
-                    val dateStr = if (result.lastAccessedAt > 0L) memoryDate(result.lastAccessedAt, style) else "date unknown"
+                    val dateStr = if (result.lastAccessedAt > 0L) memoryDate(result.lastAccessedAt) else "date unknown"
                     sb.appendLine("- [$sourceTag — $dateStr]")
                     sb.appendLine("  ${result.content.take(300)}")
                 }
@@ -228,7 +225,7 @@ remember about me" queries, present the returned saved user facts as a concise l
                 if (filtered.messageResults.isNotEmpty()) {
                     filtered.messageResults.forEach { result ->
                         val role = if (result.role == "user") "You" else "Me"
-                        val date = memoryDate(result.timestamp, style)
+                        val date = memoryDate(result.timestamp)
                         sb.appendLine("- [Message — $date — conversation:${result.conversationId.take(8)}]")
                         sb.appendLine("  $role: ${result.content.take(300)}")
                     }

@@ -9,7 +9,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.kernel.ai.MainActivity
-import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.DateTimeSettingsRepository
+import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.clock.ClockEventType
 import com.kernel.ai.core.memory.clock.ClockRepository
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class AlarmBroadcastReceiver : BroadcastReceiver() {
     @Inject lateinit var clockRepository: ClockRepository
+    @Inject lateinit var dateTimeSettings: DateTimeSettingsRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ClockAlertContract.ACTION_SKIP_ALARM_OCCURRENCE) {
@@ -60,14 +62,17 @@ class AlarmBroadcastReceiver : BroadcastReceiver() {
                 triggerAlert(context, ownerId, type, title, label, occurrenceTriggerAtMillis, soundUri, autoSnoozeCount)
             }
 
-            ClockEventType.PRE_ALARM -> {
-                showPreAlarmNotification(context, ownerId, label, occurrenceTriggerAtMillis)
-            }
+            // Posted below, once the saved Date & time setting has been read.
+            ClockEventType.PRE_ALARM -> Unit
         }
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                if (type == ClockEventType.PRE_ALARM) {
+                    // Read from DataStore, not the snapshot: a cold start can reach here before the snapshot is primed (#2202).
+                    showPreAlarmNotification(context, ownerId, label, occurrenceTriggerAtMillis, dateTimeSettings.currentStyle())
+                }
                 clockRepository.handleScheduledEvent(ownerId, type, occurrenceTriggerAtMillis)
             } finally {
                 pendingResult.finish()
@@ -123,13 +128,14 @@ class AlarmBroadcastReceiver : BroadcastReceiver() {
         ownerId: String,
         label: String,
         occurrenceTriggerAtMillis: Long?,
+        style: DateTimeStyle,
     ) {
         val triggerAtMillis = occurrenceTriggerAtMillis ?: return
         val notificationManager = context.getSystemService(NotificationManager::class.java)
         ensurePreAlarmChannel(notificationManager)
         val formattedTime = JandalDateTimeFormat.formatTime(
             Instant.ofEpochMilli(triggerAtMillis).atZone(ZoneId.systemDefault()).toLocalTime(),
-            DateTimeDisplaySettings.current(),
+            style,
         )
         val notification = NotificationCompat.Builder(context, ClockAlertContract.PRE_ALARM_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

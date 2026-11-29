@@ -364,7 +364,7 @@ object EnglishSpeechTextNormaliser {
         value = ratio.replace(value) { match -> "${match.groupValues[1]} by ${match.groupValues[2]}" }
         value = timeSuffix.replace(value) { match ->
             val suffix = lettersOnly(match.groupValues[2]).lowercase(Locale.US)
-            "${numberToWords(match.groupValues[1].toLong())} $suffix"
+            "${numberToWords(match.groupValues[1].toLong())} ${meridiemWord(suffix)}"
         }
         value = resolution.replace(value) { match -> "${yearWords(match.groupValues[1].toInt())} p" }
         value = hyphenPhone.replace(value) { match ->
@@ -617,9 +617,12 @@ object EnglishSpeechTextNormaliser {
             if (minute != 0) pieces += if (minute < 10) listOf("oh", cardinal(minute.toLong())) else listOf(cardinal(minute.toLong()))
         }
         // clockRange captures only the a or p letter, so the m is added here.
-        if (suffix.isNotEmpty()) pieces += "${suffix.lowercase(Locale.US)}m"
+        if (suffix.isNotEmpty()) pieces += meridiemWord("${suffix.lowercase(Locale.US)}m")
         return pieces.joinToString(" ")
     }
+
+    /** The meridiem as it is spoken: "AM" so both voices spell it out; "pm" stays a word. */
+    private fun meridiemWord(suffix: String): String = if (suffix == "am") "AM" else suffix
 
     /** "€30" → "thirty euros", "£4.20" → "four pounds and twenty pence", "¥1000" → "one thousand yen", "€2bn" → "two billion euros". */
     private fun expandSymbolMoney(match: MatchResult): String {
@@ -777,12 +780,13 @@ object EnglishSpeechTextNormaliser {
         match.groupValues[2].toInt(),
         lettersOnly(match.groupValues[3]).lowercase(Locale.US),
         twentyFourHour,
+        hourPadded = match.groupValues[1].startsWith('0'),
     )
 
     /** Clock words for a 24-hour time; [explicit] is "am" or "pm" when the text gave one. */
-    private fun timeWords(hour24: Int, minute: Int, explicit: String, twentyFourHour: Boolean): String {
+    private fun timeWords(hour24: Int, minute: Int, explicit: String, twentyFourHour: Boolean, hourPadded: Boolean): String {
         if (explicit.isEmpty() && hour24 == 0 && minute == 0) return "midnight"
-        if (explicit.isEmpty() && twentyFourHour) return twentyFourHourWords(hour24, minute)
+        if (explicit.isEmpty() && twentyFourHour) return twentyFourHourWords(hour24, minute, hourPadded)
         val (hour, suffix) = when {
             explicit.isNotEmpty() -> (hour24 % 12).let { if (it == 0) 12 else it } to explicit
             hour24 in 13..23 -> (hour24 - 12) to "pm"
@@ -796,15 +800,18 @@ object EnglishSpeechTextNormaliser {
             minute < 10 -> pieces += listOf("oh", numberToWords(minute.toLong()))
             else -> pieces += numberToWords(minute.toLong())
         }
-        if (suffix.isNotEmpty()) pieces += suffix
+        if (suffix.isNotEmpty()) pieces += meridiemWord(suffix)
         return pieces.joinToString(" ")
     }
 
-    /** 24-hour words: "19:30" → "nineteen thirty", "19:00" → "nineteen hundred", "07:05" → "oh seven oh five". */
-    private fun twentyFourHourWords(hour24: Int, minute: Int): String {
+    /**
+     * 24-hour words: "19:30" → "nineteen thirty", "19:00" → "nineteen hundred", "07:05" → "oh seven oh five". The hour says
+     * "oh" only when the text wrote a leading zero ("07:30"); "7:30" is "seven thirty".
+     */
+    private fun twentyFourHourWords(hour24: Int, minute: Int, hourPadded: Boolean): String {
         val hour = when {
             hour24 == 0 -> "zero"
-            hour24 < 10 -> "oh ${numberToWords(hour24.toLong())}"
+            hour24 < 10 && hourPadded -> "oh ${numberToWords(hour24.toLong())}"
             else -> numberToWords(hour24.toLong())
         }
         val tail = when {
@@ -824,7 +831,7 @@ object EnglishSpeechTextNormaliser {
         val hour24 = match.groupValues[2].toInt()
         val seconds = match.groupValues[4]
         if (hour24 > 23 || (cue.lowercase(Locale.US) != "at" && seconds != "00")) return match.value
-        return "$cue ${timeWords(hour24, match.groupValues[3].toInt(), "", twentyFourHour)}"
+        return "$cue ${timeWords(hour24, match.groupValues[3].toInt(), "", twentyFourHour, hourPadded = match.groupValues[2].startsWith('0'))}"
     }
 
     private fun lettersOnly(value: String): String = value.filter { it.isLetter() }

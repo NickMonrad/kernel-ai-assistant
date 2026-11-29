@@ -199,7 +199,7 @@ class InflectMicroTextFrontendTest {
 
     @Test
     fun twenty_four_hour_setting_reads_clock_through_the_inflect_frontend() {
-        // Inflect's teen split runs after the shared normaliser, so "nineteen" reaches eSpeak as "nine teen".
+        // Inflect splits teens ("nineteen" becomes "nine teen") before eSpeak; applyPhonemeOverrides joins them back. See the phoneme test below.
         assertEquals("Meet at nine teen thirty.", InflectMicroTextFrontend.normalize("Meet at 19:30.", true))
     }
 
@@ -569,6 +569,15 @@ class InflectMicroTextFrontendTest {
     }
 
     @Test
+    fun nineteen_thirty_reaches_joined_phonemes_through_normalize_and_phonemize() {
+        val fakeEspeak = mapOf("Meet at nine teen thirty." to "mˈiːt æt nˈaɪn tˈiːn θˈɜːɾi.")
+        val spoken = InflectMicroTextFrontend.phonemizeChunks(
+            InflectMicroTextFrontend.normalize("Meet at 19:30.", true),
+        ) { text -> InflectMicroTextFrontend.applyPhonemeOverrides(fakeEspeak.getValue(text)) }
+        assertEquals(listOf("mˈiːt æt naɪntˈiːn θˈɜːɾi."), spoken.map { it.phonemes })
+    }
+
+    @Test
     fun applyPhonemeOverrides_joins_nineteen_before_punctuation() {
         assertEquals(
             "twˈɛnti naɪntˈiːn.",
@@ -605,7 +614,7 @@ class InflectMicroTextFrontendTest {
             "16:9" to "six teen by nine",
             "4/5 stars" to "four out of five stars",
             "\$5/month" to "five dollars a month",
-            "9am-5pm" to "nine am to five pm",
+            "9am-5pm" to "nine eh em to five pm",
             "18 – 22°C" to "eigh teen to twenty two degrees",
             "5 km" to "five kilometres",
             "10 min" to "ten minutes",
@@ -654,7 +663,7 @@ class InflectMicroTextFrontendTest {
             "It costs €30 and £4.20." to "It costs thirty euros and four pounds and twenty pence.",
             "Pay ¥1000 today." to "Pay one thousand yen today.",
             "It costs \$0.99." to "It costs ninety nine cents.",
-            "Open 9am-5pm." to "Open nine am to five pm",
+            "Open 9am-5pm." to "Open nine eh em to five pm",
             "Meeting 10:30–11:30." to "Meeting ten thirty to eleven thirty.",
             "Run time 1:30:45." to "Run time one hour, thirty minutes and forty five seconds.",
             "Cool to 18 – 22°C." to "Cool to eigh teen to twenty two degrees.",

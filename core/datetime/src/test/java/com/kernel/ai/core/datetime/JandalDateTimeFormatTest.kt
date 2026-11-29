@@ -145,9 +145,32 @@ class JandalDateTimeFormatTest {
         val value = thursdayThe3rdOfDecember
         assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_MONTH_YEAR)))
         assertEquals("03/12", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR)))
-        assertEquals("12-03", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.YEAR_MONTH_DAY)))
-        assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)))
+        assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.YEAR_MONTH_DAY)))
+        // The JVM's en-NZ medium pattern is day-first numeric ("3/12/2026"), so the year-less Follow phone form is "3/12".
+        assertEquals("3/12", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)))
         assertEquals("Dec 3", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
+    }
+
+    @Test
+    fun follow_phone_day_month_takes_the_locale_order_and_drops_the_year() {
+        val gb = Locale.forLanguageTag("en-GB")
+        assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(thursdayThe3rdOfDecember, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = gb)))
+    }
+
+    @Test
+    fun forecast_weekday_day_month_drops_the_year() {
+        val monday = LocalDate.of(2026, 6, 1)
+        assertEquals("Mon 1 Jun", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_MONTH_YEAR)))
+        assertEquals("Mon 01/06", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR)))
+        assertEquals("Mon 1 Jun", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.YEAR_MONTH_DAY)))
+        assertEquals("Mon Jun 1", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
+    }
+
+    // ── Model-facing dates ────────────────────────────────────────────────────
+
+    @Test
+    fun model_facing_date_is_unambiguous_iso_whatever_the_setting() {
+        assertEquals("2026-12-03", JandalDateTimeFormat.formatModelDate(thursdayThe3rdOfDecember))
     }
 
     // ── Resolution of the stored choice ───────────────────────────────────────

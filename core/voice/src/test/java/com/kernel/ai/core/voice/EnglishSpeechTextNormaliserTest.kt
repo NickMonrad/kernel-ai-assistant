@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -215,7 +216,7 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun times_and_timer_phrasings() {
-        assertEquals("Sunrise seven oh five am.", kokoroText("Sunrise 7:05 am."))
+        assertEquals("Sunrise seven oh five AM.", kokoroText("Sunrise 7:05 am."))
         assertEquals("Timer set for two minutes thirty seconds.", kokoroText("Timer set for 2 minutes 30 seconds."))
         assertEquals("Meet at eight o clock.", kokoroText("Meet at 8:00."))
         assertEquals("Ready at six forty five pm.", kokoroText("Ready at 6:45 pm."))
@@ -242,10 +243,31 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun explicit_am_or_pm_stays_12_hour_in_both_settings() {
-        assertEquals("seven oh five am", kokoroText("7:05 am", twentyFourHour = true))
-        assertEquals("seven oh five am", kokoroText("7:05 am", twentyFourHour = false))
-        assertEquals("nine am", kokoroText("9am", twentyFourHour = true))
-        assertEquals("nine am", kokoroText("9am", twentyFourHour = false))
+        assertEquals("seven oh five AM", kokoroText("7:05 am", twentyFourHour = true))
+        assertEquals("seven oh five AM", kokoroText("7:05 am", twentyFourHour = false))
+        assertEquals("nine AM", kokoroText("9am", twentyFourHour = true))
+        assertEquals("nine AM", kokoroText("9am", twentyFourHour = false))
+    }
+
+    @Test
+    fun am_is_upper_case_so_both_voices_spell_it_and_pm_stays_lower_case() {
+        assertEquals("seven AM", kokoroText("7am", twentyFourHour = false))
+        assertEquals("seven pm", kokoroText("7pm", twentyFourHour = false))
+    }
+
+    @Test
+    fun oh_only_when_the_hour_has_a_written_leading_zero() {
+        assertEquals("seven thirty", kokoroText("7:30", twentyFourHour = true))
+        assertEquals("oh seven thirty", kokoroText("07:30", twentyFourHour = true))
+        assertEquals("seven oh five", kokoroText("7:05", twentyFourHour = true))
+    }
+
+    @Test
+    fun weekday_before_zero_padded_or_iso_date_is_expanded_to_its_full_name() {
+        val slash = kokoroText("Alarm set for Thu 03/12/2026 at 7:30 pm.")
+        val iso = kokoroText("Alarm set for Thu 2026-12-03 at 7:30 pm.")
+        assertTrue(slash.startsWith("Alarm set for Thursday the third of December"), slash)
+        assertTrue(iso.startsWith("Alarm set for Thursday the third of December"), iso)
     }
 
     @Test
@@ -368,7 +390,7 @@ class EnglishSpeechTextNormaliserTest {
     fun durations_time_ranges_and_spaced_ranges() {
         assertEquals("one hour, thirty minutes and forty five seconds", kokoroText("1:30:45"))
         assertEquals("ten thirty to eleven thirty", kokoroText("10:30–11:30"))
-        assertEquals("nine am to five pm", kokoroText("9am-5pm"))
+        assertEquals("nine AM to five pm", kokoroText("9am-5pm"))
         assertEquals("eighteen to twenty two degrees", kokoroText("18 – 22°C"))
     }
 

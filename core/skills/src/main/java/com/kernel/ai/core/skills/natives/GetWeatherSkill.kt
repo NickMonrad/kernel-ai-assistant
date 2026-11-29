@@ -57,7 +57,7 @@ internal fun nominatimReverseCoordinateQuery(latitude: Double, longitude: Double
 // ── Top-level internal helpers (extracted for JVM testability) ────────────────
 
 /**
- * Format an ISO date string "YYYY-MM-DD" as a forecast day label, e.g. "Mon 1 Jun 2026" (#2202).
+ * Format an ISO date string "YYYY-MM-DD" as a forecast day label, e.g. "Mon 1 Jun" (#2202).
  * Unparseable input is returned unchanged.
  */
 internal fun formatForecastDate(dateStr: String, style: DateTimeStyle = DateTimeDisplaySettings.current()): String {
@@ -66,7 +66,7 @@ internal fun formatForecastDate(dateStr: String, style: DateTimeStyle = DateTime
     } catch (_: java.time.DateTimeException) {
         return dateStr
     }
-    return JandalDateTimeFormat.formatDateWithWeekday(date, style)
+    return JandalDateTimeFormat.formatWeekdayDayMonth(date, style)
 }
 
 /**

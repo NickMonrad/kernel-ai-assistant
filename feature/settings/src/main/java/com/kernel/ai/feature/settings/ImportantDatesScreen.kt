@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 
@@ -527,9 +528,7 @@ private fun ImportantDateRow(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(dateSummary)
                 val timeNote = if (item.notificationHour != null && item.notificationMinute != null) {
-                    val amPm = if (item.notificationHour < 12) "AM" else "PM"
-                    val h = when (item.notificationHour) { 0 -> 12; in 13..23 -> item.notificationHour - 12; else -> item.notificationHour }
-                    "⏰ %d:%02d %s · ".format(h, item.notificationMinute, amPm)
+                    "⏰ ${reminderTimeText(item.notificationHour, item.notificationMinute)} · "
                 } else {
                     ""
                 }
@@ -650,9 +649,7 @@ private fun ImportantDateEditorSheet(
                     Text("Custom reminder time", style = MaterialTheme.typography.bodyLarge)
                     Text(
                         if (customTimeEnabled) {
-                            val amPm = if (customHour < 12) "AM" else "PM"
-                            val h = when (customHour) { 0 -> 12; in 13..23 -> customHour - 12; else -> customHour }
-                            "Override: %d:%02d %s".format(h, customMinute, amPm)
+                            "Override: ${reminderTimeText(customHour, customMinute)}"
                         } else {
                             "Uses the global reminder time"
                         },
@@ -673,9 +670,7 @@ private fun ImportantDateEditorSheet(
                     onClick = { showCustomTimePicker = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    val amPm = if (customHour < 12) "AM" else "PM"
-                    val h = when (customHour) { 0 -> 12; in 13..23 -> customHour - 12; else -> customHour }
-                    Text("Reminder: %d:%02d %s".format(h, customMinute, amPm))
+                    Text("Reminder: ${reminderTimeText(customHour, customMinute)}")
                 }
             }
             localError?.let { message ->
@@ -780,15 +775,7 @@ private fun NotificationTimeRow(
     minute: Int,
     onClick: () -> Unit,
 ) {
-    val timeLabel = remember(hour, minute) {
-        val amPm = if (hour < 12) "AM" else "PM"
-        val displayHour = when (hour) {
-            0 -> 12
-            in 13..23 -> hour - 12
-            else -> hour
-        }
-        "%d:%02d %s".format(displayHour, minute, amPm)
-    }
+    val timeLabel = remember(hour, minute) { reminderTimeText(hour, minute) }
     ListItem(
         modifier = Modifier
             .fillMaxWidth()
@@ -804,6 +791,10 @@ private fun NotificationTimeRow(
         },
     )
 }
+
+/** A reminder time in the Date & time setting's format: "7:30 pm" in 12-hour, "19:30" in 24-hour (#2202). */
+private fun reminderTimeText(hour: Int, minute: Int): String =
+    JandalDateTimeFormat.formatTime(LocalTime.of(hour, minute), DateTimeDisplaySettings.current())
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

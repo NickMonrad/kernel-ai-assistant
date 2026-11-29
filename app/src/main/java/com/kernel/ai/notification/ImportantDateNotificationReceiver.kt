@@ -8,7 +8,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.kernel.ai.MainActivity
-import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.DateTimeSettingsRepository
+import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.notification.ImportantDateNotificationScheduler
 import com.kernel.ai.core.memory.notification.ImportantDateNotificationScheduler.Companion.YEAR_RECURRING
@@ -17,6 +18,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import java.time.LocalDate
 import java.time.YearMonth
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * BroadcastReceiver that fires when an important-date day-of notification alarm triggers (#902).
@@ -30,6 +34,8 @@ import javax.inject.Inject
 class ImportantDateNotificationReceiver : BroadcastReceiver() {
 
     @Inject lateinit var scheduler: ImportantDateNotificationScheduler
+
+    @Inject lateinit var dateTimeSettings: DateTimeSettingsRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ImportantDateNotificationScheduler.ACTION) return
@@ -46,32 +52,41 @@ class ImportantDateNotificationReceiver : BroadcastReceiver() {
         val notificationHour = intent.getIntExtra(ImportantDateNotificationScheduler.EXTRA_NOTIFICATION_HOUR, 9)
         val notificationMinute = intent.getIntExtra(ImportantDateNotificationScheduler.EXTRA_NOTIFICATION_MINUTE, 0)
 
-        val notificationManager = context.getSystemService(NotificationManager::class.java)
-        ensureChannel(notificationManager)
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                // Read from DataStore, not the snapshot: a cold start can reach here before the snapshot is primed (#2202).
+                val style = dateTimeSettings.currentStyle()
+                val notificationManager = context.getSystemService(NotificationManager::class.java)
+                ensureChannel(notificationManager)
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(buildTitle(label))
-            .setContentText(buildDateText(month, day))
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(buildOpenAppPendingIntent(context))
-            .build()
+                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setContentTitle(buildTitle(label))
+                    .setContentText(buildDateText(month, day, style))
+                    .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .setContentIntent(buildOpenAppPendingIntent(context))
+                    .build()
 
-        notificationManager.notify(dateId.toNotificationId(), notification)
+                notificationManager.notify(dateId.toNotificationId(), notification)
 
-        // Reschedule for next year if this is a recurring date (no specific year).
-        if (year == null) {
-            scheduler.schedule(
-                dateId = dateId,
-                label = label,
-                month = month,
-                day = day,
-                year = null,
-                notificationHour = notificationHour,
-                notificationMinute = notificationMinute,
-            )
+                // Reschedule for next year if this is a recurring date (no specific year).
+                if (year == null) {
+                    scheduler.schedule(
+                        dateId = dateId,
+                        label = label,
+                        month = month,
+                        day = day,
+                        year = null,
+                        notificationHour = notificationHour,
+                        notificationMinute = notificationMinute,
+                    )
+                }
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 
@@ -82,11 +97,11 @@ class ImportantDateNotificationReceiver : BroadcastReceiver() {
             "📅 $label is today"
         }
 
-    private fun buildDateText(month: Int, day: Int): String {
+    private fun buildDateText(month: Int, day: Int, style: DateTimeStyle): String {
         val year = LocalDate.now().year
         val clampedDay = minOf(day, YearMonth.of(year, month).lengthOfMonth())
         val date = LocalDate.of(year, month, clampedDay)
-        return JandalDateTimeFormat.formatDateWithWeekday(date, DateTimeDisplaySettings.current())
+        return JandalDateTimeFormat.formatDateWithWeekday(date, style)
     }
 
     private fun ensureChannel(notificationManager: NotificationManager) {
