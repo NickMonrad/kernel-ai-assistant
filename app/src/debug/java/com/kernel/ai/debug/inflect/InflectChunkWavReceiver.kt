@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.InflectMicroOnnxRunner
 import com.kernel.ai.core.voice.InflectMicroTextFrontend
@@ -86,7 +87,10 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
         val replyReports = JSONArray()
         try {
             replyTexts.forEachIndexed { replyIndex, text ->
-                val normalized = InflectMicroTextFrontend.normalize(SpeechCardText.speakable(text))
+                val normalized = InflectMicroTextFrontend.normalize(
+                    SpeechCardText.speakable(text),
+                    DateTimeDisplaySettings.current().twentyFourHour,
+                )
                 val speechChunks = InflectMicroTextFrontend.speechChunks(normalized)
                 val replyCountBefore = recorder.replies.size
                 val stream = VoiceReplyStream(
@@ -96,7 +100,7 @@ class InflectChunkWavReceiver : BroadcastReceiver() {
                     isCurrent = { true },
                     unavailable = null,
                     chunker = { raw, onSkip ->
-                        InflectMicroTextFrontend.speechPieces(raw, onSkip) { chunkText ->
+                        InflectMicroTextFrontend.speechPieces(raw, DateTimeDisplaySettings.current().twentyFourHour, onSkip) { chunkText ->
                             InflectMicroTextFrontend.applyPhonemeOverrides(
                                 InflectPhonemizer.phonemize(chunkText, dataDirectory),
                             )

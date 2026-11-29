@@ -56,6 +56,7 @@ android {
 
 dependencies {
     implementation(project(":core:inference"))
+    implementation(project(":core:datetime"))
     // ExecuTorch, only through the shared runtime module (#2003): asr4all engine (#2004).
     implementation(project(":core:executorch"))
     implementation(libs.core.ktx)

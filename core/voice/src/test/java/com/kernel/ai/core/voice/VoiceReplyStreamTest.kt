@@ -108,7 +108,7 @@ class VoiceReplyStreamTest {
             isCurrent = { generation.get() == myGeneration },
             unavailable = unavailable,
             chunker = { text, onSkip ->
-                InflectMicroTextFrontend.speechPieces(text, onSkip) { phonemizer(it) }
+                InflectMicroTextFrontend.speechPieces(text, false, onSkip) { phonemizer(it) }
             },
             synthesize = { piece ->
                 synthCalls.incrementAndGet()

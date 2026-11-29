@@ -1,5 +1,6 @@
 package com.kernel.ai.debug.tts
 
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.voice.InflectMicroOnnxRunner
 import com.kernel.ai.core.voice.InflectMicroTextFrontend
 import com.kernel.ai.core.voice.InflectPhonemizer
@@ -36,7 +37,10 @@ class InflectMicroDebugLane(
     override fun synthesize(text: String, onChunkReady: (index: Int, elapsedMs: Long) -> Unit): LaneUtterance {
         val activeRunner = checkNotNull(runner) { "Inflect lane not initialized" }
         val startedAt = System.nanoTime()
-        val normalized = InflectMicroTextFrontend.normalize(SpeechCardText.speakable(text))
+        val normalized = InflectMicroTextFrontend.normalize(
+            SpeechCardText.speakable(text),
+            DateTimeDisplaySettings.current().twentyFourHour,
+        )
         require(normalized.isNotBlank()) { "Inflect normalization produced empty text" }
         var frontendMs = elapsedMs(startedAt)
         // Phonemization is lazy, as in the controller; each chunk's eSpeak time is charged to frontendMs as it runs.

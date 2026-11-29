@@ -184,8 +184,8 @@ class PronunciationLexiconTest {
                 Entry("schedule", "Skej-ewel", verify = false, accent = Accent.US),
             ),
         )
-        assertEquals("Shed yool", KokoroTextFrontend.phonemizerInput("schedule", "en-gb"))
-        assertEquals("Skej ewel", KokoroTextFrontend.phonemizerInput("schedule", "en-us"))
+        assertEquals("Shed yool", KokoroTextFrontend.phonemizerInput("schedule", "en-gb", false))
+        assertEquals("Skej ewel", KokoroTextFrontend.phonemizerInput("schedule", "en-us", false))
     }
 
     @Test

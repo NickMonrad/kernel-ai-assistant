@@ -139,6 +139,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.EffectiveHierarchyGroup
 import java.time.Instant
@@ -146,7 +148,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -155,8 +156,6 @@ import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
 // ── Date / timestamp helpers ─────────────────────────────────────────────────────────────────────
-
-private val dayMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM")
 
 private fun epochToLocalDate(epochMs: Long): LocalDate =
     Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -167,7 +166,7 @@ private fun formatRelativeDate(epochMs: Long): String {
     return when {
         date == today -> "today"
         date == today.minusDays(1) -> "yesterday"
-        else -> date.format(dayMonthFormatter)
+        else -> JandalDateTimeFormat.formatDate(date, DateTimeDisplaySettings.current())
     }
 }
 
@@ -185,16 +184,15 @@ private fun formatDueDate(dueAt: Long): String {
         date.isBefore(today) -> "Overdue"
         date == today -> "Due today"
         date == today.plusDays(1) -> "Due tomorrow"
-        else -> "Due ${date.format(dayMonthFormatter)}"
+        else -> "Due ${JandalDateTimeFormat.formatDate(date, DateTimeDisplaySettings.current())}"
     }
 }
 
 private fun isOverdue(dueAt: Long, checked: Boolean): Boolean =
     !checked && epochToLocalDate(dueAt).isBefore(LocalDate.now())
 
-private val dueChipFormatter = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")
-
-private fun formatDueChip(dueAt: Long): String = "Due ${epochToLocalDate(dueAt).format(dueChipFormatter)}"
+private fun formatDueChip(dueAt: Long): String =
+    "Due ${JandalDateTimeFormat.formatDateWithWeekday(epochToLocalDate(dueAt), DateTimeDisplaySettings.current())}"
 
 @Composable
 private fun SubItemRow(
@@ -2296,9 +2294,7 @@ internal fun ItemDetailsSheet(
                                     .atZone(java.time.ZoneId.systemDefault())
                                     .toLocalTime()
                                 Text(
-                                    text = notifTime.format(
-                                        java.time.format.DateTimeFormatter.ofPattern("HH:mm"),
-                                    ),
+                                    text = JandalDateTimeFormat.formatTime(notifTime, DateTimeDisplaySettings.current()),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -2547,7 +2543,7 @@ internal fun ItemDetailsSheet(
         val timePickerState = rememberTimePickerState(
             initialHour = initialTime.hour,
             initialMinute = initialTime.minute,
-            is24Hour = true,
+            is24Hour = DateTimeDisplaySettings.current().twentyFourHour,
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
