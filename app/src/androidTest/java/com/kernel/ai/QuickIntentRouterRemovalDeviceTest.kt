@@ -102,4 +102,34 @@ class QuickIntentRouterRemovalDeviceTest {
         val intentName = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
         assertFalse("\"what time does the rain stop\" routed to a timer cancel: $result", intentName?.startsWith("cancel_timer") == true)
     }
+
+    @Test
+    fun cancelAlarmAtA24hTimeRoutesWithThatTime() {
+        val result = router.route("cancel the alarm for 19:30")
+
+        assertTrue("expected a regex cancel_alarm match but routed: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("cancel_alarm", intent.intentName)
+        assertEquals("19:30", intent.params["time"])
+        assertEquals(null, intent.params["time_ambiguous"])
+    }
+
+    @Test
+    fun cancelAlarmAtA12hTimeRoutesWithThatTime() {
+        val pm = router.route("remove my 6 pm alarm")
+        assertEquals("18:00", ((pm as QuickIntentRouter.RouteResult.RegexMatch).intent).params["time"])
+
+        val bare = router.route("delete the 7:30 alarm")
+        val intent = (bare as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("cancel_alarm", intent.intentName)
+        assertEquals("07:30", intent.params["time"])
+        assertEquals("true", intent.params["time_ambiguous"])
+    }
+
+    @Test
+    fun pastTenseOrVetoedAlarmOrTimerCancelFallsThrough() {
+        assertFallsThrough("deleted the 5 minute timer")
+        assertFallsThrough("I cancelled the alarm for 7:30 pm")
+        assertFallsThrough("don't cancel the alarm for 7")
+    }
 }

@@ -2540,12 +2540,47 @@ class NativeIntentHandler @Inject constructor(
                 else -> SkillResult.Failure("cancel_alarm", "No app alarm named $label found")
             }
         }
+        val time = params["time"]?.trim()?.takeIf { it.isNotBlank() }
+        if (time != null) return cancelAlarmAtTime(time, ambiguous = params["time_ambiguous"] == "true")
         val nextAlarm = runBlocking { clockRepository.cancelNextAlarm() }
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(
             "Cancelled next app alarm${nextAlarm.label?.let { value -> ": $value" } ?: ""}.",
         )
     }
+
+    /**
+     * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm
+     * alarm. Several matches ask which one, rather than cancelling a guess.
+     */
+    private fun cancelAlarmAtTime(time: String, ambiguous: Boolean): SkillResult {
+        val target = runCatching { LocalTime.parse(time) }.getOrNull()
+            ?: return SkillResult.Failure("cancel_alarm", "Unrecognised alarm time $time")
+        val hour12 = target.hour % 12
+        val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
+        val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
+        val matches = alarms.filter { it.hour in hours && it.minute == target.minute }
+        return when (matches.size) {
+            0 -> SkillResult.Failure("cancel_alarm", "No app alarm at ${formatReminderTime(target)} found")
+            1 -> {
+                val alarm = matches.single()
+                runBlocking { clockRepository.cancelAlarm(alarm.id) }
+                val alarmTime = formatReminderTime(LocalTime.of(alarm.hour, alarm.minute))
+                SkillResult.Success("Cancelled app alarm at $alarmTime${alarm.label?.let { ": $it" } ?: ""}.")
+            }
+            else -> {
+                val choices = matches.joinToString("; ") { alarm ->
+                    val alarmTime = formatReminderTime(LocalTime.of(alarm.hour, alarm.minute))
+                    alarm.label?.takeIf { it.isNotBlank() }?.let { "$alarmTime ($it)" } ?: alarmTime
+                }
+                SkillResult.DirectReply(
+                    "Which alarm should I cancel? Matching alarms: $choices. " +
+                        "Say the complete time, such as \"cancel the ${formatReminderTime(LocalTime.of(matches[0].hour, matches[0].minute))} alarm\".",
+                )
+            }
+        }
+    }
+
     private fun addReminder(params: Map<String, String>): SkillResult {
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")

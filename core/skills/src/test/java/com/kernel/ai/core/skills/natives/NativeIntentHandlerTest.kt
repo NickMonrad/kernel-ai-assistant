@@ -3291,6 +3291,71 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `cancel_alarm at a spoken time cancels the alarm set for that time`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "19:30"))
+
+        assertEquals(SkillResult.Success("Cancelled app alarm at 7:30 pm: Gym."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-gym") }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm at a spoken time reports when no alarm is set for it`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "18:00"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 6 pm found"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm ambiguous bare hour cancels the one alarm that is set`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-dinner", "Dinner", 18, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "06:00", "time_ambiguous" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled app alarm at 6 pm: Dinner."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-dinner") }
+    }
+
+    @Test
+    fun `cancel_alarm ambiguous bare hour asks which when both am and pm alarms are set`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-am", null, 6, 0), cancelTestAlarm("alarm-pm", null, 18, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "06:00", "time_ambiguous" to "true"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        val content = (result as SkillResult.DirectReply).content
+        assertTrue(content.startsWith("Which alarm should I cancel?"))
+        assertTrue(content.contains("6 am") && content.contains("6 pm"))
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    private fun cancelTestAlarm(id: String, label: String?, hour: Int, minute: Int) = ClockAlarm(
+        id = id,
+        label = label,
+        createdAtMillis = 1_699_000_000_000L,
+        enabled = true,
+        hour = hour,
+        minute = minute,
+        repeatRule = com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L),
+        timeZoneId = java.time.ZoneId.systemDefault().id,
+        triggerAtMillis = 1_700_000_000_000L,
+    )
+
+    @Test
     fun `isVoicemailTarget normalizes spaced voicemail phrase`() {
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "isVoicemailTarget",
