@@ -228,11 +228,11 @@ Each step has its own gate. A step that fails keeps ORT for that consumer. Only 
 
 ## 10. Owner decisions
 
-1. **App-wide `abiFilters` to arm64-v8a and x86_64.** Removes 57.6 MB raw of 32-bit native code from the universal, tester and PR APKs. No 32-bit device can run chat or memory today. Approve now.
-2. **Silero VAD upgrade spike** (B1): model change, threshold retune, endpointing gate on the asr4all fixtures. Off the release path. Approve or defer.
-3. **C3 device test:** remove or defer the preloads and measure cold start, then first STT and first TTS use, on S23U and S21. Approve or defer.
-4. **Cori (ADR-0012):** no ORT removal is possible while Cori is the default sherpa voice. Any move away from sherpa TTS needs a voice the owner accepts as Cori's replacement. Not decided here.
-5. **Not decisions in this paper:** licence posture (ADR-0017, accepted); the openWakeWord commercial path (ADR-0017, not decided); the #1669 retrain (its own issue).
+1. **App-wide `abiFilters` to arm64-v8a and x86_64.** Outcome: approved 30 Nov 2026; not yet implemented (#2259). Once applied, it removes 57.6 MB raw of 32-bit native code from the universal, tester and PR APKs. No 32-bit device can run chat or memory today.
+2. **Silero VAD upgrade spike** (B1). Outcome: dropped 30 Nov 2026. No ExecuTorch spike. The Silero v6 upgrade is evaluated on ORT instead (#2261).
+3. **C3 device test.** Outcome: approved 30 Nov 2026 (#2260); not yet run.
+4. **Cori (ADR-0012).** Outcome: open. The 30 Nov decision keeps ORT regardless, so Cori no longer gates ORT retention. A move away from sherpa TTS would still need a voice the owner accepts as Cori's replacement.
+5. **Not decisions in this paper.** Outcome: unchanged. Licence posture (ADR-0017, accepted); the openWakeWord commercial path (ADR-0017, not decided); the #1669 retrain (PR #2236 branch; no candidate adopted).
 
 ## 11. Evidence that would change the recommendation
 
@@ -242,14 +242,14 @@ Each step has its own gate. A step that fails keeps ORT for that consumer. Only 
 - A non-eSpeak phonemiser with parity, or a standalone phonemiser (C2) → sherpa leaves the phonemiser path, but ORT stays while Cori needs sherpa.
 - A replacement voice for Cori on ExecuTorch with RTF and memory the owner accepts → Option B step 5 becomes possible.
 - Inflect quantised export does not reach RTF ~0.24 with audio parity → keep Inflect on ORT.
-- Measured ORT memory or start-up cost is large (not measured today) → raise the priority of B1 and C3.
+- Measured ORT memory or start-up cost is large (not measured today) → raise the priority of C3 (B1 dropped 30 Nov 2026).
 - Play delivery to 32-bit-only devices is material → revisit C4 (not checked).
 
 ## 12. Device checks (follow-ups, not run)
 
 No device runs were made for this paper. Suggested follow-ups, on S23U (primary) and S21 (second device), using explicit `adb -s` serials:
 - C3: cold start (`am start -W`, 10 runs) with the current preload and with it removed; then first STT and first TTS use with it removed. Whether sherpa loads without the preload settles the linker question.
-- Process VmHWM with Silero on ORT vs the ExecuTorch export during an asr4all session.
+- ~~Process VmHWM with Silero on ORT vs the ExecuTorch export during an asr4all session.~~ Dropped 30 Nov 2026 with B1.
 - Silero endpointing on device against the v4 baseline, on the asr4all fixtures.
 - Wake-word fast-path and verifier results on device after any change to openWakeWord.
 
