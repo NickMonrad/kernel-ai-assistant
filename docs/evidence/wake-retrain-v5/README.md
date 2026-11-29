@@ -188,3 +188,32 @@ At 0.75: owner-natural 2/5 (bundled 4/5); owner-clone 17/20 (bundled 19/20), wit
 - Speech Commands and MUSAN: not downloaded.
 - Adversarial near-miss negatives: none. Mining them from the #2012 eval set would contaminate it.
 - Device runs: not run (offline gate failed).
+
+## Phase 6: V6 data and ablations (run 4, 30 Nov)
+
+Counts and percentages only. Audio, transcripts and clip ids stay in the private fixture tree. The PR #2236 comments carry the full tables.
+
+**Data.** Piper v6: 514 kept of 702 (13 voices). Kokoro v6: 650 kept of 684 (19 voices, `bm_lewis` held out). Qwen3-TTS 0.6B owner clone: 300 kept of 547 attempts, plus 18 earlier clips and 5 probe clips. Qwen 1.7B dropped: about 8.5 min without completing one clip on CPU. Near-miss negatives: Piper 1,300 of 1,300; Kokoro 950 of 950; Qwen owner clone 100 of 100 (50 phrases × 2 takes). Negative pools: MUSAN 2,022 noise files, Speech Commands `_background_noise_` 6 files, LibriSpeech dev-clean 2,703 files. Augmentation: 1,382 positives, 3 variants each, ASR-gated (reverb 42%, noise 81%, gain and band-limit 89% kept); the 256 new Qwen originals add 482 more kept variants.
+
+**Ablations** (threshold 0.75, genuine n = 625, near-miss n = 700, background n = 118):
+
+| candidate | genuine % | near-miss % | background | owner-natural (of 5) | owner-clone (of 20) |
+|---|---|---|---|---|---|
+| bundled | 69.6 | 10.86 | 0 | 4 | 19 |
+| A (base) | 58.08 | 6.29 | 4 | 2 | 17 |
+| B (base + owner clone) | 61.92 | 17.29 | 18 | 3 | 18 |
+| C (base + Piper/Kokoro near-miss) | 38.24 | 1.57 | 4 | 0 | 11 |
+| D1 (full, 50 Qwen near-miss) | 88.96 | 20.86 | 26 | 5 | 20 |
+| D2 (full, 100 Qwen near-miss) | 94.88 | 43.29 | 41 | 5 | 20 |
+
+**Decision.** No candidate passes the replacement rule at any threshold from 0.50 to 0.75. Bundled `hey_jandal.onnx` is unchanged. A and C lose genuine recall. B, D1 and D2 raise near-miss and background false accepts.
+
+**Caveats.**
+- The genuine eval set is `en_GB-cori-high` (Piper). Training uses the same speaker in `en_GB-cori-medium`, so the D genuine gain is optimistic.
+- The D2 jump in near-miss accepts (145 to 303 when 50 Qwen clips are added) is not isolated. Bare "Jandal" is one of the 50 near-miss phrases.
+- The owner-clone eval uses the owner's voice, which is also in training. Only owner-natural (5 real recordings) is independent of training audio.
+- Qwen 1.7B and Inflect not run. Speech Commands and MUSAN were capped at 1,000 files per root in D.
+- The "Not done" list above predates this phase. Speech Commands, MUSAN and Qwen near-miss negatives are now built.
+
+Next: isolate the D2 near-miss jump (train with take-1 Qwen clips only; then without the bare-"Jandal" Qwen clips); check text overlap between the owner-clone eval and the training carriers.
+

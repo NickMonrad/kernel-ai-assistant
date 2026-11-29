@@ -117,7 +117,7 @@ If FP rate is too high, retrain with a higher `--false_positive_weight` (try 10.
 
 ## Phonetic notes
 
-"Jandal" = /ˈdʒændl/ — short front /a/ as in "jam". V6 positives use the spellings `Jandal`, `Jandle` and `Jandull`; `Jandull` passed the ASR gate less often in the owner-clone run (see the V5 evidence README). The earlier variants `Jandel`, `Handal` and `Handel` are no longer generated; see the note at the end of this section. Voice diversity matters more than clip count.
+"Jandal" = /ˈdʒændl/ — short front /a/ as in "jam". V6 positives use the spellings `Jandal`, `Jandle` and `Jandull`; `Jandull` passed the ASR gate less often in the owner-clone run (see the V5 evidence README). The earlier variants `Jandel`, `Handal` and `Handel` are no longer generated; see the note under "Known issues" below. Voice diversity matters more than clip count.
 
 ## Training sources and licences
 
@@ -132,7 +132,7 @@ Recorded for the V5 hard-negative experiment (#1669). Nothing from this list is 
 | Piper voices: cori, jenny_dioco, alba, aru, northern_english_male, semaine, joe, lessac | positives (`train_v5.py`) | Per `docs/legal/piper-voice-review.md`: none release-OK. Lessac-derived and semaine (CC BY-NC-SA) are not releasable as downloaded. Owner decision pending. |
 | Kokoro-82M, 20 voices (V5: bf_emma, bf_isabella, bm_george, bm_lewis, af_heart, af_bella, am_michael, am_adam; V6 adds af_nicole, af_sarah, af_sky, am_eric, am_liam, am_puck, am_onyx, bf_alice, bf_lily, bm_daniel, bm_fable, af_aoede; `bm_lewis` is held out of training) | positives and near-miss negatives (`train_v5.py`, V6 generation) | Model licence not verified in this checkout. Verify before any release. |
 | LibriSpeech dev-clean (OpenSLR 12, 2,703 files) | clean negatives (`train_v5.py --clean_root`, Phase 5) | CC BY 4.0 (`LICENSE.TXT` in the corpus) |
-| Qwen3-TTS-12Hz-0.6B-Base (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | positives (owner-clone, 18 kept clips, Phase 5) | Apache-2.0 (HF model card). The reference clip is the owner's private recording; outputs are private, not committed. |
+| Qwen3-TTS-12Hz-0.6B-Base (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | positives (owner-clone, 323 kept clips across Phase 5 and V6 runs) and near-miss negatives (owner-clone voice, 50 clips, 50 phrases) | Apache-2.0 (HF model card). The reference clip is the owner's private recording; outputs are private, not committed. |
 | Inflect | not used (no clips produced) | n/a |
 | MUSAN corpus (OpenSLR 17; noise, music and speech subsets) | negatives (`--clean_root`) and augmentation noise (V6) | CC BY 4.0 at dataset level (openslr.org/17). Contributing sources may carry their own terms; per-file licences not checked. |
 | Speech Commands v0.02 (Google; `_background_noise_` and word clips) | background-speech negatives and augmentation noise (V6) | CC BY 4.0 (archive LICENSE). Fetched from the Google Cloud Storage host because the download.tensorflow.org certificate did not verify on this host. |
