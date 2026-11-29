@@ -42,7 +42,7 @@ MEL_ROWS = 8           # MEL_ROWS_PER_CHUNK
 MEL_RING = 76          # MEL_RING_SIZE
 EMB_FRAMES = 16        # EMBEDDING_FRAMES
 RING = 3 * SR          # WAKE_WORD_VERIFY_WINDOW_S * SAMPLE_RATE
-LOW, HIGH = 0.50, 0.65  # WAKE_WORD_DEFAULT_LOW_THRESHOLD / WAKE_WORD_DEFAULT_THRESHOLD
+LOW, HIGH = 0.50, 0.65  # LOW = WAKE_WORD_DEFAULT_LOW_THRESHOLD; HIGH = pre-#2018 harness baseline (production WAKE_WORD_DEFAULT_THRESHOLD = 0.75)
 MAX_LOWBAND_RINGS = 20  # per item, for the system simulation
 
 # Pinned inputs. Detector assets are the committed app assets; model files are the

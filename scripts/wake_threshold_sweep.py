@@ -22,7 +22,11 @@ Re-sweep after a model change (#1669):
   scripts/wake_threshold_sweep.py --items ITEMS.json --verdicts VERDICTS.jsonl \
       --out-csv docs/evidence/wake-verifier/fast-path-sweep-<tag>.csv \
       --out-md docs/evidence/wake-verifier/fast-path-sweep-<tag>.md
-Then set WAKE_WORD_DEFAULT_THRESHOLD to the printed knee.
+The printed knee is advice, not a setting. The owner picked 0.75 from the sweep table
+(docs/evidence/wake-verifier/fast-path-threshold-2018.md), and that is the production
+default. Do not copy the knee into WAKE_WORD_DEFAULT_THRESHOLD without an owner decision.
+After the #1669 retrain, re-sweep with --start 0.75 to compare the new model against the
+shipped default. The knee baseline is --start (default 0.65, the pre-#2018 value).
 """
 
 from __future__ import annotations
