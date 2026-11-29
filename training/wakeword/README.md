@@ -29,6 +29,19 @@ pip install -r training/requirements.txt
 pip install git+https://github.com/dscripka/openWakeWord.git
 ```
 
+Order of operations for the V5/v6 trainer (CPU):
+
+```bash
+# 1. Word timings for every positive (faster-whisper tiny.en; writes <clip>.words.json next to each wav)
+WAKE_V5_ROOT=<private fixtures root> training/venv/bin/python training/word_timings.py --root <private fixtures root>/positives
+# 2. Trainer tests (pytest is not needed; the file runs directly)
+training/venv/bin/python training/test_train_v5.py
+# 3. Train and evaluate (see train_v5.py --help for the holdout, labelling and near-miss options)
+training/venv/bin/python training/train_v5.py --help
+```
+
+Generation and eval tools live in `training/tools/`. Private inputs are set by environment, not hard-coded: `WAKE_V5_ROOT` (fixtures root, default `~/private-acoustic-fixtures/wake-v5`), `WAKE_V5_REFERENCE_DIR` (owner reference clip, Qwen only), `WAKE_V5_PIPER_DIR` (Piper voice models), `WAKE_VERIFIER_PY` (python with the verifier harness deps, used by `eval_candidate.sh`).
+
 ## Step 1 — Generate positive clips (already done)
 
 954 positive clips exist in `training/wakeword/data/positives/` (local only, gitignored):
@@ -121,22 +134,44 @@ If FP rate is too high, retrain with a higher `--false_positive_weight` (try 10.
 
 ## Training sources and licences
 
-Recorded for the V5 hard-negative experiment (#1669). Nothing from this list is shipped as a new model; the bundled `hey_jandal.onnx` is unchanged.
+Recorded for the V5 hard-negative experiment (#1669). Nothing from this list is shipped as a new model; the bundled `hey_jandal.onnx` is unchanged. Each licence below was read from the model card, dataset page or corpus file named in its row. Rows marked "not verified" were not checked.
 
 | Source | Used for | Licence (as checked) |
 |---|---|---|
 | openWakeWord code (`dscripka/openWakeWord`) | training code and feature extraction | Apache-2.0 |
 | openWakeWord pre-trained models, incl. Stage 1/2 `melspectrogram.onnx` and `embedding_model.onnx` (v0.5.1) | feature backbones | CC BY-NC-SA 4.0 (upstream README) |
-| ACAV100M pre-computed features (`davidscripka/openwakeword_features`) | negatives (`train_v5.py`) | CC BY-NC-SA 4.0 (HF card) |
+| ACAV100M pre-computed features (`davidscripka/openwakeword_features`) | negatives in every V5/v6 run (`train_v5.py --acav`) | CC BY-NC-SA 4.0 (HF card) |
 | MIT environmental impulse responses (`davidscripka/MIT_environmental_impulse_responses`) | not used | `license: unknown`, excluded |
-| Piper voices: cori, jenny_dioco, alba, aru, northern_english_male, semaine, joe, lessac | positives (`train_v5.py`) | Per `docs/legal/piper-voice-review.md`: none release-OK. Lessac-derived and semaine (CC BY-NC-SA) are not releasable as downloaded. Owner decision pending. |
-| Kokoro-82M, 20 voices (V5: bf_emma, bf_isabella, bm_george, bm_lewis, af_heart, af_bella, am_michael, am_adam; V6 adds af_nicole, af_sarah, af_sky, am_eric, am_liam, am_puck, am_onyx, bf_alice, bf_lily, bm_daniel, bm_fable, af_aoede; `bm_lewis` is held out of training) | positives and near-miss negatives (`train_v5.py`, V6 generation) | Model licence not verified in this checkout. Verify before any release. |
-| LibriSpeech dev-clean (OpenSLR 12, 2,703 files) | clean negatives (`train_v5.py --clean_root`, Phase 5) | CC BY 4.0 (`LICENSE.TXT` in the corpus) |
-| Qwen3-TTS-12Hz-0.6B-Base (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | positives (owner-clone, 323 kept clips across Phase 5 and V6 runs) and near-miss negatives (owner-clone voice, 50 clips, 50 phrases) | Apache-2.0 (HF model card). The reference clip is the owner's private recording; outputs are private, not committed. |
+| Kokoro-82M, 20 voices (V5: bf_emma, bf_isabella, bm_george, bm_lewis, af_heart, af_bella, am_michael, am_adam; V6 adds af_nicole, af_sarah, af_sky, am_eric, am_liam, am_puck, am_onyx, bf_alice, bf_lily, bm_daniel, bm_fable, af_aoede; `bm_lewis` is held out of training) | positives and near-miss negatives (`train_v5.py`, V6 generation) | Apache-2.0 (model card, `hexgrad/Kokoro-82M`). Individual voice-pack terms: not verified. |
+| LibriSpeech dev-clean (OpenSLR 12, 2,703 files) | clean negatives (`train_v5.py --clean_root`) | CC BY 4.0 (`LICENSE.TXT` in the corpus) |
+| Qwen3-TTS-12Hz-0.6B-Base (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | positives (owner-clone voice) and near-miss negatives | Apache-2.0 (HF model card). The reference clip is the owner's private recording; outputs are private, not committed. |
 | Inflect | not used (no clips produced) | n/a |
-| MUSAN corpus (OpenSLR 17; noise, music and speech subsets) | negatives (`--clean_root`) and augmentation noise (V6) | CC BY 4.0 at dataset level (openslr.org/17). Contributing sources may carry their own terms; per-file licences not checked. |
+| MUSAN corpus (OpenSLR 17; noise, music and speech subsets) | negatives (`--clean_root`) and augmentation noise (V6) | Per subset, from the LICENSE files in the corpus: music has CC BY 3.0, CC BY-SA 3.0 (US and Unported) and public domain entries; noise has CC BY 3.0 and public domain entries; speech is public domain. Per-file attribution: not verified. |
 | Speech Commands v0.02 (Google; `_background_noise_` and word clips) | background-speech negatives and augmentation noise (V6) | CC BY 4.0 (archive LICENSE). Fetched from the Google Cloud Storage host because the download.tensorflow.org certificate did not verify on this host. |
-| Piper voices en_US-ryan-medium, en_US-kristin-medium, en_US-libritts_r-medium, en_GB-southern_english_female-low (rhasspy/piper-voices) | positives and near-miss negatives (V6) | Per HF card; not individually verified in this round. Release is gated by `docs/legal/piper-voice-review.md`. |
+| Piper voices (`rhasspy/piper-voices`) | positives and near-miss negatives | Per voice, from each voice's `MODEL_CARD`; see the table below. |
+
+Piper voices, licence per `MODEL_CARD` (`amy` was dropped: no traceable source, see `UNTRACED_VOICES` in `train_v5.py`):
+
+| Voice | Use in V5/v6 runs | Licence |
+|---|---|---|
+| en_GB-alba-medium | training | CC BY 4.0 |
+| en_GB-northern_english_male-medium | training | CC BY-SA 4.0 |
+| en_GB-southern_english_female-low | training | CC BY-SA 4.0 |
+| en_GB-semaine-medium | training | CC BY-NC-SA 4.0 (non-commercial) |
+| en_US-bryce-medium | training | public domain |
+| en_US-hfc_female-medium | training | CC BY-NC-SA 4.0 (non-commercial) |
+| en_US-joe-medium | training | CC0 |
+| en_US-kristin-medium | training | public domain |
+| en_US-libritts_r-medium | training | CC BY 4.0 |
+| en_GB-aru-medium | eval only (held out) | CC BY 4.0 |
+| en_GB-cori-medium, en_GB-cori-high | eval only (held out) | cori-medium: CC BY 4.0 (NVIDIA Hi-Fi Multi-Speaker dataset); cori-high: public domain |
+| en_GB-alan-medium | eval only (held out) | Card says "See URL": source is mimic3-voices `apope_low`. The mimic3-voices repository LICENSE is CC BY-SA 4.0; voice-level terms not verified. |
+| en_GB-jenny_dioco-medium | eval only (held out) | Dioco custom licence: commercial use permitted; attribution required in software or products that generate audio on user action ("Jenny", "Jenny (Dioco)"). |
+| en_US-lessac-medium | eval only (held out) | Blizzard 2013 research licence agreement (click-through, research use). Not releasable. |
+| en_US-ryan-medium | eval only (held out) | CC BY-NC-SA 4.0 (non-commercial) |
+| en_US-amy-medium | excluded | No traceable source (mimic3-voices lists no amy entry). Dropped from positives and near-miss negatives. |
+
+Held-out voices are used only for recall and near-miss measurement; they are not in training (`EVAL_VOICE_HOLDOUT` and `DEFAULT_HOLDOUT` in `train_v5.py`). Release gating for Piper voices is `docs/legal/piper-voice-review.md`; this table records licences only.
 
 Excluded from training by the owner's rule: WHAM! (CC BY-NC) and unrecorded corpora. Owner recordings are private fixtures outside the repo and are never committed.
 

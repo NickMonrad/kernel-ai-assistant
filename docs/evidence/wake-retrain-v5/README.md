@@ -80,7 +80,7 @@ Commits: `bb0d90b41` (Phase 1 threshold correction), this PR's follow-up commit 
 | Inflect | 0 | 0 | unavailable | Micro v2 needs the patched sherpa-onnx AAR; stock sherpa-onnx 1.13 has no Inflect model type |
 
 - Adversarial near-miss negatives: **0 generated.** Not reached.
-- Piper exclusions: alan, amy (no licence), bryce (undocumented base), hfc_female (not covered by the review). Lessac-derived, semaine (CC BY-NC-SA) and cori are used but flagged as not releasable as downloaded (owner decision).
+- Piper licences: per voice in the table in `training/wakeword/README.md`. amy is dropped (no traceable source). Lessac (Blizzard 2013 research licence) and the NC-SA voices (semaine, ryan, hfc_female) are not releasable as downloaded.
 - Kokoro spelling comparison is invalid: misaki markup `[Jandal](/ʤˈændəl/)` forces the same phonemes, so only the label changes. Without markup Kokoro rendered "Jandles"/"Jamdle".
 - The tiny.en gate rejects about half of Piper clips as `asr-mismatch` (135 rejects, 1 `handle-like`). The kept set therefore favours speech tiny.en already understands.
 - Per-engine tables (aggregate only): `positives-keep-rates.md`.
@@ -194,6 +194,8 @@ At 0.75: owner-natural 2/5 (bundled 4/5); owner-clone 17/20 (bundled 19/20), wit
 Counts and percentages only. Audio, transcripts and clip ids stay in the private fixture tree. The PR #2236 comments carry the full tables.
 
 **Data.** Piper v6: 514 kept of 702 (13 voices). Kokoro v6: 650 kept of 684 (19 voices, `bm_lewis` held out). Qwen3-TTS 0.6B owner clone: 300 kept of 547 attempts, plus 18 earlier clips and 5 probe clips. Qwen 1.7B dropped: about 8.5 min without completing one clip on CPU. Near-miss negatives: Piper 1,300 of 1,300; Kokoro 950 of 950; Qwen owner clone 100 of 100 (50 phrases × 2 takes). Negative pools: MUSAN 2,022 noise files, Speech Commands `_background_noise_` 6 files, LibriSpeech dev-clean 2,703 files. Augmentation: 1,382 positives, 3 variants each, ASR-gated (reverb 42%, noise 81%, gain and band-limit 89% kept); the 256 new Qwen originals add 482 more kept variants.
+
+**Superseded.** The numbers below predate the labelling fix (window labels within ±0.10 s of the ASR wake end, see `training/train_v5.py`), the speaker holdout, and the amy licence drop. Do not compare them with the reruns; the superseding table is on PR #2236.
 
 **Ablations** (threshold 0.75, genuine n = 625, near-miss n = 700, background n = 118):
 

@@ -132,31 +132,6 @@ Whisper tiny.en speech-recognition weights (sherpa-onnx export)
   Upstream: https://github.com/openai/whisper and https://huggingface.co/openai/whisper-tiny.en
   The export repository has no licence file; it is attributed to the OpenAI weights above.
 
-Speech Commands v0.02 (wake-word training negatives and noise backgrounds, #1669; not shipped)
-  Copyright Google. Licensed under the Creative Commons Attribution 4.0 International licence (CC BY 4.0); the
-  LICENSE file in the archive says so. Used as background-speech negatives and noise backgrounds for the training
-  data only.
-  https://storage.googleapis.com/download.tensorflow.org/data/speech_commands_v0.02.tar.gz (the download.tensorflow.org
-  certificate did not verify on this host; the same file was fetched from the Google Cloud Storage host)
-  https://huggingface.co/datasets/google/speech_commands
-
-MUSAN corpus (wake-word training negatives and augmentation noise, #1669; not shipped)
-  Copyright David Snyder, Guoguo Chen, Daniel Povey (Johns Hopkins). Dataset licence CC BY 4.0 per OpenSLR resource 17.
-  The corpus README notes that contributing sources may carry their own terms; per-file licences were not checked
-  in this round. Used: noise, music and speech subsets as negatives and as noise for augmentation (training only).
-  https://www.openslr.org/17/
-
-Piper voices added for wake-word training data (#1669; not shipped)
-  en_US-ryan-medium, en_US-kristin-medium, en_US-libritts_r-medium, en_GB-southern_english_female-low, from
-  rhasspy/piper-voices (https://huggingface.co/rhasspy/piper-voices). Synthetic positives and near-miss negatives only.
-  Per-voice licences were not individually verified in this round; the release decision stays with
-  docs/legal/piper-voice-review.md.
-
-Kokoro-82M voice packs added for wake-word training data (#1669; not shipped)
-  Voice packs af_aoede, af_nicole, af_sarah, af_sky, am_eric, am_liam, am_onyx, am_puck, bf_alice, bf_lily, bm_daniel,
-  bm_fable from hexgrad/Kokoro-82M (https://huggingface.co/hexgrad/Kokoro-82M). Synthetic positives and near-miss
-  negatives only. The model card licence governs the voice packs.
-
 asr4all speech recognition weights (Asr4All, 56M and 97M sizes)
   Licensed under the FUTO Model Weights License (Restricted Use) 1.0. The full text is
   shown at the end of this screen.
