@@ -3321,7 +3321,7 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("time" to "18:00"))
 
-        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 6 pm found"), result)
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 6:00 pm found"), result)
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
         coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
     }
@@ -3334,7 +3334,7 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("time" to "06:00", "time_ambiguous" to "true"))
 
-        assertEquals(SkillResult.Success("Cancelled app alarm at 6 pm: Dinner."), result)
+        assertEquals(SkillResult.Success("Cancelled app alarm at 6:00 pm: Dinner."), result)
         coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-dinner") }
     }
 
@@ -3349,7 +3349,7 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.DirectReply)
         val content = (result as SkillResult.DirectReply).content
         assertTrue(content.startsWith("Which alarm should I cancel?"))
-        assertTrue(content.contains("6 am") && content.contains("6 pm"))
+        assertTrue(content.contains("6:00 am") && content.contains("6:00 pm"))
         assertTrue(content.contains("Say the complete time"))
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
@@ -3368,10 +3368,10 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("time" to "07:00"))
 
-        val laterLabel = later.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        val laterLabel = JandalDateTimeFormat.formatWeekdayDayMonth(later, DateTimeDisplaySettings.current())
         assertEquals(
             SkillResult.DirectReply(
-                "Which alarm should I cancel? Matching alarms: 7 am tomorrow; 7 am on $laterLabel. " +
+                "Which alarm should I cancel? Matching alarms: 7:00 am tomorrow; 7:00 am on $laterLabel. " +
                     "Both are set for the same time, so cancel the one you mean from the Alarms screen.",
             ),
             result,
@@ -3387,7 +3387,48 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("cancel_alarm", mapOf("time" to "07:00", "time_ambiguous" to "true"))
 
-        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 7 am or 7 pm found"), result)
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 7:00 am or 7:00 pm found"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm at a time with three alarms that share it does not say both`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
+        val later = java.time.LocalDate.now(zone).plusDays(3)
+        val latest = java.time.LocalDate.now(zone).plusDays(4)
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-tomorrow", null, 7, 0, triggerDate = tomorrow),
+                cancelTestAlarm("alarm-later", null, 7, 0, triggerDate = later),
+                cancelTestAlarm("alarm-latest", null, 7, 0, triggerDate = latest),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "07:00"))
+
+        val style = DateTimeDisplaySettings.current()
+        val laterLabel = "on ${JandalDateTimeFormat.formatWeekdayDayMonth(later, style)}"
+        val latestLabel = "on ${JandalDateTimeFormat.formatWeekdayDayMonth(latest, style)}"
+        assertEquals(
+            SkillResult.DirectReply(
+                "Which alarm should I cancel? Matching alarms: 7:00 am tomorrow; 7:00 am $laterLabel; 7:00 am $latestLabel. " +
+                    "They are all set for the same time, so cancel the one you mean from the Alarms screen.",
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm at a 24-hour time does not cancel the pm alarm with the same clock digits`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-late", "Late", 23, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "11:30"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 11:30 am found"), result)
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
 

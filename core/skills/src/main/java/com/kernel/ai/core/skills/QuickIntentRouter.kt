@@ -275,7 +275,7 @@ class QuickIntentRouter(
     private val ALARM_CANCEL_VERB = """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)"""
     private val CLOCK_HOUR_WORD = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
     private val ALARM_CLOCK_TIME =
-        """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
+        """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s+\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
     private val ALARM_CANCEL_CLAUSE_RE = Regex(
         """\b$ALARM_CANCEL_VERB\b(?:(?!\b(?:set|create|make|add|wake|remind|start)\b)(?:[^.!?]|(?<=\d)\.(?=\d)))*?\balarms?\b""",
         RegexOption.IGNORE_CASE,
@@ -305,7 +305,7 @@ class QuickIntentRouter(
 
     private val O_CLOCK_RE = Regex("""\s*o[’']?clock\b""", RegexOption.IGNORE_CASE)
     private val COMPACT_CLOCK_RE = Regex("""\d{4}""")
-    private val DOTTED_CLOCK_RE = Regex("""(\d{1,2})\.(\d{2})""")
+    private val SEPARATED_CLOCK_RE = Regex("""(\d{1,2})[.\s]+(\d{2})""")
     private val CLOCK_HOUR_VALUES: Map<String, Int> = mapOf(
         "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
         "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
@@ -331,7 +331,9 @@ class QuickIntentRouter(
         val minutes = clock["minutes"]?.toIntOrNull() ?: return RouteResult.FallThrough(input = routeInput)
         if (hours !in 0..23 || minutes !in 0..59) return RouteResult.FallThrough(input = routeInput)
         val time = "${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}"
-        val ambiguous = hours in 1..12 && !MERIDIEM_RE.containsMatchIn(spoken) && !spoken.startsWith("0")
+        // A 4-digit time is 24-hour ("1130" is 11:30, never the pm alarm), so only a 1-12 hour without a 0 or 4 digits is ambiguous.
+        val ambiguous = hours in 1..12 && !MERIDIEM_RE.containsMatchIn(spoken) && !spoken.startsWith("0") &&
+            !COMPACT_CLOCK_RE.matches(spoken)
         val params = if (ambiguous) mapOf("time" to time, "time_ambiguous" to "true") else mapOf("time" to time)
         return RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = params, source = "regex"))
     }
@@ -342,7 +344,7 @@ class QuickIntentRouter(
         return clause.takeUnless { CREATE_LEAD_RE.containsMatchIn(text.substring(0, it.range.first)) }
     }
 
-    /** The spoken time as parseClockTime reads it: "seven o'clock" → "7", "7.30" → "7:30", "0730" → "07:30". */
+    /** The spoken time as parseClockTime reads it: "seven o'clock" → "7", "7.30" or "7 30" → "7:30", "0730" → "07:30". */
     private fun alarmClockForm(spoken: String): String {
         val oClock = O_CLOCK_RE.containsMatchIn(spoken)
         val bare = spoken.replace(O_CLOCK_RE, "").trim()
@@ -350,7 +352,7 @@ class QuickIntentRouter(
         return if (COMPACT_CLOCK_RE.matches(numeric)) {
             "${numeric.take(2)}:${numeric.drop(2)}"
         } else {
-            DOTTED_CLOCK_RE.replace(numeric, "$1:$2")
+            SEPARATED_CLOCK_RE.replace(numeric, "$1:$2")
         }
     }
     private val LIST_INTENTS = MUTATING_LIST_INTENTS + "get_list_items"

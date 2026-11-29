@@ -195,6 +195,9 @@ class QuickIntentRouterAlarmCancelTest {
             route("cancel the 19.30 alarm", "19:30"),
             route("cancel the 0730 alarm", "07:30"),
             route("cancel the 1930 alarm", "19:30"),
+            // A 4-digit time is 24-hour: 1130 is 11:30, never the 23:30 pm alarm. Spoken "7 30" (STT spacing) is 7:30.
+            route("cancel the 1130 alarm", "11:30"),
+            route("cancel the 7 30 alarm", "07:30", ambiguous = true),
             // Bare hour with no am or pm: ambiguous between the am and pm alarm.
             route("cancel the alarm for 7:30", "07:30", ambiguous = true),
             route("delete the 7:30 alarm", "07:30", ambiguous = true),

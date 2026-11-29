@@ -2564,24 +2564,25 @@ class NativeIntentHandler @Inject constructor(
         val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
         val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
         val matches = alarms.filter { it.hour in hours && it.minute == target.minute }
+        val style = DateTimeDisplaySettings.current()
         return when (matches.size) {
             0 -> {
-                val spokenTimes = hours.sorted().joinToString(" or ") { formatReminderTime(LocalTime.of(it, target.minute)) }
+                val spokenTimes = hours.sorted().joinToString(" or ") { JandalDateTimeFormat.formatTime(LocalTime.of(it, target.minute), style) }
                 SkillResult.Failure("cancel_alarm", "No app alarm at $spokenTimes found")
             }
             1 -> {
                 val alarm = matches.single()
                 runBlocking { clockRepository.cancelAlarm(alarm.id) }
-                val alarmTime = formatReminderTime(LocalTime.of(alarm.hour, alarm.minute))
+                val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
                 SkillResult.Success("Cancelled app alarm at $alarmTime${alarm.label?.let { ": $it" } ?: ""}.")
             }
             else -> {
                 val choices = matches.joinToString("; ") { alarm -> describeAlarm(alarm) }
                 val sameTime = matches.map { it.hour to it.minute }.distinct().size == 1
-                val hint = if (sameTime) {
-                    "Both are set for the same time, so cancel the one you mean from the Alarms screen."
-                } else {
-                    "Say the complete time, such as \"cancel the ${formatReminderTime(LocalTime.of(matches[0].hour, matches[0].minute))} alarm\"."
+                val hint = when {
+                    !sameTime -> "Say the complete time, such as \"cancel the ${JandalDateTimeFormat.formatTime(LocalTime.of(matches[0].hour, matches[0].minute), style)} alarm\"."
+                    matches.size == 2 -> "Both are set for the same time, so cancel the one you mean from the Alarms screen."
+                    else -> "They are all set for the same time, so cancel the one you mean from the Alarms screen."
                 }
                 SkillResult.DirectReply("Which alarm should I cancel? Matching alarms: $choices. $hint")
             }
@@ -2593,12 +2594,13 @@ class NativeIntentHandler @Inject constructor(
         val zone = runCatching { ZoneId.of(alarm.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
         val today = LocalDate.now(clock.withZone(zone))
         val date = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate()
+        val style = DateTimeDisplaySettings.current()
         val day = when (date) {
             today -> "today"
             today.plusDays(1) -> "tomorrow"
-            else -> "on ${date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))}"
+            else -> "on ${JandalDateTimeFormat.formatWeekdayDayMonth(date, style)}"
         }
-        val alarmTime = formatReminderTime(LocalTime.of(alarm.hour, alarm.minute))
+        val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
         val label = alarm.label?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
         return "$alarmTime $day$label"
     }
