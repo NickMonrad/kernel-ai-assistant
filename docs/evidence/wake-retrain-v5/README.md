@@ -89,7 +89,7 @@ Commits: `bb0d90b41` (Phase 1 threshold correction), this PR's follow-up commit 
 
 - Positives: 151 clips, 906 training windows; held-out voices `piper/en_GB-aru-medium` and `kokoro-82m/bm_lewis` (84 windows). Only the last 6 window right-edges per clip are used.
 - Negatives: ACAV100M features (CC BY-NC-SA 4.0), 90/10 row split, 500k sampled for training, 562,500 holdout rows. Hard mining over 5,062,500 train rows; top 20,000 kept.
-- Architecture: `openwakeword.train.Model(layer_dim=32, n_blocks=1)`. This matches the bundled graph. The export is 205,429 bytes, opset 13, input `[1,16,96]`, ORT vs torch max diff 8.3e-8. SHA-256 `87c6a410789c8b0ab7eb4cbb9da90bd4245fd00dc4caaf568631df7365e6a82e`. The runtime I/O is unchanged, so no Kotlin change is needed.
+- Architecture: `openwakeword.train.Model(layer_dim=32, n_blocks=1)`. This matches the bundled graph. The export is 205,429 bytes, opset 13, input `[1,16,96]`, ORT vs torch max diff 7.4e-8. SHA-256 `1a21b99dcdc09cf5c50a11814efb50a978895d573aa633baf73240fd74d7b0c6` (run 2; matches `metrics.json`, the eval asset and the file on disk). A first run (run 1, SHA-256 `87c6a410…`) was overwritten by run 2 and is not the evaluated candidate. The runtime I/O is unchanged, so no Kotlin change is needed.
 - Base 6000 steps (lr 1e-3), fine-tune 4000 steps (lr 3e-4, neg pool 0.60 random / 0.25 hard, adversarial pool dropped because it is empty).
 - Offline holdout: FP per 1M windows is 0 at all thresholds 0.50–0.95 for both base and fine-tuned. Held-out voice recall is 1.0 for both. **These holdouts do not discriminate.** The #2012 corpus is the decision basis.
 
@@ -99,6 +99,7 @@ Commits: `bb0d90b41` (Phase 1 threshold correction), this PR's follow-up commit 
 - An empty adversarial pool crashed the sampler. Fixed: the pool is dropped when empty.
 - ROCm training on this box stalled: 50 steps did not finish in 200 s on the GPU, while CPU ran 50 steps in 0.16 s. Default is now `--device cpu`.
 - `training/train.py` (current pipeline) labels every sliding window positive, and its docstring says its 1536→128→1 net matches the official openWakeWord classifier. The bundled graph is the 32-wide, 1-block net (205 KB), so that docstring is wrong. Recorded as a finding; `train.py` is unchanged.
+- `training/train.py` also loads WAVs as float in [-1, 1] (`_load_wav`, lines 122–123) with no int16 scaling, the same scale mismatch fixed in `train_v5.py`. Not run here; positives from `train.py` may be at the wrong scale.
 
 ### #2012 corpus re-score (1,476 items over full streams; production verifier: tiny.en in the 0.50 band)
 

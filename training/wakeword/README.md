@@ -119,6 +119,30 @@ If FP rate is too high, retrain with a higher `--false_positive_weight` (try 10.
 
 "Jandal" = /ˈdʒændl/ — short front /a/ as in "jam". The training set includes phonetic variants (`Jandel`, `Handal`, `Handel`) to help the model generalise across the NZ vowel. Voice diversity across 11 Piper voices matters more than clip count.
 
+## Training sources and licences
+
+Recorded for the V5 hard-negative experiment (#1669). Nothing from this list is shipped as a new model; the bundled `hey_jandal.onnx` is unchanged.
+
+| Source | Used for | Licence (as checked) |
+|---|---|---|
+| openWakeWord code (`dscripka/openWakeWord`) | training code and feature extraction | Apache-2.0 |
+| openWakeWord pre-trained models, incl. Stage 1/2 `melspectrogram.onnx` and `embedding_model.onnx` (v0.5.1) | feature backbones | CC BY-NC-SA 4.0 (upstream README) |
+| ACAV100M pre-computed features (`davidscripka/openwakeword_features`) | negatives (`train_v5.py`) | CC BY-NC-SA 4.0 (HF card) |
+| MIT environmental impulse responses (`davidscripka/MIT_environmental_impulse_responses`) | not used | `license: unknown`, excluded |
+| Piper voices: cori, jenny_dioco, alba, aru, northern_english_male, semaine, joe, lessac | positives (`train_v5.py`) | Per `docs/legal/piper-voice-review.md`: none release-OK. Lessac-derived and semaine (CC BY-NC-SA) are not releasable as downloaded. Owner decision pending. |
+| Kokoro-82M, voices bf_emma, bf_isabella, bm_george, bm_lewis, af_heart, af_bella, am_michael, am_adam | positives (`train_v5.py`) | Model licence not verified in this checkout. Verify before any release. |
+| Qwen3-TTS, Inflect | not used (no clips produced) | n/a |
+
+Excluded from training by the owner's rule: WHAM! (CC BY-NC) and unrecorded corpora. Owner recordings are private fixtures outside the repo and are never committed.
+
+## Known issues in `train.py`
+
+- Every 16-frame window of each positive clip is labelled positive, including windows over silence or padding (`compute_embeddings`, labels at `train_classifier`). `train_v5.py` uses the right-edge windows of the last 6 positions only.
+- Positive WAVs are loaded as float in [-1, 1] with no int16 scaling; openwakeword's features expect int16-scale samples. `train_v5.py` scales to int16 (`Embedder.windows`).
+- The module docstring says the classifier matches the official openWakeWord net. The bundled graph is `layer_dim=32, n_blocks=1` (205 KB).
+
+The phonetic notes above predate the #2012 near-miss result: "Handal" and "Handel" appear in the old positives, and "Handle" is a near-miss on the bundled model (0.93). Do not add those spellings to new positives without a check.
+
 ## What's gitignored
 
 | Path | Reason |
