@@ -4,6 +4,7 @@ Jandal integrates ExecuTorch once. `:core:executorch` owns the dependency, its v
 packaging rules; every ExecuTorch consumer (asr4all STT, a future LLM) goes through it.
 Owner decision, 21 Nov 2026: asr4all STT moves to ExecuTorch (XNNPACK INT8 `.pte` models), and
 the LLM work in #1755 must reuse the same runtime. Related: #1977 (asr4all epic), #1755.
+Why, and the alternatives rejected: [ADR-0001](../adr/0001-executorch-shared-runtime.md).
 
 ## Ownership and versioning
 

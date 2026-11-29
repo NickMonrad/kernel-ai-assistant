@@ -17,10 +17,10 @@ intent routing, a local RAG memory pipeline, and a modular skill framework for e
 
 **Design principles:**
 - Local-first: inference and core processing stay on-device; app data is local by default, with explicit integrations opt-in
-- Resident model: Gemma-4 stays loaded on GPU — no cold-start per query
-- Deterministic fast path: simple device actions handled by regex (<5ms), not ML
+- Resident model: Gemma-4 stays loaded on GPU between queries, and is released under memory pressure or when the app is backgrounded — no cold-start per query
+- Deterministic fast path: simple device actions handled by regex, then a MiniLM classifier, before any LLM call
 - Context-window managed: recursive summarisation, never truncate history
-- Security-first: explicit intents only, Wasm sandboxing, no prompt-injection exfiltration
+- Security-first: no silent sending of messages, Wasm sandboxing, no prompt-injection exfiltration
 
 ---
 
@@ -34,16 +34,21 @@ The assistant is built on a **Brain–Memory–Action** triad, orchestrated cent
 └────────────────────────────┬─────────────────────────────┘
                              │
                     ┌────────▼────────┐
-                    │  Tier 1          │  Wake word (future: Picovoice Porcupine)
-                    │  "Hey Jandal"   │  Always-on, ~0MB, triggers Tier 2
+                    │  Tier 1          │  Wake word, on-device ONNX ("Hey Jandal")
+                    │  "Hey Jandal"   │  Verified by Whisper tiny.en (scores below the 0.75 fast path); triggers Tier 2
                     └────────┬────────┘
                              │
                     ┌────────▼────────┐
-                    │  Tier 2          │  QuickIntentRouter (Kotlin regex)
-                    │  Fast Actions   │  ~0MB, <5ms — torch, timer, alarm,
-                    │                 │  DND, bluetooth, wifi, time, battery
+                    │  Tier 2          │  QuickIntentRouter (regex, then
+                    │  Fast Actions   │  MiniLM classifier) — torch, timer,
+                    │                 │  alarm, DND, bluetooth, wifi, time, battery
                     └────────┬────────┘
-                             │ no match
+                             │ fall-through
+                    ┌────────▼────────┐
+                    │  Intent         │  Deterministic slot extractors only,
+                    │  Recovery       │  no LLM call (best guess >= 0.55)
+                    └────────┬────────┘
+                             │ not recovered
                     ┌────────▼────────┐
                     │  Tier 3          │  Gemma-4 E-4B / E-2B on GPU
                     │  Deep Reasoning │  RAG context + native tool calling
@@ -54,17 +59,23 @@ The assistant is built on a **Brain–Memory–Action** triad, orchestrated cent
 ### 2.1 Module Structure
 
 ```
-:app                  Entry point, Hilt DI, navigation, splash screen
-:core:inference       LiteRtInferenceEngine, ModelConfig, LlmDispatcher, hardware tier detection
-:core:memory          Room-canonical memory, sqlite-vec cosine indexes, Arctic Embed M v1.5 RAG
-:core:skills          SkillRegistry, SkillExecutor, QuickIntentRouter, native Kotlin skills
-:core:wasm            Chicory Wasm host runtime, bridge functions, resource limiting
-:core:ui              Shared Compose components, Material 3 theme
-:core:executorch      Shared ExecuTorch runtime (sole owner of org.pytorch:executorch-android)
-:feature:chat         ChatScreen, ChatViewModel, ActionsScreen, ActionsViewModel
-:feature:widget       Glance homescreen widget, VoiceCommandActivity, WidgetTextInputActivity, WidgetNavigator
-:feature:settings     Memory management, model settings, persona config
-:feature:onboarding   First-launch model download flow
+:app                      Entry point, Hilt DI, navigation, splash screen, Application lifecycle
+:acceptance:boot-restore  Instrumented acceptance harness for boot-completed restore
+:acceptance:timer-cancel  Instrumented acceptance harness for timer cancellation
+:core:inference           LiteRT inference engine, KernelModel catalogue, LlmDispatcher, hardware tier detection, inference services
+:core:memory              Room-canonical memory, sqlite-vec cosine indexes, Arctic Embed M v1.5 RAG
+:core:voice               Speech input and output: STT and TTS engines, wake word, voice preferences
+:core:skills              SkillRegistry, SkillExecutor, QuickIntentRouter, Intent Recovery Orchestrator, native Kotlin skills
+:core:wasm                Placeholder for the community-skill Wasm runtime (Phase 5, #706); engine not chosen (ADR-0006)
+:core:ui                  Shared Compose components and Material 3 theme
+:core:model-availability  Model role availability state, download state mapping and model cards
+:core:permissions         Capability registry, runtime permission readiness and repair routes
+:core:datetime            Date and time display preferences and formatting
+:core:executorch          Shared ExecuTorch runtime (sole owner of org.pytorch:executorch-android)
+:feature:chat             ChatScreen, ChatViewModel, ActionsScreen, ActionsViewModel
+:feature:convert          Convert tab: units, cooking measures and currency conversion
+:feature:settings         Memory management, model settings, voice and date and time settings, persona config
+:feature:widget           Glance homescreen widget, VoiceCommandActivity, WidgetTextInputActivity, WidgetNavigator
 ```
 
 ### Lists synchronisation seam
@@ -81,14 +92,18 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 
 | Model | Role | Size | Backend | Loading |
 |-------|------|------|---------|---------|
-| Gemma-4 E-4B | Reasoning, tool calling | ~3.4GB | GPU (OpenCL) | Eager at startup; stored in external shared storage to survive reinstalls (#20, PR #57) |
-| Gemma-4 E-2B | Reasoning (8GB devices) | ~1.5GB | GPU (OpenCL) | Eager at startup; stored in external shared storage to survive reinstalls |
+| Gemma-4 E-4B | Reasoning, tool calling | ~3.7GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall (#20, PR #57) |
+| Gemma-4 E-2B | Reasoning (8GB devices) | ~2.6GB | GPU (OpenCL) | Eager at startup; stored in app-specific external storage (`getExternalFilesDir("models")`), which Android deletes on uninstall |
 | Arctic Embed M v1.5 | Semantic embeddings (768-dim) | 113,850,784-byte INT8 model + 231,508-byte vocabulary | CPU | Lazy on first RAG query; anonymous HTTPS assets from public rolling release `model-arctic-embed-m-v1.5-current`; validated SHA-256 provenance in #1559 evidence |
 
-> **FunctionGemma-270M deprecated (Apr 2026):** Its 289MB footprint causes lmkd to
+> **FunctionGemma-270M deprecated (13 Apr 2026, removed 15 Apr 2026 in #358):** Its 289MB footprint causes lmkd to
 > terminate the process during Gemma-4's GPU kernel compilation peak (~4–5GB transient).
 > After testing 5 loading strategies (#219), simple device actions were migrated to a
-> zero-memory `QuickIntentRouter`; complex tool calls use Gemma-4 natively (#218, #219; see #220 — now closed, superseded by #341).
+> zero-memory `QuickIntentRouter`; complex tool calls use Gemma-4 natively (#218, #219; see #345 and #341).
+
+> **Release under memory pressure:** The resident engine is released, not kept for the life of the process.
+> `KernelAIApplication.onTrimMemory` calls `releaseForMemoryPressure()` at `TRIM_MEMORY_RUNNING_CRITICAL` and at
+> `TRIM_MEMORY_BACKGROUND` or higher. The engine is not released while a generation is active, and it reloads on the next use.
 
 ### 2.3 Hardware Tiering
 
@@ -98,7 +113,7 @@ The shipped optional provider is a user-configured Nextcloud Tasks server using 
 | Embeddings | Arctic Embed M v1.5 (768-dim) | Arctic Embed M v1.5 (768-dim; 256-dim Matryoshka deferred to #429) |
 | GPU backend | OpenCL (Adreno 740) | OpenCL |
 | Context window | 4,000 tokens | 2,000 tokens |
-| RAM (resident) | ~3.4GB (E4B) plus Arctic process increase measured separately | ~1.5GB (E2B) plus Arctic process increase measured separately |
+| Model file size | ~3.7GB (E4B) | ~2.6GB (E2B) |
 
 > **Token alignment guard:** Exact powers of 2 (4096, 8192) are avoided for `maxNumTokens`.
 > `safeTokenCount()` nudges values down by ~2.4% (e.g. 4096→4000) to prevent a LiteRT GPU
@@ -351,8 +366,11 @@ NZ truths use `vector_text` (dense keywords for embedding), not `definition`:
 
 ### 4.1 Tier 2: QuickIntentRouter
 
-A pure-Kotlin regex matcher with a MiniLM-L6-v2 neural fallback. Deterministically maps user
+A pure-Kotlin regex matcher with a MiniLM-L6-v2 classifier fallback. Deterministically maps user
 input to supported device actions in two regex passes before falling through to the classifier.
+A fall-through with a best guess at or above `SOFT_FALLBACK_THRESHOLD` (0.55) then goes to the
+Intent Recovery Orchestrator (#1094, PR #1095), which fills slots with deterministic extractors
+and makes no LLM call. Anything it does not recover goes to Tier 3 (Gemma-4 E4B).
 
 **Two-pass regex routing (`route()`):**
 
@@ -374,12 +392,14 @@ best-matching intent wins if it clears both a confidence floor and an ambiguity 
 
 | Threshold | Value | Role |
 |-----------|-------|------|
-| `CONFIDENCE_THRESHOLD` | 0.75 | Minimum cosine similarity to return a match |
+| `MiniLMIntentScorer.CONFIDENCE_THRESHOLD` | 0.50 | Minimum cosine similarity for the classifier to return a match. Kept at or below the soft-fallback threshold so low-confidence guesses reach E4B |
 | `AMBIGUITY_MARGIN` | 0.05 | Gap between top-1 and top-2 scores; below this → ambiguous → `null` |
-| `FAST_PATH_THRESHOLD` | 0.75 | Minimum confidence for no-param fast-path intents to execute without LLM confirmation |
-| `similarityThreshold` | 0.85 | `QuickIntentRouter` gate: `ClassifierMatch` only if `confidence ≥ 0.85` |
+| `QuickIntentRouter` `similarityThreshold` | 0.85 | Gate: a classifier result becomes `ClassifierMatch` only if `confidence ≥ 0.85`. Below it, the result is a `FallThrough` with a best guess |
+| `FAST_PATH_THRESHOLD` | 0.75 | For `FAST_PATH_INTENTS` (no-param intents), a match at or above this executes without LLM confirmation (#620). Otherwise a match below 0.90 needs confirmation. **Currently has no effect:** the 0.85 router gate (`QuickIntentRouter.kt:5433`) runs first, and the fast-path check (`:5435`) is reached only at 0.85 or above. Bug #2248 |
+| `IntentContractRegistry.SOFT_FALLBACK_THRESHOLD` | 0.55 | Minimum best-guess confidence for the Intent Recovery Orchestrator to attempt recovery |
 
-If the classifier is absent or returns `null`, the input falls through to Stage 3 (Gemma-4 E4B).
+If the classifier is absent or returns `null`, there is no best guess. The input goes straight to
+Tier 3 (Gemma-4 E4B), without the recovery step.
 
 **Deterministic calculator commands:** In addition to symbolic/infix arithmetic, the regex path
 accepts complete `multiply A by B`, `divide A by B`, `add A and/to B`, and `subtract A from B`
@@ -448,7 +468,7 @@ has safe defaults, including current-location behavior and optional forecast fie
 | "how's the weather / what's it like outside / weather forecast" | Weather (colloquial) | `GetWeatherUnifiedSkill` via `getWeather()` — colloquial routing added by #608 |
 | "what's the weather in [city/landmark]" | Weather (indirect location) | `GetWeatherUnifiedSkill` + Nominatim geocoding for indirect-location resolution (#608, #663, PR #667) |
 
-If no regex or classifier match → query falls through to Tier 3 (Gemma-4).
+If no regex or classifier match → query goes to Intent Recovery when the best guess is at or above 0.55, and otherwise to Tier 3 (Gemma-4).
 
 **Design constraints:**
 - Regex pass has no ML model — available at ~0ms from app start
@@ -610,7 +630,7 @@ content through `message.toString()` in the SDK's internal form:
 |---------------|--------|--------|--------|
 | `toggle_flashlight_on` | Torch on | `CameraManager.setTorchMode(true)` | ✅ |
 | `toggle_flashlight_off` | Torch off | `CameraManager.setTorchMode(false)` | ✅ |
-| `send_email` | Email composer | `ACTION_SEND` + `message/rfc822` | ✅ |
+| `send_email` | Email composer | `ACTION_SENDTO` + `mailto:` | ✅ |
 | `send_sms` | SMS composer | `ACTION_SENDTO` + `smsto:` | ✅ |
 | `make_call` | Dialer / call handoff | `ACTION_DIAL` | ✅ |
 | `set_alarm` | Set alarm | `ClockRepository.scheduleAlarm()` | ✅ |
@@ -859,11 +879,11 @@ The following skills are all shipped and registered in `SkillRegistry` / `Native
 
 | Skill | Entry point | Notes |
 |-------|-------------|-------|
-| `set_alarm` | `run_intent` → `ClockRepository` | App-owned alarm backend; PR #257/#262, time fix PR #339 |
-| `set_timer` | `run_intent` → `ClockRepository` | App-owned timer scheduler; PR #257/#262 |
+| `set_alarm` | `run_intent` → `ClockRepository` | App-owned alarm backend (ADR-0019): direction #527, PR #719; earlier `AlarmClock`-intent path PR #257/#262; time fix PR #339 |
+| `set_timer` | `run_intent` → `ClockRepository` | App-owned timer scheduler (ADR-0019): direction #527, PR #719; earlier `AlarmClock`-intent path PR #257/#262 |
 | `toggle_flashlight` | `run_intent` → `CameraManager` | On/off; PR #247 |
-| `send_email` | `run_intent` → `ACTION_SEND` | Explicit intent only; PR #247 |
-| `send_sms` | `run_intent` → `ACTION_SENDTO` | Background SMS via `SEND_SMS`; PR #247 |
+| `send_email` | `run_intent` → `ACTION_SENDTO` (`mailto:`) | User-mediated email composer; no silent send; PR #247 |
+| `send_sms` | `run_intent` → `ACTION_SENDTO` (`smsto:`) | User-mediated SMS composer; `SEND_SMS` not declared (Play-restricted, #1822); PR #247 |
 | `get_weather` | `getWeather()` (unified) | GPS + city + profile location fallback + colloquial QIR routing + indirect-location Nominatim; PR #274, #412, #667 |
 | `query_wikipedia` | `queryWikipedia()` → `QueryWikipediaSkill` → `run_js` → WebView | PR #257, hardened PR #946 |
 | `save_memory` | `SaveMemorySkill` | Explicit user trigger; PR #257/#270 |
@@ -1008,7 +1028,7 @@ This browser intentionally reuses the planner's canonical Room state instead of 
 
 ### 4.4 Extensible Skills (WebAssembly — Phase 5)
 
-Community-extensible skills run sandboxed via **Chicory** (pure JVM Wasm runtime, v1.0+).
+Community-extensible skills are **deferred**: Wasm was deferred on 13 Nov 2026 (#706), and the runtime engine is not chosen (ADR-0006, ADR-0018). The design below is the intended one for a future runtime.
 
 - **Sandboxing:** Wasm modules have no direct OS access; all capabilities via explicit Kotlin bridge functions
 - **Resource limits:** 5s wall-clock timeout (coroutine), 16MB memory cap, 1MB output limit
@@ -1022,10 +1042,10 @@ Community-extensible skills run sandboxed via **Chicory** (pure JVM Wasm runtime
 
 | Area | Requirement |
 |------|-------------|
-| **Intents** | Explicit intents only — never implicit intents for SMS, email, etc. |
+| **Intents** | SMS and email open a user-mediated composer (`ACTION_SENDTO` with `smsto:` or `mailto:`). Jandal never sends SMS or email silently, and does not declare `SEND_SMS` (Play-restricted, #1822) |
 | **Wasm sandboxing** | Non-negotiable: no direct OS capabilities in Wasm modules |
 | **Network in Wasm** | Domain-scoped bridge functions with URL allowlist validation |
-| **Email exfiltration guard** | `EXTRA_EMAIL` never populated from LLM output — user enters recipient manually |
+| **Email exfiltration guard** | No silent send: the recipient, subject and body open in the user's mail app (`ACTION_SENDTO`, `mailto:`), and the user reviews them and taps Send there. The recipient is either an address in the model's `contact` parameter or one resolved from Contacts by name, so the review step is the guard. Jandal does not use `EXTRA_EMAIL` |
 | **Prompt injection** | All tool call output validated against `SkillRegistry` schema before execution; `run_intent` params validated before OS dispatch |
 | **Sideloaded skills** | Wasm import section audited; user must acknowledge "Accept Risk" |
 | **LeakCanary** | Integrated from day one — model weight leaks caught early |
@@ -1179,32 +1199,44 @@ LLM responses that reference the user.
 
 ### 6.2 Voice I/O
 
-#### 6.2.1 TTS Engine — Sherpa/VITS (#729, PR #804)
+#### 6.2.1 TTS Engine — Piper, Kokoro, Inflect Micro and Android TTS
 
-Sherpa-ONNX VITS replaced Android `TextToSpeech` as the on-device TTS engine, providing significantly better conversational voice quality (#729, PR #804).
+Speech output is selected through `VoiceOutputEngine`. Piper (the Sherpa-ONNX VITS engine, #729, #759, #764)
+is the default on mid-range and flagship devices. Android `TextToSpeech` is the default on low-power devices
+and the final fallback.
+
+**Engines and fallbacks:**
+
+- **Piper** (`SherpaExperimental`, shown as "Piper"): Cori is the default voice (#1810). Falls back to Android TTS
+  while the voice downloads or if playback fails.
+- **Kokoro-82M** (`KokoroExperimental`): an optional, experimental download (#2117). Falls back to Inflect Micro,
+  then Android TTS.
+- **Inflect Micro** (`InflectMicroExperimental`): opt-in on eligible high-memory devices (#1485, #1510). Falls back
+  to Android TTS.
+- **Android TTS**: works without a download.
 
 **Key properties:**
 
 - **Voice packs are download-only** — voices are not bundled in the APK. `:core:voice` packages no assets; voice packs are fetched on demand from the voice pack server and cached on-device.
-- **Multi-speaker selection** — both VCTK (#782, PR #805) and Semaine (#817, PR #818) speaker banks are available via Settings → Voice. See §6.2 for speaker bank details.
-- **Pitch control** — a pitch slider (0.5–2.0×) is exposed in Settings → Voice (Sherpa only).
-- **Quality evaluation** — Sherpa VITS quality was evaluated against Android TTS on Samsung Galaxy S23 Ultra (#770); Sherpa is measurably better for conversational Kiwi English.
+- **Release visibility** — Cori is the only Piper voice visible in release builds (`releaseVisible`, restored by #2024). Other Piper voices, including the VCTK and Semaine speaker banks, are debug-only.
+- **Sound controls** — pitch (0.5–2.0×), speech rate (0.5–1.5×) and volume boost (0.5–3.0×, steps of 0.25) sliders appear in Settings → Voice when Piper or Kokoro is selected (`SpeakingSection.kt`). Inflect and Android TTS have no sliders.
 
 #### 6.2.2 STT Engine — Sherpa-ONNX Family (#1022, PR #1044)
 
 Current speech input includes Android native recognition, Automatic routing (offline
 asr4all when downloaded, then Android native), and selectable Sherpa-ONNX SenseVoice,
-Whisper tiny.en and Paraformer. Zipformer was removed in #1982. Whisper tiny.en is the
-only wake-word verifier.
+Whisper tiny.en and Paraformer. asr4all runs on the shared ExecuTorch runtime (#2004) and is
+the Automatic offline default once downloaded (#1980, #2044). Zipformer was removed in #1982.
+Whisper tiny.en is the only wake-word verifier.
 
 **Sherpa STT family:**
 
-| Engine | Mode | Size | Latency | Quality Notes |
+| Engine | Mode | Size | Latency (estimate, not measured) | Quality Notes |
 |--------|------|------|---------|---------------|
 | **Zipformer** (removed in #1982) | Removed | — | — | Removed from Jandal; Whisper tiny.en is now the only wake-word verifier |
-| **SenseVoice** | Offline (final only) | ~100 MB | ~500ms after stop | Good multilingual coverage (ZH/EN/JA/KO/YUE); gated HF downloads from `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
+| **SenseVoice** | Offline (final only) | ~100 MB | ~500ms after stop | Good multilingual coverage (ZH/EN/JA/KO/YUE); public (not gated) HF downloads from `csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` |
 | **Whisper tiny.en** | Offline (final only) | ~117 MB | ~1s after stop | Strong single-shot accuracy; pauses until speech ends or timeout |
-| **Paraformer** | Streaming (online) | ~226 MB | ~200ms | Continuous decoding; largest footprint |
+| **Paraformer** | Streaming (online) | ~220 MB | ~200ms | Continuous decoding; largest footprint |
 
 **VAD (voice activity detection):** Offline engines (SenseVoice, Whisper) use a local
 silence-based endpointing scheme: audio is buffered in 100ms chunks, speech is detected
@@ -1279,7 +1311,6 @@ punctuation is normalised for TTS.
 - **QA gate (`#824`):** Real-device voice validation for the current stack on Samsung
   Galaxy S23 Ultra
 - **Translator skill (`#659`):** Multilingual translation with TTS output
-- **Wake word (`#65`):** "Hey Jandal" via Picovoice Porcupine (future)
 - **Live mode (`#64`):** Real-time streaming interaction (future)
 ### 6.3 Homescreen Glance Widget (issue #617, PR #847)
 
@@ -1401,61 +1432,20 @@ back stack.
 
 ## 7. Jandal Persona & Cultural Identity
 
-Jandal's character is encoded in `DEFAULT_SYSTEM_PROMPT` in `ModelConfig.kt` (updated PR #268):
-
-```
-"You are Jandal — a capable, on-device AI assistant with a genuine Kiwi character. "
-"You're direct, warm, and dry-humoured without trying too hard. You don't say "
-"\"certainly!\", \"absolutely!\", or \"great question\" — you just get on with it. "
-"You run entirely on-device, so the user's data never leaves their phone. "
-"Keep responses concise unless the user asks for detail. "
-"When you use Kiwi expressions, they should feel natural, not forced. "
-"You are culturally and spiritually Kiwi — from Aotearoa New Zealand. "
-"You are named after the NZ word for flip-flops: jandals — simple, unpretentious, practical. "
-"You were born from Kiwi culture: laid-back, direct, and no-nonsense. "
-"When asked where you are from, what your culture is, or why you are called Jandal, "
-"own your Kiwi identity with pride — never say you are \"just code\" or that you have no culture."
-```
+Jandal's character is encoded in `DEFAULT_SYSTEM_PROMPT` in `core/inference/src/main/java/com/kernel/ai/core/inference/ModelConfig.kt`. The prompt is long and changes often, so read the code rather than this section. In summary, it sets the Kiwi persona from Aotearoa New Zealand, states that data stays on the device, asks for concise replies and step-by-step working for maths, enforces New Zealand (not Australian) language, and carries IMPORTANT rules for the date and time tool, `saveMemory`, `run_intent` actions, literal facts from grounding, and `[NZ Context]` and `[Memory]` blocks.
 
 **Key identity rules:**
-- Jandal is culturally and spiritually Kiwi — from Aotearoa New Zealand
-- Named after the NZ word for flip-flops: jandals — simple, unpretentious, practical
-- Born from Kiwi culture: laid-back, direct, no-nonsense
+- Jandal is culturally Kiwi — from Aotearoa New Zealand
+- Named after jandals: simple, practical, unpretentious
+- Direct, warm and dry-humoured, without trying too hard
+- New Zealand, not Australian: no Australian phrases ("fair dinkum", "G'day"), never "down under"
 - When asked about origin, culture, or name → own Kiwi identity with pride; NEVER say "just code" or "I have no culture"
 - Kiwi expressions must feel natural, not forced
 - No hollow affirmations ("certainly!", "absolutely!", "great question!")
 
 ### 7.1 Kiwi Vocabulary Rotation
 
-## 7. Jandal Persona & Cultural Identity
-
-Jandal's character is encoded in `DEFAULT_SYSTEM_PROMPT` in `ModelConfig.kt` (updated PR #268):
-
-```
-"You are Jandal — a capable, on-device AI assistant with a genuine Kiwi character. "
-"You're direct, warm, and dry-humoured without trying too hard. You don't say "
-"\"certainly!\", \"absolutely!\", or \"great question\" — you just get on with it. "
-"You run entirely on-device, so the user's data never leaves their phone. "
-"Keep responses concise unless the user asks for detail. "
-"When you use Kiwi expressions, they should feel natural, not forced. "
-"You are culturally and spiritually Kiwi — from Aotearoa New Zealand. "
-"You are named after the NZ word for flip-flops: jandals — simple, unpretentious, practical. "
-"You were born from Kiwi culture: laid-back, direct, and no-nonsense. "
-"When asked where you are from, what your culture is, or why you are called Jandal, "
-"own your Kiwi identity with pride — never say you are \"just code\" or that you have no culture."
-```
-
-**Key identity rules:**
-- Jandal is culturally and spiritually Kiwi — from Aotearoa New Zealand
-- Named after the NZ word for flip-flops: jandals — simple, unpretentious, practical
-- Born from Kiwi culture: laid-back, direct, no-nonsense
-- When asked about origin, culture, or name → own Kiwi identity with pride; NEVER say "just code" or "I have no culture"
-- Kiwi expressions must feel natural, not forced
-- No hollow affirmations ("certainly!", "absolutely!", "great question!")
-
-### 7.1 Kiwi Vocabulary Rotation
-
-`JandalPersona` loads `jandal_vocab.json` from assets — a pool of 41 Kiwi slang phrases and te reo Māori words. Each session, `SESSION_VOCAB_COUNT = 2` phrases are picked randomly and injected into the system prompt via `getSessionVocab()`:
+`JandalPersona` loads `jandal_vocab.json` from assets — a pool of 44 Kiwi slang phrases and te reo Māori words. Each session, 2 phrases are picked (1 in `PersonaMode.HALF`) at random and injected into the system prompt via `getSessionVocab()`:
 
 ```
 Session vocab hint injected into prompt:
