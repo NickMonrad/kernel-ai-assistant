@@ -48,6 +48,17 @@ These documents define one behaviour area in more detail than the global specs.
 
 Create new subsystem specs under `docs/specs/` when a behaviour area is too detailed for `docs/SPECIFICATION.md` or `docs/UX_PATTERNS.md`.
 
+### Architecture decision records
+
+ADRs record why a hard-to-reverse choice was made and which alternatives were rejected. Specs above say how the
+system behaves now; an ADR says why it has that shape. When a PR makes or reverses a decision that is hard to
+reverse, surprising without context and the result of a real trade-off, it adds an ADR (or supersedes one) in the
+same PR. Rules and template: [`docs/adr/README.md`](adr/README.md).
+
+| Path | Scope |
+|---|---|
+| `docs/adr/` | Numbered decision records (`NNNN-slug.md`) with status, date, options considered and consequences. Index in `docs/adr/README.md`. |
+
 ### Operational guides
 
 These documents explain how to run, inspect, or verify something. They should point to authoritative specs when they depend on product behaviour.
