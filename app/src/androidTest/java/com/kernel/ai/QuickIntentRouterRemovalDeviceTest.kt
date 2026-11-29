@@ -127,6 +127,24 @@ class QuickIntentRouterRemovalDeviceTest {
     }
 
     @Test
+    fun cancelAlarmAtAnOClockDottedOrCompactTimeRoutesWithThatTime() {
+        val oClock = (router.route("cancel the 7 o'clock alarm") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("cancel_alarm", oClock.intentName)
+        assertEquals("07:00", oClock.params["time"])
+        assertEquals("true", oClock.params["time_ambiguous"])
+
+        val dotted = (router.route("cancel the 19.30 alarm") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("19:30", dotted.params["time"])
+        assertEquals(null, dotted.params["time_ambiguous"])
+
+        val compact = (router.route("cancel the 0730 alarm") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("07:30", compact.params["time"])
+        assertEquals(null, compact.params["time_ambiguous"])
+
+        assertFallsThrough("cancel the 7:75 alarm")
+    }
+
+    @Test
     fun pastTenseOrVetoedAlarmOrTimerCancelFallsThrough() {
         assertFallsThrough("deleted the 5 minute timer")
         assertFallsThrough("I cancelled the alarm for 7:30 pm")

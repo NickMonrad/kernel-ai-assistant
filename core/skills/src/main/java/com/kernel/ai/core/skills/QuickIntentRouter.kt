@@ -275,9 +275,9 @@ class QuickIntentRouter(
     private val ALARM_CANCEL_VERB = """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)"""
     private val CLOCK_HOUR_WORD = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
     private val ALARM_CLOCK_TIME =
-        """(?:\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|$CLOCK_HOUR_WORD|\d{1,2})"""
+        """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
     private val ALARM_CANCEL_CLAUSE_RE = Regex(
-        """\b$ALARM_CANCEL_VERB\b(?:(?!\b(?:set|create|make|add|wake|remind|start)\b)[^.!?])*?\balarms?\b""",
+        """\b$ALARM_CANCEL_VERB\b(?:(?!\b(?:set|create|make|add|wake|remind|start)\b)(?:[^.!?]|(?<=\d)\.(?=\d)))*?\balarms?\b""",
         RegexOption.IGNORE_CASE,
     )
     private val ALARM_CANCEL_TIME_RE = Regex(
@@ -289,7 +289,7 @@ class QuickIntentRouter(
     // A time cue with no matching time phrase ("cancel the alarm for tomorrow", "cancel my alarm at seven-ish")
     // is not the next-alarm cancel either. It goes to the LLM rather than cancelling whichever alarm is next.
     private val ALARM_TIME_CUE_RE = Regex(
-        """\b(?:for|at|by|set|tomorrow|tonight|today|morning|afternoon|evening|night|noon|midnight|half|quarter)\b|\b$CLOCK_HOUR_WORD|\d\s*:\s*\d|\d\s*[ap]\.?m\b""",
+        """\b(?:for|at|by|set|tomorrow|tonight|today|morning|afternoon|evening|night|noon|midnight|half|quarter)\b|\b$CLOCK_HOUR_WORD|\d\s*:\s*\d|\d\s*[ap]\.?m\b|o[’']?clock|\d{1,2}\.\d{2}|\b\d{4}\b""",
         RegexOption.IGNORE_CASE,
     )
     private val MERIDIEM_RE = Regex("""(?<![a-z])[ap]\.?m(?![a-z])""", RegexOption.IGNORE_CASE)
@@ -303,6 +303,16 @@ class QuickIntentRouter(
 
     private val DOTTED_MERIDIEM_RE = Regex("""\b([ap])\.m\b\.?""", RegexOption.IGNORE_CASE)
 
+    private val O_CLOCK_RE = Regex("""\s*o[’']?clock\b""", RegexOption.IGNORE_CASE)
+    private val COMPACT_CLOCK_RE = Regex("""\d{4}""")
+    private val DOTTED_CLOCK_RE = Regex("""(\d{1,2})\.(\d{2})""")
+    private val CLOCK_HOUR_VALUES: Map<String, Int> = mapOf(
+        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
+        "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
+    )
+    // "remind me to stop the car alarm…" and "set an alarm … to turn off the alarm…" name a cancel verb only as the
+    // thing to do. The create keeps them, so a cancel verb after these leads is not an alarm cancel.
+    private val CREATE_LEAD_RE = Regex("""\bremind\s+(?:me|us)\s+to\b|\bset\b.*\bto\b""", RegexOption.IGNORE_CASE)
     /**
      * Routes an alarm cancel that names a clock time to cancel_alarm with that time. A bare hour from 1 to 12, with no
      * am or pm and no leading zero ("7:30", not "07:30"), sets `time_ambiguous`: the handler then matches the am and the
@@ -311,18 +321,37 @@ class QuickIntentRouter(
      * Returns null when the text names no alarm cancel.
      */
     private fun alarmCancelByTime(text: String, routeInput: String): RouteResult? {
-        val clause = ALARM_CANCEL_CLAUSE_RE.find(text) ?: return null
+        val clause = alarmCancelClause(text) ?: return null
         if (timerCancelVetoed(text, clause.range.first)) return RouteResult.FallThrough(input = routeInput)
         val match = ALARM_CANCEL_TIME_RE.find(text)
             ?: return if (ALARM_TIME_CUE_RE.containsMatchIn(text)) RouteResult.FallThrough(input = routeInput) else null
         val spoken = match.groupValues[1].ifEmpty { match.groupValues[2] }
-        val clock = parseClockTime(spoken).params
+        val clock = parseClockTime(alarmClockForm(spoken)).params
         val hours = clock["hours"]?.toIntOrNull() ?: return RouteResult.FallThrough(input = routeInput)
         val minutes = clock["minutes"]?.toIntOrNull() ?: return RouteResult.FallThrough(input = routeInput)
+        if (hours !in 0..23 || minutes !in 0..59) return RouteResult.FallThrough(input = routeInput)
         val time = "${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}"
         val ambiguous = hours in 1..12 && !MERIDIEM_RE.containsMatchIn(spoken) && !spoken.startsWith("0")
         val params = if (ambiguous) mapOf("time" to time, "time_ambiguous" to "true") else mapOf("time" to time)
         return RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = params, source = "regex"))
+    }
+
+    /** The alarm-cancel clause, unless its verb follows "remind me to" or "set … to" (a create names it as the task). */
+    private fun alarmCancelClause(text: String): MatchResult? {
+        val clause = ALARM_CANCEL_CLAUSE_RE.find(text) ?: return null
+        return clause.takeUnless { CREATE_LEAD_RE.containsMatchIn(text.substring(0, it.range.first)) }
+    }
+
+    /** The spoken time as parseClockTime reads it: "seven o'clock" → "7", "7.30" → "7:30", "0730" → "07:30". */
+    private fun alarmClockForm(spoken: String): String {
+        val oClock = O_CLOCK_RE.containsMatchIn(spoken)
+        val bare = spoken.replace(O_CLOCK_RE, "").trim()
+        val numeric = if (oClock) CLOCK_HOUR_VALUES[bare.lowercase()]?.toString() ?: bare else bare
+        return if (COMPACT_CLOCK_RE.matches(numeric)) {
+            "${numeric.take(2)}:${numeric.drop(2)}"
+        } else {
+            DOTTED_CLOCK_RE.replace(numeric, "$1:$2")
+        }
     }
     private val LIST_INTENTS = MUTATING_LIST_INTENTS + "get_list_items"
 
@@ -5332,7 +5361,7 @@ class QuickIntentRouter(
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
         alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
-        val alarmCancelWord = ALARM_CANCEL_CLAUSE_RE.containsMatchIn(alarmText)
+        val alarmCancelWord = alarmCancelClause(alarmText) != null
         val cancelRequest = removalRequest || alarmCancelWord
         if (removalRequest && !negatedListMention) {
             tryMatchPatterns(fractionNormalized, patterns.filter { it.intentName == "remove_from_list" }, trimmed)?.let { return it }

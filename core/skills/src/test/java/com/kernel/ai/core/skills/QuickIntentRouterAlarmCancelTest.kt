@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
@@ -120,6 +121,40 @@ class QuickIntentRouterAlarmCancelTest {
         assertEquals(null, match.intent.params["time"], "time for \"$input\"")
     }
 
+    @ParameterizedTest(name = "[{index}] \"{0}\" falls through: names no time the router can resolve")
+    @ValueSource(
+        strings = [
+            "cancel the 7:75 alarm",
+            "cancel the alarm for 24:00",
+            "cancel the 25:00 alarm",
+            "cancel the noon alarm",
+            "cancel the alarm at seven",
+        ],
+    )
+    fun `unresolvable alarm cancel time falls through without cancelling the next alarm`(input: String) {
+        listOf(null, "set_alarm").forEach { answer ->
+            val router = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
+
+            val result = router.route(input)
+
+            assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result, "\"$input\" with $answer")
+        }
+    }
+
+    @ParameterizedTest(name = "[{index}] \"{0}\" keeps its {1} intent: the cancel verb follows remind or set-to")
+    @CsvSource(
+        "remind me to stop the car alarm tomorrow at 9|add_reminder",
+        "set an alarm for 6 am to turn off the alarm system|set_alarm",
+        delimiter = '|',
+    )
+    fun `a create phrasing whose cancel verb follows remind me to or set to keeps its create intent`(input: String, intent: String) {
+        listOf(null, intent).forEach { answer ->
+            val router = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
+
+            assertEquals(intent, routedIntent(router, input), "\"$input\" with $answer")
+        }
+    }
+
     companion object {
         private fun route(input: String, time: String, ambiguous: Boolean = false): Arguments =
             Arguments.of(input, time, ambiguous)
@@ -151,6 +186,15 @@ class QuickIntentRouterAlarmCancelTest {
             // Spoken half past.
             route("cancel the alarm at half past six", "06:30", ambiguous = true),
             route("cancel the alarm at half past six pm", "18:30"),
+            // #2223 — "o'clock", dotted and compact (HHMM) times name the alarm too.
+            route("cancel the 7 o'clock alarm", "07:00", ambiguous = true),
+            route("cancel the seven o'clock alarm", "07:00", ambiguous = true),
+            route("cancel the 7 o’clock alarm", "07:00", ambiguous = true),
+            route("cancel the 7.30 alarm", "07:30", ambiguous = true),
+            route("cancel the 7.30 pm alarm", "19:30"),
+            route("cancel the 19.30 alarm", "19:30"),
+            route("cancel the 0730 alarm", "07:30"),
+            route("cancel the 1930 alarm", "19:30"),
             // Bare hour with no am or pm: ambiguous between the am and pm alarm.
             route("cancel the alarm for 7:30", "07:30", ambiguous = true),
             route("delete the 7:30 alarm", "07:30", ambiguous = true),

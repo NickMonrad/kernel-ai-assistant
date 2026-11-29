@@ -3340,10 +3340,54 @@ class NativeIntentHandlerTest {
         val content = (result as SkillResult.DirectReply).content
         assertTrue(content.startsWith("Which alarm should I cancel?"))
         assertTrue(content.contains("6 am") && content.contains("6 pm"))
+        assertTrue(content.contains("Say the complete time"))
         coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
     }
 
-    private fun cancelTestAlarm(id: String, label: String?, hour: Int, minute: Int) = ClockAlarm(
+    @Test
+    fun `cancel_alarm at a time with two alarms that share it lists each day and points to the Alarms screen`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
+        val later = java.time.LocalDate.now(zone).plusDays(3)
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-tomorrow", null, 7, 0, triggerDate = tomorrow),
+                cancelTestAlarm("alarm-later", null, 7, 0, triggerDate = later),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "07:00"))
+
+        val laterLabel = later.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH))
+        assertEquals(
+            SkillResult.DirectReply(
+                "Which alarm should I cancel? Matching alarms: 7 am tomorrow; 7 am on $laterLabel. " +
+                    "Both are set for the same time, so cancel the one you mean from the Alarms screen.",
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm ambiguous bare hour with no match names both the am and pm times`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "07:00", "time_ambiguous" to "true"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 7 am or 7 pm found"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    private fun cancelTestAlarm(
+        id: String,
+        label: String?,
+        hour: Int,
+        minute: Int,
+        triggerDate: java.time.LocalDate? = null,
+    ) = ClockAlarm(
         id = id,
         label = label,
         createdAtMillis = 1_699_000_000_000L,
@@ -3352,7 +3396,8 @@ class NativeIntentHandlerTest {
         minute = minute,
         repeatRule = com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L),
         timeZoneId = java.time.ZoneId.systemDefault().id,
-        triggerAtMillis = 1_700_000_000_000L,
+        triggerAtMillis = triggerDate?.atTime(hour, minute)?.atZone(java.time.ZoneId.systemDefault())
+            ?.toInstant()?.toEpochMilli() ?: 1_700_000_000_000L,
     )
 
     @Test
