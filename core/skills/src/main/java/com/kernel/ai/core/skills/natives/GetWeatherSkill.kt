@@ -17,6 +17,10 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.ToolPresentation
+import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
+import com.kernel.ai.core.skills.intent.lookupMissQuestion
+import com.kernel.ai.core.skills.intent.placeSuggestionForMissedLocation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
@@ -837,6 +841,8 @@ private data class CurrentWeatherFetch(
 class GetWeatherSkill @Inject constructor(
     @ApplicationContext private val context: Context,
     sharedHttpClient: OkHttpClient,
+    private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
+    private val placeQuestionOffers: PlaceQuestionOffers? = null,
 ) : Skill {
     // Weather-only timeouts (#1921); the shared client keeps its own settings for other users.
     private val httpClient: OkHttpClient = sharedHttpClient.newBuilder()
@@ -978,6 +984,11 @@ class GetWeatherSkill @Inject constructor(
             // contextual capability prompt + retry flow.
             Log.i(TAG, "Returning interim current-location guidance pending #1164")
         }
+        if (lookupMode == WeatherLookupMode.NAMED_LOCATION &&
+            failureReason == WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND
+        ) {
+            offerClosestPlace(location.orEmpty())?.let { return it }
+        }
         return SkillResult.DirectReply(weatherFailureMessage(failureReason))
     }
 
@@ -1018,6 +1029,19 @@ class GetWeatherSkill @Inject constructor(
         Log.i(TAG, "Serving stale weather cache after ${failureReason.name}")
         val timeText = staleForecastTimeText(entry.cachedAtMillis, now, DateTimeDisplaySettings.current(), ZoneId.systemDefault())
         return markStaleWeather(reparsed, timeText)
+    }
+
+    /**
+     * #2093: a named place the geocoder cannot find is offered its closest NZ place name instead of failing.
+     * Null when the suggester or offer store is not wired (tests that do not exercise the miss path), or no close name.
+     */
+    private suspend fun offerClosestPlace(heardPlace: String): SkillResult? {
+        val suggester = placeDidYouMeanSuggester ?: return null
+        val offers = placeQuestionOffers ?: return null
+        val suggestion = placeSuggestionForMissedLocation(suggester, heardPlace) ?: return null
+        val question = lookupMissQuestion(heardPlace, suggestion)
+        offers.offer(question)
+        return SkillResult.DirectReply(question.prompt)
     }
 
     // ── Location ──────────────────────────────────────────────────────────────
