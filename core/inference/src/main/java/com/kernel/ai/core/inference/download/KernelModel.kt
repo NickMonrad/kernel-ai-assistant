@@ -499,7 +499,7 @@ enum class KernelModel(
     val showsTermsOfUseLink: Boolean get() = requiresTermsAcceptance || name.startsWith("GEMMA_")
 }
 
-/** Absolute path to this model's file on external app storage (survives reinstall). */
+/** Absolute path to this model's file on app-specific external storage. Android deletes it on uninstall. */
 fun KernelModel.localFile(context: Context): File {
     val modelsDir = context.getExternalFilesDir("models")
         ?: File(context.filesDir, "models") // fallback if external storage unavailable
