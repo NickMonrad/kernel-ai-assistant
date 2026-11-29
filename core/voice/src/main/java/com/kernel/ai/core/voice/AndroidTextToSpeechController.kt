@@ -37,9 +37,15 @@ internal const val PLAYBACK_TIMEOUT_MS = 30_000L
 /** Extra safety-net window per character of the next pending utterance: 200 ms is about 5 chars/s, well below speech. */
 internal const val PLAYBACK_TIMEOUT_MS_PER_CHAR = 200L
 
-/** Safety-net window for an utterance of [textLength] characters. */
+/**
+ * Upper bound on the safety-net window. Keeps a silent engine's timeout inside the 5-minute speech hold
+ * (InferenceGenerationService), so the timeout, not the hold cap, releases a stuck playback.
+ */
+internal const val PLAYBACK_TIMEOUT_MAX_MS = 180_000L
+
+/** Safety-net window for an utterance of [textLength] characters, capped at [PLAYBACK_TIMEOUT_MAX_MS]. */
 internal fun playbackWatchdogDelayMs(textLength: Int): Long =
-    PLAYBACK_TIMEOUT_MS + textLength * PLAYBACK_TIMEOUT_MS_PER_CHAR
+    minOf(PLAYBACK_TIMEOUT_MS + textLength * PLAYBACK_TIMEOUT_MS_PER_CHAR, PLAYBACK_TIMEOUT_MAX_MS)
 
 private const val TAG = "KernelAI"
 
@@ -149,6 +155,12 @@ class AndroidTextToSpeechController @Inject constructor(
     @Volatile
     private var playbackTimeoutJob: Job? = null
 
+    /**
+     * Bumped by every cancel and arm, under [playbackLock]. A timer job that wakes with a stale generation was
+     * cancelled or superseded, so it must not act even if its delay had already elapsed.
+     */
+    private var playbackTimeoutGeneration: Long = 0L
+
     @Volatile
     private var activePlayback: ActivePlayback? = null
 
@@ -240,8 +252,8 @@ class AndroidTextToSpeechController @Inject constructor(
 
     override fun stop() {
         scope.launch {
-            cancelPlaybackTimeout()
             val hadActivePlayback = synchronized(playbackLock) {
+                cancelPlaybackTimeout()
                 val hadPlayback = activePlayback != null || activeUtterances.isNotEmpty()
                 activePlayback = null
                 activeUtterances.clear()
@@ -609,10 +621,10 @@ class AndroidTextToSpeechController @Inject constructor(
                 return@synchronized false
             }
             activePlayback = null
+            cancelPlaybackTimeout()
             true
         }
         if (shouldEmitStopped) {
-            cancelPlaybackTimeout()
             releaseAudioFocus()
             _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
             JandalEvents.record("tts", "speak_end")
@@ -664,17 +676,23 @@ class AndroidTextToSpeechController @Inject constructor(
             val nextTextLength = activeUtterances.values
                 .firstOrNull { it.playbackToken == playbackToken }
                 ?.text?.length ?: 0
-            schedulePlaybackTimeout(playbackWatchdogDelayMs(nextTextLength))
+            schedulePlaybackTimeout(playbackToken, playbackWatchdogDelayMs(nextTextLength))
         }
     }
 
-    /** Cancels any armed safety net and arms one that forces [VoiceOutputEvent.SpeakingStopped] after [delayMs]. */
-    private fun schedulePlaybackTimeout(delayMs: Long) {
+    /**
+     * Cancels the armed safety net and arms one for [playbackToken] that forces [VoiceOutputEvent.SpeakingStopped]
+     * after [delayMs]. Caller holds [playbackLock]. When it wakes it acts only if no cancel or arm has happened since
+     * (generation) and the same playback still owns [activePlayback] (token).
+     */
+    private fun schedulePlaybackTimeout(playbackToken: Long, delayMs: Long) {
         cancelPlaybackTimeout()
+        val generation = playbackTimeoutGeneration
         playbackTimeoutJob = scope.launch {
             delay(delayMs)
             val shouldEmit = synchronized(playbackLock) {
-                val pb = activePlayback ?: return@synchronized false
+                if (generation != playbackTimeoutGeneration) return@synchronized false
+                val pb = activePlayback?.takeIf { it.token == playbackToken } ?: return@synchronized false
                 if (pb.finalChunkQueued && pb.utteranceIds.isNotEmpty()) {
                     Log.w(
                         TAG,
@@ -695,8 +713,13 @@ class AndroidTextToSpeechController @Inject constructor(
         }
     }
 
+    /**
+     * Cancels the armed safety net, if any, and invalidates a timer job that is already waking.
+     * Caller holds [playbackLock].
+     */
     private fun cancelPlaybackTimeout() {
         playbackTimeoutJob?.cancel()
         playbackTimeoutJob = null
+        playbackTimeoutGeneration += 1L
     }
 }

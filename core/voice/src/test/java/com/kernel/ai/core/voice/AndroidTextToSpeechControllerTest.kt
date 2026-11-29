@@ -346,7 +346,7 @@ class AndroidTextToSpeechControllerTest {
         }
 
     @Test
-    fun `a silent engine still forces SpeakingStopped after the playback timeout`() = runTest(dispatcher) {
+    fun `a silent engine forces SpeakingStopped exactly when its safety-net window elapses`() = runTest(dispatcher) {
         val (controller, _) = buildController()
         val events = mutableListOf<VoiceOutputEvent>()
         backgroundScope.launch { controller.events.collect { events += it } }
@@ -354,13 +354,103 @@ class AndroidTextToSpeechControllerTest {
 
         controller.speak(VoiceSpeakRequest(text = "hello", locale = Locale.US))
         runCurrent()
-        advanceTimeBy(PLAYBACK_TIMEOUT_MS - 1)
+        advanceTimeBy(playbackWatchdogDelayMs("hello".length) - 1)
         runCurrent()
         assertEquals(emptyList<VoiceOutputEvent>(), events)
 
-        advanceTimeBy(PLAYBACK_TIMEOUT_MS)
+        advanceTimeBy(1)
         runCurrent()
         assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
+    }
+
+    @Test
+    fun `some callbacks then silence forces SpeakingStopped one window after the last callback`() =
+        runTest(dispatcher) {
+            val (controller, factory) = buildController()
+            val events = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch { controller.events.collect { events += it } }
+            runCurrent()
+
+            val secondText = "Second chunk of the reply, somewhat longer than the first one."
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "", locale = Locale.US))
+            session.append("First sentence.", isFinal = false)
+            session.append(secondText, isFinal = false)
+            session.append("Third.", isFinal = true)
+            runCurrent()
+
+            val engine = factory.created.single()
+            val listener = slot<UtteranceProgressListener>()
+            verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+            val ids = mutableListOf<String>()
+            verify(exactly = 3) { engine.speak(any(), any(), any(), capture(ids)) }
+
+            listener.captured.onStart(ids[0])
+            advanceTimeBy(1_000)
+            listener.captured.onDone(ids[0])
+            runCurrent()
+            listener.captured.onStart(ids[1])
+            runCurrent()
+            assertEquals(0, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+            // The engine then goes silent: the window is sized from the utterance now speaking.
+            advanceTimeBy(playbackWatchdogDelayMs(secondText.length) - 1)
+            runCurrent()
+            assertEquals(0, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+        }
+
+    @Test
+    fun `safety-net window is capped so a very long silent utterance is released at 180 seconds`() =
+        runTest(dispatcher) {
+            val (controller, _) = buildController()
+            val events = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch { controller.events.collect { events += it } }
+            runCurrent()
+
+            // 5000 characters: uncapped window would be 30 s + 1000 s.
+            controller.speak(VoiceSpeakRequest(text = "word ".repeat(1000).trim(), locale = Locale.US))
+            runCurrent()
+            advanceTimeBy(PLAYBACK_TIMEOUT_MAX_MS - 1)
+            runCurrent()
+            assertEquals(emptyList<VoiceOutputEvent>(), events)
+
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
+        }
+
+    @Test
+    fun `stop mid-window cancels the old safety net so the next reply gets its own window`() = runTest(dispatcher) {
+        val (controller, _) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "first reply", locale = Locale.US))
+        runCurrent()
+        advanceTimeBy(playbackWatchdogDelayMs("first reply".length) - 1_000)
+        runCurrent()
+        controller.stop()
+        runCurrent()
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+        controller.speak(VoiceSpeakRequest(text = "second", locale = Locale.US))
+        runCurrent()
+        // Past the first reply's original deadline: the old timer must not stop the second reply.
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+        advanceTimeBy(playbackWatchdogDelayMs("second".length) - 2_000 - 1)
+        runCurrent()
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(2, events.count { it == VoiceOutputEvent.SpeakingStopped })
     }
 
     @Test
