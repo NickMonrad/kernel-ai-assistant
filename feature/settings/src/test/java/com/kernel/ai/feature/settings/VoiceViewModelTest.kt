@@ -1451,27 +1451,27 @@ class VoiceViewModelTest {
     @Test
     fun `threshold persistence completes after view model cancellation`() = runTest {
 
-        viewModel.setWakeWordThreshold(0.75f)
+        viewModel.setWakeWordThreshold(0.85f)
         viewModel.viewModelScope.cancel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(0.75f, wakeWordThreshold.value, 0.0001f)
+        assertEquals(0.85f, wakeWordThreshold.value, 0.0001f)
     }
 
     @Test
     fun `persisted threshold is observed by a fresh voice consumer`() = runTest {
-        viewModel.setWakeWordThreshold(0.75f)
+        viewModel.setWakeWordThreshold(0.85f)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(0.75f, wakeWordThreshold.value, 0.0001f)
+        assertEquals(0.85f, wakeWordThreshold.value, 0.0001f)
         val recreatedViewModel = newViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(0.75f, recreatedViewModel.uiState.value.wakeWordThreshold, 0.0001f)
+        assertEquals(0.85f, recreatedViewModel.uiState.value.wakeWordThreshold, 0.0001f)
     }
 
     @Test
-    fun `missing persisted threshold keeps 65 percent default`() = runTest {
+    fun `missing persisted threshold keeps 75 percent default`() = runTest {
         wakeWordThreshold.value = WAKE_WORD_DEFAULT_THRESHOLD
         testDispatcher.scheduler.advanceUntilIdle()
 
