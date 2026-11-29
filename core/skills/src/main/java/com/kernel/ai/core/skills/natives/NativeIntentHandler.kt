@@ -27,6 +27,7 @@ import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.AlarmDraft
 import com.kernel.ai.core.memory.clock.AlarmRepeatRule
+import com.kernel.ai.core.memory.clock.ClockAlarm
 import com.kernel.ai.core.memory.clock.WorldClockCatalog
 import com.kernel.ai.core.memory.clock.WorldClockResolution
 import com.kernel.ai.core.memory.clock.ClockTimer
@@ -2543,12 +2544,67 @@ class NativeIntentHandler @Inject constructor(
                 else -> SkillResult.Failure("cancel_alarm", "No app alarm named $label found")
             }
         }
+        val time = params["time"]?.trim()?.takeIf { it.isNotBlank() }
+        if (time != null) return cancelAlarmAtTime(time, ambiguous = params["time_ambiguous"] == "true")
         val nextAlarm = runBlocking { clockRepository.cancelNextAlarm() }
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(
             "Cancelled next app alarm${nextAlarm.label?.let { value -> ": $value" } ?: ""}.",
         )
     }
+
+    /**
+     * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm
+     * alarm. Several matches ask which one, rather than cancelling a guess.
+     */
+    private fun cancelAlarmAtTime(time: String, ambiguous: Boolean): SkillResult {
+        val target = runCatching { LocalTime.parse(time) }.getOrNull()
+            ?: return SkillResult.Failure("cancel_alarm", "Unrecognised alarm time $time")
+        val hour12 = target.hour % 12
+        val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
+        val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
+        val matches = alarms.filter { it.hour in hours && it.minute == target.minute }
+        val style = DateTimeDisplaySettings.current()
+        return when (matches.size) {
+            0 -> {
+                val spokenTimes = hours.sorted().joinToString(" or ") { JandalDateTimeFormat.formatTime(LocalTime.of(it, target.minute), style) }
+                SkillResult.Failure("cancel_alarm", "No app alarm at $spokenTimes found")
+            }
+            1 -> {
+                val alarm = matches.single()
+                runBlocking { clockRepository.cancelAlarm(alarm.id) }
+                val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
+                SkillResult.Success("Cancelled app alarm at $alarmTime${alarm.label?.let { ": $it" } ?: ""}.")
+            }
+            else -> {
+                val choices = matches.joinToString("; ") { alarm -> describeAlarm(alarm) }
+                val sameTime = matches.map { it.hour to it.minute }.distinct().size == 1
+                val hint = when {
+                    !sameTime -> "Say the complete time, such as \"cancel the ${JandalDateTimeFormat.formatTime(LocalTime.of(matches[0].hour, matches[0].minute), style)} alarm\"."
+                    matches.size == 2 -> "Both are set for the same time, so cancel the one you mean from the Alarms screen."
+                    else -> "They are all set for the same time, so cancel the one you mean from the Alarms screen."
+                }
+                SkillResult.DirectReply("Which alarm should I cancel? Matching alarms: $choices. $hint")
+            }
+        }
+    }
+
+    /** "7 pm today", "7 am tomorrow", "7 am on Mon 1 Dec", with the alarm's label in brackets when it has one. */
+    private fun describeAlarm(alarm: ClockAlarm): String {
+        val zone = runCatching { ZoneId.of(alarm.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
+        val today = LocalDate.now(clock.withZone(zone))
+        val date = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate()
+        val style = DateTimeDisplaySettings.current()
+        val day = when (date) {
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            else -> "on ${JandalDateTimeFormat.formatWeekdayDayMonth(date, style)}"
+        }
+        val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
+        val label = alarm.label?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+        return "$alarmTime $day$label"
+    }
+
     private fun addReminder(params: Map<String, String>): SkillResult {
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")

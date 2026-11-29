@@ -102,4 +102,52 @@ class QuickIntentRouterRemovalDeviceTest {
         val intentName = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
         assertFalse("\"what time does the rain stop\" routed to a timer cancel: $result", intentName?.startsWith("cancel_timer") == true)
     }
+
+    @Test
+    fun cancelAlarmAtA24hTimeRoutesWithThatTime() {
+        val result = router.route("cancel the alarm for 19:30")
+
+        assertTrue("expected a regex cancel_alarm match but routed: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("cancel_alarm", intent.intentName)
+        assertEquals("19:30", intent.params["time"])
+        assertEquals(null, intent.params["time_ambiguous"])
+    }
+
+    @Test
+    fun cancelAlarmAtA12hTimeRoutesWithThatTime() {
+        val pm = router.route("remove my 6 pm alarm")
+        assertEquals("18:00", ((pm as QuickIntentRouter.RouteResult.RegexMatch).intent).params["time"])
+
+        val bare = router.route("delete the 7:30 alarm")
+        val intent = (bare as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("cancel_alarm", intent.intentName)
+        assertEquals("07:30", intent.params["time"])
+        assertEquals("true", intent.params["time_ambiguous"])
+    }
+
+    @Test
+    fun cancelAlarmAtAnOClockDottedOrCompactTimeRoutesWithThatTime() {
+        val oClock = (router.route("cancel the 7 o'clock alarm") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("cancel_alarm", oClock.intentName)
+        assertEquals("07:00", oClock.params["time"])
+        assertEquals("true", oClock.params["time_ambiguous"])
+
+        val dotted = (router.route("cancel the 19.30 alarm") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("19:30", dotted.params["time"])
+        assertEquals(null, dotted.params["time_ambiguous"])
+
+        val compact = (router.route("cancel the 0730 alarm") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("07:30", compact.params["time"])
+        assertEquals(null, compact.params["time_ambiguous"])
+
+        assertFallsThrough("cancel the 7:75 alarm")
+    }
+
+    @Test
+    fun pastTenseOrVetoedAlarmOrTimerCancelFallsThrough() {
+        assertFallsThrough("deleted the 5 minute timer")
+        assertFallsThrough("I cancelled the alarm for 7:30 pm")
+        assertFallsThrough("don't cancel the alarm for 7")
+    }
 }
