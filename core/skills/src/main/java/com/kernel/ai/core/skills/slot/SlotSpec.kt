@@ -5,6 +5,7 @@ import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
+import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
@@ -154,8 +155,14 @@ fun parseReminderSlotReply(
     val trimmed = text.trim()
     val existingDay = existingParams["day"]
     if (missingSlot == TIME_OF_DAY_SLOT) {
-        val schedule = timeOfDayParams(existingParams[BARE_TIME_PARAM], existingDay, trimmed, now, existingParams[DAY_PART_PARAM])
-            ?: return ReminderSlotReply(value = null, schedule = emptyMap(), unanswered = true)
+        val schedule = timeOfDayParams(
+            existingParams[BARE_TIME_PARAM],
+            existingDay,
+            trimmed,
+            now,
+            existingParams[DAY_PART_PARAM],
+            existingParams[BARE_SPOKEN_PARAM],
+        ) ?: return ReminderSlotReply(value = null, schedule = emptyMap(), unanswered = true)
         return ReminderSlotReply(value = null, schedule = schedule)
     }
     // Spoken clock words become digits here, for every reminder reply path: typed, voice and the chat screen.
@@ -180,6 +187,37 @@ fun parseReminderSlotReply(
         if (schedule.isNotEmpty()) return ReminderSlotReply(value = head.replace(TRAILING_PREPOSITION, ""), schedule = schedule)
     }
     return ReminderSlotReply(value = trimmed, schedule = emptyMap())
+}
+
+/**
+ * The reply to a pending slot, read the way the reminder and set_alarm rules read it (#2234): the schedule split for
+ * add_reminder and the morning/evening reply to set_alarm's am/pm question. Null when the slot takes the plain reply.
+ */
+fun scheduleSlotReply(
+    intentName: String,
+    missingSlot: String,
+    message: String,
+    existingParams: Map<String, String>,
+    now: LocalDateTime = LocalDateTime.now(),
+): ReminderSlotReply? =
+    if (intentName == "add_reminder" || (intentName == "set_alarm" && missingSlot == TIME_OF_DAY_SLOT)) {
+        parseReminderSlotReply(message, missingSlot, existingParams, now)
+    } else {
+        null
+    }
+
+/**
+ * A set_alarm `time` reply that is a bare hour (#2229): the schedule params that ask morning or evening. Null when the reply
+ * is an explicit time or the slot is not set_alarm's `time`. Shared by the chat slot filler and the Actions screen (#2234).
+ */
+fun bareAlarmTimeSchedule(
+    intentName: String,
+    missingSlot: String,
+    message: String,
+    now: LocalDateTime = LocalDateTime.now(),
+): Map<String, String>? {
+    if (intentName != "set_alarm" || missingSlot != "time") return null
+    return alarmTimeParams(message, now).takeIf { it.containsKey(BARE_TIME_PARAM) }
 }
 
 /**

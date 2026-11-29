@@ -73,6 +73,13 @@ class QuickIntentRouter(
      */
     private fun alarmParams(raw: String): Map<String, String> = alarmClockParams(raw, clock())
 
+    /**
+     * [alarmParams] for a reminder-phrased time ("remind me at 7 tonight"): an evening cue reads as pm through
+     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142).
+     */
+    private fun remindAlarmParams(raw: String): Map<String, String> =
+        if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
+
     // ── Result types ──────────────────────────────────────────────────────────
 
     sealed class RouteResult {
@@ -1076,7 +1083,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                remindAlarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -1086,7 +1093,7 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> remindAlarmParams(match.groupValues[1].trim()) },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(

@@ -1,8 +1,5 @@
 package com.kernel.ai.core.skills.slot
 
-import com.kernel.ai.core.skills.BARE_TIME_PARAM
-import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
-import com.kernel.ai.core.skills.alarmTimeParams
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -77,13 +74,13 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled
-        val reminderReply = if (pending.intentName == "add_reminder" ||
-            (pending.intentName == "set_alarm" && pending.missingSlot.name == TIME_OF_DAY_SLOT)
-        ) {
-            parseReminderSlotReply(message, pending.missingSlot.name, pending.existingParams, now)
-        } else {
-            null
-        }
+        val reminderReply = scheduleSlotReply(
+            pending.intentName,
+            pending.missingSlot.name,
+            message,
+            pending.existingParams,
+            now,
+        )
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
         if (reminderReply?.unanswered == true) {
             val reask = pending.copy(missingSlot = apologisedTimeOfDayQuestion(pending.missingSlot, pending.existingParams))
@@ -99,11 +96,8 @@ class SlotFillerManager @Inject constructor(
         }
         // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
         // Explicit replies ("5pm") keep the existing path and their raw value.
-        if (pending.intentName == "set_alarm" && pending.missingSlot.name == "time") {
-            val alarmSchedule = alarmTimeParams(message, now)
-            if (alarmSchedule.containsKey(BARE_TIME_PARAM)) {
-                return answerWithSchedule(conversationId, pending, alarmSchedule)
-            }
+        bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)?.let { alarmSchedule ->
+            return answerWithSchedule(conversationId, pending, alarmSchedule)
         }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)

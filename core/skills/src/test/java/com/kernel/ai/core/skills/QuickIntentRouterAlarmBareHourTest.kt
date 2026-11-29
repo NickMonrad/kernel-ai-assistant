@@ -41,13 +41,19 @@ class QuickIntentRouterAlarmBareHourTest {
             "set an alarm for seven",
             "set an alarm for 7:30",
             "set an alarm for half past 7",
-            "set an alarm for 12",
         ],
     )
     fun `bare hour asks morning or evening`(input: String) {
         val needs = asked(input)
         assertEquals("Morning or evening?", needs.missingSlot.promptTemplate)
         assertNull(needs.intent.params["time"], "Bare hour must not set a time for '$input'")
+    }
+
+    @Test
+    fun `bare 12 asks midday or midnight`() {
+        val needs = asked("set an alarm for 12")
+        assertEquals("Midday or midnight?", needs.missingSlot.promptTemplate)
+        assertNull(needs.intent.params["time"])
     }
 
     @Test
@@ -125,5 +131,11 @@ class QuickIntentRouterAlarmBareHourTest {
         assertEquals("7:00", direct("remind me at 7")["time"])
         assertEquals("9:00", direct("remind me tomorrow at 9")["time"])
         assertEquals("tomorrow", direct("remind me tomorrow at 9")["day"])
+    }
+
+    @Test
+    fun `remind me with an evening cue sets the pm time`() {
+        assertEquals("19:00", direct("remind me at 7 tonight")["time"])
+        assertEquals("19:00", direct("remind me tonight at 7")["time"])
     }
 }
