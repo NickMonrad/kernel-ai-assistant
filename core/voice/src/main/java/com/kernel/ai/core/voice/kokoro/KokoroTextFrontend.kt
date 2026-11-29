@@ -2,6 +2,8 @@ package com.kernel.ai.core.voice.kokoro
 
 import com.kernel.ai.core.voice.EnglishSpeechTextNormaliser
 import com.kernel.ai.core.voice.PronunciationLexicon
+import com.kernel.ai.core.voice.PronunciationLexicon.Accent
+import com.kernel.ai.core.voice.PronunciationLexicon.Engine
 import com.kernel.ai.core.voice.SpeechCardText
 import java.text.Normalizer
 
@@ -15,14 +17,23 @@ internal object KokoroTextFrontend {
      * keeps its lexicon's reading, which the owner judged correct, so its text is unchanged.
      */
     fun phonemizerInput(text: String, locale: String): String {
-        val spoken = foldMacrons(PronunciationLexicon.apply(SpeechCardText.speakable(text)))
+        val spoken = foldMacrons(
+            PronunciationLexicon.apply(SpeechCardText.speakable(text), Engine.KOKORO, accentOf(locale)),
+        )
         val normalised = separateJoinedWords(EnglishSpeechTextNormaliser.normalize(spoken))
         return if (locale == NativeKokoroPhonemizer.LOCALE_EN_GB) expandContractions(normalised) else normalised
     }
 
+    /** The accent a Kokoro locale speaks: en-gb is GB, en-us is US. Other locales have none. */
+    internal fun accentOf(locale: String): Accent? = when (locale) {
+        NativeKokoroPhonemizer.LOCALE_EN_GB -> Accent.GB
+        NativeKokoroPhonemizer.LOCALE_EN_US -> Accent.US
+        else -> null
+    }
+
     /**
      * Makes each piece of a hyphen- or slash-joined token its own word. phonemis drops the pieces it does not
-     * know, such as "ee" in the respelling "Pore-ee-roo-uh", and keeps the rest, so only a word boundary lets the
+     * know, such as "ee" in the respelling "Pit-oh-nee", and keeps the rest, so only a word boundary lets the
      * fallback see each piece (#2175).
      */
     internal fun separateJoinedWords(text: String): String = text.replace(JOINED_PIECES, " ")

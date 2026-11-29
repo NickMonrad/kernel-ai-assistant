@@ -3,7 +3,7 @@ package com.kernel.ai.core.voice
 import android.util.Log
 
 /**
- * Light text preparation for the Sherpa voices (Piper, Kokoro) before synthesis (#1751).
+ * Light text preparation for the Sherpa Piper voice before synthesis (#1751).
  *
  * Measured with the Cori voice (sherpa-onnx 1.13.0, the app's speed and gain; Whisper
  * transcripts over five renders each, because Piper's output varies between renders):
@@ -73,7 +73,7 @@ internal object SherpaSpeechText {
     }
 
     internal fun prepareUnchecked(text: String, chunkEnd: Boolean): String {
-        var value = PronunciationLexicon.apply(SpeechCardText.speakable(text))
+        var value = PronunciationLexicon.apply(SpeechCardText.speakable(text), PronunciationLexicon.Engine.PIPER)
         if (value.isEmpty()) return value
         value = dayRange.replace(value) { m ->
             "${ordinalDay(m.groupValues[1])} to ${ordinalDay(m.groupValues[2])} of ${m.groupValues[3]}"
