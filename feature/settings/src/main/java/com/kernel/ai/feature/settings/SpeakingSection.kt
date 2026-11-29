@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -130,8 +132,28 @@ internal fun SpeakingSection(
         .firstOrNull { it.voice == uiState.selectedSherpaVoice }?.downloadState is VoicePackDownloadState.Downloading
     val inflectGraphsReady = uiState.inflectMicroStates.isNotEmpty() &&
         uiState.inflectMicroStates.values.all { it is DownloadState.Downloaded }
+    // Delete of the voice Inflect needs asks first (#2085): holds the voice and its confirmation text.
+    var pendingVoiceDelete by remember { mutableStateOf<Pair<SherpaPiperVoice, String>?>(null) }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        pendingVoiceDelete?.let { (voice, warning) ->
+            AlertDialog(
+                onDismissRequest = { pendingVoiceDelete = null },
+                title = { Text("Delete ${voice.displayName}?") },
+                text = { Text(warning) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingVoiceDelete = null
+                            onDeleteSherpaVoice(voice)
+                        },
+                    ) { Text("Delete") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingVoiceDelete = null }) { Text("Cancel") }
+                },
+            )
+        }
         SectionLabel(
             text = "Speaking",
             icon = Icons.AutoMirrored.Outlined.VolumeUp,
@@ -206,7 +228,18 @@ internal fun SpeakingSection(
                                         ) { Text("Download") }
                                         is VoicePackDownloadState.Downloading -> Unit // Wi-Fi waiting shows below.
                                         is VoicePackDownloadState.Downloaded -> OutlinedButton(
-                                            onClick = { onDeleteSherpaVoice(voice) },
+                                            onClick = {
+                                                val warning = inflectDeleteWarning(
+                                                    voice = voice,
+                                                    selectedSherpaVoice = uiState.selectedSherpaVoice,
+                                                    inflectGraphStates = uiState.inflectMicroStates.values,
+                                                )
+                                                if (warning == null) {
+                                                    onDeleteSherpaVoice(voice)
+                                                } else {
+                                                    pendingVoiceDelete = voice to warning
+                                                }
+                                            },
                                             colors = accentOutlinedColors,
                                             modifier = Modifier.semantics {
                                                 contentDescription = "Delete ${voice.displayName}"

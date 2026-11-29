@@ -204,6 +204,13 @@ class InflectMicroTextFrontendTest {
     }
 
     @Test
+    fun clock_ranges_read_through_the_inflect_frontend_in_both_settings() {
+        // Inflect splits teens before eSpeak, so "nineteen" reads "nine teen" here (see the phoneme test below).
+        assertEquals("Open seven pm to nine pm.", InflectMicroTextFrontend.normalize("Open 19:00-21:00.", false))
+        assertEquals("Open nine teen hundred to twenty one hundred.", InflectMicroTextFrontend.normalize("Open 19:00-21:00.", true))
+    }
+
+    @Test
     fun normalize_expands_grouped_digit_sequence_digit_by_digit() {
         val normalized = InflectMicroTextFrontend.normalize("1300 555 019", false)
         assertEquals("one three oh oh, five five five, oh one nine", normalized)

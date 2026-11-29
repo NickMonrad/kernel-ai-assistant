@@ -395,6 +395,44 @@ class EnglishSpeechTextNormaliserTest {
     }
 
     @Test
+    fun clock_ranges_read_with_the_single_time_rules_for_each_setting() {
+        assertEquals("nineteen hundred to twenty one hundred", kokoroText("19:00-21:00", twentyFourHour = true))
+        assertEquals("nineteen thirty to twenty one fifteen", kokoroText("19:30-21:15", twentyFourHour = true))
+        assertEquals("oh seven hundred to oh nine hundred", kokoroText("07:00-09:00", twentyFourHour = true))
+        assertEquals("seven pm to nine pm", kokoroText("19:00-21:00", twentyFourHour = false))
+        assertEquals("seven thirty pm to nine fifteen pm", kokoroText("19:30-21:15", twentyFourHour = false))
+        assertEquals("nine AM to five pm", kokoroText("9:00-17:00", twentyFourHour = false))
+        assertEquals("eleven AM to one pm", kokoroText("11:00-13:00", twentyFourHour = false))
+    }
+
+    @Test
+    fun colonless_right_end_is_not_a_24_hour_cue_in_12_hour_mode() {
+        assertEquals("John three sixteen to eighteen", kokoroText("John 3:16-18", twentyFourHour = false))
+        assertEquals("eight thirty to fourteen", kokoroText("8:30-14", twentyFourHour = false))
+        assertEquals("won three thirty to twenty one final", kokoroText("won 3:30-21 final", twentyFourHour = false))
+    }
+
+    @Test
+    fun clock_ranges_with_am_or_pm_stay_12_hour_in_both_settings() {
+        assertEquals("nine AM to five pm", kokoroText("9am-5pm", twentyFourHour = true))
+        assertEquals("nine thirty AM to five fifteen pm", kokoroText("9:30am-5:15pm", twentyFourHour = true))
+        assertEquals("nine thirty AM to five fifteen pm", kokoroText("9:30am-5:15pm", twentyFourHour = false))
+    }
+
+    @Test
+    fun number_ranges_without_a_time_cue_are_not_read_as_times_in_either_setting() {
+        assertEquals("five to ten kilometres", kokoroText("5-10 km", twentyFourHour = true))
+        assertEquals("nineteen to twenty one people", kokoroText("19-21 people", twentyFourHour = true))
+        assertEquals("nineteen to twenty one people", kokoroText("19-21 people", twentyFourHour = false))
+        assertEquals("three to four a month", kokoroText("3-4 a month", twentyFourHour = true))
+        assertEquals("three to four a month", kokoroText("3-4 a month", twentyFourHour = false))
+        assertEquals("one to two a meal", kokoroText("1-2 a meal", twentyFourHour = true))
+        assertEquals("one to two a meal", kokoroText("1-2 a meal", twentyFourHour = false))
+        assertEquals("five to ten a minute", kokoroText("5-10 a minute", twentyFourHour = true))
+        assertEquals("five to ten a minute", kokoroText("5-10 a minute", twentyFourHour = false))
+    }
+
+    @Test
     fun spaced_units_read_in_full_and_a_number_adjective_takes_the_singular() {
         assertEquals("five kilometres", kokoroText("5 km"))
         assertEquals("ten minutes", kokoroText("10 min"))
