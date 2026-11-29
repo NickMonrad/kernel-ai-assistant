@@ -359,7 +359,7 @@ object EnglishSpeechTextNormaliser {
         value = countryCode.replace(value, "plus six four, ")
         value = clockWithSeconds.replace(value) { match -> expandClockWithSeconds(match, twentyFourHour) }
         value = duration.replace(value) { match -> expandDuration(match) }
-        value = clockRange.replace(value) { match -> expandClockRange(match) }
+        value = clockRange.replace(value) { match -> expandClockRange(match, twentyFourHour) }
         value = timeColon.replace(value) { match -> expandTime(match, twentyFourHour) }
         value = ratio.replace(value) { match -> "${match.groupValues[1]} by ${match.groupValues[2]}" }
         value = timeSuffix.replace(value) { match ->
@@ -598,27 +598,30 @@ object EnglishSpeechTextNormaliser {
     private fun joinList(items: List<String>): String =
         if (items.size == 1) items.single() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
-    /** "9am-5pm" → "nine am to five pm"; "10:30-11:30" → "ten thirty to eleven thirty". Without a cue it is not a time. */
-    private fun expandClockRange(match: MatchResult): String {
+    /**
+     * "9am-5pm" → "nine AM to five pm". A colon end is one time with the same rules as [timeWords]: "19:00-21:00" →
+     * "nineteen hundred to twenty one hundred" in 24-hour, "seven pm to nine pm" in 12-hour. A bare hour with no colon is
+     * only a number. Without a time cue it is not a time: "5-10 km" is left to the range rule.
+     */
+    private fun expandClockRange(match: MatchResult, twentyFourHour: Boolean): String {
         val left = match.groupValues[1]
         val leftSuffix = match.groupValues[2]
         val right = match.groupValues[3]
         val rightSuffix = match.groupValues[4]
         val hasCue = left.contains(':') || leftSuffix.isNotEmpty() || right.contains(':') || rightSuffix.isNotEmpty()
         if (!hasCue) return match.value
-        return "${clockWords(left, leftSuffix)} to ${clockWords(right, rightSuffix)}"
+        return "${clockWords(left, leftSuffix, twentyFourHour)} to ${clockWords(right, rightSuffix, twentyFourHour)}"
     }
 
-    private fun clockWords(clock: String, suffix: String): String {
-        val parts = clock.split(':')
-        val pieces = mutableListOf(numberToWords(parts[0].toLong()))
-        if (parts.size == 2) {
-            val minute = parts[1].toInt()
-            if (minute != 0) pieces += if (minute < 10) listOf("oh", cardinal(minute.toLong())) else listOf(cardinal(minute.toLong()))
-        }
+    private fun clockWords(clock: String, suffix: String, twentyFourHour: Boolean): String {
         // clockRange captures only the a or p letter, so the m is added here.
-        if (suffix.isNotEmpty()) pieces += meridiemWord("${suffix.lowercase(Locale.US)}m")
-        return pieces.joinToString(" ")
+        val explicit = if (suffix.isEmpty()) "" else "${suffix.lowercase(Locale.US)}m"
+        if (!clock.contains(':')) {
+            val hour = numberToWords(clock.toLong())
+            return if (explicit.isEmpty()) hour else "$hour ${meridiemWord(explicit)}"
+        }
+        val parts = clock.split(':')
+        return timeWords(parts[0].toInt(), parts[1].toInt(), explicit, twentyFourHour, hourPadded = parts[0].startsWith('0'))
     }
 
     /** The meridiem as it is spoken: "AM" so both voices spell it out; "pm" stays a word. */
