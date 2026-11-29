@@ -25,7 +25,7 @@ path was confirmed on 28 Nov (#1557). No separate reason for choosing ExecuTorch
   configuration, which never shipped (#1988 §3.1).
 - **FUTO's transcribe.cpp as the runtime.** Ruled out in #1977 before the comparison because its licence was not
   confirmed (owner, 29 Nov 2026). #1983 later closed as not planned (22 Nov): transcribe.cpp is MIT, and it has
-  no asr4all biasing code to port (PR #2060).
+  no asr4all biasing code to port (#1983 closing comment, 22 Nov).
 - **Separate ExecuTorch copies per feature** (one for STT, one for the LLM). Rejected. ExecuTorch has one XNNPACK
   thread pool per process, and changing its size while another model is open is a use-after-free, so two owners
   cannot coordinate safely. Two copies would also double the APK cost of about 9 MB on arm64 (12 MB on x86_64).

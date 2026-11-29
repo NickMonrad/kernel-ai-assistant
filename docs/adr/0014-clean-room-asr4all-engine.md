@@ -26,7 +26,7 @@ How clean-room was enforced ([`../evidence/2004/CLEANROOM.md`](../evidence/2004/
 - Nothing from FUTO's driver code may be copied into the engine. Changes keep to the same rule, and the parity
   record is in [`../VOICE_MODEL_ATTRIBUTION.md`](../VOICE_MODEL_ATTRIBUTION.md).
 - Porting transcribe.cpp's vocabulary biasing (#1983) was stopped on 22 Nov. transcribe.cpp is MIT, and it has no
-  asr4all biasing code to port (PR #2060).
+  asr4all biasing code to port (#1983 closing comment, 22 Nov).
 - The runtime choice is [ADR-0001](0001-executorch-shared-runtime.md).
 
 ## References

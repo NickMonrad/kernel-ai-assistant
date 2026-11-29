@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-10-30
+date: 2026-08-20
 decided-by: owner (the "Owner decision" in #1474, closed 30 Oct 2026); release basis confirmed 21 Nov (#2024, #2025)
 ---
 
@@ -11,7 +11,7 @@ Jandal explicitly meets the release obligations, including publishing correspond
 source stays Apache-2.0. On 21 Nov the owner restored Cori, Inflect and the Sherpa engines to release builds
 (#2024). Hey Jandal returned on the same day. Its openWakeWord models are CC BY-NC-SA 4.0, and the owner accepted
 them because Jandal is a non-commercial app (#2025). The Whisper tiny.en export ships with MIT or Apache-2.0
-attribution. Jandal's FUTO weights carry the restricted-use licence (ADR-0014).
+attribution. FUTO's asr4all weights carry the restricted-use licence (ADR-0014).
 
 ## Considered options
 
@@ -26,7 +26,8 @@ attribution. Jandal's FUTO weights carry the restricted-use licence (ADR-0014).
 
 ## Consequences
 
-- The corresponding-source bundle (#1662) is linked from the in-app legal screen and `NOTICE`.
+- The corresponding-source bundle (PR #1686, merged 30 Oct) is linked from the in-app legal screen and `NOTICE`. Issue
+  #1717 (closed 2 Nov) records eSpeak code in the Sherpa binaries that the bundle did not cover.
 - Only Cori is release-visible among the Piper voices. Every other Piper voice stays hidden
   ([`../legal/piper-voice-review.md`](../legal/piper-voice-review.md)).
 - A commercial release would need a different wake-word model, because the openWakeWord models are non-commercial
@@ -34,5 +35,5 @@ attribution. Jandal's FUTO weights carry the restricted-use licence (ADR-0014).
 
 ## References
 
-#1474 (owner decision, acceptance criteria), #1662, #1793, #1473, #2024, #2025, #2020, #2021, #2023;
+#1474 (owner decision, acceptance criteria), PR #1686, #1717, #1793, #1473, #2024, #2025, #2020, #2021, #2023;
 [`../LEGAL_AND_ATTRIBUTION.md`](../LEGAL_AND_ATTRIBUTION.md), [`../legal/wakeword-licence-review.md`](../legal/wakeword-licence-review.md), `NOTICE`.

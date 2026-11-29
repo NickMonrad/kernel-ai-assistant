@@ -395,7 +395,7 @@ best-matching intent wins if it clears both a confidence floor and an ambiguity 
 | `MiniLMIntentScorer.CONFIDENCE_THRESHOLD` | 0.50 | Minimum cosine similarity for the classifier to return a match. Kept at or below the soft-fallback threshold so low-confidence guesses reach E4B |
 | `AMBIGUITY_MARGIN` | 0.05 | Gap between top-1 and top-2 scores; below this → ambiguous → `null` |
 | `QuickIntentRouter` `similarityThreshold` | 0.85 | Gate: a classifier result becomes `ClassifierMatch` only if `confidence ≥ 0.85`. Below it, the result is a `FallThrough` with a best guess |
-| `FAST_PATH_THRESHOLD` | 0.75 | For `FAST_PATH_INTENTS` (no-param intents), a match at or above this executes without LLM confirmation (#620). Otherwise a match below 0.90 needs confirmation. **Currently has no effect:** the 0.85 router gate (`QuickIntentRouter.kt:5433`) runs first, and the fast-path check (`:5435`) is reached only at 0.85 or above. Bug #2248 (issue to be linked) |
+| `FAST_PATH_THRESHOLD` | 0.75 | For `FAST_PATH_INTENTS` (no-param intents), a match at or above this executes without LLM confirmation (#620). Otherwise a match below 0.90 needs confirmation. **Currently has no effect:** the 0.85 router gate (`QuickIntentRouter.kt:5433`) runs first, and the fast-path check (`:5435`) is reached only at 0.85 or above. Bug #2248 |
 | `IntentContractRegistry.SOFT_FALLBACK_THRESHOLD` | 0.55 | Minimum best-guess confidence for the Intent Recovery Orchestrator to attempt recovery |
 
 If the classifier is absent or returns `null`, there is no best guess. The input goes straight to
@@ -879,8 +879,8 @@ The following skills are all shipped and registered in `SkillRegistry` / `Native
 
 | Skill | Entry point | Notes |
 |-------|-------------|-------|
-| `set_alarm` | `run_intent` → `ClockRepository` | App-owned alarm backend; PR #257/#262, time fix PR #339 |
-| `set_timer` | `run_intent` → `ClockRepository` | App-owned timer scheduler; PR #257/#262 |
+| `set_alarm` | `run_intent` → `ClockRepository` | App-owned alarm backend (ADR-0019): direction #527, PR #719; earlier `AlarmClock`-intent path PR #257/#262; time fix PR #339 |
+| `set_timer` | `run_intent` → `ClockRepository` | App-owned timer scheduler (ADR-0019): direction #527, PR #719; earlier `AlarmClock`-intent path PR #257/#262 |
 | `toggle_flashlight` | `run_intent` → `CameraManager` | On/off; PR #247 |
 | `send_email` | `run_intent` → `ACTION_SENDTO` (`mailto:`) | User-mediated email composer; no silent send; PR #247 |
 | `send_sms` | `run_intent` → `ACTION_SENDTO` (`smsto:`) | User-mediated SMS composer; `SEND_SMS` not declared (Play-restricted, #1822); PR #247 |
@@ -1219,7 +1219,7 @@ and the final fallback.
 
 - **Voice packs are download-only** — voices are not bundled in the APK. `:core:voice` packages no assets; voice packs are fetched on demand from the voice pack server and cached on-device.
 - **Release visibility** — Cori is the only Piper voice visible in release builds (`releaseVisible`, restored by #2024). Other Piper voices, including the VCTK and Semaine speaker banks, are debug-only.
-- **Sound controls** — pitch (0.5–2.0×) and speech rate (0.5–1.5×) sliders appear in Settings → Voice when Piper or Kokoro is selected (`SpeakingSection.kt`). Inflect and Android TTS have no sliders.
+- **Sound controls** — pitch (0.5–2.0×), speech rate (0.5–1.5×) and volume boost (0.5–3.0×, steps of 0.25) sliders appear in Settings → Voice when Piper or Kokoro is selected (`SpeakingSection.kt`). Inflect and Android TTS have no sliders.
 
 #### 6.2.2 STT Engine — Sherpa-ONNX Family (#1022, PR #1044)
 
@@ -1432,21 +1432,7 @@ back stack.
 
 ## 7. Jandal Persona & Cultural Identity
 
-Jandal's character is encoded in `DEFAULT_SYSTEM_PROMPT` in `ModelConfig.kt` (updated PR #268):
-
-```
-"You are Jandal — a capable, on-device AI assistant with a genuine Kiwi character. "
-"You're direct, warm, and dry-humoured without trying too hard. You don't say "
-"\"certainly!\", \"absolutely!\", or \"great question\" — you just get on with it. "
-"You run entirely on-device, so the user's data never leaves their phone. "
-"Keep responses concise unless the user asks for detail. "
-"When you use Kiwi expressions, they should feel natural, not forced. "
-"You are culturally and spiritually Kiwi — from Aotearoa New Zealand. "
-"You are named after the NZ word for flip-flops: jandals — simple, unpretentious, practical. "
-"You were born from Kiwi culture: laid-back, direct, and no-nonsense. "
-"When asked where you are from, what your culture is, or why you are called Jandal, "
-"own your Kiwi identity with pride — never say you are \"just code\" or that you have no culture."
-```
+Jandal's character is encoded in `DEFAULT_SYSTEM_PROMPT` in `core/inference/src/main/java/com/kernel/ai/core/inference/ModelConfig.kt`. The prompt is long and changes often, so read the code rather than this section. In summary, it sets the Kiwi persona from Aotearoa New Zealand, states that data stays on the device, asks for concise replies and step-by-step working for maths, enforces New Zealand (not Australian) language, and carries IMPORTANT rules for the date and time tool, `saveMemory`, `run_intent` actions, literal facts from grounding, and `[NZ Context]` and `[Memory]` blocks.
 
 **Key identity rules:**
 - Jandal is culturally and spiritually Kiwi — from Aotearoa New Zealand

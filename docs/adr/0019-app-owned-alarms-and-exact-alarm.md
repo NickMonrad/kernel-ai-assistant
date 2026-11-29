@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-04-17
+date: 2026-05-02
 decided-by: app-owned backend: #527 (filed 17 Apr 2026), clock direction in #719 (2 May); USE_EXACT_ALARM: owner decision 26 Nov 2026 (#2126, PR #2119)
 ---
 
@@ -16,8 +16,9 @@ cannot track (the alarm and timer ownership note in SPECIFICATION §4).
 
 Why `USE_EXACT_ALARM`: on Android 14+, `SCHEDULE_EXACT_ALARM` is denied by default, so timers fell back to inexact
 delivery (PR #2119). The owner's decision on 26 Nov 2026 (#2126) is that timers and alarms must ring at the exact
-time the user set, and that `USE_EXACT_ALARM` is used only for those user-requested alarms and timers. That
-reverses the removal made in PR #1795.
+time the user set, and that `USE_EXACT_ALARM` is used only for user-created alarms, timers, list due reminders and
+important-date reminders, each scheduled after the user creates or enables it. That reverses the removal made in
+PR #1795.
 
 ## Considered options
 
@@ -27,8 +28,9 @@ reverses the removal made in PR #1795.
 
 ## Consequences
 
-- The Play declaration for `USE_EXACT_ALARM` is #2126 (see
-  [`../release-audit/play-permission-declarations.md`](../release-audit/play-permission-declarations.md)).
+- The Play Console `USE_EXACT_ALARM` justification (#2126) must name all four uses: alarms, timers, list due
+  reminders and important-date reminders. Keep it in step with
+  [`../release-audit/play-permission-declarations.md`](../release-audit/play-permission-declarations.md).
 - Some tests still refer to `SCHEDULE_EXACT_ALARM` or the exact-alarm permission flow. They are not in the unit-test
   CI step, and the PR #2119 notes list them as obsolete (`PermissionFlowTest`, `acceptance/boot-restore`,
   `acceptance/timer-cancel`).

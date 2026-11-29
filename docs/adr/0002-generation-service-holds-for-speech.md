@@ -18,9 +18,12 @@ reply (PR #2119) remains the only other time-based hold.
 ## Open question
 
 The premise is that a foreground service keeps speech at normal speed. #1995's on-device QA contradicts this for
-the case that matters. With `SpeechPlaybackService` foreground (`isForeground=true`, `mediaPlayback`) and a reply
-started after screen-off, chunks ran at rtf 4.36–5.80 with 20–31 s gaps (#1995, "Independent on-device QA", rows 1b
-and 2). The premise is unproven. PR #2237 does not yet show a chunk gap ≤ ~1 s.
+the case that matters. With `SpeechPlaybackService` foreground (`isForeground=true`, `mediaPlayback`) on the S21:
+
+- A reply started after screen-off (row 2) ran at rtf 4.36–5.80, with chunk gaps of 4.5–31.0 s.
+- Speech started before screen-off (row 1b) ran at rtf 0.97–1.12, with gaps of 1.2–5.3 s. It also showed no improvement.
+
+(#1995, "Independent on-device QA".) The premise is unproven. PR #2237 does not yet show a chunk gap ≤ ~1 s.
 
 ## Considered options
 

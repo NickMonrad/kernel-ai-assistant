@@ -14,8 +14,8 @@ models later followed the same location.
 
 **Correction (29 Nov 2026):** the commit and the spec claimed this storage "survives reinstall". It does not
 survive an uninstall: Android deletes an app's external files directory when the app is uninstalled. The #20
-uninstall/reinstall check was never ticked. The location helps only for an update (`adb install -r`), which keeps
-`filesDir` anyway. The decision stays, because the location works and moving it would mean a data migration. Its
+uninstall/reinstall check was never ticked. The location does not help across an uninstall. It does let testers
+`adb push` models into the folder, and an update (`adb install -r`) keeps either location. The decision stays, because the location works and moving it would mean a data migration. Its
 claimed benefit is withdrawn, and the spec and the `KernelModel.kt` comment are corrected.
 
 ## Consequences

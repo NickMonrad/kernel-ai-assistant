@@ -31,7 +31,7 @@ then removed altogether (#1982, PR #2047). A keyword-spotting verifier remains a
 - The wake word ties the app to ONNX Runtime (see [ADR-0016](0016-onnx-runtime-retention.md)).
 - The fast-path threshold (`WAKE_WORD_DEFAULT_THRESHOLD`, 0.75) was the owner's pick from an off-device sweep on the
   #2012 evidence recordings, not a rule or an on-device tuning. #2018 / PR #2232 raised it from 0.65. At 0.75,
-  76 of 700 near-miss phrases are accepted without verification (`WakeFrameDecision.kt`). It is an interim value until
+  76 of 700 near-miss phrases are accepted without verification (`docs/evidence/wake-verifier/fast-path-threshold-2018.md`). It is an interim value until
   the #1669 retrain.
 
 ## References
