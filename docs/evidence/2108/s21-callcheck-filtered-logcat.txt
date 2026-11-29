@@ -1,0 +1,44 @@
+11-29 08:29:05.056  5197  5197 I VR#ControlButtonClickHelper: Event.RECORD_START
+11-29 08:29:05.061  5197  5197 I VR#Recorder: startRecord - mRecorderState : 1 mCurrentTime : 0
+11-29 08:29:05.061  5197  5197 I VR#Recorder: prepareRecord
+11-29 08:29:05.087  5197  5197 I VR#Recorder: prepareRecord - recordingMode : 1
+11-29 08:29:06.545  5197  5197 I VR#Recorder: AnotherRecordActive: true
+11-29 08:29:06.546  5197  5197 I VR#ControlButtonClickHelper: errorHandler - errorCode : -120
+11-29 08:29:06.593  5197  5197 E VR#ControlButtonClickHelper: ANOTHER_RECORDER_ALREADY_RUNNING !!!!
+11-29 08:29:06.593  5197  5197 I VR#ControlButtonClickHelper: backToIdleControlButton
+11-29 08:29:43.874  4562  4562 I KernelAI: WakeWordService: paused by user — releasing wake mic
+11-29 08:29:43.927  4562  4706 D KernelAI: WakeWordDetector: stopped
+11-29 08:29:54.840  5197  5197 I VR#ControlButtonClickHelper: Event.RECORD_START
+11-29 08:29:54.844  5197  5197 I VR#Recorder: startRecord - mRecorderState : 1 mCurrentTime : 0
+11-29 08:29:54.844  5197  5197 I VR#Recorder: prepareRecord
+11-29 08:29:54.847  5197  5197 I VR#Recorder: prepareRecord - recordingMode : 1
+11-29 08:29:54.905  5197  5197 I VR#Recorder: GOT AudioFOCUS,but Audio_FW stopInput completely after (x50ms): 0
+11-29 08:29:54.905  5197  5197 I VR#Recorder: AnotherRecordActive: false
+11-29 08:29:54.905  5197  5197 I VR#Recorder: isStartRealTimeStt false
+11-29 08:29:55.254  5197  5197 I VR#Recorder: isStartRealTimeStt false
+11-29 08:29:55.256  5197  5197 I VR#Recorder: setRecorderState - state : 2
+11-29 08:29:55.260  4562  4704 I KernelAI: WakeWordService: another app is recording — releasing wake mic
+11-29 08:29:55.260  4562  4704 D KernelAI: WakeWordDetector: stopped
+11-29 08:29:55.263  5197  5197 I VR#Recorder: getDuration - mRecordEndTime= 0 - mRecordStartTime= 0
+11-29 08:30:43.130  4562  4562 D KernelAI: WakeWordService: already running — ignoring duplicate onStartCommand
+11-29 08:30:43.186  4562  4734 I KernelAI: WakeWordService: paused by user — not re-arming
+11-29 08:31:00.337  4562  4562 I KernelAI: WakeWordService: resumed by user — re-arming wake word detection
+11-29 08:31:00.346  4562  4709 I KernelAI: WakeWordDetector: starting 3-stage ONNX pipeline — highThreshold=0.65 lowThreshold=0.5 (STT verification active)
+11-29 08:31:00.411  4562  6110 I KernelAI: WakeWordDetector: models loaded (embedding provider=session_created_nnapi_requested_assignment_unverified; mel+classifier: CPU)
+11-29 08:31:00.428  4562  6110 D KernelAI: WakeWordDetector: recording started
+11-29 08:32:24.776  4562  4562 D KernelAI: WakeWordService: already running — ignoring duplicate onStartCommand
+11-29 08:32:54.156  4562  4734 I KernelAI: WakeWordService: audio server silenced wake capture — releasing wake mic
+11-29 08:32:54.196  4562  4734 D KernelAI: WakeWordDetector: stopped
+11-29 08:33:23.034  4562  4734 I KernelAI: WakeWordDetector: starting 3-stage ONNX pipeline — highThreshold=0.65 lowThreshold=0.5 (STT verification active)
+11-29 08:33:23.145  4562  7060 I KernelAI: WakeWordDetector: models loaded (embedding provider=session_created_nnapi_requested_assignment_unverified; mel+classifier: CPU)
+11-29 08:33:23.168  4562  7060 D KernelAI: WakeWordDetector: recording started
+11-29 08:34:41.154  4562  4562 D KernelAI: WakeWordService: already running — ignoring duplicate onStartCommand
+11-29 08:34:49.859  7322  7322 I VR#ControlButtonClickHelper: Event.RECORD_START
+11-29 08:34:49.865  7322  7322 I VR#Recorder: startRecord - mRecorderState : 1 mCurrentTime : 0
+11-29 08:34:49.866  7322  7322 I VR#Recorder: prepareRecord
+11-29 08:34:49.891  7322  7322 I VR#Recorder: prepareRecord - recordingMode : 1
+11-29 08:34:51.336  7322  7322 I VR#Recorder: AnotherRecordActive: true
+11-29 08:34:51.336  7322  7322 I VR#ControlButtonClickHelper: errorHandler - errorCode : -120
+11-29 08:34:51.372  7322  7322 E VR#ControlButtonClickHelper: ANOTHER_RECORDER_ALREADY_RUNNING !!!!
+11-29 08:34:51.372  7322  7322 I VR#ControlButtonClickHelper: backToIdleControlButton
+11-29 08:35:08.631  4562  4562 D KernelAI: WakeWordService: already running — ignoring duplicate onStartCommand

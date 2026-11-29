@@ -14,6 +14,7 @@ import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.RepromptSkipReason
+import com.kernel.ai.core.inference.diagnostics.SttFailure
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.DenialOutcome
@@ -31,6 +32,9 @@ import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceCaptureMode
+import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
+import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
+import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanReply
@@ -82,6 +86,8 @@ private const val VOICE_REPLY_TTS_DELAY_MS = 150L
 private const val SLOT_PROMPT_START_TIMEOUT_MS = 10_000L
 private const val SLOT_PROMPT_PLAYBACK_SAFETY_MS = 15_000L
 private const val VOICE_COMMAND_DUPLICATE_WINDOW_MS = 2_000L
+/** UI-side bound on one command-style capture (#2078). Above the controller's 30 s wall limit plus its 3 s join bound. */
+private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 private val VOICE_ESCAPE_PHRASES = setOf("stop", "cancel", "stop that")
 
 /** Input modality for an action. Carried through slot-fill state for voice-readiness (#350/#588). */
@@ -377,10 +383,13 @@ class ActionsViewModel @Inject constructor(
     private val _slotPromptPlaybackStarted = MutableStateFlow(false)
     val slotPromptPlaybackStarted: StateFlow<Boolean> = _slotPromptPlaybackStarted.asStateFlow()
     private var expectedSlotPromptSpeech: String? = null
+    /** The slot question's own speech job. A rephrased start counts as the question heard only while it runs (#2078). */
+    private var slotQuestionSpeechJob: Job? = null
     private var shouldAutoStartVoiceSlotReply = false
     private var pendingVoiceSlotReplyRestartJob: Job? = null
     private var pendingVoiceSpeechJob: Job? = null
     private var pendingVoiceRetryJob: Job? = null
+    private var captureDeadlineJob: Job? = null
     private var chunkedVoiceSpeechJob: Job? = null
     /** Set by [cancelPendingVoiceSpeech]; cleared when the next reply starts speaking. */
     private var voiceSpeechCancelled = false
@@ -482,6 +491,7 @@ class ActionsViewModel @Inject constructor(
                         if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
                         // The slot mic is open: the never-started fallback no longer applies.
                         if (event.mode == VoiceCaptureMode.SlotReply) cancelSlotPromptWatchdog()
+                        armCaptureDeadline(event.captureSessionId)
                         val currentTranscript = (voiceCaptureState.value as? VoiceCaptureState.Listening)
                             ?.takeIf { it.mode == event.mode }
                             ?.transcript
@@ -531,20 +541,23 @@ class ActionsViewModel @Inject constructor(
                             }
                             return@collect
                         }
+                        cancelCaptureDeadline()
                         // #790: Auto-retry with reprompt on voice errors during slot-fill or idle command.
                         // #1853: a capture that already handed off to asr4all is not retried; a retry
                         // would start the failing Android native recognizer again.
                         val handedOff = actionsVoiceSessionId
                             ?.let { voiceInputController.latestNoticeFor(it) } != null
+                        // A deadline-ended capture is not re-prompted: a timeout is not silence (#2078).
+                        val retryable = !handedOff && event.category != CAPTURE_DEADLINE_CATEGORY
                         when (event.mode) {
                             VoiceCaptureMode.SlotReply -> {
                                 if (pendingPlaceQuestion != null) {
-                                    onPlaceQuestionVoiceError(handedOff)
+                                    onPlaceQuestionVoiceError(noRetry = !retryable)
                                     return@collect
                                 }
                                 val pending = _pendingSlot.value
                                 if (pending != null && pending.inputMode == InputMode.Voice &&
-                                    slotReplyVoiceRetryCount < SLOT_REPLY_MAX_VOICE_RETRIES && !handedOff
+                                    slotReplyVoiceRetryCount < SLOT_REPLY_MAX_VOICE_RETRIES && retryable
                                 ) {
                                     slotReplyVoiceRetryCount++
                                     Log.d(
@@ -574,12 +587,12 @@ class ActionsViewModel @Inject constructor(
                                             "waiting for manual input",
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    if (handedOff) _error.value = event.message
+                                    if (handedOff || event.category == CAPTURE_DEADLINE_CATEGORY) _error.value = event.message
                                     setSlotReplyAutoRearmArmed(false, "slotReplyVoiceRetryExhausted")
                                 }
                             }
                             VoiceCaptureMode.Command -> {
-                                if (commandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !handedOff) {
+                                if (commandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && retryable) {
                                     commandVoiceRetryCount++
                                     Log.d(
                                         TAG,
@@ -587,20 +600,23 @@ class ActionsViewModel @Inject constructor(
                                             "$commandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES",
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    // Speak reprompt then re-open mic after TTS completes.
-                                    // If spoken responses are off, re-open immediately.
+                                    // The mic reopens only after the re-prompt has been spoken. Spoken responses off
+                                    // or a prompt that does not play leave the mic closed and the error visible (#2078).
                                     pendingVoiceSpeechJob = viewModelScope.launch {
-                                        if (spokenResponsesEnabled) {
+                                        val spoken = spokenResponsesEnabled &&
                                             voiceOutputController.speak(
                                                 VoiceSpeakRequest("Sorry, I didn't catch that. Please try again.")
-                                            )
-                                        }
+                                            ) is VoiceOutputResult.Spoken
                                         // speak() returns when playback ends or is stopped, which may be
                                         // after ON_STOP: the background-paused gate keeps the mic closed.
                                         // The retry is no longer pending once it reopens the mic; clear it first so
                                         // the mic's own speech cancel does not journal a skipped re-prompt.
                                         pendingVoiceRetryJob = null
-                                        startVoiceCapture(VoiceCaptureMode.Command, userInitiated = false)
+                                        if (spoken) {
+                                            startVoiceCapture(VoiceCaptureMode.Command, userInitiated = false)
+                                        } else {
+                                            _error.value = event.message
+                                        }
                                     }.also { pendingVoiceRetryJob = it }
                                 } else {
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -615,6 +631,7 @@ class ActionsViewModel @Inject constructor(
                     }
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
+                        cancelCaptureDeadline()
                         val currentState = _voiceCaptureState.value
                         when (currentState) {
                             is VoiceCaptureState.Listening -> {
@@ -665,13 +682,16 @@ class ActionsViewModel @Inject constructor(
                             if (slotPromptStart) onSlotPromptPlaybackStarted()
                             return@collect
                         }
-                        // Re-arm job only: a start that is not the slot question leaves the start watchdog armed.
+                        // Re-arm job only. A start whose text is the question counts as heard. A rephrased start counts
+                        // only while the question's speech job runs: any other start belongs to a stale reply (#2078).
                         pendingVoiceSlotReplyRestartJob?.cancel()
                         pendingVoiceSlotReplyRestartJob = null
                         if (_speakingActionId.value == null) {
                             _voicePlaybackState.value = VoicePlaybackState.Speaking(event.text)
                         }
-                        if (slotPromptStart) onSlotPromptPlaybackStarted()
+                        if (slotPromptStart || (expectedSlotPromptSpeech != null && slotQuestionSpeechJob?.isActive == true)) {
+                            onSlotPromptPlaybackStarted()
+                        }
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
                         _voicePlaybackState.value = VoicePlaybackState.Idle
@@ -748,6 +768,7 @@ class ActionsViewModel @Inject constructor(
 
     private fun clearActionsVoiceCapture(discard: Boolean) {
         actionsVoiceAttemptId++
+        cancelCaptureDeadline()
         actionsVoiceStartJob?.cancel()
         actionsVoiceStartJob = null
         val sessionId = actionsVoiceSessionId
@@ -776,7 +797,11 @@ class ActionsViewModel @Inject constructor(
         actionsVoiceAwaitingFinal = false
         actionsVoiceNoticeJob = viewModelScope.launch {
             voiceInputController.noticesFor(captureSessionId).collect {
-                if (attemptId == actionsVoiceAttemptId && actionsVoiceSessionId == captureSessionId) _error.value = it
+                if (attemptId == actionsVoiceAttemptId && actionsVoiceSessionId == captureSessionId) {
+                    _error.value = it
+                    // A hand-off to the offline model starts a new capture: its 40 s limit runs from the hand-off.
+                    if (it == ASR4ALL_START_NOTICE || it == ASR4ALL_STALL_NOTICE) armCaptureDeadline(captureSessionId)
+                }
             }
         }
     }
@@ -1995,10 +2020,10 @@ class ActionsViewModel @Inject constructor(
     }
 
     /** A missed reply re-asks up to the slot budget, then drops the question without acting. */
-    private fun onPlaceQuestionVoiceError(handedOff: Boolean) {
+    private fun onPlaceQuestionVoiceError(noRetry: Boolean) {
         val question = pendingPlaceQuestion ?: return
         _voiceCaptureState.value = VoiceCaptureState.Idle
-        if (!handedOff && slotReplyVoiceRetryCount < SLOT_REPLY_MAX_VOICE_RETRIES) {
+        if (!noRetry && slotReplyVoiceRetryCount < SLOT_REPLY_MAX_VOICE_RETRIES) {
             slotReplyVoiceRetryCount++
             Log.d(TAG, "ActionsViewModel: place question reply missed, re-ask $slotReplyVoiceRetryCount/$SLOT_REPLY_MAX_VOICE_RETRIES")
             val retry = "Sorry, I didn't catch that. ${question.prompt}"
@@ -2568,7 +2593,7 @@ class ActionsViewModel @Inject constructor(
             // Other replies go sentence by sentence, so long ones (e.g. weather) start sooner.
             val speechJob = currentCoroutineContext()[Job]
             val result = try {
-                if (!isSlotPrompt) chunkedVoiceSpeechJob = speechJob
+                if (isSlotPrompt) slotQuestionSpeechJob = speechJob else chunkedVoiceSpeechJob = speechJob
                 if (isSlotPrompt) {
                     voiceOutputController.speak(VoiceSpeakRequest(text = summary))
                 } else {
@@ -2627,6 +2652,34 @@ class ActionsViewModel @Inject constructor(
         slotPromptWatchdogJob = null
     }
 
+    /** Ends a capture that never sends a terminal event (#2078). The controller's own bounds fire first. */
+    private fun armCaptureDeadline(sessionId: Long) {
+        captureDeadlineJob?.cancel()
+        captureDeadlineJob = viewModelScope.launch {
+            delay(CAPTURE_UI_DEADLINE_MS)
+            onCaptureDeadline(sessionId)
+        }
+    }
+
+    private fun cancelCaptureDeadline() {
+        captureDeadlineJob?.cancel()
+        captureDeadlineJob = null
+    }
+
+    private fun onCaptureDeadline(sessionId: Long) {
+        captureDeadlineJob = null
+        if (actionsVoiceSessionId != sessionId) return
+        if (_voiceCaptureState.value !is VoiceCaptureState.Listening &&
+            _voiceCaptureState.value !is VoiceCaptureState.Processing
+        ) {
+            return
+        }
+        Log.w(TAG, "ActionsViewModel: capture $sessionId has no terminal event; ending it at the UI deadline")
+        JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+        clearActionsVoiceCapture(discard = true)
+        _error.value = "Voice input took too long. Try again."
+    }
+
     /** True when a SpeakingStarted text is the pending slot question, raw or as the engine speaks it (#2082). */
     private fun isSlotPromptStart(text: String): Boolean {
         val expected = expectedSlotPromptSpeech ?: return false
@@ -2640,19 +2693,26 @@ class ActionsViewModel @Inject constructor(
     }
 
     /**
-     * Slot-question playback watchdog (#2082), owned here rather than by the sheet's composition:
-     * playback that never starts is re-asked once; playback that started but never stopped, or a
-     * second silent start, opens the mic through the existing fallback.
+     * Slot-question playback watchdog (#2082), owned here rather than by the sheet's composition. Playback that never
+     * starts is re-asked once, then the mic stays closed: it must not open on a question the user did not hear (#2078).
+     * Playback that started but never stopped opens the mic through the existing fallback.
      */
     private fun onSlotPromptWatchdog() {
         slotPromptWatchdogJob = null
         if (_pendingSlot.value?.inputMode != InputMode.Voice || !shouldAutoStartVoiceSlotReply) return
         if (_voiceCaptureState.value != VoiceCaptureState.Idle || backgroundPaused) return
         val question = expectedSlotPromptSpeech ?: return
-        if (!_slotPromptPlaybackStarted.value && slotPromptWatchdogRespeaks < 1) {
-            slotPromptWatchdogRespeaks++
-            Log.w(TAG, "ActionsViewModel: slot question never started; re-asking once")
-            speakForVoice(InputMode.Voice, question, spokenOverride = question)
+        if (!_slotPromptPlaybackStarted.value) {
+            if (slotPromptWatchdogRespeaks < 1) {
+                slotPromptWatchdogRespeaks++
+                Log.w(TAG, "ActionsViewModel: slot question never started; re-asking once")
+                speakForVoice(InputMode.Voice, question, spokenOverride = question)
+                return
+            }
+            Log.w(TAG, "ActionsViewModel: slot question never started after a re-ask; mic stays closed")
+            JandalEvents.record("voice", "reprompt_skip", "reason" to RepromptSkipReason.NOT_SPOKEN)
+            setSlotReplyAutoRearmArmed(false, "slotQuestionNeverStarted")
+            clearExpectedSlotPromptSpeech()
             return
         }
         Log.w(TAG, "ActionsViewModel: slot question playback stalled; opening slot mic")

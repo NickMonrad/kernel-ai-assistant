@@ -36,7 +36,7 @@ class WakeMicInAppCaptureReleaseTest {
             ownSessionIds = { setOf(wakeSession, inAppSession) },
             clockMs = { now },
             scheduleRecheck = {},
-            onOtherAppResumed = { _, _ -> },
+            onContentionResumed = { _, _, _ -> },
             onSilenceRunStarted = {},
             onSilenceRunEnded = { _, _, _ -> },
         )
