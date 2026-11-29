@@ -734,6 +734,7 @@ tasks.register("verifyTargetEventJournalReleaseIsolation") {
 
 dependencies {
     implementation(project(":core:inference"))
+    implementation(project(":core:datetime"))
     implementation(project(":core:memory"))
     implementation(project(":core:voice"))
     implementation(project(":core:wasm"))

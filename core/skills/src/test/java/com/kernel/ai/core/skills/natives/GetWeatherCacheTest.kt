@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import com.kernel.ai.core.datetime.DateFormatChoice
+import com.kernel.ai.core.datetime.DateTimeStyle
+import java.util.Locale
 
 /**
  * Tests for GetWeatherSkill pure helper functions.
@@ -381,11 +384,8 @@ class GetWeatherCacheTest {
 
     @Test
     fun `formatForecastDate formats valid ISO dates`() {
-        // This test depends on the current date for the day-of-week calculation.
-        // We test the format structure rather than exact values.
-        val result = formatForecastDate("2025-06-02")
-        // Should match pattern like "Mon 2 Jun" or "Tue 2 Jun" etc.
-        assertTrue(result.matches(Regex("\\w{3} \\d \\w{3}")))
+        val style = DateTimeStyle(twentyFourHour = false, date = DateFormatChoice.DAY_MONTH_YEAR, locale = Locale.ENGLISH)
+        assertEquals("Mon 2 Jun", formatForecastDate("2025-06-02", style))
     }
 
     @Test

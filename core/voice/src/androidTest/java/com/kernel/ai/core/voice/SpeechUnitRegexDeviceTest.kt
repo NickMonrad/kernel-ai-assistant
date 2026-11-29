@@ -16,27 +16,27 @@ class SpeechUnitRegexDeviceTest {
 
     @Test
     fun miles_and_inches_read_as_words_on_android_regex() {
-        assertEquals("Walk fourteen miles north.", EnglishSpeechTextNormaliser.normalize("Walk 14 mi north."))
-        assertEquals("twelve inches", EnglishSpeechTextNormaliser.normalize("12in"))
-        assertEquals("They let four in.", EnglishSpeechTextNormaliser.normalize("They let 4 in."))
+        assertEquals("Walk fourteen miles north.", EnglishSpeechTextNormaliser.normalize("Walk 14 mi north.", false))
+        assertEquals("twelve inches", EnglishSpeechTextNormaliser.normalize("12in", false))
+        assertEquals("They let four in.", EnglishSpeechTextNormaliser.normalize("They let 4 in.", false))
         assertEquals(
             "Born in nineteen ninety in Auckland",
-            EnglishSpeechTextNormaliser.normalize("Born in 1990 in Auckland"),
+            EnglishSpeechTextNormaliser.normalize("Born in 1990 in Auckland", false),
         )
     }
 
     @Test
     fun feet_inches_and_fraction_units_read_on_android_regex() {
-        assertEquals("five feet ten inches tall", EnglishSpeechTextNormaliser.normalize("5 ft 10 in tall"))
-        assertEquals("half a mile", EnglishSpeechTextNormaliser.normalize("1/2 mi"))
-        assertEquals("one and a half miles", EnglishSpeechTextNormaliser.normalize("1 1/2 mi"))
+        assertEquals("five feet ten inches tall", EnglishSpeechTextNormaliser.normalize("5 ft 10 in tall", false))
+        assertEquals("half a mile", EnglishSpeechTextNormaliser.normalize("1/2 mi", false))
+        assertEquals("one and a half miles", EnglishSpeechTextNormaliser.normalize("1 1/2 mi", false))
     }
 
     @Test
     fun bare_in_and_plural_fraction_units_read_on_android_regex() {
-        assertEquals("She was five feet four in nineteen ninety.", EnglishSpeechTextNormaliser.normalize("She was 5 feet 4 in 1990."))
-        assertEquals("half a yard", EnglishSpeechTextNormaliser.normalize("1/2 yards"))
-        assertEquals("three quarters of a foot", EnglishSpeechTextNormaliser.normalize("3/4 feet"))
+        assertEquals("She was five feet four in nineteen ninety.", EnglishSpeechTextNormaliser.normalize("She was 5 feet 4 in 1990.", false))
+        assertEquals("half a yard", EnglishSpeechTextNormaliser.normalize("1/2 yards", false))
+        assertEquals("three quarters of a foot", EnglishSpeechTextNormaliser.normalize("3/4 feet", false))
     }
 
     @Test

@@ -28,7 +28,8 @@ import java.util.Locale
  *   November, twenty twenty six". A slash date reads month first only when day first is not a real date:
  *   "1/21/2026" → "the twenty first of January, twenty twenty six". "November 27, 2026" → "the twenty seventh of
  *   November, twenty twenty six".
- * - Times: "7:05 p.m." → "seven oh five p m", "15:00" → "three p m", "00:00" → "midnight", "8:00" → "eight o clock".
+ * - Times, 12-hour setting: "7:05 p.m." → "seven oh five pm", "15:00" → "three pm", "00:00" → "midnight", "8:00" → "eight o clock".
+ * - Times, 24-hour setting: "19:30" → "nineteen thirty", "19:00" → "nineteen hundred", "07:05" → "oh seven oh five", "00:00" → "midnight".
  * - Glued units and mixed tokens: "5km" → "five kilometres", "1.5km" → "one point five kilometres", "2.4GHz" → "two point
  *   four gigahertz", "0.75x" → "zero point seven five times", "4B" → "four bee", "5G" → "five gee", "NZ123" → "en zed one
  *   two three", "1080p" → "ten eighty p", "Qwen2.5" → "Qwen two point five", "Llama3.1" → "Llama three point one".
@@ -42,7 +43,7 @@ import java.util.Locale
  * - Phone numbers: NZ groups are read digit by digit with "oh" for every zero, in groups: "021-123-4567" → "oh two one,
  *   one two three, four five six seven", "+64 21 123 4567" → "plus six four, two one, one two three, four five six
  *   seven". "Ring 111" → "ring one one one". "1300 555 019" and "203-0678" are grouped digit strings too.
- * - Dates and times: "7:05 p.m." → "seven oh five p m".
+ * - Lower-case am and pm are whole words: "9am" → "nine am", "5:30pm" → "five thirty pm".
  * - Fractions: "1/2 cup" → "half a cup", "3/4 cup" → "three quarters of a cup", "1/8 teaspoon" → "an eighth of a teaspoon", "3/4 done" → "three quarters done", "10/10" → "ten out of ten", "50/50" → "fifty fifty", "Step 2/4" → "step two of four", "1 1/2 cups" → "one and a half cups".
  * - NZ addresses: "3/45 Queen Street" → "three, forty five Queen Street"; "Unit 3/45" → "unit three, forty five", "Flat 3/45" → "flat three, forty five".
  * - Digit strings: phone-style groups, grouped identifiers ("1300 555 019") and leading-zero or very long runs are
@@ -306,7 +307,7 @@ object EnglishSpeechTextNormaliser {
     /** Letter name for spelled letters ("B" → "bee"). Non-letters are returned unchanged. */
     fun letterName(letter: Char): String = letterNames[letter.uppercaseChar()] ?: letter.toString()
 
-    fun normalize(text: String): String {
+    fun normalize(text: String, twentyFourHour: Boolean): String {
         var value = bracketedArea.replace(text) { match -> "${match.groupValues[1]} " }
         value = dollarMinus.replace(value) { "-\$" }
         value = doubleMinus.replace(value, "-")
@@ -356,14 +357,14 @@ object EnglishSpeechTextNormaliser {
             "plus six four, ${expandDigits(match.groupValues[1])}, ${expandDigits(match.groupValues[2])}, ${expandDigits(match.groupValues[3])}"
         }
         value = countryCode.replace(value, "plus six four, ")
-        value = clockWithSeconds.replace(value) { match -> expandClockWithSeconds(match) }
+        value = clockWithSeconds.replace(value) { match -> expandClockWithSeconds(match, twentyFourHour) }
         value = duration.replace(value) { match -> expandDuration(match) }
         value = clockRange.replace(value) { match -> expandClockRange(match) }
-        value = timeColon.replace(value) { match -> expandTime(match) }
+        value = timeColon.replace(value) { match -> expandTime(match, twentyFourHour) }
         value = ratio.replace(value) { match -> "${match.groupValues[1]} by ${match.groupValues[2]}" }
         value = timeSuffix.replace(value) { match ->
             val suffix = lettersOnly(match.groupValues[2]).lowercase(Locale.US)
-            "${numberToWords(match.groupValues[1].toLong())} ${suffix.map { it.toString() }.joinToString(" ")}"
+            "${numberToWords(match.groupValues[1].toLong())} ${meridiemWord(suffix)}"
         }
         value = resolution.replace(value) { match -> "${yearWords(match.groupValues[1].toInt())} p" }
         value = hyphenPhone.replace(value) { match ->
@@ -597,7 +598,7 @@ object EnglishSpeechTextNormaliser {
     private fun joinList(items: List<String>): String =
         if (items.size == 1) items.single() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
-    /** "9am-5pm" → "nine a m to five p m"; "10:30-11:30" → "ten thirty to eleven thirty". Without a cue it is not a time. */
+    /** "9am-5pm" → "nine am to five pm"; "10:30-11:30" → "ten thirty to eleven thirty". Without a cue it is not a time. */
     private fun expandClockRange(match: MatchResult): String {
         val left = match.groupValues[1]
         val leftSuffix = match.groupValues[2]
@@ -615,9 +616,13 @@ object EnglishSpeechTextNormaliser {
             val minute = parts[1].toInt()
             if (minute != 0) pieces += if (minute < 10) listOf("oh", cardinal(minute.toLong())) else listOf(cardinal(minute.toLong()))
         }
-        if (suffix.isNotEmpty()) pieces += listOf(suffix.lowercase(Locale.US), "m")
+        // clockRange captures only the a or p letter, so the m is added here.
+        if (suffix.isNotEmpty()) pieces += meridiemWord("${suffix.lowercase(Locale.US)}m")
         return pieces.joinToString(" ")
     }
+
+    /** The meridiem as it is spoken: "AM" so both voices spell it out; "pm" stays a word. */
+    private fun meridiemWord(suffix: String): String = if (suffix == "am") "AM" else suffix
 
     /** "€30" → "thirty euros", "£4.20" → "four pounds and twenty pence", "¥1000" → "one thousand yen", "€2bn" → "two billion euros". */
     private fun expandSymbolMoney(match: MatchResult): String {
@@ -766,18 +771,22 @@ object EnglishSpeechTextNormaliser {
         }
 
     /**
-     * "7:05 am" → "seven oh five a m"; "8:00" → "eight o clock"; "15:00" → "three p m"; "00:00" → "midnight".
-     * A 24-hour time with no suffix after 12 gets "p m"; an a m or p m suffix never also says "o clock".
+     * Times with am or pm: "7:05 am" → "seven oh five am", "7:00 pm" → "seven pm". Without one the setting decides. 12-hour:
+     * "8:00" → "eight o clock", "15:00" → "three pm", "00:00" → "midnight". 24-hour: "19:30" → "nineteen thirty",
+     * "19:00" → "nineteen hundred", "07:05" → "oh seven oh five", "00:00" → "midnight".
      */
-    private fun expandTime(match: MatchResult): String = timeWords(
+    private fun expandTime(match: MatchResult, twentyFourHour: Boolean): String = timeWords(
         match.groupValues[1].toInt(),
         match.groupValues[2].toInt(),
         lettersOnly(match.groupValues[3]).lowercase(Locale.US),
+        twentyFourHour,
+        hourPadded = match.groupValues[1].startsWith('0'),
     )
 
     /** Clock words for a 24-hour time; [explicit] is "am" or "pm" when the text gave one. */
-    private fun timeWords(hour24: Int, minute: Int, explicit: String): String {
+    private fun timeWords(hour24: Int, minute: Int, explicit: String, twentyFourHour: Boolean, hourPadded: Boolean): String {
         if (explicit.isEmpty() && hour24 == 0 && minute == 0) return "midnight"
+        if (explicit.isEmpty() && twentyFourHour) return twentyFourHourWords(hour24, minute, hourPadded)
         val (hour, suffix) = when {
             explicit.isNotEmpty() -> (hour24 % 12).let { if (it == 0) 12 else it } to explicit
             hour24 in 13..23 -> (hour24 - 12) to "pm"
@@ -791,20 +800,38 @@ object EnglishSpeechTextNormaliser {
             minute < 10 -> pieces += listOf("oh", numberToWords(minute.toLong()))
             else -> pieces += numberToWords(minute.toLong())
         }
-        if (suffix.isNotEmpty()) pieces += suffix.map { it.toString() }
+        if (suffix.isNotEmpty()) pieces += meridiemWord(suffix)
         return pieces.joinToString(" ")
     }
 
     /**
-     * "at 14:30:00" → "at two thirty p m": a 24-hour time with seconds after "at" (seconds dropped). After any other time
+     * 24-hour words: "19:30" → "nineteen thirty", "19:00" → "nineteen hundred", "07:05" → "oh seven oh five". The hour says
+     * "oh" only when the text wrote a leading zero ("07:30"); "7:30" is "seven thirty".
+     */
+    private fun twentyFourHourWords(hour24: Int, minute: Int, hourPadded: Boolean): String {
+        val hour = when {
+            hour24 == 0 -> "zero"
+            hour24 < 10 && hourPadded -> "oh ${numberToWords(hour24.toLong())}"
+            else -> numberToWords(hour24.toLong())
+        }
+        val tail = when {
+            minute == 0 -> "hundred"
+            minute < 10 -> "oh ${numberToWords(minute.toLong())}"
+            else -> numberToWords(minute.toLong())
+        }
+        return "$hour $tail"
+    }
+
+    /**
+     * "at 14:30:00" → "at two thirty pm" in 12-hour, "at fourteen thirty" in 24-hour (seconds dropped). After any other time
      * cue ("by", "until", "from", …) only ":00" makes a clock time; other H:MM:SS stay durations.
      */
-    private fun expandClockWithSeconds(match: MatchResult): String {
+    private fun expandClockWithSeconds(match: MatchResult, twentyFourHour: Boolean): String {
         val cue = match.groupValues[1]
         val hour24 = match.groupValues[2].toInt()
         val seconds = match.groupValues[4]
         if (hour24 > 23 || (cue.lowercase(Locale.US) != "at" && seconds != "00")) return match.value
-        return "$cue ${timeWords(hour24, match.groupValues[3].toInt(), "")}"
+        return "$cue ${timeWords(hour24, match.groupValues[3].toInt(), "", twentyFourHour, hourPadded = match.groupValues[2].startsWith('0'))}"
     }
 
     private fun lettersOnly(value: String): String = value.filter { it.isLetter() }

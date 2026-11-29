@@ -94,6 +94,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.input.ImeAction
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.SettingsDeepLink
@@ -118,9 +120,8 @@ import androidx.compose.runtime.State
 import com.kernel.ai.feature.chat.InputMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
 
 private const val ACTIONS_SCREEN_TAG = "KernelAI"
 
@@ -1933,10 +1934,10 @@ private fun formatActionHistoryClipboardText(action: QuickActionEntity): String 
     append("Result: ${action.resultText}")
 }
 
-private fun formatActionTimestamp(millis: Long): String {
-    val sdf = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
-    return sdf.format(Date(millis))
-}
+private fun formatActionTimestamp(millis: Long): String = JandalDateTimeFormat.formatWeekdayDateAtTime(
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+    DateTimeDisplaySettings.current(),
+)
 
 /**
  * Text a quick-action card reads aloud. Priority: the skill's own spoken summary (#1026 review B2),

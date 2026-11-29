@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.clock.AlarmDraft
 import com.kernel.ai.core.memory.clock.AlarmRepeatRule
 import com.kernel.ai.core.memory.clock.ClockAlarm
@@ -93,7 +95,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -374,11 +375,7 @@ fun SidePanelScreen(
     }
 
     pendingDismiss?.let { alarm ->
-        val formatted = remember(alarm.triggerAtMillis) {
-            DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma")
-                .withZone(ZoneId.systemDefault())
-                .format(Instant.ofEpochMilli(alarm.triggerAtMillis))
-        }
+        val formatted = remember(alarm.triggerAtMillis) { formatAlarmTime(alarm.triggerAtMillis) }
         AlertDialog(
             onDismissRequest = { pendingDismiss = null },
             icon = { Icon(Icons.Default.Alarm, contentDescription = null) },
@@ -1367,6 +1364,7 @@ private fun WorldClockCard(
     val zone = remember(worldClock.zoneId) { ZoneId.of(worldClock.zoneId) }
     val zonedNow = remember(instant, zone) { instant.atZone(zone) }
     val localNow = remember(instant) { instant.atZone(ZoneId.systemDefault()) }
+    val style = DateTimeDisplaySettings.current()
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1378,12 +1376,12 @@ private fun WorldClockCard(
         ) {
             Text(worldClock.displayName, style = MaterialTheme.typography.titleMedium)
             Text(
-                text = zonedNow.format(DateTimeFormatter.ofPattern("h:mm a")),
+                text = JandalDateTimeFormat.formatTime(zonedNow.toLocalTime(), style),
                 style = MaterialTheme.typography.headlineMedium,
             )
             Text(
                 text = buildString {
-                    append(zonedNow.format(DateTimeFormatter.ofPattern("EEE, d MMM")))
+                    append(JandalDateTimeFormat.formatDateWithWeekday(zonedNow.toLocalDate(), style))
                     append(" · ")
                     append(formatUtcOffset(zonedNow.offset.id))
                     worldClockRelativeDayLabel(localNow.toLocalDate(), zonedNow.toLocalDate())?.let {
@@ -1557,9 +1555,10 @@ private fun formatDuration(durationMs: Long): String {
 }
 
 private fun formatClockTime(epochMillis: Long): String =
-    DateTimeFormatter.ofPattern("h:mma")
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochMilli(epochMillis))
+    JandalDateTimeFormat.formatTime(
+        Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalTime(),
+        DateTimeDisplaySettings.current(),
+    )
 
 private fun formatRelativeTimestamp(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
     val deltaMs = (nowMillis - epochMillis).coerceAtLeast(0L)
@@ -1593,11 +1592,7 @@ private fun AlarmPanelRow(
     onDismiss: () -> Unit,
     onToggle: () -> Unit,
  ) {
-    val nextRing = remember(alarm.triggerAtMillis) {
-        DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma")
-            .withZone(ZoneId.systemDefault())
-            .format(Instant.ofEpochMilli(alarm.triggerAtMillis))
-    }
+    val nextRing = remember(alarm.triggerAtMillis) { formatAlarmTime(alarm.triggerAtMillis) }
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1702,7 +1697,7 @@ private fun AlarmCreateEditDialog(
     val timeState = rememberTimePickerState(
         initialHour = existingAlarm?.hour ?: defaultZdt.hour,
         initialMinute = existingAlarm?.minute ?: defaultZdt.minute,
-        is24Hour = false,
+        is24Hour = DateTimeDisplaySettings.current().twentyFourHour,
     )
     val initialDateEpochDay = remember(existingRepeatRule, defaultZdt) {
         when (existingRepeatRule) {
@@ -1822,9 +1817,7 @@ private fun AlarmCreateEditDialog(
 
         AlarmEditorStep.DETAILS -> {
             val preview = draft?.previewTriggerAtMillis()?.let { triggerAtMillis ->
-                DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma")
-                    .withZone(ZoneId.of(draft.timeZoneId))
-                    .format(Instant.ofEpochMilli(triggerAtMillis))
+                formatAlarmTime(triggerAtMillis, ZoneId.of(draft.timeZoneId))
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
@@ -1974,7 +1967,13 @@ private fun AlarmDraft.previewTriggerAtMillis(fromMillis: Long = System.currentT
 }
 
 private fun alarmTimeLabel(alarm: ClockAlarm): String =
-    LocalTime.of(alarm.hour, alarm.minute).format(DateTimeFormatter.ofPattern("h:mm a"))
+    JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), DateTimeDisplaySettings.current())
+
+private fun formatAlarmTime(triggerAtMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+    JandalDateTimeFormat.formatWeekdayDateAtTime(
+        Instant.ofEpochMilli(triggerAtMillis).atZone(zone).toLocalDateTime(),
+        DateTimeDisplaySettings.current(),
+    )
 
 private const val TimerWheelVisibleItems = 5
 private const val TimerWheelCenterItem = TimerWheelVisibleItems / 2

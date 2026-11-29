@@ -53,14 +53,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.ui.CollapsibleSectionHeader
 import com.kernel.ai.core.memory.entity.CoreMemoryEntity
 import com.kernel.ai.core.memory.entity.EpisodicMemoryEntity
 import com.kernel.ai.core.memory.entity.KiwiMemoryEntity
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -928,12 +928,10 @@ private fun MessageEmbeddingStatsSection(
     }
 }
 
-private val EPISODIC_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter
-    .ofPattern("MMM d, yyyy", Locale.getDefault())
-    .withZone(ZoneId.systemDefault())
-
-private fun formatEpisodicDate(epochMs: Long): String =
-    EPISODIC_DATE_FORMATTER.format(Instant.ofEpochMilli(epochMs))
+private fun formatEpisodicDate(epochMs: Long): String = JandalDateTimeFormat.formatDate(
+    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalDate(),
+    DateTimeDisplaySettings.current(),
+)
 
 @Preview(showBackground = true)
 @Composable

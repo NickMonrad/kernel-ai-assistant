@@ -23,9 +23,10 @@ internal object SpeechAbbreviationText {
     private const val DAY = """([1-9]|[12]\d|3[01])"""
     private val monthPattern = months.keys.joinToString("|")
 
-    // A weekday is expanded only when a day number or month follows it, with optional "." or ",".
+    // A weekday is expanded only when a date follows it: a day number (also zero padded), a month name, or a numeric date
+    // ("03/12/2026", "2026-12-03"). So "Thu 03/12/2026" reads as "Thursday" and then the date.
     private val weekdayBeforeDate = Regex(
-        """\b(${weekdays.keys.joinToString("|")})\b(?=\.?,?\s+(?:$DAY\b|(?:$monthPattern)\b))""",
+        """\b(${weekdays.keys.joinToString("|")})\b(?=\.?,?\s+(?:0[1-9]\b|$DAY\b|\d{4}-\d{2}-\d{2}\b|(?:$monthPattern)\b))""",
     )
     // Not after a range, slash or decimal point, with or without spaces around the dash ("5-10 Nov", "5 - 10 Nov",
     // "2/3 May", "1.5 Mar"). A full stop and space before the day ("It closed. 5 Nov") is a new sentence, so it is a date.

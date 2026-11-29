@@ -10,7 +10,7 @@ class KokoroTextFrontendTest {
         // The en-gb lexicon reads "I'll" as "ill" (#2116 comment: "I remind you"), so it must be expanded.
         assertEquals(
             "I will remind you",
-            KokoroTextFrontend.phonemizerInput("I'll remind you", NativeKokoroPhonemizer.LOCALE_EN_GB),
+            KokoroTextFrontend.phonemizerInput("I'll remind you", NativeKokoroPhonemizer.LOCALE_EN_GB, false),
         )
     }
 
@@ -22,6 +22,7 @@ class KokoroTextFrontendTest {
             KokoroTextFrontend.phonemizerInput(
                 "I can't stop. We won't stop. You shan't pass. It doesn't work.",
                 NativeKokoroPhonemizer.LOCALE_EN_GB,
+                false,
             ),
         )
     }
@@ -34,6 +35,7 @@ class KokoroTextFrontendTest {
             KokoroTextFrontend.phonemizerInput(
                 SpeechCardText.speakable("He said not wings.\"\nNext"),
                 NativeKokoroPhonemizer.LOCALE_EN_GB,
+                false,
             ),
         )
     }
@@ -42,7 +44,7 @@ class KokoroTextFrontendTest {
     fun en_us_keeps_the_contraction_because_its_lexicon_reads_it_correctly() {
         assertEquals(
             "I'll remind you",
-            KokoroTextFrontend.phonemizerInput("I'll remind you", NativeKokoroPhonemizer.LOCALE_EN_US),
+            KokoroTextFrontend.phonemizerInput("I'll remind you", NativeKokoroPhonemizer.LOCALE_EN_US, false),
         )
     }
 
@@ -54,6 +56,7 @@ class KokoroTextFrontendTest {
             KokoroTextFrontend.phonemizerInput(
                 "It happened in 1999. Mon 23 Nov: 27°C, 92% rain.",
                 NativeKokoroPhonemizer.LOCALE_EN_US,
+                false,
             ),
         )
     }
@@ -67,6 +70,7 @@ class KokoroTextFrontendTest {
             KokoroTextFrontend.phonemizerInput(
                 "Māori whānau kākāpō Whangārei Ma\u0304ori",
                 NativeKokoroPhonemizer.LOCALE_EN_GB,
+                false,
             ),
         )
     }

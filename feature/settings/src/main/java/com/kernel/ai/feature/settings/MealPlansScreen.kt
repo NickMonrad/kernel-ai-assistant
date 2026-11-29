@@ -60,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.entity.ListNameEntity
 import com.kernel.ai.core.memory.mealplan.FavouriteRecipeBrowserItem
 import com.kernel.ai.core.memory.mealplan.MealPlanSnapshot
@@ -67,7 +69,6 @@ import com.kernel.ai.core.memory.mealplan.MealPlanSnapshotDay
 import com.kernel.ai.core.memory.mealplan.RecipeDraft
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 private data class IngredientListRequest(
     val sessionId: String,
@@ -684,8 +685,7 @@ private fun planSummary(plan: MealPlanSnapshot): String = buildString {
     }
 }
 
-private fun formatDate(epochMillis: Long): String = DATE_FORMATTER.format(
+private fun formatDate(epochMillis: Long): String = JandalDateTimeFormat.formatDate(
     Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).toLocalDate(),
+    DateTimeDisplaySettings.current(),
 )
-
-private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")

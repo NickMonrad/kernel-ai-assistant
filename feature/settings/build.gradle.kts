@@ -45,6 +45,7 @@ dependencies {
     implementation(project(":core:skills"))
     implementation(project(":core:permissions"))
     implementation(project(":core:model-availability"))
+    implementation(project(":core:datetime"))
 
     // Compose
     implementation(platform(libs.compose.bom))

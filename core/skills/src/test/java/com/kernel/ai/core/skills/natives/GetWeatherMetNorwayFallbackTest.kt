@@ -42,6 +42,12 @@ import java.util.TimeZone
  * providers are faked through an OkHttp interceptor; MET bodies are recorded fixtures.
  */
 class GetWeatherMetNorwayFallbackTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
+
     @TempDir
     lateinit var dir: File
 
