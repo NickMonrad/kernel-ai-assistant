@@ -1,6 +1,10 @@
 # ONNX Runtime options (#2245)
 
-Status: options paper for the owner. Not an ADR. ADR-0016 (`docs/adr/0016-onnx-runtime-retention.md` on `main`, status proposed, "No answer is proposed yet") is for the owner to rewrite as accepted or superseded.
+## Decision (30 Nov 2026)
+
+Keep ONNX Runtime permanently, beside ExecuTorch. There is no convergence goal. Silero stays on ORT; a v6 upgrade is evaluated on ORT ([#2261](https://github.com/NickMonrad/kernel-ai-assistant/issues/2261)). The app is restricted to `arm64-v8a` and `x86_64` ([#2259](https://github.com/NickMonrad/kernel-ai-assistant/issues/2259)). One device test decides whether the eager ORT preload is still needed ([#2260](https://github.com/NickMonrad/kernel-ai-assistant/issues/2260)). The Silero ExecuTorch spike is dropped. Recorded in [ADR-0016](../adr/0016-onnx-runtime-retention.md). The sections below are the evidence.
+
+Status: decided 30 Nov 2026 (owner). The decision is recorded in [ADR-0016](../adr/0016-onnx-runtime-retention.md) (accepted). This paper is the evidence behind it.
 
 Baseline: `origin/main` at `f58c35c1a` (includes ADR-0016 and ADR-0017). Versions from `gradle/libs.versions.toml`: ONNX Runtime (ORT) 1.24.3; ExecuTorch 1.5.1; LiteRT 2.1.0; litertlm 0.19.1. sherpa-onnx 1.13.0 `noort-inflect` (`third_party/sherpa-onnx/`).
 
@@ -26,7 +30,7 @@ Should Jandal keep ORT beside ExecuTorch, or converge on ExecuTorch? Each option
 
 Repo (`origin/main` `f58c35c1a` unless noted):
 - Issue #2245 body; #2007 ORT dependency map (`00025895`, closed 23 Nov).
-- ADR-0001 (`0001-executorch-shared-runtime.md`), ADR-0011 (`0011-wake-word-openwakeword-whisper-verifier.md`), ADR-0012 (`0012-tts-engines-and-cori-default.md`), ADR-0014 (`0014-clean-room-asr4all-engine.md`), ADR-0016 (`0016-onnx-runtime-retention.md`, proposed), ADR-0017 (`0017-licence-position.md`, accepted).
+- ADR-0001 (`0001-executorch-shared-runtime.md`), ADR-0011 (`0011-wake-word-openwakeword-whisper-verifier.md`), ADR-0012 (`0012-tts-engines-and-cori-default.md`), ADR-0014 (`0014-clean-room-asr4all-engine.md`), ADR-0016 (`0016-onnx-runtime-retention.md`, accepted 30 Nov 2026), ADR-0017 (`0017-licence-position.md`, accepted).
 - `docs/architecture/executorch-runtime.md` (APK measurements of 21 Nov at `00025895`; thread pool; native error paths).
 - `docs/VOICE_MODEL_ATTRIBUTION.md`; `docs/legal/wakeword-licence-review.md`.
 - `docs/evidence/1557-executorch/README.md` (Inflect vs Kokoro timings and VmHWM; S23U; debug lanes).
@@ -219,8 +223,8 @@ Each step has its own gate. A step that fails keeps ORT for that consumer. Only 
 
 - **Now:** Option A. Add app-wide `abiFilters` (C4). Both are no-regret and independent of the ORT question.
 - **Measure before changing:** C3, with one device run (section 12). If the linker loads ORT on its own, delete the preloads instead of deferring them.
-- **Hypothesis, not a plan:** staged convergence on ExecuTorch (Option B). The first test is the Silero model upgrade (B1), a spike with an endpointing gate. It removes one ORT consumer and no library. Do not start B2–B6 without an owner decision on Cori (ADR-0012) and on the wake-word model after #1669.
-- **ADR-0016 wording (for the owner):** "ORT stays while sherpa-onnx runs ONNX models. Removal needs Cori's replacement (ADR-0012) and a sherpa path with no ONNX use." This paper does not change ADR-0016 or any code.
+- **Dropped 30 Nov 2026:** staged convergence on ExecuTorch (Option B), including its first step, the Silero ExecuTorch spike (B1). The owner keeps ORT (ADR-0016). The Silero v6 upgrade is evaluated on ORT instead ([#2261](https://github.com/NickMonrad/kernel-ai-assistant/issues/2261)).
+- **ADR-0016 (accepted 30 Nov 2026):** ORT is kept permanently, with no convergence goal. The owner decision and its reasons are in that ADR. This paper does not change ADR-0016 or any code.
 
 ## 10. Owner decisions
 

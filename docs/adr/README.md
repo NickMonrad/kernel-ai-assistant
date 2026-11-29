@@ -59,7 +59,7 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | [0013](0013-nz-english-place-name-pronunciations.md) | Common NZ English pronunciations, chosen by ear, not attempted te reo Māori | accepted |
 | [0014](0014-clean-room-asr4all-engine.md) | The asr4all speech engine is a clean-room implementation | accepted |
 | [0015](0015-repo-native-specs.md) | Specs stay as repo-native Markdown with an authority index, not OpenSpec | accepted |
-| [0016](0016-onnx-runtime-retention.md) | Keep ONNX Runtime alongside ExecuTorch, or converge? | proposed (options paper first) |
+| [0016](0016-onnx-runtime-retention.md) | Keep ONNX Runtime alongside ExecuTorch; no convergence | accepted |
 | [0017](0017-licence-position.md) | GPLv3 Sherpa/eSpeak ships with a source bundle; the wake word ships on a non-commercial basis | accepted |
 | [0018](0018-extension-strategy.md) | Extensions use MCP, bundled JS skills and prompt-only skills; Wasm is deferred | accepted |
 | [0019](0019-app-owned-alarms-and-exact-alarm.md) | Alarms and timers run on Jandal's own clock backend; exact alarms use USE_EXACT_ALARM | accepted |

@@ -1,31 +1,47 @@
 ---
-status: proposed
-date: 2026-11-21
-decided-by: pending owner decision (dependency map in #2007, closed 23 Nov); options paper #2245 first
+status: accepted
+date: 2026-11-30
+decided-by: owner, 30 Nov 2026 (#2245 options paper; PR #2254)
 ---
 
-# Keep ONNX Runtime alongside ExecuTorch, or converge on ExecuTorch? (open)
+# Keep ONNX Runtime alongside ExecuTorch; no convergence
 
-[ADR-0001](0001-executorch-shared-runtime.md) moved asr4all to ExecuTorch, so the app now ships two neural
-runtimes. ONNX Runtime 1.24.3 still serves these consumers (#2007 dependency map, as of `00025895`):
+The app keeps ONNX Runtime (ORT) 1.24.3 permanently, beside ExecuTorch. There is no planned port off ORT. ORT serves
+Cori and Piper (through sherpa-onnx), the Hey Jandal wake word ([ADR-0011](0011-wake-word-openwakeword-whisper-verifier.md)),
+Silero VAD (asr4all capture) and Inflect Micro TTS ([ADR-0012](0012-tts-engines-and-cori-default.md)). Working ONNX
+consumers are not migrated. New models go on whichever runtime suits them. Silero stays on ORT; a v6 upgrade is being
+evaluated on ORT, not ExecuTorch ([#2261](https://github.com/NickMonrad/kernel-ai-assistant/issues/2261)). The app is
+restricted to 64-bit ABIs ([#2259](https://github.com/NickMonrad/kernel-ai-assistant/issues/2259)).
 
-| Consumer | How it uses ONNX Runtime |
-|---|---|
-| openWakeWord detector, Hey Jandal ([ADR-0011](0011-wake-word-openwakeword-whisper-verifier.md)) | Direct ORT Java API |
-| Inflect Micro TTS ([ADR-0012](0012-tts-engines-and-cori-default.md)) | Direct ORT Java API |
-| sherpa-onnx 1.13.0 (custom no-ORT build) | Links the app's shared `libonnxruntime.so`. TTS: Piper, the Inflect phonemiser. STT: Whisper tiny.en (Hey Jandal verifier and a selectable engine), Paraformer, SenseVoice. |
-| Silero VAD, used by asr4all's capture ([ADR-0014](0014-clean-room-asr4all-engine.md)) | Direct ORT Java API (`SileroVad.kt`) |
-| Unit tests | Wake-word feature and classifier parity |
+## Considered options
 
-No answer is proposed yet. The owner wants an options paper first (29 Nov 2026, #2245). It should cover at least:
+- **Keep both runtimes (chosen).** ORT stays for the consumers above, and ExecuTorch stays for asr4all and Kokoro
+  ([ADR-0001](0001-executorch-shared-runtime.md)). The cost is two runtimes, two parity regimes and two packaging rule
+  sets.
+- **Converge on ExecuTorch (rejected).** Reasons:
+  - No clear benefit. ORT cannot be removed while any sherpa-onnx ONNX model is used. sherpa 2.x still includes ORT
+    unconditionally (`CMakeLists.txt:560` at v2.0.3), and Cori (the default voice) runs on sherpa-onnx. The options
+    paper's first port step removes no library and no APK size.
+  - Cost. No published Piper or Inflect ExecuTorch export was found [U]. Kokoro's measured real-time factor
+    (0.70–0.94) is much slower than Inflect on ORT (~0.24) [C, #1557].
+  - The wake word is always on. On ExecuTorch it would share the process-wide `ExecuTorchThreadPool`
+    (options paper section 6.1), which asr4all and Kokoro also use. ORT has its own pool.
+  - The #1669 retrain (OpenWakeWord V5) replaces the wake-word graphs. The issue does not state an export format
+    [U]; the current graphs are ONNX.
 
-- **Keep both:** move a consumer only when there is a measured win, as asr4all had.
-- **Converge gradually on ExecuTorch:** cost per consumer. Replacing sherpa-onnx is the largest piece.
-- What each option costs in APK size, memory, maintenance and licences.
+## Consequences
 
-When the owner decides, rewrite this ADR with the decision and set its status to `accepted`, or supersede it.
+- Two runtimes stay. The wake word keeps its parity tests (`WakeWordFeaturePipelineParityTest.kt`,
+  `WakeWordClassifierModelTest.kt`).
+- `abiFilters` to `arm64-v8a` and `x86_64` removes 32-bit native libraries. Devices with only 32-bit ABIs stop getting
+  a compatible install ([#2259](https://github.com/NickMonrad/kernel-ai-assistant/issues/2259)).
+- The eager ORT preload in `KernelAIApplication.kt` stays until a device run shows it is not needed
+  ([#2260](https://github.com/NickMonrad/kernel-ai-assistant/issues/2260)).
+- Silero v4 stays unless the v6 evaluation shows a gain on the #2167 sets and on device
+  ([#2261](https://github.com/NickMonrad/kernel-ai-assistant/issues/2261)).
 
 ## References
 
-#2007 (dependency map, closed 23 Nov), #2245 (options paper), #1977, [`../architecture/executorch-runtime.md`](../architecture/executorch-runtime.md)
+#2007 (dependency map), #2245 (options paper), #2254 (PR, `docs/research/2245-onnx-runtime-options.md`), #1557, #1669,
+#2167, #2259, #2260, #2261; [`../architecture/executorch-runtime.md`](../architecture/executorch-runtime.md)
 ("Coexistence with ONNX Runtime").
