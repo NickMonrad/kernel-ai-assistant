@@ -62,6 +62,53 @@ private val HOUR_WORD_BEFORE_DAY_PART = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private val TEEN_WORDS: Map<String, Int> = mapOf(
+    "thirteen" to 13, "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
+    "seventeen" to 17, "eighteen" to 18, "nineteen" to 19,
+)
+
+/** A 24-hour hour: a teen, "twenty" with a unit up to four ("twenty three"), or "oh" plus a unit ("oh seven"). */
+private val HOUR24_WORD_STRICT =
+    "(?:${TEEN_WORDS.keys.joinToString("|")}|twenty[\\s-]+(?:one|two|three|four)|(?:oh|o)[\\s-]+(?:${UNIT_WORDS.keys.joinToString("|")}))"
+
+/** [HOUR24_WORD_STRICT] or a bare "twenty": "twenty hundred" is 20:00 (the hundred forms only). */
+private val HOUR24_WORD =
+    "(?:${TEEN_WORDS.keys.joinToString("|")}|twenty(?:[\\s-]+(?:one|two|three|four))?|(?:oh|o)[\\s-]+(?:${UNIT_WORDS.keys.joinToString("|")}))"
+
+/** A minute after a 24-hour hour: "oh five", or a minute word ("thirty", "fifteen"). */
+private val MINUTE_AFTER_HOUR24 = "(?:(?:oh|o)[\\s-]+(?:${UNIT_WORDS.keys.joinToString("|")})|$MINUTE_WORD)"
+
+/** Clock context for a 24-hour hour word alone: after at/by/until/around/past/to/from. A bare number word is never rewritten. */
+private val CLOCK_PREFIX = """\b(?:at|by|until|till|around|past|to|from)\s+"""
+
+/** Clock context for multi-word 24-hour forms: as [CLOCK_PREFIX], also after "for", or at the start of the reply. */
+private val CLOCK_PREFIX_ANY = """(^|\b(?:at|by|until|till|around|past|to|from|for)\s+)"""
+
+/** After the form: end of the reply, punctuation, "to", a day word, or "hours". "twenty three hundred dollars" stays as spoken. */
+private val CLOCK_SUFFIX =
+    """(?=\s*$|\s*[.,!?]|\s+(?:to|tomorrow|today|tonight|this\s+evening|morning|afternoon|evening|night|hours?)\b)"""
+
+/** "nineteen hundred hours", "twenty three hundred hours": 24-hour forms with "hours" are clock times anywhere. */
+private val HOUR24_HUNDRED_HOURS = Regex("""\b($HOUR24_WORD)[\s-]+hundred[\s-]+hours?\b""", RegexOption.IGNORE_CASE)
+
+/** "seven hundred hours" in clock context: "work two hundred hours" is a count. */
+private val HOUR_HUNDRED_HOURS = Regex(
+    """$CLOCK_PREFIX_ANY($HOUR_WORD)[\s-]+hundred[\s-]+hours?\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** "nineteen hundred", "oh seven hundred" in clock context. */
+private val HOUR24_HUNDRED = Regex("""$CLOCK_PREFIX_ANY($HOUR24_WORD)[\s-]+hundred\b$CLOCK_SUFFIX""", RegexOption.IGNORE_CASE)
+
+/** "nineteen thirty", "twenty three thirty", "oh seven oh five" in clock context. */
+private val HOUR24_THEN_MINUTE = Regex(
+    """$CLOCK_PREFIX_ANY($HOUR24_WORD_STRICT)[\s-]+($MINUTE_AFTER_HOUR24)\b$CLOCK_SUFFIX""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** A 24-hour hour word after at/by/until/around/past/to/from: "at nineteen" is 19. */
+private val HOUR24_IN_CONTEXT = Regex("""($CLOCK_PREFIX)($HOUR24_WORD_STRICT)$CLOCK_SUFFIX""", RegexOption.IGNORE_CASE)
+
 private val HALF_PAST_DIGITS = Regex("""\bhalf\s+past\s+(\d{1,2})\b""", RegexOption.IGNORE_CASE)
 private val QUARTER_PAST_DIGITS = Regex("""\bquarter\s+past\s+(\d{1,2})\b""", RegexOption.IGNORE_CASE)
 
@@ -79,12 +126,34 @@ private fun minuteValue(word: String): Int {
 
 private fun hourValue(word: String): Int = word.toIntOrNull() ?: HOUR_WORDS.getValue(word.lowercase())
 
+private fun hour24Value(word: String): Int {
+    val parts = word.lowercase().split(Regex("[\\s-]+"))
+    return when (parts[0]) {
+        "oh", "o" -> UNIT_WORDS.getValue(parts[1])
+        "twenty" -> 20 + (parts.getOrNull(1)?.let { UNIT_WORDS.getValue(it) } ?: 0)
+        else -> TEEN_WORDS.getValue(parts[0])
+    }
+}
+
+/** A minute after a 24-hour hour: "oh five" is 5, anything else is a minute word. */
+private fun minuteOrOh(word: String): Int {
+    val parts = word.lowercase().split(Regex("[\\s-]+"))
+    return if (parts[0] == "oh" || parts[0] == "o") UNIT_WORDS.getValue(parts[1]) else minuteValue(word)
+}
+
+private fun clockDigits(hour: Int, minute: Int): String = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
+
 /**
  * [text] with spoken clock words in clock contexts rewritten as digits ("ten to eight" to "10 to 8",
  * "half seven" to "7:30", "seven o'clock" to "7 o'clock"). Other words, and "buy one more", are left as spoken.
  */
 internal fun normalizeSpokenClock(text: String): String {
-    var out = MINUTE_TO_HOUR.replace(text) { m ->
+    var out = HOUR24_HUNDRED_HOURS.replace(text) { m -> clockDigits(hour24Value(m.groupValues[1]), 0) }
+    out = HOUR_HUNDRED_HOURS.replace(out) { m -> m.groupValues[1] + clockDigits(hourValue(m.groupValues[2]), 0) }
+    out = HOUR24_HUNDRED.replace(out) { m -> m.groupValues[1] + clockDigits(hour24Value(m.groupValues[2]), 0) }
+    out = HOUR24_THEN_MINUTE.replace(out) { m -> m.groupValues[1] + clockDigits(hour24Value(m.groupValues[2]), minuteOrOh(m.groupValues[3])) }
+    out = HOUR24_IN_CONTEXT.replace(out) { m -> m.groupValues[1] + hour24Value(m.groupValues[2]).toString() }
+    out = MINUTE_TO_HOUR.replace(out) { m ->
         "${minuteValue(m.groupValues[1])} ${m.groupValues[2].lowercase()} ${hourValue(m.groupValues[3])}"
     }
     out = HALF_HOUR_WORD.replace(out) { m -> "${hourValue(m.groupValues[1])}:30" }

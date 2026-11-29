@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -24,6 +26,7 @@ import com.kernel.ai.core.model.availability.ActionReason
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
 import com.kernel.ai.core.ui.theme.KernelAITheme
 import com.kernel.ai.core.inference.download.DownloadState
+import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.SherpaPiperVoice
@@ -274,6 +277,40 @@ class SpeakingSectionTest {
 
         cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").assertDoesNotExist()
         piperSampleNode(SherpaPiperVoice.CoriHigh).assertExists()
+    }
+
+    @Test
+    fun coriDeleteWithInflectAsksFirstAndOnlyConfirmedDeleteRemovesVoice() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.InflectMicroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                selectedSherpaVoice = SherpaPiperVoice.CoriHigh,
+                sherpaVoices = listOf(
+                    SherpaVoiceRowUiState(SherpaPiperVoice.CoriHigh, VoicePackDownloadState.Downloaded("")),
+                ),
+                inflectMicroStates = InflectMicroSetup.kernelModels().associateWith { DownloadState.Downloaded("") },
+                inflectMicroAvailability = ModelAvailabilityState.Ready,
+            ),
+        )
+        val dialogDelete = composeTestRule.onNode(hasText("Delete") and hasAnyAncestor(isDialog()), useUnmergedTree = true)
+        val dialogCancel = composeTestRule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog()), useUnmergedTree = true)
+
+        cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithText("Delete Cori?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Inflect Micro also stops working until Cori is downloaded again.").assertIsDisplayed()
+        assertEquals(emptyList<String>(), calls)
+
+        dialogCancel.performClick()
+
+        composeTestRule.onNodeWithText("Delete Cori?").assertDoesNotExist()
+        assertEquals(emptyList<String>(), calls)
+
+        cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").performScrollTo().performClick()
+        dialogDelete.performClick()
+
+        assertEquals(listOf("delete(CoriHigh)"), calls)
     }
 
     @Test

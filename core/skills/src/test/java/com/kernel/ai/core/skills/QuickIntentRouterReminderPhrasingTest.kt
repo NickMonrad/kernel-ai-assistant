@@ -316,9 +316,11 @@ class QuickIntentRouterReminderPhrasingTest {
     @Test
     fun `night shift label on an alarm keeps the bare hour on the named day`() {
         clocks.forEach { clock ->
-            val alarm = route(routerAt(clock), "set an alarm for 2 tomorrow for the night shift")
-            assertEquals("2", alarm.params["hours"], "at $clock")
-            assertEquals("tomorrow", alarm.params["day"], "at $clock")
+            val result = routerAt(clock).route("set an alarm for 2 tomorrow for the night shift")
+            val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, "at $clock")
+            assertEquals("set_alarm", needs.intent.intentName, "at $clock")
+            assertEquals("02:00", needs.intent.params["bare_time"], "at $clock")
+            assertEquals("tomorrow", needs.intent.params["day"], "at $clock")
         }
     }
 
