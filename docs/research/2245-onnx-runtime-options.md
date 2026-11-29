@@ -12,7 +12,7 @@ Should Jandal keep ORT beside ExecuTorch, or converge on ExecuTorch? Each option
 
 ## 2. Summary
 
-- **ORT cannot be removed while sherpa-onnx runs any ONNX model.** `libsherpa-onnx-jni.so` lists `libonnxruntime.so` as a needed library on all four ABIs [M, `readelf -d`]. The sherpa build verifier allows only system libraries and `libonnxruntime.so` [C, `scripts/sherpa-onnx-v1.13.0-inflect-build.md`]. sherpa's TTS and STT models are ONNX models [C, sherpa-onnx project description; not checked in source here]. Removing ORT therefore means removing every sherpa ONNX use, including the default voice Cori (ADR-0012), not only the three direct ORT consumers.
+- **ORT cannot be removed while sherpa-onnx runs any ONNX model.** `libsherpa-onnx-jni.so` lists `libonnxruntime.so` as a needed library on all four ABIs [M, `readelf -d`]. The sherpa build verifier allows only system libraries and `libonnxruntime.so` [C, `scripts/sherpa-onnx-v1.13.0-inflect-build.md`]. The app loads sherpa STT models as `.onnx` files (`SherpaOnnxVoiceInputController.kt:1137–1138, 1204–1205, 1214`) and the Cori voice as `.onnx` (`SherpaOnnxVoiceOutputController.kt:621`) [M]. Removing ORT therefore means removing every sherpa ONNX use, including the default voice Cori (ADR-0012), not only the three direct ORT consumers.
 - **Direct ORT consumers:** openWakeWord detector (Hey Jandal), Silero VAD (asr4all capture only), Inflect Micro TTS.
 - **sherpa-onnx consumers:** Piper/VITS voices (Cori is the default on mid-range and flagship devices, ADR-0012), the Inflect phonemiser (eSpeak-ng inside the sherpa JNI), Whisper tiny.en (wake verifier and selectable STT), Paraformer and SenseVoice (STT catalogue).
 - **Already on ExecuTorch without ORT:** asr4all (ADR-0001) and Kokoro (`KokoroEngine.kt`).
@@ -36,10 +36,10 @@ Repo (`origin/main` `f58c35c1a` unless noted):
 
 Upstream (checked online):
 - ExecuTorch `torch_pin.py` at tag v1.5.1: `TORCH_VERSION = "2.14.0"` [C].
-- ExecuTorch `examples/models/silero_vad/` at tag v1.5.1: `export_silero_vad.py` (eager re-implementation loaded from an official `silero_vad.jit`; XNNPACK or portable backend), C++ runners, README (MIT; ~1.2 MB `.pte` with XNNPACK; 576-sample input = 512 samples plus 64 context; LSTM state `(2, 1, 128)`) [C]. The script and README do not state a Silero version. The review identifies it as v6.2.2; that is not confirmed here.
+- ExecuTorch `examples/models/silero_vad/` at tag v1.5.1: `export_silero_vad.py` (eager re-implementation loaded from an official `silero_vad.jit`; XNNPACK or portable backend), C++ runners, README (MIT; ~1.2 MB `.pte` with XNNPACK; 576-sample input = 512 samples plus 64 context; LSTM state `(2, 1, 128)`) [C]. The v1.5.1 script and README state no version. Main pins v6.2.2: `export_silero_vad.py` checks the JIT SHA-256 against v6.2.2 (lines 40, 102) and the README clones `v6.2.2` (line 56); merged via pytorch/executorch#25756 on 27 Nov. Main's architecture is unchanged from v1.5.1 (576-sample input, state `(2, 1, 128)`) [C].
 - ExecuTorch `examples/models/whisper/README.md` at tag v1.5.1: `make whisper-cpu`, `make whisper-cuda` and `make whisper-metal` targets; export recipes documented for CUDA and Metal via optimum-executorch; the Android demo app is an external link [C].
 - optimum-executorch `README.md` (main): Whisper listed as a supported ASR model; XNNPACK is the CPU backend and CoreML the Apple GPU backend; no Whisper-specific Android recipe [C].
-- openWakeWord release `v0.5.1` assets: `melspectrogram.tflite`, `embedding_model.tflite`, `silero_vad.onnx`, and wake-word `.onnx` and `.tflite` files [C, GitHub API]. These are upstream assets, not the files the app uses (section 8, B2).
+- openWakeWord release `v0.5.1` assets: `melspectrogram.tflite`, `embedding_model.tflite`, `silero_vad.onnx`, and wake-word `.onnx` and `.tflite` files [C, GitHub API]. The app's `melspectrogram.onnx` and `embedding_model.onnx` are byte-identical to the release `.onnx` files (sha256 `ba2b0e0f…` and `70d16429…`; attribution line 9) [M]. The release `.tflite` files come from the same release; they are not yet tested against the `.onnx` graphs (section 8, B2).
 - sherpa-onnx issue #3731 ("Remove espeak-ng and piper-phonemize") and release `v2.0.0`; k2-fsa FAQ on v1.x to v2.x migration (`--vits-data-dir`) [C].
 - Android NNAPI: deprecated in Android 15 (NDK API); the Neural Networks HAL remains supported [C, developer.android.com NNAPI migration guide; source.android.com].
 - ORT custom build docs (`onnxruntime.ai/docs/build/custom.html`): reduced operator config and ORT-format models [C].
@@ -53,7 +53,7 @@ Artefacts:
 
 | Consumer | ORT use (file:line) | ExecuTorch path | Effort | Parity and risk | Blockers |
 |---|---|---|---|---|---|
-| openWakeWord detector, Hey Jandal (ADR-0011). Graphs in `app/src/main/assets/models/wakeword/`: `melspectrogram.onnx` 1,087,958 B, `embedding_model.onnx` 1,326,578 B, `hey_jandal.onnx` 205,430 B | `core/voice/.../OnnxWakeWordDetector.kt`: sessions created in `start()` (from line 559; `setIntraOpNumThreads(1)` at 698–703); NNAPI EP `addNnapi(CPU_DISABLED)` at 705 | No published `.pte` [U]. | Medium to large. | High. `WakeWordFeaturePipelineParityTest.kt` and `WakeWordClassifierModelTest.kt` run ORT on the JVM against `parity_reference.json` (openwakeword 0.4.0). Fast-path threshold 0.75 (ADR-0011). #1669 (OpenWakeWord V5 retrain, open) will replace `hey_jandal.onnx` and the parity reference. | Licence: CC BY-NC-SA 4.0 on a non-commercial basis (ADR-0017). Retrain #1669 first. |
+| openWakeWord detector, Hey Jandal (ADR-0011). Graphs in `app/src/main/assets/models/wakeword/`: `melspectrogram.onnx` 1,087,958 B, `embedding_model.onnx` 1,326,578 B, `hey_jandal.onnx` 205,430 B | `core/voice/.../OnnxWakeWordDetector.kt`: sessions created in `start()` (from line 559; `setIntraOpNumThreads(1)` at 698–703); NNAPI EP `addNnapi(CPU_DISABLED)` at 705 | No published `.pte` [U]. | Medium to large. | High. `WakeWordFeaturePipelineParityTest.kt` and `WakeWordClassifierModelTest.kt` run ORT on the JVM against `parity_reference.json` (generated by the openwakeword 0.4.0 Python package; the app's ONNX graphs are the v0.5.1 release files). Fast-path threshold 0.75 (ADR-0011). #1669 (OpenWakeWord V5 retrain, open) will replace `hey_jandal.onnx` and the parity reference. | Licence: CC BY-NC-SA 4.0 on a non-commercial basis (ADR-0017). Retrain #1669 first. |
 | Silero VAD v4 (`silero_vad.onnx`, 643,854 B; MIT, k2-fsa export) | `core/voice/.../SileroVad.kt`: `OnnxTensor` run ~59–63; factory and load 79–88; `h` and `c` state `[2,1,64]`; 512-sample frames; thresholds 0.5 / 0.35 (74–77) | ExecuTorch's Silero export (v1.5.1) is a **different architecture**: 576-sample input (64 samples of context), LSTM state `(2,1,128)`, ~1.2 MB `.pte` [C]. | Small graph, but a model upgrade: input shape, state size, threshold retune, endpointing. | Per-frame probability parity with v4 cannot pass with the upstream export. Validation must be endpointing and utterance behaviour on the asr4all fixtures. | Used only by `Asr4allVoiceInputController.kt:206, 257–263`, which already runs ExecuTorch. Loaded once and kept for the controller lifetime. |
 | Inflect Micro TTS (`duration.onnx` ~7.7 MB, `decode.onnx` ~32 MB, approximate, downloaded; Apache-2.0 export) | `core/voice/.../InflectMicroOnnxRunner.kt`: sessions 211–214; per-call `RunOptions` cancel at 218–228 (`runCancellable`) | Kokoro is the ExecuTorch TTS precedent (`KokoroEngine.kt`). No published Inflect `.pte` [U]. | Large. | High. Audio parity. Speed: Inflect RTF ~0.24 (ORT) vs Kokoro RTF 0.70–0.94 (ExecuTorch) [C, #1557]. The mid-graph cancel has no verified ExecuTorch equivalent; `KokoroEngine.kt:18–19` says a native run cannot be interrupted [C]. | Phonemiser needs sherpa (ORT). |
 | Inflect phonemiser (eSpeak-ng inside the sherpa JNI) | `core/voice/.../InflectPhonemizer.kt:61–62` (`loadLibrary("onnxruntime")`, then `sherpa-onnx-jni`); `nativePhonemize` from the patched sherpa JNI (`scripts/sherpa-onnx-v1.13.0-inflect.patch`) | None in tree. Kokoro's phonemiser is not an eSpeak replacement [C]. | Large. | High. | sherpa JNI requires ORT. eSpeak-ng GPL-3.0-or-later, statically linked (`sherpa-onnx-1.13.0-inflect-third-party-notices.txt`, lines 12, 16). Licence posture: ADR-0017. |
@@ -103,7 +103,7 @@ Raw values are installed sizes of the `.so` files [M]. Deflate values are estima
 | armeabi-v7a | 18,356,244 (AAB) | 8.58 MB | 55,056 (AAB) | 3,109,464 (AAB) | 1.68 MB | 21,520,764 | 10.3 MB |
 | x86 | 31,046,856 (AAB) | 11.20 MB | 76,436 (AAB) | 4,944,176 (AAB) | 1.97 MB | 36,067,468 | 13.2 MB |
 
-The ORT4j figures come from different copies (AAB and AAR); they are under 0.1 MB and do not change the conclusions. The x86 ORT value is the AAB copy (31,046,856 B); the AAR copy is 8 bytes larger.
+All ORT, ORT4j and sherpa cells in the tables above come from the AAB (`unzip -l`, uncompressed sizes; arm64-v8a and x86_64 checked against the AAB). The x86 ORT AAR copy is 8 bytes larger (31,046,864 B). ExecuTorch figures come from the AAR, as labelled.
 
 ExecuTorch 1.5.1 (AAR, for comparison; arm64-v8a and x86_64 only) [M]:
 
@@ -155,7 +155,7 @@ ExecuTorch has one XNNPACK thread pool per process. Each `Module` load resets it
 Consequences for this decision:
 - ORT has its own pool. The wake detector (`OnnxWakeWordDetector.kt:698–703`) and Silero (`SileroVad.kt`) both use one intra-op thread, and both stay loaded for a long time.
 - Moving either to ExecuTorch puts its load through `ExecuTorchThreadPool`. The always-on wake detector would then pin the thread count for asr4all, Kokoro and the LLM (#1755) for as long as it runs.
-- Native error paths abort or hang rather than throw (`executorch-runtime.md` 66–87). In an always-on service this matters more than in a foreground task.
+- Native error paths abort or hang rather than throw (`executorch-runtime.md` 67–88). In an always-on service this matters more than in a foreground task.
 
 ## 7. Maintenance, licences, platform
 
@@ -166,8 +166,8 @@ Consequences for this decision:
 - **sherpa-onnx:** Apache-2.0 (`sherpa-onnx-1.13.0-inflect-third-party-notices.txt`, line 11).
 - **eSpeak-ng f6fed6c:** GPL-3.0-or-later (`COPYING` in the source inputs; statically linked into the sherpa JNI per the notices, line 16). Licence posture: ADR-0017 (accepted). The obligation exists in the current app whatever the runtime decision.
 - **piper-phonemize 78a788e:** MIT (`LICENSE.md`).
-- **Licence posture (decided):** ADR-0017 (accepted) records the GPLv3 speech components in release builds with a source bundle; Cori and Inflect restored to release builds (#2024); and Hey Jandal's openWakeWord models (CC BY-NC-SA 4.0) accepted on a non-commercial basis (#2025). A commercial release would need a different wake-word model and a replacement for eSpeak, unless sherpa 2.x removes it first (ADR-0017, #1473). These are not runtime decisions and are not re-opened here.
-- **sherpa 2.0:** sherpa-onnx issue #3731 and release `v2.0.0` remove the bundled espeak-ng and piper-phonemize [C]. Jandal is on v1.13.0; #1473 (migration) is open. Migration changes the voice data layout (`--vits-data-dir` and `espeak-ng-data`, per the k2-fsa FAQ), so it touches Cori's package [C]. Whether sherpa 2.x still runs ONNX models through ORT is [INFERENCE]: a secondary summary says it is "powered by ONNX Runtime"; not checked in source here.
+- **Licence posture (decided):** ADR-0017 (accepted) records the GPLv3 speech components in release builds with a source bundle; Cori and Inflect restored to release builds (#2024); and Hey Jandal's openWakeWord models (CC BY-NC-SA 4.0) accepted on a non-commercial basis (#2025). A commercial release would need a different wake-word model and a replacement for eSpeak (ADR-0017; #1473 tracks sherpa 2.x, which removes the bundled eSpeak but not the text-to-phoneme need, section 7). These are not runtime decisions and are not re-opened here.
+- **sherpa 2.0:** sherpa-onnx issue #3731 and release `v2.0.0` remove the bundled espeak-ng and piper-phonemize [C]. In v2.0.3, `--vits-data-dir` reads "Deprecated. Ignored since v2.0.0: espeak-ng is no longer used. Use --vits-lexicon ..." (`sherpa-onnx/csrc/offline-tts-vits-model-config.cc:19–21`) [C]. Cori (VITS) therefore loses eSpeak text-to-phoneme on 2.x. It needs a lexicon, which cannot cover arbitrary words, or an outside phonemiser (C2: standalone eSpeak-ng, GPL-3.0-or-later, back in the app). Jandal is on v1.13.0; #1473 (migration) is open. sherpa 2.x still builds against ORT: `CMakeLists.txt:560` (v2.0.3) includes `onnxruntime` unconditionally [C]. The "sherpa without ORT" scenario is ruled out at v2.0.3.
 - **Maintenance:** Option A keeps two runtimes, two pickFirst and keep-rule sets (`app/build.gradle.kts` pickFirsts around 298–302 and excludes around 309; keep list 364–395), two model pipelines, and two parity regimes. Each direct migration removes one ORT session but adds an export pipeline and a parity test.
 
 ## 8. Options
@@ -188,18 +188,18 @@ Consequences for this decision:
 Each step has its own gate. A step that fails keeps ORT for that consumer. Only step 1 has a concrete first test. The rest depends on the owner's answer on Cori (ADR-0012) and on the wake-word model after #1669.
 
 1. **Silero VAD v4 → upstream ExecuTorch export (model upgrade).** The export exists [C], but is a different architecture. Required app changes: 576-sample input (512 frames plus 64 samples of context), state `(2,1,128)` instead of `h`/`c` `[2,1,64]`, a new threshold pair (0.5 / 0.35 is tuned to v4), and an endpointing gate. Gate: endpointing (speech start and end, false cuts, latency) on the asr4all fixtures and the asr4all voice tests. Per-frame parity with v4 is not a valid gate; it cannot pass. Gain: one ORT consumer removed from the asr4all path. No APK size gain, because ORT stays for sherpa. Memory and start-up effect not measured. Licence: MIT, unchanged [C, ExecuTorch README].
-2. **openWakeWord → LiteRT or ExecuTorch, after the #1669 retrain.** LiteRT is already in the app (section 4). Upstream v0.5.1 publishes `melspectrogram.tflite` and `embedding_model.tflite` [C]. The app's front-end is openwakeword 0.4.0 [M, `parity_reference.json`], so those files are a different version. Converting `hey_jandal` to TFLite or `.pte` is [U]. Gate: the parity tests re-run against a new reference, the 0.75 fast-path threshold, and wake accuracy on the existing fixtures. Dropping NNAPI (deprecated, section 7) is part of the change. The licence is unchanged (CC BY-NC-SA 4.0, ADR-0017). ORT runs on Armv8.0 devices today; an ExecuTorch wake path would not (section 7), so this step needs the support-matrix decision before it ships.
+2. **openWakeWord → LiteRT or ExecuTorch, after the #1669 retrain.** LiteRT is already in the app (section 4). The app's `melspectrogram.onnx` and `embedding_model.onnx` are byte-identical to the v0.5.1 release files [M], and the same release publishes `melspectrogram.tflite` and `embedding_model.tflite` [C]. Numerical `.tflite`-vs-`.onnx` parity is untested. Converting `hey_jandal` to TFLite or `.pte` is [U]. Gate: `.tflite` against `.onnx` outputs on the same inputs, the parity tests against `parity_reference.json`, the 0.75 fast-path threshold, and wake accuracy on the existing fixtures. Dropping NNAPI (deprecated, section 7) is part of the change. The licence is unchanged (CC BY-NC-SA 4.0, ADR-0017). ORT runs on Armv8.0 devices today; an ExecuTorch wake path would not (section 7), so this step needs the support-matrix decision before it ships.
 3. **Inflect Micro → ExecuTorch.** Gate: quantised export with RTF at or below ~0.24 and audio parity, and a cancel path equal to the current mid-graph cancel (`InflectMicroOnnxRunner.kt:218–228`), which no ExecuTorch path verified here has. Clearing only Kokoro's 0.70–0.94 band is not enough. The phonemiser still needs sherpa, so ORT stays.
 4. **sherpa STT (Whisper verifier and engine, Paraformer, SenseVoice).** The verifier question is partly answered already: asr4all was tried as the verifier and failed (section 4). Whisper on ExecuTorch needs a mel preprocessor, decoder loop and tokeniser. The Android app linked from the ExecuTorch README is external and was not checked. Large effort. Paraformer and SenseVoice can be dropped rather than ported (C5).
 5. **Piper TTS (Cori) → ExecuTorch or a replacement voice.** Blocked by ADR-0012. Cori is the default on mid-range and flagship devices. Kokoro, the only ExecuTorch voice, has RTF 0.70–0.94 against Inflect's ~0.24 on ORT, and more memory (VmHWM ~1.29–1.32 GB vs ~1.02–1.04 GB; cited, not like-for-like, #1557). Piper's RTF was not measured [U]. A Piper ExecuTorch export is [U]. Without a voice the owner accepts as Cori's replacement, sherpa's ONNX TTS cannot be removed, so ORT cannot be removed either.
-6. **Phonemiser and eSpeak.** Needs a standalone phonemiser (C2) or sherpa 2.x (which removes eSpeak but may keep ORT, section 7). Only after steps 4 and 5 can ORT be removed.
+6. **Phonemiser and eSpeak.** Needs a standalone phonemiser (C2) or a sherpa 2.x path that gets text-to-phoneme for Cori without eSpeak (section 7). sherpa 2.x still builds against ORT. Only after steps 4 and 5 can ORT be removed.
 
 - **Size at end state (arm64):** about −11.2 MB download, if sherpa and all its ONNX use are gone (estimate).
 - **Memory:** ExecuTorch lower for asr4all (cited). Other consumers not measured.
 - **Start-up:** asr4all load 1.4–5× faster on ExecuTorch (cited). Overall start-up not measured.
 - **Maintenance:** one runtime and one export pipeline at the end state. Until then, two runtimes plus a growing set of parity tests.
 - **Licences:** removes the ORT MIT notice. eSpeak GPL remains while the phonemiser is in the app (ADR-0017).
-- **Blockers:** Cori (ADR-0012); voice-weight licence path (ADR-0017); Armv8.0 support (section 7); ExecuTorch export feasibility for six of seven consumers [U]. 32-bit ABIs are not a blocker (section 5.1).
+- **Blockers:** Cori (ADR-0012); Armv8.0 support (section 7); ExecuTorch export feasibility for six of seven consumers [U]. 32-bit ABIs are not a blocker (section 5.1).
 
 ### C. Other options
 
@@ -234,7 +234,7 @@ Each step has its own gate. A step that fails keeps ORT for that consumer. Only 
 
 - Silero endpointing on the asr4all fixtures is worse than v4 → keep v4 on ORT (Option A for that consumer).
 - Device test shows the linker does not load ORT via DT_NEEDED → keep the preload; C3 is a deferral only.
-- sherpa 2.x runs its ONNX models without ORT, verified in source → ORT removal depends on the sherpa 2.x migration (#1473) and Cori's data layout, not on ExecuTorch.
+- The "sherpa without ORT" scenario is ruled out at v2.0.3 (`CMakeLists.txt:560` includes `onnxruntime` unconditionally). A future sherpa release could change this; not an option now. ORT removal therefore depends on Cori's replacement (ADR-0012), not on ExecuTorch.
 - A non-eSpeak phonemiser with parity, or a standalone phonemiser (C2) → sherpa leaves the phonemiser path, but ORT stays while Cori needs sherpa.
 - A replacement voice for Cori on ExecuTorch with RTF and memory the owner accepts → Option B step 5 becomes possible.
 - Inflect quantised export does not reach RTF ~0.24 with audio parity → keep Inflect on ORT.
@@ -252,9 +252,9 @@ No device runs were made for this paper. Suggested follow-ups, on S23U (primary)
 ## 13. Not measured or no source found
 
 - ORT memory and start-up per consumer.
-- ExecuTorch exports for openWakeWord, Inflect, Piper (Cori), Whisper (Android, XNNPACK), Paraformer, SenseVoice. Only the Silero export (a different architecture from v4; version not stated) and the Whisper README (CUDA and Metal exports, CPU build target) were found.
+- ExecuTorch exports for openWakeWord, Inflect, Piper (Cori), Whisper (Android, XNNPACK), Paraformer, SenseVoice. Only the Silero export (a different architecture from v4; v1.5.1 states no version, main pins v6.2.2) and the Whisper README (CUDA and Metal exports, CPU build target) were found.
 - Whether `hey_jandal` converts to TFLite or `.pte`.
-- sherpa JNI size without ONNX, and whether sherpa 2.x runs ONNX models without ORT (in source).
+- sherpa 2.x text-to-phoneme for Cori without eSpeak (a lexicon or outside phonemiser on 2.x): not tested. sherpa JNI size without ONNX: not measured.
 - Play per-ABI effect of dropping 32-bit ABIs.
 - The AAB's source commit (its mtime predates `6febef532`).
 - Armv8.0 device share.
