@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
  * so the shade control still exists. Exactly one party posts ID 1873 in either case ([SpeechStopCard]).
  * [close] stops the service, deferred until promotion if the start is still pending. The session and
  * card are released when speech ends. While speech plays it holds the generation service promoted, so speech that
- * runs after the screen turns off keeps foreground priority (#2000).
+ * runs after the screen turns off keeps foreground priority (#2000). That hold is bounded by a cap in InferenceGenerationService.
  */
 @Singleton
 class SpeechStopSessionManager @Inject constructor(
@@ -53,9 +53,15 @@ class SpeechStopSessionManager @Inject constructor(
         }
     }
 
-    private fun open() {
+    internal fun open() {
         InferenceGenerationService.setSpeechHeld(context, true)
-        val mediaSession = MediaSession(context, SESSION_TAG).apply {
+        val mediaSession = createSession()
+        session = mediaSession
+        card.show(mediaSession.sessionToken)
+    }
+
+    /** Builds the media session that carries the Stop controls. Separate from [open] so the wiring test can stub it. */
+    internal fun createSession(): MediaSession = MediaSession(context, SESSION_TAG).apply {
             setCallback(
                 object : MediaSession.Callback() {
                     override fun onStop() {
@@ -93,11 +99,8 @@ class SpeechStopSessionManager @Inject constructor(
             )
             isActive = true
         }
-        session = mediaSession
-        card.show(mediaSession.sessionToken)
-    }
 
-    private fun close() {
+    internal fun close() {
         InferenceGenerationService.setSpeechHeld(context, false)
         session?.run {
             isActive = false

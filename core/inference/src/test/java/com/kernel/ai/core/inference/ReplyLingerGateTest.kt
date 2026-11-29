@@ -17,9 +17,9 @@ class ReplyLingerGateTest {
             return CancelDelayed { item.cancelled = true }
         }
 
-        /** Fires the most recent live action, as the main handler would after its delay. */
-        fun fireLive() {
-            val live = pending.last { !it.cancelled }
+        /** Fires the most recent live action with [delayMs] (any delay when null), as the main handler would. */
+        fun fireLive(delayMs: Long? = null) {
+            val live = pending.last { !it.cancelled && (delayMs == null || it.delayMs == delayMs) }
             live.cancelled = true
             live.action()
         }
@@ -30,9 +30,11 @@ class ReplyLingerGateTest {
     private val delays = FakeDelays()
     private val gate = ReplyLingerGate(
         lingerMs = LINGER_MS,
+        maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
         isScreenOffOrLocked = { screenOff },
         schedule = delays::schedule,
         stopService = { stops++ },
+        log = {},
     )
 
     @Test
@@ -162,7 +164,7 @@ class ReplyLingerGateTest {
         gate.onReplyEnd(lingerAfterCompletion = true)
         gate.onSpeechHeld(true)
 
-        delays.fireLive()
+        delays.fireLive(LINGER_MS)
         assertEquals(0, stops)
 
         gate.onSpeechHeld(false)
@@ -201,11 +203,73 @@ class ReplyLingerGateTest {
         assertEquals(0, stops)
         assertTrue(gate.isLingering)
 
-        delays.fireLive()
+        delays.fireLive(LINGER_MS)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `locked reply ending during earlier speech keeps the service for the reply's speech`() {
+        gate.onSpeechHeld(true) // earlier speech
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = true)
+
+        // The earlier speech ends before this reply's speech starts: the pending linger must hold the service.
+        gate.onSpeechHeld(false)
+        assertEquals(0, stops)
+        assertTrue(gate.isLingering)
+
+        gate.onSpeechHeld(true) // this reply's speech starts
+        delays.fireLive(LINGER_MS)
+        assertEquals(0, stops)
+
+        gate.onSpeechHeld(false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `speech end dropped by an engine switch releases the hold at the cap`() {
+        gate.onReplyStart()
+        gate.onSpeechHeld(true)
+        // The old engine's SpeakingStopped is dropped on an engine switch mid-speech: no speech end arrives.
+        gate.onReplyEnd(lingerAfterCompletion = true)
+
+        delays.fireLive(LINGER_MS)
+        assertEquals(0, stops)
+
+        delays.fireLive(MAX_SPEECH_HOLD_MS)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `a cap from an earlier speech start does not release a later speech hold`() {
+        gate.onReplyStart()
+        gate.onSpeechHeld(true)
+        gate.onSpeechHeld(true)
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        // The first cap was cancelled by the second speech start; running it anyway must do nothing.
+        delays.pending.first().action()
+        assertEquals(0, stops)
+
+        gate.onSpeechHeld(false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `cap reached during a running reply defers the stop to the reply end`() {
+        gate.onReplyStart()
+        gate.onSpeechHeld(true)
+
+        delays.fireLive(MAX_SPEECH_HOLD_MS)
+        assertEquals(0, stops)
+
+        gate.onReplyEnd(lingerAfterCompletion = false)
         assertEquals(1, stops)
     }
 
     private companion object {
         const val LINGER_MS = 30_000L
+        const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
     }
 }
