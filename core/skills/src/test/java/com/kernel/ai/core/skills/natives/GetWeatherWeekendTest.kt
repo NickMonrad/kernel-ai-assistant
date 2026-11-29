@@ -1,10 +1,12 @@
 package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.skills.SkillResult
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /**
@@ -16,6 +18,11 @@ import org.junit.jupiter.api.Test
  * stale-cache parses of the same response select identical days.
  */
 class GetWeatherWeekendTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
 
     // ── Fixture dates (verified weekdays) ─────────────────────────────────────
 

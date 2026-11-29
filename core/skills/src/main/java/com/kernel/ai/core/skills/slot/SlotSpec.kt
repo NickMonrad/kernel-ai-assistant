@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills.slot
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
+import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.normalizeSpokenClock
@@ -42,7 +43,7 @@ fun normalizeSlotReply(text: String, slotName: String): String {
 }
 
 /** Schedule keys a reminder reply can fill. */
-private val REMINDER_SCHEDULE_KEYS = setOf("day", "time", BARE_TIME_PARAM, BARE_SPOKEN_PARAM, DAY_CUE_PARAM)
+private val REMINDER_SCHEDULE_KEYS = setOf("day", "time", BARE_TIME_PARAM, BARE_SPOKEN_PARAM, DAY_CUE_PARAM, DAY_PART_PARAM)
 
 private val DAY_TOKEN = Regex(
     """\b((?:next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\b""",
@@ -60,15 +61,17 @@ fun parseReminderScheduleReply(
     text: String,
     existingDay: String? = null,
     now: LocalDateTime = LocalDateTime.now(),
+    existingDayPart: String? = null,
 ): Map<String, String> {
     val cleaned = normalizeSpokenClock(text.trim()).trimEnd('.', '!', '?')
     if (cleaned.isBlank()) return emptyMap()
 
     val replyDay = DAY_TOKEN.find(cleaned)?.groupValues?.get(1)?.let(::normalizeReminderDay)
     val day = replyDay ?: existingDay?.let(::normalizeReminderDay)
-    val schedule = reminderScheduleParams(cleaned, day, hasEveningCue(cleaned), now)
+    val schedule = reminderScheduleParams(cleaned, day, hasEveningCue(cleaned), now, existingDayPart)
         .filterKeys { it in REMINDER_SCHEDULE_KEYS }
-    if (replyDay == null && "time" !in schedule && BARE_TIME_PARAM !in schedule) return emptyMap()
+    val hasSchedule = "time" in schedule || BARE_TIME_PARAM in schedule || DAY_PART_PARAM in schedule
+    if (replyDay == null && !hasSchedule) return emptyMap()
     return schedule
 }
 
@@ -120,8 +123,16 @@ private val REMINDER_BARE_HOUR_PHRASE = Regex(
 private fun isReminderSchedulePhrase(phrase: String): Boolean =
     REMINDER_SCHEDULE_PHRASE.matches(phrase) || REMINDER_BARE_HOUR_PHRASE.matches(phrase)
 
-private fun parseReminderPhraseSchedule(text: String, existingDay: String?, now: LocalDateTime): Map<String, String> =
-    parseReminderScheduleReply(text.trim().trimEnd('.', '!', '?'), existingDay, now)
+/** A preposition left at the end of an item once its day words moved to the schedule: "book a table for friday". */
+private val TRAILING_PREPOSITION = Regex("""\s+(?:for|on|at|by)$""", RegexOption.IGNORE_CASE)
+
+private fun parseReminderPhraseSchedule(
+    text: String,
+    existingDay: String?,
+    now: LocalDateTime,
+    existingDayPart: String? = null,
+): Map<String, String> =
+    parseReminderScheduleReply(text.trim().trimEnd('.', '!', '?'), existingDay, now, existingDayPart)
 
 /**
  * Splits a reply to a reminder slot question.
@@ -143,14 +154,14 @@ fun parseReminderSlotReply(
     val trimmed = text.trim()
     val existingDay = existingParams["day"]
     if (missingSlot == TIME_OF_DAY_SLOT) {
-        val schedule = timeOfDayParams(existingParams[BARE_TIME_PARAM], existingDay, trimmed, now)
+        val schedule = timeOfDayParams(existingParams[BARE_TIME_PARAM], existingDay, trimmed, now, existingParams[DAY_PART_PARAM])
             ?: return ReminderSlotReply(value = null, schedule = emptyMap(), unanswered = true)
         return ReminderSlotReply(value = null, schedule = schedule)
     }
     // Spoken clock words become digits here, for every reminder reply path: typed, voice and the chat screen.
     val spoken = normalizeSpokenClock(trimmed)
     if (missingSlot in REMINDER_SCHEDULE_SLOTS) {
-        val schedule = parseReminderPhraseSchedule(spoken, existingDay, now)
+        val schedule = parseReminderPhraseSchedule(spoken, existingDay, now, existingParams[DAY_PART_PARAM])
         return ReminderSlotReply(value = if (schedule.isEmpty()) trimmed else null, schedule = schedule)
     }
     val phrase = spoken.trimEnd('.', '!', '?')
@@ -166,7 +177,7 @@ fun parseReminderSlotReply(
         val tail = normalizeSpokenClock(words.drop(count).joinToString(" "))
         if (!isReminderSchedulePhrase(tail)) continue
         val schedule = parseReminderPhraseSchedule(tail, existingDay, now)
-        if (schedule.isNotEmpty()) return ReminderSlotReply(value = head, schedule = schedule)
+        if (schedule.isNotEmpty()) return ReminderSlotReply(value = head.replace(TRAILING_PREPOSITION, ""), schedule = schedule)
     }
     return ReminderSlotReply(value = trimmed, schedule = emptyMap())
 }
@@ -197,7 +208,7 @@ fun firstMissingSlot(requiredSlots: Map<String, SlotSpec>, params: Map<String, S
  * for the past-time message. The am/pm question's own keys are not part of the reminder.
  */
 fun completedSlotParams(params: Map<String, String>): Map<String, String> {
-    val reminder = params - BARE_TIME_PARAM - BARE_SPOKEN_PARAM - TIME_OF_DAY_SLOT
+    val reminder = params - BARE_TIME_PARAM - BARE_SPOKEN_PARAM - TIME_OF_DAY_SLOT - DAY_PART_PARAM
     return if (reminder["day"] == "tonight") reminder + mapOf("day" to "today", DAY_CUE_PARAM to "tonight") else reminder
 }
 

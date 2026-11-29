@@ -14,6 +14,9 @@ private val HOUR_WORDS: Map<String, Int> = mapOf(
     "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
 )
 
+/** The hour a single spoken hour word names ("eleven", "twelve"), or null. */
+internal fun spokenHourWord(word: String): Int? = HOUR_WORDS[word.trim().lowercase()]
+
 private val UNIT_WORDS: Map<String, Int> = mapOf(
     "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9,
 )

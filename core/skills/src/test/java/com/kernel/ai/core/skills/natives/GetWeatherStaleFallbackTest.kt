@@ -40,6 +40,12 @@ import java.util.concurrent.CopyOnWriteArrayList
  * an OkHttp interceptor; the bounded-time test uses a real socket that accepts and never answers.
  */
 class GetWeatherStaleFallbackTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
+
     @TempDir
     lateinit var dir: File
 

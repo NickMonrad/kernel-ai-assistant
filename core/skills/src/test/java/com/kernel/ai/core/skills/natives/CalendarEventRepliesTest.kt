@@ -4,9 +4,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -14,6 +16,11 @@ import com.kernel.ai.core.datetime.DateFormatChoice
 import com.kernel.ai.core.datetime.DateTimeStyle
 
 class CalendarEventRepliesTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
 
     private val utc = ZoneId.of("UTC")
     private val PAUSE = com.kernel.ai.core.skills.SpeechPause.MARKER

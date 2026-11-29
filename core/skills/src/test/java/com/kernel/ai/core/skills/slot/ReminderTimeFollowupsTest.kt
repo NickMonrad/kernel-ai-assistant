@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
+import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
@@ -375,11 +376,10 @@ class ReminderTimeFollowupsTest {
     }
 
     @Test
-    fun `night after the day in a time reply is pm for 5 to 11, and 1 to 4 stays at night`() {
+    fun `night after the day in a time reply is pm for 5 to 11, and 1 to 4 asks morning or night`() {
         val rows = listOf(
             Triple("tomorrow night at 9", "21:00", "tomorrow"),
             Triple("friday night at 8", "20:00", "friday"),
-            Triple("tomorrow night at 2", "2:00", "tomorrow"),
         )
         rowClocks.forEach { clock ->
             rows.forEach { (text, time, day) ->
@@ -387,6 +387,16 @@ class ReminderTimeFollowupsTest {
                 assertEquals(time, schedule["time"], "'$text' at $clock")
                 assertEquals(day, schedule["day"], "'$text' at $clock")
             }
+        }
+    }
+
+    @Test
+    fun `tomorrow night at 2 in a time reply asks morning or night`() {
+        rowClocks.forEach { clock ->
+            val reply = parseReminderSlotReply("tomorrow night at 2", "time", now = now(clock))
+            assertEquals("02:00", reply.schedule[BARE_TIME_PARAM], "at $clock")
+            assertEquals("tomorrow", reply.schedule["day"], "at $clock")
+            assertEquals("night", reply.schedule[DAY_PART_PARAM], "at $clock")
         }
     }
 

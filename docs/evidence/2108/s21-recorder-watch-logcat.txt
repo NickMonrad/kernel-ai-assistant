@@ -1,0 +1,26 @@
+--------- beginning of main
+11-29 09:33:15.713 I/KernelAI(20490): WakeWordService: voice recorder in foreground — releasing wake mic
+11-29 09:33:15.728 D/KernelAI(20490): WakeWordDetector: stopped
+11-29 09:33:22.408 I/VR#Recorder(20848): startRecord - mRecorderState : 1 mCurrentTime : 0
+11-29 09:33:22.408 I/VR#Recorder(20848): prepareRecord
+11-29 09:33:22.433 I/VR#Recorder(20848): prepareRecord - recordingMode : 1
+11-29 09:33:22.488 I/VR#Recorder(20848): GOT AudioFOCUS,but Audio_FW stopInput completely after (x50ms): 0
+11-29 09:33:22.488 I/VR#Recorder(20848): AnotherRecordActive: false
+11-29 09:33:22.488 I/VR#Recorder(20848): isStartRealTimeStt false
+11-29 09:33:22.587 I/VR#Recorder(20848): Disable System Sound
+11-29 09:33:22.768 I/VR#Recorder(20848): isStartRealTimeStt false
+11-29 09:33:22.770 I/VR#Recorder(20848): setRecorderState - state : 2
+11-29 09:33:22.781 I/VR#Recorder(20848): getDuration - mRecordEndTime= 0 - mRecordStartTime= 0
+11-29 09:33:37.064 I/VR#Recorder(20848): isSaveEnable - mRecordEndTime= 13802 - mRecordStartTime= 0
+11-29 09:33:37.064 I/VR#Recorder(20848): isSaveEnable - mRecordEndTime= 13802 - mRecordStartTime= 0
+11-29 09:33:37.065 I/VR#Recorder(20848): pauseRecord - mRecorderState : 2
+11-29 09:33:37.065 I/VR#Recorder(20848): isStartRealTimeStt false
+11-29 09:33:37.065 I/VR#Recorder(20848): setRecorderState - state : 3
+11-29 09:33:37.087 I/VR#Recorder(20848): getDuration - mRecordEndTime= 13802 - mRecordStartTime= 0
+11-29 09:33:37.088 I/VR#Recorder(20848): Enable System Sound
+11-29 09:33:37.127 I/VR#Recorder(20848): onRecInfo skip - what : 901 extra : 13845
+11-29 09:33:37.129 I/VR#Recorder(20848): onRecInfo skip - what : 901 extra : 13866
+11-29 09:33:37.139 I/VR#Recorder(20848): isSaveEnable - mRecordEndTime= 13802 - mRecordStartTime= 0
+11-29 09:34:32.086 I/KernelAI(20490): WakeWordDetector: starting 3-stage ONNX pipeline — highThreshold=0.65 lowThreshold=0.5 (STT verification active)
+11-29 09:34:32.210 I/KernelAI(20490): WakeWordDetector: models loaded (embedding provider=session_created_nnapi_requested_assignment_unverified; mel+classifier: CPU)
+11-29 09:34:32.234 D/KernelAI(20490): WakeWordDetector: recording started

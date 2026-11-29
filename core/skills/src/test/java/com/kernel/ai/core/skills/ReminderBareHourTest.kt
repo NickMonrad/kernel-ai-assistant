@@ -110,4 +110,16 @@ class ReminderBareHourTest {
         assertNull(bareHourIn("tonight at 6 in the morning"))
         assertNull(bareHourIn("this evening at 7"))
     }
+
+    @Test
+    fun `the clock text uses ASCII digits whatever the default locale`() {
+        val previous = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("ar-EG"))
+        try {
+            assertEquals("7:00 am", timeWithDayPart("7", "morning"))
+            assertTrue(timeWithDayPart("7", "evening").all { it.code < 128 })
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+    }
 }

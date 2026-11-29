@@ -1,12 +1,10 @@
 package com.kernel.ai.core.datetime
 
+import android.text.format.DateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
-import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
@@ -24,9 +22,8 @@ import java.util.Locale
 object JandalDateTimeFormat {
     private val english = Locale.ENGLISH
 
-    // A year token with the separators around it, taken out of a localised medium date pattern: "MMM d, y" → "MMM d",
-    // "d/MM/y" → "d/MM" (the slash before the year must go too, or the result ends in "/").
-    private val yearToken = Regex("""[\s,/.\-]*y+[\s,/.\-]*""")
+    /** Locale pattern for a skeleton such as "dMMMy". The app asks Android's ICU data; unit tests inject a table. */
+    @Volatile var datePatterns: DatePatternLookup = AndroidDatePatternLookup
 
     fun formatTime(time: LocalTime, style: DateTimeStyle): String {
         if (style.twentyFourHour) {
@@ -38,7 +35,7 @@ object JandalDateTimeFormat {
     }
 
     fun formatDate(date: LocalDate, style: DateTimeStyle): String = when (style.date) {
-        DateFormatChoice.FOLLOW_PHONE -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(style.locale))
+        DateFormatChoice.FOLLOW_PHONE -> date.format(followPhoneFormatter("dMMMy", style.locale))
         DateFormatChoice.DAY_MONTH_YEAR -> date.format(DateTimeFormatter.ofPattern("d MMM yyyy", english))
         DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR -> date.format(DateTimeFormatter.ofPattern("dd/MM/yyyy", english))
         DateFormatChoice.YEAR_MONTH_DAY -> date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", english))
@@ -46,18 +43,22 @@ object JandalDateTimeFormat {
 
     /** Day and month with no year, for yearly dates such as birthdays and forecast days. */
     fun formatDayMonth(date: LocalDate, style: DateTimeStyle): String = when (style.date) {
-        DateFormatChoice.FOLLOW_PHONE -> date.format(DateTimeFormatter.ofPattern(dayMonthPattern(style.locale), style.locale))
+        DateFormatChoice.FOLLOW_PHONE -> date.format(followPhoneFormatter("dMMM", style.locale))
         DateFormatChoice.DAY_MONTH_YEAR -> date.format(DateTimeFormatter.ofPattern("d MMM", english))
         DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR -> date.format(DateTimeFormatter.ofPattern("dd/MM", english))
         DateFormatChoice.YEAR_MONTH_DAY -> date.format(DateTimeFormatter.ofPattern("d MMM", english))
     }
 
-    fun formatDateWithWeekday(date: LocalDate, style: DateTimeStyle): String =
-        "${weekday(date, style)} ${formatDate(date, style)}"
+    fun formatDateWithWeekday(date: LocalDate, style: DateTimeStyle): String = when (style.date) {
+        DateFormatChoice.FOLLOW_PHONE -> date.format(followPhoneFormatter("EEEdMMMy", style.locale))
+        else -> "${weekday(date, style)} ${formatDate(date, style)}"
+    }
 
     /** "Thu 3 Dec": a forecast day label. The year is left out because a forecast is always the next few days. */
-    fun formatWeekdayDayMonth(date: LocalDate, style: DateTimeStyle): String =
-        "${weekday(date, style)} ${formatDayMonth(date, style)}"
+    fun formatWeekdayDayMonth(date: LocalDate, style: DateTimeStyle): String = when (style.date) {
+        DateFormatChoice.FOLLOW_PHONE -> date.format(followPhoneFormatter("EEEdMMM", style.locale))
+        else -> "${weekday(date, style)} ${formatDayMonth(date, style)}"
+    }
 
     /** "Thu 3 Dec 2026 at 7:30 pm": the weekday, date and time shown together on alarms and schedules. */
     fun formatWeekdayDateAtTime(dateTime: LocalDateTime, style: DateTimeStyle): String =
@@ -69,9 +70,18 @@ object JandalDateTimeFormat {
     private fun weekday(date: LocalDate, style: DateTimeStyle): String =
         date.format(DateTimeFormatter.ofPattern("EEE", style.locale))
 
-    /** The locale's medium date pattern with its year removed: "d MMM y" → "d MMM" (en-NZ), "MMM d, y" → "MMM d" (en-US). */
-    private fun dayMonthPattern(locale: Locale): String {
-        val medium = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.MEDIUM, null, IsoChronology.INSTANCE, locale)
-        return medium.replace(yearToken, " ").trim()
-    }
+    /** Follow phone: the locale's own order and separators for [skeleton], from Android's ICU data. */
+    private fun followPhoneFormatter(skeleton: String, locale: Locale): DateTimeFormatter =
+        DateTimeFormatter.ofPattern(datePatterns.bestPattern(locale, skeleton), locale)
+}
+
+/** Looks up the localised pattern for a date skeleton. */
+fun interface DatePatternLookup {
+    fun bestPattern(locale: Locale, skeleton: String): String
+}
+
+/** Android's ICU-backed lookup: the pattern the platform uses for [skeleton] in [locale]. */
+object AndroidDatePatternLookup : DatePatternLookup {
+    override fun bestPattern(locale: Locale, skeleton: String): String =
+        DateFormat.getBestDateTimePattern(locale, skeleton)
 }

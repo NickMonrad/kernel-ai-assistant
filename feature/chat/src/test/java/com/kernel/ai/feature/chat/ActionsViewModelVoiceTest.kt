@@ -15,10 +15,12 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.VoiceCaptureAdmissionController
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceNotice
@@ -736,7 +738,39 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `slot question started under other text keeps the start watchdog so the mic still opens`() = runTest(dispatcher) {
+    fun `slot question the engine rephrases is still heard so the playback safety opens the mic`() = runTest(dispatcher) {
+        stubWifeSmsSlot()
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+        // Inflect awaits playback, so the question's speech is still running when its rephrased start arrives.
+        val questionPlayed = CompletableDeferred<Unit>()
+        coEvery {
+            voiceOutputController.speak(match<VoiceSpeakRequest> { it.text.contains("wife") })
+        } coAnswers {
+            questionPlayed.await()
+            VoiceOutputResult.Spoken
+        }
+
+        viewModel.executeAction("send a text message to my wife", InputMode.Voice)
+        advanceTimeBy(200)
+        runCurrent()
+        // Engine speaks different wording: the question was still heard, so the playback safety arms.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("What would you like to say to your spouse?"))
+        runCurrent()
+        advanceTimeBy(9_000)
+        runCurrent()
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        // The playback safety fires 15 s after the speech start (200 ms in) and opens the mic.
+        advanceTimeBy(11_500)
+        runCurrent()
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        questionPlayed.complete(Unit)
+    }
+
+    @Test
+    fun `stale start from another reply does not count as the slot question heard`() = runTest(dispatcher) {
         stubWifeSmsSlot()
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.SlotReply)
@@ -745,17 +779,16 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("send a text message to my wife", InputMode.Voice)
         advanceTimeBy(200)
         runCurrent()
-        // Engine speaks different wording: not the pending question, so no playback-safety re-arm.
-        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("What would you like to say to your spouse?"))
+        // The question's speech has already returned, so nothing is playing: a non-matching start and its stop
+        // belong to a stale reply. The question was never heard, so the mic must stay closed.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Here is the weather."))
         runCurrent()
-        advanceTimeBy(9_000)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         runCurrent()
-        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        advanceTimeBy(60_000)
+        runCurrent()
 
-        // The 10 s start watchdog re-asks once; the second watchdog opens the mic.
-        advanceTimeBy(11_500)
-        runCurrent()
-        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
     }
 
     @Test
@@ -782,35 +815,7 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `silent slot prompt opens the mic at most three times without any speech events`() = runTest(dispatcher) {
-        stubWifeSmsSlot()
-        coEvery {
-            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
-        } returns VoiceInputStartResult.Started(1L)
-
-        viewModel.executeAction("send a text message to my wife", InputMode.Voice)
-        advanceTimeBy(200)
-        runCurrent()
-        repeat(6) {
-            advanceTimeBy(30_000)
-            runCurrent()
-            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-            runCurrent()
-            voiceInputEvents.emit(
-                VoiceInputEvent.Error(
-                    VoiceCaptureMode.SlotReply,
-                    "No speech heard. Try again.",
-                    captureSessionId = 1L,
-                    category = NO_SPEECH_WINDOW_EXHAUSTED,
-                ),
-            )
-            runCurrent()
-        }
-        coVerify(atMost = 3) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
-    }
-
-    @Test
-    fun `slot question that never starts is asked once more, then the slot mic opens`() = runTest(dispatcher) {
+    fun `slot question that never starts is asked once more, then the mic waits for a tap`() = runTest(dispatcher) {
         stubWifeSmsSlot()
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.SlotReply)
@@ -818,15 +823,15 @@ class ActionsViewModelVoiceTest {
         val question = "What would you like to say to your wife?"
 
         viewModel.executeAction("send a text message to my wife", InputMode.Voice)
-        // No SpeakingStarted ever arrives: the watchdog re-asks once after 10 s, then falls back to the mic.
+        // No SpeakingStarted ever arrives: the watchdog re-asks once after 10 s. The mic never opens unheard.
         advanceTimeBy(10_000)
         runCurrent()
         coVerify(exactly = 2) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == question }) }
-        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
 
-        advanceTimeBy(10_000)
+        advanceTimeBy(60_000)
         runCurrent()
-        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
     }
 
     @Test
@@ -1013,7 +1018,7 @@ class ActionsViewModelVoiceTest {
         } returns VoiceInputStartResult.Started(1L)
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
         advanceUntilIdle()
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
@@ -1032,7 +1037,7 @@ class ActionsViewModelVoiceTest {
         } returns VoiceInputStartResult.Started(1L)
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
         advanceUntilIdle()
         viewModel.stopVoiceOutput()
@@ -1075,7 +1080,7 @@ class ActionsViewModelVoiceTest {
         } returns VoiceInputStartResult.Started(1L)
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
         advanceUntilIdle()
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
@@ -1088,7 +1093,7 @@ class ActionsViewModelVoiceTest {
         // Slot prompt ends: the automatic re-arm opens the slot-reply mic.
         stubWifeSmsSlot()
         viewModel.executeAction("send a text message to my wife", InputMode.Voice)
-        advanceUntilIdle()
+        runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("What would you like to say to your wife?"))
         runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
@@ -1226,11 +1231,11 @@ class ActionsViewModelVoiceTest {
         viewModel.onScreenResumed()
 
         viewModel.executeAction("send a text message to my wife", InputMode.Voice)
-        advanceUntilIdle()
+        runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("What would you like to say to your wife?"))
         runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
-        advanceTimeBy(200)
+        advanceTimeBy(351)
         runCurrent()
 
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
@@ -1278,7 +1283,7 @@ class ActionsViewModelVoiceTest {
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         voiceInputEvents.emit(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "turn on", captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         assertEquals(
             ActionsViewModel.VoiceCaptureState.Listening(
@@ -3207,7 +3212,7 @@ class ActionsViewModelVoiceTest {
         // Put ViewModel into SlotReply capture state so it owns the mode.
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         // First error → retry 1: should speak reprompt and keep slot active.
         voiceInputEvents.emit(
@@ -3241,7 +3246,7 @@ class ActionsViewModelVoiceTest {
 
         // Second error → retry 2: should speak reprompt again and keep slot active.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(
             VoiceInputEvent.Error(
                 VoiceCaptureMode.SlotReply,
@@ -3272,7 +3277,7 @@ class ActionsViewModelVoiceTest {
 
         // Third error → budget exhausted: slot should remain visible but no further TTS retry.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(
             VoiceInputEvent.Error(
                 VoiceCaptureMode.SlotReply,
@@ -3319,7 +3324,7 @@ class ActionsViewModelVoiceTest {
 
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         // Emit "cancel" as the transcript — should abort the slot-fill.
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "cancel", captureSessionId = 1L))
@@ -3351,7 +3356,7 @@ class ActionsViewModelVoiceTest {
 
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "stop", captureSessionId = 1L))
         advanceUntilIdle()
@@ -3382,7 +3387,7 @@ class ActionsViewModelVoiceTest {
 
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "stop that", captureSessionId = 1L))
         advanceUntilIdle()
@@ -3399,7 +3404,7 @@ class ActionsViewModelVoiceTest {
 
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         // First error → should auto-retry (1 retry allowed for Command mode).
         voiceInputEvents.emit(
@@ -3414,7 +3419,7 @@ class ActionsViewModelVoiceTest {
 
         // Second error → budget exhausted, surface the error.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(
             VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L),
         )
@@ -3434,7 +3439,7 @@ class ActionsViewModelVoiceTest {
 
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         // First silence: the spoken re-prompt, then the mic reopens once.
         voiceInputEvents.emit(
@@ -3455,7 +3460,7 @@ class ActionsViewModelVoiceTest {
 
         // Second silence: the budget is spent, so the error surfaces and the mic stays closed.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(
             VoiceInputEvent.Error(
                 mode = VoiceCaptureMode.Command,
@@ -3472,6 +3477,143 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
+    fun `a command capture that hit the deadline is not re-prompted`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "Voice input took too long. Try again.",
+                captureSessionId = 1L,
+                category = CAPTURE_DEADLINE_CATEGORY,
+            ),
+        )
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, captureSessionId = 1L, cancelled = true))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        coVerify(exactly = 0) { voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. Please try again." }) }
+        assertEquals("Voice input took too long. Try again.", viewModel.error.value)
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+    }
+
+    @Test
+    fun `a silent command capture with spoken responses off does not reopen the mic`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+        spokenResponsesEnabled.value = false
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceUntilIdle()
+
+        // The re-prompt is spoken before the mic reopens; with speech off nothing reopens it silently.
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals("No speech heard. Try again.", viewModel.error.value)
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+    }
+
+    @Test
+    fun `a command re-prompt whose speech fails does not reopen the mic`() = runTest(dispatcher) {
+        coEvery { voiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable("no engine")
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals("No speech heard. Try again.", viewModel.error.value)
+    }
+
+    @Test
+    fun `a capture with no terminal event is ended at the UI deadline and the mic is released`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+
+        assertEquals(listOf(1L), admissionAwareVoiceInputController.cancelledSessionIds)
+        assertEquals("Voice input took too long. Try again.", viewModel.error.value)
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+    }
+
+    @Test
+    fun `a capture that stops before the UI deadline never cancels the mic`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, captureSessionId = 1L, cancelled = true))
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+
+        assertEquals(emptyList<Long>(), admissionAwareVoiceInputController.cancelledSessionIds)
+        assertNull(viewModel.error.value)
+    }
+
+    @Test
+    fun `a hand-off to the offline model restarts the UI deadline for its capture`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        // Android speech ran 30 s, then handed off: the offline capture's 40 s limit runs from the hand-off.
+        advanceTimeBy(30_000)
+        runCurrent()
+        voiceInputNotices.emit(VoiceNotice(1L, ASR4ALL_START_NOTICE))
+        runCurrent()
+        advanceTimeBy(30_000)
+        runCurrent()
+
+        assertEquals(ASR4ALL_START_NOTICE, viewModel.error.value)
+        assertEquals(emptyList<Long>(), admissionAwareVoiceInputController.cancelledSessionIds)
+
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        assertEquals("Voice input took too long. Try again.", viewModel.error.value)
+    }
+
+    @Test
     fun `hand-off note is shown for this capture and the handed-off command is not retried`() = runTest(dispatcher) {
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.Command)
@@ -3482,14 +3624,14 @@ class ActionsViewModelVoiceTest {
         )
 
         viewModel.startVoiceCommand()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             "Android speech isn't available on this phone right now. Using the offline speech model for this request.",
             viewModel.error.value,
         )
 
         voiceInputNotices.emit(VoiceNotice(9L, "Another surface's note"))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             "Android speech isn't available on this phone right now. Using the offline speech model for this request.",
             viewModel.error.value,
@@ -3499,7 +3641,7 @@ class ActionsViewModelVoiceTest {
             VoiceNotice(1L, "Android speech isn't available on this phone right now. Using the offline speech model for this request."),
         )
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(
             VoiceInputEvent.Error(VoiceCaptureMode.Command, "I didn't catch anything", captureSessionId = 1L),
         )
@@ -3519,11 +3661,11 @@ class ActionsViewModelVoiceTest {
         // First session: exhaust retry budget.
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 1", captureSessionId = 1L))
         advanceUntilIdle()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 2", captureSessionId = 1L))
         advanceUntilIdle()
 
@@ -3532,7 +3674,7 @@ class ActionsViewModelVoiceTest {
         // Fresh user-initiated press — retry budget must reset.
         viewModel.startVoiceCommand()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 3", captureSessionId = 1L))
         advanceUntilIdle()
 
@@ -3567,7 +3709,7 @@ class ActionsViewModelVoiceTest {
         // Initial mic session.
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         // Error 1 → retry 1: reprompt spoken, auto-rearm armed.
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "no speech", captureSessionId = 1L))
@@ -3584,7 +3726,7 @@ class ActionsViewModelVoiceTest {
 
         // Error 2 → retry 2: reprompt spoken again, auto-rearm armed.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "no speech", captureSessionId = 1L))
         advanceTimeBy(200)
 
@@ -3599,7 +3741,7 @@ class ActionsViewModelVoiceTest {
 
         // Error 3 → budget exhausted: slot visible, voice idle, no further TTS retry.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "no speech", captureSessionId = 1L))
         advanceUntilIdle()
 
@@ -3616,7 +3758,7 @@ class ActionsViewModelVoiceTest {
 
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         // First error of the new session → reprompt should fire (retry budget is fresh).
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "no speech", captureSessionId = 1L))
@@ -5310,7 +5452,7 @@ class ActionsViewModelVoiceTest {
         )
 
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, 1L))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             ActionsViewModel.VoiceCaptureState.Listening(VoiceCaptureMode.Command),
             viewModel.voiceCaptureState.value,
@@ -5318,7 +5460,7 @@ class ActionsViewModelVoiceTest {
 
         voiceInputEvents.emit(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "turn on", 1L))
         voiceInputEvents.emit(VoiceInputEvent.SpeechEnded(VoiceCaptureMode.Command, captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             ActionsViewModel.VoiceCaptureState.Processing(mode = VoiceCaptureMode.Command, transcript = "turn on"),
             viewModel.voiceCaptureState.value,
@@ -5367,14 +5509,14 @@ class ActionsViewModelVoiceTest {
         secondStart.complete(VoiceInputStartResult.Started(2L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, 2L))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             ActionsViewModel.VoiceCaptureState.Listening(VoiceCaptureMode.Command),
             viewModel.voiceCaptureState.value,
         )
 
         voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, 1L, cancelled = true))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             ActionsViewModel.VoiceCaptureState.Listening(VoiceCaptureMode.Command),
             viewModel.voiceCaptureState.value,

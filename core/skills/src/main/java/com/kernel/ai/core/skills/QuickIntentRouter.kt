@@ -67,6 +67,19 @@ class QuickIntentRouter(
         return reminderScheduleParams(timePhrase, day, eveningCue, clock())
     }
 
+    /**
+     * [parseAlarmTime] for an alarm or reminder time. "<day> night at 12" is midnight at the end of that night, so
+     * its day is the day after (#2164). "tonight at 12" has no day word and stays on today.
+     */
+    private fun alarmParams(raw: String): Map<String, String> {
+        val parsed = parseClockTime(raw)
+        val day = parsed.params["day"]
+        val nextDay = day
+            ?.takeIf { parsed.midnightOfNight && it != "tonight" }
+            ?.let { dayAfterIso(it, clock()) }
+        return if (nextDay != null) parsed.params + ("day" to nextDay) else parsed.params
+    }
+
     // ── Result types ──────────────────────────────────────────────────────────
 
     sealed class RouteResult {
@@ -745,7 +758,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                parseAlarmTime("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         IntentPattern(
@@ -754,7 +767,7 @@ class QuickIntentRouter(
                 """(?:set|create|make)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -762,7 +775,7 @@ class QuickIntentRouter(
                 """(?:wake|get)\s+me\s+up\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "wake me up <day> at <time>" — day-anchored wake alarm
         IntentPattern(
@@ -772,7 +785,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                parseAlarmTime("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         IntentPattern(
@@ -781,14 +794,14 @@ class QuickIntentRouter(
                 """alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // ── Reminder (task + date → list item with notification) ──
         // "remind me to <task> on <day> at <time>" or "remind me about <task> on <day> at <time>" — complete
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
@@ -820,15 +833,15 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """remind\s+me\s+(?:at|by)\s+(.+?)\s+(?:on\s+)?(today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\s+to\s+(.+)""",
+                """remind\s+me\s+(?:at|by)\s+(.+?)\s+(?:on\s+)?(today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+to\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
                 val dayToken = match.groupValues[2].trim().lowercase()
                 buildMap {
-                    put("item", match.groupValues[3].trim())
+                    put("item", match.groupValues[4].trim())
                     put("day", normalizeDayName(dayToken))
-                    putAll(reminderTimeParams(match.groupValues[1].trim(), dayToken, input))
+                    putAll(reminderTimeParams(timeWithDayPart(match.groupValues[1].trim(), match.groupValues[3]), dayToken, input))
                 }
             },
             requiredSlots = slotContract("add_reminder"),
@@ -849,11 +862,11 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """^remind\s+me\s+(today|tomorrow|tonight|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+?)\s+to\s+(.+)""",
+                """^remind\s+me\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+?(?:\s+to\s+\d{1,2})?)\s+to\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
-                val dayToken = match.groupValues[1].trim().lowercase()
+                val dayToken = match.groupValues[1].trim().lowercase().let { if (it.startsWith("this")) "tonight" else it }
                 buildMap {
                     put("item", normalizeReminderItem(match.groupValues[4].trim()))
                     put("day", normalizeDayName(dayToken))
@@ -894,6 +907,24 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_reminder"),
         ),
+        // "remind me to <task> <day> <day part>": the time is asked next and the day part is kept for that question (#2164).
+        // "wake up" and "get up" stay out so they fall through to the model.
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = Regex(
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+to\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\s+(morning|afternoon|evening|night)\s*[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf(
+                    "item" to normalizeReminderItem(match.groupValues[1].replace(Regex("""\s+(?:for|on|at|by)$"""), "")),
+                    "day" to normalizeDayName(match.groupValues[2].trim().lowercase()),
+                    DAY_PART_PARAM to match.groupValues[3].lowercase(),
+                )
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+
         // "remind me to <task> <day>" (day without 'on') — dispatches directly
         IntentPattern(
             intentName = "add_reminder",
@@ -960,7 +991,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                parseAlarmTime("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -970,7 +1001,7 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(
@@ -979,7 +1010,7 @@ class QuickIntentRouter(
                 """wake\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "alarm <time>" without preposition → set_alarm
         IntentPattern(
@@ -988,7 +1019,7 @@ class QuickIntentRouter(
                 """^alarm\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "<time> alarm" order → set_alarm
         IntentPattern(
@@ -997,7 +1028,7 @@ class QuickIntentRouter(
                 """^(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+alarm\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "set an alarm" / "create an alarm" (no time given) → ask for time
         IntentPattern(
@@ -5620,11 +5651,14 @@ class QuickIntentRouter(
         private val TO_PHRASE = Regex("""\b(quarter|\d{1,2})\s+to\s+(\d{1,2})(?:\s*(a\.?m\.?|p\.?m\.?))?(?!\w)""")
         private val N_PAST_PHRASE = Regex("""\b(\d{1,2})\s+past\s+(\d{1,2})\b""")
         private val DOT_TIME_PHRASE = Regex("""(?<![\d.])(\d{1,2})\.(\d{2})(?!\d)""")
-        private val PM_DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?(?:in\s+the\s+(?:evening|afternoon)|evening|afternoon)\b""")
+        private val PM_DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:(?:on\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this)\s+)?(?:in\s+the\s+(?:evening|afternoon)|evening|afternoon)\b""")
         private val AT_NIGHT_AFTER_HOUR = Regex("""^\s*(?:(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?at\s+night\b""")
+        private val NIGHT_DAY_AFTER_HOUR = Regex("""^\s*(?:(?:on\s+|next\s+)?(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+|this\s+)night\b""")
         private val PM_DAY_PART_BEFORE_HOUR = Regex("""\b(?:evening|afternoon)\s+(?:at\s+)?$""")
         private val NIGHT_BEFORE_HOUR = Regex("""\bnight\s+(?:at\s+)?$""")
         private val EVENING_CUE_BEFORE_HOUR = Regex("""\b(?:tonight|this\s+evening)\s+(?:at\s+|by\s+)?$""")
+        private val DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:(?:on\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this)\s+)?(?:at\s+|in\s+the\s+)?(morning|afternoon|evening|night)\b""")
+        private val DAY_PART_BEFORE_HOUR = Regex("""\b(morning|afternoon|evening|night)\s+(?:at\s+)?$""")
 
         /**
          * Spoken and dotted clock phrases to "H:MM" (#2146): "half past 7", "quarter past 7", "quarter to 8",
@@ -5669,7 +5703,23 @@ class QuickIntentRouter(
             return "$previous:$minute $flipped"
         }
 
-        fun parseAlarmTime(raw: String): Map<String, String> {
+        fun parseAlarmTime(raw: String): Map<String, String> = parseClockTime(raw).params
+
+        /**
+         * A parsed time. [midnightOfNight] is set only when a bare "12" became 00:xx because a night phrase is adjacent
+         * ("tomorrow night at 12", "12 at night"): that midnight ends the night, so its day is the day after (#2164).
+         * An am/pm time never sets it, so "12am tomorrow for night shift" keeps its named day.
+         * [nightNextToHour] is the same night adjacency with no am/pm, for any hour: the bare-hour question asks on it.
+         * [dayPartNextToHour] is the day part word (morning, afternoon, evening or night) next to the hour, or null.
+         */
+        internal data class ClockTime(
+            val params: Map<String, String>,
+            val midnightOfNight: Boolean,
+            val nightNextToHour: Boolean = false,
+            val dayPartNextToHour: String? = null,
+        )
+
+        internal fun parseClockTime(raw: String): ClockTime {
             val params = mutableMapOf<String, String>()
             val cleaned = normalizeCompactAlarmText(normalizeClockPhrases(normalizeSpokenClock(raw.lowercase().trim())))
                 .replace(Regex("""\s*(o'clock|oclock)"""), "")
@@ -5677,14 +5727,14 @@ class QuickIntentRouter(
 
             // Try patterns: "10pm", "10:30pm", "22:00", "9:05 am", "7"
             val timeRegex = Regex("""(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?m\.?|p\.?m\.?)?""")
-            val match = timeRegex.find(cleaned) ?: return params
+            val match = timeRegex.find(cleaned) ?: return ClockTime(params, false)
 
-            val rawHours = match.groupValues[1].toIntOrNull() ?: return params
+            val rawHours = match.groupValues[1].toIntOrNull() ?: return ClockTime(params, false)
             val minutes = match.groupValues[2].toIntOrNull() ?: 0
             val meridiem = match.groupValues[3].replace(".", "").lowercase()
-            if (minutes !in 0..59) return params
-            if (meridiem.isNotBlank() && rawHours !in 1..12) return params
-            if (meridiem.isBlank() && rawHours !in 0..23) return params
+            if (minutes !in 0..59) return ClockTime(params, false)
+            if (meridiem.isNotBlank() && rawHours !in 1..12) return ClockTime(params, false)
+            if (meridiem.isBlank() && rawHours !in 0..23) return ClockTime(params, false)
 
             var hours = rawHours
 
@@ -5698,13 +5748,28 @@ class QuickIntentRouter(
             val beforeHour = cleaned.substring(0, match.range.first)
             if (meridiem.isBlank() && hours in 1..11 && (
                     PM_DAY_PART_AFTER_HOUR.containsMatchIn(afterHour) ||
-                        (hours in 5..11 && (AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) || NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour))) ||
+                        (hours in 5..11 && (AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) || NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour) || NIGHT_DAY_AFTER_HOUR.containsMatchIn(afterHour))) ||
                         (PM_DAY_PART_BEFORE_HOUR.containsMatchIn(beforeHour) &&
                             (hours in 5..11 || !EVENING_CUE_BEFORE_HOUR.containsMatchIn(beforeHour))))
             ) {
                 hours += 12
             }
-            if (hours !in 0..23) return params
+            if (hours !in 0..23) return ClockTime(params, false)
+            // A night phrase next to the hour, with no am/pm: "tomorrow night at 2", "2 tomorrow night", "2 at night".
+            // Night further along ("2 for the night shift") is the task or label, not the hour's day part.
+            val nightNextToHour = meridiem.isBlank() && (
+                    AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) ||
+                        NIGHT_DAY_AFTER_HOUR.containsMatchIn(afterHour) ||
+                        NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour)
+                    )
+            val dayPartNextToHour = DAY_PART_AFTER_HOUR.find(afterHour)?.groupValues?.get(1)
+                ?: DAY_PART_BEFORE_HOUR.find(beforeHour)?.groupValues?.get(1)
+            // "tomorrow night at 12" and "12 at night" are midnight, the end of that night (#2164).
+            var midnightOfNight = false
+            if (nightNextToHour && hours == 12) {
+                hours = 0
+                midnightOfNight = true
+            }
 
             params["hours"] = hours.toString()
             params["minutes"] = minutes.toString()
@@ -5765,7 +5830,7 @@ class QuickIntentRouter(
                 }
             }
 
-            return params
+            return ClockTime(params, midnightOfNight, nightNextToHour, dayPartNextToHour)
         }
 
         private fun normalizeCompactAlarmText(raw: String): String {

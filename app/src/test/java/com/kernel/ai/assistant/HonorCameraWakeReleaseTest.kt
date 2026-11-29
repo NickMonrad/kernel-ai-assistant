@@ -1,6 +1,6 @@
 package com.kernel.ai.assistant
 
-import com.kernel.ai.core.voice.CameraForegroundMonitor
+import com.kernel.ai.core.voice.ForegroundAppMonitor
 import com.kernel.ai.core.voice.ForegroundEventSource
 import com.kernel.ai.core.voice.ForegroundPackageSource
 import kotlinx.coroutines.CoroutineScope
@@ -118,14 +118,14 @@ class HonorCameraWakeReleaseTest {
             var voiceReleases = 0
             var detectorFailures = 1
             var stops = 0
-            val monitor = CameraForegroundMonitor(
+            val monitor = ForegroundAppMonitor(
                 source = ForegroundEventSource { _, _ -> emptyList() },
-                targetPackage = "com.hihonor.camera",
+                targetPackages = setOf("com.hihonor.camera"),
                 pollIntervalMs = 1_000,
                 currentForegroundPackage = ForegroundPackageSource { "com.hihonor.android.launcher" },
                 isReady = { usageAccess },
-                onCameraEntered = {},
-                onCameraExited = {},
+                onTargetEntered = {},
+                onTargetExited = {},
                 onUnavailable = {
                     releaseWakeCaptureThenStop(
                         suspendLatch = { latches += "attempt ${detectorReleases + 1}" },

@@ -5,10 +5,18 @@ import com.kernel.ai.core.datetime.DateTimeChoice
 import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.TimeFormatChoice
 import java.util.Locale
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class GetWeatherForecastLabelTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
+
     private val nz = Locale.forLanguageTag("en-NZ")
 
     private fun style(date: DateFormatChoice, locale: Locale = nz) =

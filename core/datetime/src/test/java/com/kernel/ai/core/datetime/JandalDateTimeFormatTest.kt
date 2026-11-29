@@ -4,14 +4,35 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class JandalDateTimeFormatTest {
     private val nz = Locale.forLanguageTag("en-NZ")
     private val us = Locale.forLanguageTag("en-US")
     private val thursdayThe3rdOfDecember = LocalDate.of(2026, 12, 3)
+
+    // Android's getBestDateTimePattern for each skeleton, as CLDR gives it. These JVM tests cannot call the Android
+    // lookup, so they inject this table. Real platform data is not exercised here.
+    private val cldrPatterns = mapOf(
+        "en-NZ" to mapOf("dMMMy" to "d MMM y", "dMMM" to "d MMM", "EEEdMMMy" to "EEE d MMM y", "EEEdMMM" to "EEE d MMM"),
+        "en-US" to mapOf("dMMMy" to "MMM d, y", "dMMM" to "MMM d", "EEEdMMMy" to "EEE, MMM d, y", "EEEdMMM" to "EEE, MMM d"),
+        "en-GB" to mapOf("dMMMy" to "d MMM y", "dMMM" to "d MMM", "EEEdMMMy" to "EEE d MMM y", "EEEdMMM" to "EEE d MMM"),
+    )
+
+    @BeforeEach
+    fun injectCldrPatterns() {
+        JandalDateTimeFormat.datePatterns = DatePatternLookup { locale, skeleton ->
+            cldrPatterns.getValue(locale.toLanguageTag()).getValue(skeleton)
+        }
+    }
+
+    @AfterEach
+    fun restoreAndroidPatterns() {
+        JandalDateTimeFormat.datePatterns = AndroidDatePatternLookup
+    }
 
     private fun style(
         time: TimeFormatChoice,
@@ -104,8 +125,7 @@ class JandalDateTimeFormatTest {
 
     @Test
     fun `follow phone gives day first for en-NZ`() {
-        // Locale medium text differs by JDK/ICU data, so assert the property: day first, not month first.
-        assertTrue(date(DateFormatChoice.FOLLOW_PHONE, locale = nz).startsWith("3 ") || date(DateFormatChoice.FOLLOW_PHONE, locale = nz).startsWith("3/"))
+        assertEquals("3 Dec 2026", date(DateFormatChoice.FOLLOW_PHONE, locale = nz))
     }
 
     @Test
@@ -121,8 +141,8 @@ class JandalDateTimeFormatTest {
         assertEquals("Thu 3 Dec 2026", JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_MONTH_YEAR)))
         assertEquals("Thu 03/12/2026", JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR)))
         assertEquals("Thu 2026-12-03", JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.YEAR_MONTH_DAY)))
-        assertEquals("Thu " + JandalDateTimeFormat.formatDate(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)), JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)))
-        assertEquals("Thu Dec 3, 2026", JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
+        assertEquals("Thu 3 Dec 2026", JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)))
+        assertEquals("Thu, Dec 3, 2026", JandalDateTimeFormat.formatDateWithWeekday(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
     }
 
     @Test
@@ -146,8 +166,7 @@ class JandalDateTimeFormatTest {
         assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_MONTH_YEAR)))
         assertEquals("03/12", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR)))
         assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.YEAR_MONTH_DAY)))
-        // The JVM's en-NZ medium pattern is day-first numeric ("3/12/2026"), so the year-less Follow phone form is "3/12".
-        assertEquals("3/12", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)))
+        assertEquals("3 Dec", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = nz)))
         assertEquals("Dec 3", JandalDateTimeFormat.formatDayMonth(value, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
     }
 
@@ -163,7 +182,7 @@ class JandalDateTimeFormatTest {
         assertEquals("Mon 1 Jun", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_MONTH_YEAR)))
         assertEquals("Mon 01/06", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.DAY_SLASH_MONTH_SLASH_YEAR)))
         assertEquals("Mon 1 Jun", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.YEAR_MONTH_DAY)))
-        assertEquals("Mon Jun 1", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
+        assertEquals("Mon, Jun 1", JandalDateTimeFormat.formatWeekdayDayMonth(monday, style(TimeFormatChoice.FOLLOW_PHONE, DateFormatChoice.FOLLOW_PHONE, locale = us)))
     }
 
     // ── Model-facing dates ────────────────────────────────────────────────────

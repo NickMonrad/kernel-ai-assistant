@@ -21,6 +21,11 @@ import org.junit.jupiter.api.Test
  * "30°C / 25°C" was read back as "high 25°C" by Gemma E-2B.
  */
 class GetWeatherHighLowFormatTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
 
     private val context = mockk<Context>(relaxed = true)
 

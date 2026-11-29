@@ -24,12 +24,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Debug-only (#2175): renders reply text to a WAV through Kokoro's text path ([KokoroDebugRender]) with Emma and
- * the device's gain and pitch, using [ChunkWavRecorder] in place of AudioTrack.
+ * Debug-only (#2175): renders reply text to a WAV through Kokoro's text path ([KokoroDebugRender]) with the requested
+ * voice (default Emma) and the device's gain and pitch, using [ChunkWavRecorder] in place of AudioTrack.
  *
  * Extras: `paths` = `|`-separated absolute, app-readable text files, one reply each, rendered in order;
  * `label` = output name. Output: `files/kokoro_chunk_wav/<label>.wav` and `<label>.json`. Explicit component only;
  * the manifest entry requires DUMP (adb shell).
+ * `voice` = optional [KokoroVoice] name (EMMA, DANIEL or HEART; case-insensitive). Missing or unknown renders EMMA.
  */
 class KokoroChunkWavReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -62,6 +63,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
             .voiceOutputPreferences()
         val gain = prefs.voiceGain.first()
         val pitch = prefs.voicePitch.first()
+        val voice = kokoroChunkWavVoice(intent.getStringExtra(EXTRA_VOICE))
 
         val outputDirectory = File(context.filesDir, OUTPUT_DIRECTORY).apply { mkdirs() }
         val wavFile = File(outputDirectory, "$label.wav")
@@ -71,7 +73,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         val replyReports = JSONArray()
         replyTexts.forEachIndexed { replyIndex, text ->
             val startFrame = recorder.frames
-            val chunks = KokoroDebugRender.render(context, KokoroVoice.EMMA, text, recorder, gain, pitch)
+            val chunks = KokoroDebugRender.render(context, voice, text, recorder, gain, pitch)
             replyReports.put(
                 JSONObject()
                     .put("index", replyIndex)
@@ -90,7 +92,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
             .put("sample_rate_hz", KokoroDebugRender.SAMPLE_RATE_HZ)
             .put("gain", gain.toDouble())
             .put("pitch", pitch.toDouble())
-            .put("voice", KokoroVoice.EMMA.name)
+            .put("voice", voice.name)
             .put("total_frames", recorder.frames)
             .put("total_ms", recorder.frames * 1000.0 / KokoroDebugRender.SAMPLE_RATE_HZ)
             .put("wav", wavFile.absolutePath)
@@ -103,10 +105,20 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         const val TAG = "KernelAI"
         const val EXTRA_PATHS = "paths"
         const val EXTRA_LABEL = "label"
+        const val EXTRA_VOICE = "voice"
         const val OUTPUT_DIRECTORY = "kokoro_chunk_wav"
         const val SCHEMA = "kokoro-chunk-wav/1"
         val running = AtomicBoolean(false)
     }
+}
+
+/**
+ * Debug-only: maps the `voice` extra to a [KokoroVoice]. Blank, missing or unknown names fall back to
+ * [KokoroVoice.DEFAULT].
+ */
+internal fun kokoroChunkWavVoice(extra: String?): KokoroVoice {
+    val name = extra?.trim()?.uppercase().orEmpty()
+    return KokoroVoice.entries.firstOrNull { it.name == name } ?: KokoroVoice.DEFAULT
 }
 
 @EntryPoint
