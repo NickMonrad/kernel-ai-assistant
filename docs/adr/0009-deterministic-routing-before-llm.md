@@ -25,11 +25,11 @@ not using a single ML router.
 
 - Deterministic intents are fast, cheap and testable without a model.
 - Regex patterns must use `find()`, not `matchEntire()` (#353).
-- Thresholds are documented in spec §4.1: router gate 0.85, fast path 0.75, MiniLM confidence 0.50 (lowered in #1094
+- Thresholds are documented in spec §4.1: router gate 0.85, MiniLM confidence 0.50 (lowered in #1094
   so that the orchestrator sees weak guesses).
-- `FAST_PATH_THRESHOLD` (0.75) currently has no effect. The 0.85 gate (`QuickIntentRouter.kt:5433`) runs before the
-  fast-path check (`:5435`), so every fast-path intent that reaches the check already has confidence of at least 0.85.
-  Filed as #2248.
+- Fast-path intents (`FAST_PATH_INTENTS`) use the same 0.85 gate and need no confirmation. The former
+  `FAST_PATH_THRESHOLD` (0.75) never took effect behind that gate; #2248 resolved this by removing the constant.
+  A 0.75 floor was rejected: in the measured 0.75–0.85 band it routed wrong intents.
 - The latency claims ("<5 ms" for regex, "~12 ms" for the classifier) are estimates, not measurements. Only the
   classifier's start-up time is measured (6.2 s, then 0.25 s with precomputed vectors, PR #1632).
 
