@@ -64,6 +64,7 @@ import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanReply
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.placeDidYouMeanQuestionWithin
 import com.kernel.ai.core.skills.intent.RecoveryResult
 import com.kernel.ai.core.skills.SkillResult
@@ -226,6 +227,7 @@ class ChatViewModel @Inject constructor(
     private val intentContractRegistry: IntentContractRegistry,
     private val slotFillerManager: SlotFillerManager,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
+    private val placeQuestionOffers: PlaceQuestionOffers? = null,
     private val slotValidationRegistry: SlotValidationRegistry,
     private val kernelAIToolSet: KernelAIToolSet,
     private val localToolDiagnosticCapture: LocalToolDiagnosticCapture = LocalToolDiagnosticCapture(kernelAIToolSet),
@@ -2467,7 +2469,8 @@ class ChatViewModel @Inject constructor(
 
             // #2079: a reply to a pending "Did you mean" question routes as the suggested place (yes) or
             // the heard text (no). Any other reply drops the question and routes as typed.
-            val placeQuestion = pendingPlaceDidYouMean
+            // #2093: a geocoder-miss offer from the weather skill's last reply is asked here too.
+            val placeQuestion = pendingPlaceDidYouMean ?: placeQuestionOffers?.take()
             val placeAnswer = placeQuestion?.let { PlaceDidYouMeanReply.interpret(text) }
             pendingPlaceDidYouMean = null
             val routedText = placeQuestion?.let { question ->
@@ -2479,6 +2482,11 @@ class ChatViewModel @Inject constructor(
             } ?: text
             // Yes/No already answered the question: do not ask about the same place again this turn.
             val placeCheckSkipped = placeAnswer == PlaceDidYouMeanAnswer.Yes || placeAnswer == PlaceDidYouMeanAnswer.No
+            // #2093: "no" to a geocoder-miss offer ends it. Re-routing the heard place would miss again and ask again.
+            if (placeQuestion?.lookupMiss == true && placeAnswer == PlaceDidYouMeanAnswer.No) {
+                appendAssistantMessage(convId, "Okay. Try another place, like \"weather in Brisbane\".", shouldIndex = false)
+                return@launch
+            }
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.
             val mealPlannerRoute = if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                 QuickIntentRouter.RouteResult.FallThrough(input = text)

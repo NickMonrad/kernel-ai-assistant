@@ -151,9 +151,9 @@ internal class PlaceSlotMatcher(
      * gives no suggestion. When the top two are tied on distance (within [TIE_EPSILON]), the margin is taken
      * on spelling distance.
      */
-    fun suggest(heard: String, maxDistance: Double, margin: Double): Scored? {
+    fun suggest(heard: String, maxDistance: Double, margin: Double, competitorsBlock: Boolean = true): Scored? {
         if (PlaceSpelling.fold(heard) in knownFolds) return null
-        val ranked = rank(heard).filter { it.nz || it.spelling <= maxDistance }
+        val ranked = rank(heard).filter { it.nz || (competitorsBlock && it.spelling <= maxDistance) }
         if (ranked.any { it.exact }) return null
         val top = ranked.firstOrNull() ?: return null
         if (!top.nz || top.distance > maxDistance) return null

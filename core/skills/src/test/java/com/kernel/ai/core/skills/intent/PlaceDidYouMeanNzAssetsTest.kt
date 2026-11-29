@@ -121,6 +121,16 @@ class PlaceDidYouMeanNzAssetsTest {
         )
     }
 
+    @Test
+    fun ruapehuSpelledOutIsNotAsked() {
+        assertNull(weather("What's the weather in Ruapehu", "Ruapehu"))
+    }
+
+    @Test
+    fun geocoderMissSuggestsRuapehuFromTheBundledList() {
+        assertEquals("Ruapehu", suggester.suggestForMissedLocation("Rupeo")?.place)
+    }
+
     private fun assetLines(name: String): List<String> =
         File("src/main/assets/place_dym/$name").readLines().map { it.trim() }.filter { it.isNotEmpty() }
 }
