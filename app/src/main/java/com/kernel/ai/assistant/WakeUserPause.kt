@@ -30,19 +30,24 @@ internal class WakeUserPause {
 
 internal const val NOTIFICATION_TEXT_LISTENING = "Listening for wake word…"
 internal const val NOTIFICATION_TEXT_CAMERA_PAUSED = "Paused while Camera is in use"
+internal const val NOTIFICATION_TEXT_PHONE_CALL = "Paused during a call"
+internal const val NOTIFICATION_TEXT_RECORDER_OPEN = "Paused while Voice Recorder is open"
 internal const val NOTIFICATION_TEXT_OTHER_APP_RECORDING = "Paused while another app records"
 internal const val NOTIFICATION_TEXT_USER_PAUSED = "Paused. Tap Resume to listen for Hey Jandal."
 
 /**
  * The wake notification text for the current state. The most specific reason wins: the user's own pause,
- * then the Honor camera, then another app's recording (#2109). Each reason has its own text, so the text
- * alone identifies the state when the notification is refreshed.
+ * then the Honor camera, then the mic contention that is holding the wake mic (#2109, #2108). A silence hold
+ * and another app's recording share one text. Each reason has its own text, so the text alone identifies
+ * the state when the notification is refreshed.
  */
-internal fun wakeNotificationText(userPaused: Boolean, cameraSuspended: Boolean, otherAppRecording: Boolean): String =
+internal fun wakeNotificationText(userPaused: Boolean, cameraSuspended: Boolean, contention: MicContention?): String =
     when {
         userPaused -> NOTIFICATION_TEXT_USER_PAUSED
         cameraSuspended -> NOTIFICATION_TEXT_CAMERA_PAUSED
-        otherAppRecording -> NOTIFICATION_TEXT_OTHER_APP_RECORDING
+        contention == MicContention.PHONE_CALL -> NOTIFICATION_TEXT_PHONE_CALL
+        contention == MicContention.RECORDER_FOREGROUND -> NOTIFICATION_TEXT_RECORDER_OPEN
+        contention != null -> NOTIFICATION_TEXT_OTHER_APP_RECORDING
         else -> NOTIFICATION_TEXT_LISTENING
     }
 
@@ -62,7 +67,7 @@ internal fun promoteWithUserAction(
     action: String?,
     setUp: Boolean,
     cameraSuspended: Boolean,
-    otherAppRecording: Boolean,
+    contention: MicContention?,
     promote: (text: String) -> Unit,
     onRejected: (SecurityException) -> Unit,
 ): UserActionPromotion {
@@ -72,7 +77,7 @@ internal fun promoteWithUserAction(
         action == WakeWordService.ACTION_RESUME -> pause.resume()
         else -> false
     }
-    val text = wakeNotificationText(pause.paused, cameraSuspended, otherAppRecording)
+    val text = wakeNotificationText(pause.paused, cameraSuspended, contention)
     val promoted = tryPromoteToMicrophoneForeground(
         promote = { promote(text) },
         onRejected = { error ->

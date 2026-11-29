@@ -138,7 +138,6 @@ Gaps for the PR:
 - The S23U has no evidence for this change. `.docs/agents/review-gates-voice.md` requires S23U evidence for voice changes.
 - The wake-after-recorder detection is open. The S21 speaker playback did not reach the wake threshold, and the S23U route (VLC) failed earlier. Re-arm is proven, detection is not.
 - The 1 s recorder poll (`RECORDER_FOREGROUND_POLL_INTERVAL_MS`) has no battery measurement.
-- The watcher starts in `onStartCommand`. Granting Usage Access while the service runs needs a service restart.
 
 Locks: `/tmp/jandal-s21.lock` (this run's second lock, 09:49) and `/tmp/jandal-s23u.lock` were released at cleanup. The S21 still runs the 4951 debug build.
 

@@ -193,11 +193,11 @@ class WakeMicContentionGateTest {
     fun `a user resume probes ahead of the hold, but a recorder on MIC still keeps the mic`() {
         gate.onRecordingClients(listOf(ownClient(silenced = true)))
         now = 1_000L
-        gate.onResumeRequested(listOf(otherClient(mic)))
+        gate.onResumeRequested(listOf(otherClient(mic)), inCall = false)
         assertTrue(gate.paused)
         assertEquals(0, rearmed)
 
-        gate.onResumeRequested(emptyList())
+        gate.onResumeRequested(emptyList(), inCall = false)
         assertFalse(gate.paused)
         assertEquals(1, rearmed)
     }
@@ -327,7 +327,7 @@ class WakeMicContentionGateTest {
     fun `a user Resume ends the back-off run with the probes it made`() {
         gate.onRecordingClients(listOf(ownClient(silenced = true)))
         now = 1_000L
-        gate.onResumeRequested(emptyList())
+        gate.onResumeRequested(emptyList(), inCall = false)
 
         assertFalse(gate.paused)
         assertEquals(listOf(Triple(SilenceRunEnd.USER_RESUME, 1, 1_000L)), silenceRuns)
@@ -400,5 +400,60 @@ class WakeMicContentionGateTest {
 
         assertFalse(gate.paused)
         assertEquals(1, rearmed)
+    }
+
+    @Test
+    fun `a user Resume while a recorder is in front keeps the wake mic paused`() {
+        FakeAudioSource().foregroundRecorder(true)
+        gate.onResumeRequested(emptyList(), inCall = false)
+
+        assertTrue(gate.paused)
+        assertEquals(0, rearmed)
+        assertEquals(listOf(MicContention.RECORDER_FOREGROUND), causes)
+    }
+
+    @Test
+    fun `a re-sync keeps the recorder and call flags while both still hold`() {
+        val source = FakeAudioSource()
+        source.foregroundRecorder(true)
+        source.inCall(true)
+        gate.resync(emptyList(), inCall = true)
+
+        assertTrue(gate.paused)
+        assertEquals(0, rearmed)
+        assertEquals(1, released)
+        assertEquals(MicContention.PHONE_CALL, gate.currentCause())
+        source.foregroundRecorder(false)
+        assertTrue(gate.paused, "the call still holds the mic")
+    }
+
+    @Test
+    fun `a re-sync that sees the call has ended re-arms the wake mic`() {
+        FakeAudioSource().inCall(true)
+        gate.resync(emptyList(), inCall = false)
+
+        assertFalse(gate.paused)
+        assertEquals(1, rearmed)
+    }
+
+    @Test
+    fun `the current cause follows the live state, call first, then recorder, then another app`() {
+        val source = FakeAudioSource()
+        assertEquals(null, gate.currentCause())
+        source.foregroundRecorder(true)
+        assertEquals(MicContention.RECORDER_FOREGROUND, gate.currentCause())
+        source.inCall(true)
+        assertEquals(MicContention.PHONE_CALL, gate.currentCause())
+        source.inCall(false)
+        assertEquals(MicContention.RECORDER_FOREGROUND, gate.currentCause())
+        source.foregroundRecorder(false)
+        source.clients(listOf(otherClient(mic)))
+        assertEquals(MicContention.OTHER_APP, gate.currentCause())
+    }
+
+    @Test
+    fun `the current cause during a silence back-off is silenced`() {
+        gate.onRecordingClients(listOf(ownClient(silenced = true)))
+        assertEquals(MicContention.SILENCED, gate.currentCause())
     }
 }

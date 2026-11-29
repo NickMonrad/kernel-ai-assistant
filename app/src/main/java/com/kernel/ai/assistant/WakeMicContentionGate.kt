@@ -67,7 +67,7 @@ internal class WakeMicContentionGate(
     private var pausedAtMs: Long = 0L
 
     /** Clock time of the release caused by the audio server silencing our capture; null for other pauses. */
-    private var silencedAtMs: Long? = null
+    @Volatile private var silencedAtMs: Long? = null
 
     /** Hold after the next silence. Doubles when a probe is silenced again, resets when a probe survives. */
     private var silenceHoldMs: Long = SILENCE_BACKOFF_MS
@@ -85,10 +85,10 @@ internal class WakeMicContentionGate(
     private var lastClients: List<MicRecordingClient> = emptyList()
 
     /** True while a phone call holds the audio mode (MODE_IN_CALL). Other audio modes never pause the wake mic. */
-    private var inCall: Boolean = false
+    @Volatile private var inCall: Boolean = false
 
     /** True while a voice-recorder app is in the foreground (#2108), whether or not it records yet. */
-    private var recorderInForeground: Boolean = false
+    @Volatile private var recorderInForeground: Boolean = false
 
     /** Called with the full active-client list on every recording-configuration change, and on re-sync. */
     fun onRecordingClients(clients: List<MicRecordingClient>) = evaluate(clients, ContentionResumeSource.RECORDING_CHANGED)
@@ -108,8 +108,32 @@ internal class WakeMicContentionGate(
     /** A scheduled recheck ran, so a time-based hold may have ended. */
     fun onHoldRecheck(clients: List<MicRecordingClient>) = evaluate(clients, ContentionResumeSource.HOLD_EXPIRED)
 
-    /** The user pressed Resume: re-arm now unless another recorder holds the mic (#2109). */
-    fun onResumeRequested(clients: List<MicRecordingClient>) = evaluate(clients, ContentionResumeSource.USER_RESUME)
+    /**
+     * The user pressed Resume: re-arm now unless another recorder holds the mic (#2109). The call state is read
+     * again here, so a missed mode change cannot keep a call pause in place (#2108).
+     */
+    fun onResumeRequested(clients: List<MicRecordingClient>, inCall: Boolean) {
+        this.inCall = inCall
+        evaluate(clients, ContentionResumeSource.USER_RESUME)
+    }
+
+    /**
+     * Re-syncs from the platform's current state: the recording clients and the call state (#2108). Run when the
+     * wake mic is re-armed, so a missed call or mode event cannot leave a stale pause.
+     */
+    fun resync(clients: List<MicRecordingClient>, inCall: Boolean) {
+        this.inCall = inCall
+        evaluate(clients, ContentionResumeSource.RECORDING_CHANGED)
+    }
+
+    /** Why the wake mic is paused right now, for the notification text. Null when it is not paused (#2108). */
+    fun currentCause(): MicContention? = when {
+        !paused -> null
+        silencedAtMs != null -> MicContention.SILENCED
+        inCall -> MicContention.PHONE_CALL
+        recorderInForeground -> MicContention.RECORDER_FOREGROUND
+        else -> MicContention.OTHER_APP
+    }
 
     /**
      * Our own in-app voice capture ended (#2178). A SILENCED hold taken while that capture held the mic is

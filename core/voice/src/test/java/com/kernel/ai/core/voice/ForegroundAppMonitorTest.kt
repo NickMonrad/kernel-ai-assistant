@@ -94,6 +94,7 @@ class ForegroundAppMonitorTest {
         onTargetExited: suspend () -> Unit = { recorder.exited += 1 },
         onUnavailable: suspend () -> Unit = { recorder.unavailable += 1 },
         clock: () -> Long = { NOW },
+        pollingEnabled: () -> Boolean = { true },
     ) = ForegroundAppMonitor(
         source = source,
         targetPackages = targets,
@@ -104,6 +105,7 @@ class ForegroundAppMonitorTest {
         onTargetExited = onTargetExited,
         onUnavailable = onUnavailable,
         clock = clock,
+        pollingEnabled = pollingEnabled,
     )
 
     private fun enter(packageName: String) = ForegroundEvent(ForegroundTransition.ENTER, packageName)
@@ -136,6 +138,29 @@ class ForegroundAppMonitorTest {
 
         assertEquals(1, recorder.entered, "one suspend for any number of camera foreground events")
         assertTrue(source.queries > 3, "the monitor keeps polling while suspended")
+        job.cancel()
+    }
+
+    @Test
+    fun `no foreground query runs while polling is disabled, and the missed window is replayed on resume`() = runTest {
+        var now = NOW
+        var polling = false
+        val source = FakeSource.of(listOf(enter(camera)))
+        val recorder = Recorder()
+        val job = launch { monitor(source, recorder, pollingEnabled = { polling }, clock = { now }).run() }
+
+        runCurrent()
+        advanceTimeBy(pollIntervalMs * 3)
+        runCurrent()
+        assertEquals(0, source.queries, "the screen is off: nothing is queried")
+        assertEquals(0, recorder.entered)
+
+        now = NOW + 10_000L
+        polling = true
+        advanceTimeBy(pollIntervalMs)
+        runCurrent()
+        assertEquals(listOf(NOW to NOW + 10_000L), source.windows, "the window keeps its start, so the missed span is replayed")
+        assertEquals(1, recorder.entered)
         job.cancel()
     }
 

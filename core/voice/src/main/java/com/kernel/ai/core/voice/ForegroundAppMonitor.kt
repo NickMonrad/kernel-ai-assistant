@@ -124,6 +124,7 @@ class ForegroundAppMonitor(
     private val onTargetExited: suspend () -> Unit,
     private val onUnavailable: suspend () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
+    private val pollingEnabled: () -> Boolean = { true },
 ) {
 
     private val tracker = ForegroundPackageTracker(targetPackages)
@@ -144,9 +145,13 @@ class ForegroundAppMonitor(
                 // microphone and stops the service — so a failed attempt is retried, not dropped.
                 if (releaseAndStop()) return
             } else if (seeded) {
-                val now = clock()
-                if (poll(windowStart, now)) windowStart = now
-                reconcile()
+                // #2108: while polling is disabled (screen off) nothing is queried. The window keeps its start, so
+                // the next poll replays everything since the last one.
+                if (pollingEnabled()) {
+                    val now = clock()
+                    if (poll(windowStart, now)) windowStart = now
+                    reconcile()
+                }
             } else if (seed()) {
                 reconcile(force = true)
             }
