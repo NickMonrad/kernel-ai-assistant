@@ -843,7 +843,7 @@ class Asr4allVoiceInputController internal constructor(
         if (discard.get()) return
         beforeFinalEmitForTest?.invoke()
         if (text.isNotEmpty()) {
-            JandalEvents.record("voice", "stt_result", "chars" to text.length)
+            JandalEvents.recordTranscript("voice", "stt_result", text, "chars" to text.length)
             _events.tryEmit(VoiceInputEvent.Transcript(mode, text, sessionId))
         } else if (!stop.get()) {
             // An explicit stop with nothing decoded ends without an error, as before.

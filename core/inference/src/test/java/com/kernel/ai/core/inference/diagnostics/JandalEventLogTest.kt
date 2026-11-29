@@ -199,4 +199,12 @@ class JandalEventLogTest {
         val names = file.readLines().map { it.split('|')[2] }
         assertEquals(listOf("before_install", "after_install"), names)
     }
+
+    @Test
+    fun `debug transcript keeps its text on a journal line without breaking the separators`() {
+        val built = buildJandalEvent(42, "voice", "stt_result", mapOf("chars" to 9), debugText = "set a timer|x\ny")
+        val parsed = parseJandalEventLine(built.toLine())
+        assertEquals("set a timer x y", parsed?.fields?.get(JANDAL_DEBUG_TEXT_KEY))
+        assertEquals("9", parsed?.fields?.get("chars"))
+    }
 }

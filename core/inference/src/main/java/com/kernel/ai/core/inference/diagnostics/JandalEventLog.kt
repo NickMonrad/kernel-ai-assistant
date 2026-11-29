@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference.diagnostics
 
 import android.util.Log
+import com.kernel.ai.core.inference.BuildConfig
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -50,6 +51,12 @@ internal const val JANDAL_EVENT_MAX_FILE_BYTES = 512L * 1024
 
 /** Stands in for any value or identifier that is not on the allowlist. */
 internal const val JANDAL_EVENT_REDACTED = "[redacted]"
+
+/** Debug builds only: the key carrying a verbatim transcript on `stt_result`. Never in release. */
+internal const val JANDAL_DEBUG_TEXT_KEY = "debug_text"
+
+/** Longest debug transcript kept on one journal line. */
+internal const val JANDAL_DEBUG_TEXT_MAX_CHARS = 200
 
 /** Which layer chose the intent. Exported as a constant; never carries user text (#1870). */
 enum class IntentRoute { QUICK_REGEX, QUICK_CLASSIFIER, SLOT_FILL, CONFIRMATION, RECOVERY, LLM_TOOL, ACTION_UI, OTHER }
@@ -135,12 +142,16 @@ internal fun buildJandalEvent(
     category: String,
     name: String,
     fields: Map<String, Any?>,
+    debugText: String? = null,
 ): JandalEvent {
     val out = LinkedHashMap<String, String>()
     for ((key, value) in fields) {
         if (out.size >= JANDAL_EVENT_MAX_FIELDS) break
         if (!IDENTIFIER.matches(key)) continue
         out[key] = sanitizeJandalValue(value)
+    }
+    if (debugText != null && BuildConfig.DEBUG && out.size < JANDAL_EVENT_MAX_FIELDS) {
+        out[JANDAL_DEBUG_TEXT_KEY] = debugTextValue(debugText)
     }
     return JandalEvent(
         timestampMs = timestampMs,
@@ -149,6 +160,12 @@ internal fun buildJandalEvent(
         fields = out,
     )
 }
+
+/** Debug builds only: one line with no separators, bounded in length. */
+internal fun debugTextValue(text: String): String =
+    text.map { if (it == '|' || it == '\n' || it == '\r') ' ' else it }
+        .joinToString("")
+        .take(JANDAL_DEBUG_TEXT_MAX_CHARS)
 
 /**
  * Bounded, thread-safe in-memory ring of [JandalEvent]s. Eviction drops the oldest event
@@ -247,7 +264,8 @@ internal fun parseJandalEventLine(line: String): JandalEvent? {
         if (eq <= 0) return null
         val key = pair.substring(0, eq)
         if (!IDENTIFIER.matches(key)) return null
-        fields.putIfAbsent(key, sanitizeStoredValue(pair.substring(eq + 1)))
+        val raw = pair.substring(eq + 1)
+        fields.putIfAbsent(key, if (key == JANDAL_DEBUG_TEXT_KEY && BuildConfig.DEBUG) raw else sanitizeStoredValue(raw))
     }
     return JandalEvent(timestamp, category, name, fields)
 }
@@ -308,9 +326,19 @@ object JandalEvents {
     fun record(category: String, name: String, vararg fields: Pair<String, Any?>) =
         record(category, name, fields.toMap())
 
-    fun record(category: String, name: String, fields: Map<String, Any?>) {
+    fun record(category: String, name: String, fields: Map<String, Any?>) =
+        enqueue(category, name, fields, debugText = null)
+
+    /**
+     * Like [record], and in debug builds also stores [text] verbatim as `debug_text`. Release
+     * builds store exactly what [record] stores. For on-device debugging trials only.
+     */
+    fun recordTranscript(category: String, name: String, text: String, vararg fields: Pair<String, Any?>) =
+        enqueue(category, name, fields.toMap(), debugText = text)
+
+    private fun enqueue(category: String, name: String, fields: Map<String, Any?>, debugText: String?) {
         val event = try {
-            buildJandalEvent(System.currentTimeMillis(), category, name, fields)
+            buildJandalEvent(System.currentTimeMillis(), category, name, fields, debugText)
         } catch (t: Throwable) {
             return
         }
