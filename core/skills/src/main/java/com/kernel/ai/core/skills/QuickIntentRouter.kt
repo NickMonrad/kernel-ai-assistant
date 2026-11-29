@@ -68,17 +68,17 @@ class QuickIntentRouter(
     }
 
     /**
-     * [parseAlarmTime] for an alarm or reminder time. "<day> night at 12" is midnight at the end of that night, so
-     * its day is the day after (#2164). "tonight at 12" has no day word and stays on today.
+     * [alarmClockParams] for an alarm or reminder time: [parseAlarmTime] with the midnight shift (#2164). Reminder
+     * phrasing keeps this routing (#2142); set_alarm patterns use [alarmTimeParams] instead.
      */
-    private fun alarmParams(raw: String): Map<String, String> {
-        val parsed = parseClockTime(raw)
-        val day = parsed.params["day"]
-        val nextDay = day
-            ?.takeIf { parsed.midnightOfNight && it != "tonight" }
-            ?.let { dayAfterIso(it, clock()) }
-        return if (nextDay != null) parsed.params + ("day" to nextDay) else parsed.params
-    }
+    private fun alarmParams(raw: String): Map<String, String> = alarmClockParams(raw, clock())
+
+    /**
+     * [alarmParams] for a reminder-phrased time ("remind me at 7 tonight"): an evening cue reads as pm through
+     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142).
+     */
+    private fun remindAlarmParams(raw: String): Map<String, String> =
+        if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
 
     // ── Result types ──────────────────────────────────────────────────────────
 
@@ -845,8 +845,9 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmTimeParams("${match.groupValues[1]} ${match.groupValues[2]}", clock())
             },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -854,7 +855,8 @@ class QuickIntentRouter(
                 """(?:set|create|make)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -862,7 +864,8 @@ class QuickIntentRouter(
                 """(?:wake|get)\s+me\s+up\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // "wake me up <day> at <time>" — day-anchored wake alarm
         IntentPattern(
@@ -872,8 +875,9 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmTimeParams("${match.groupValues[1]} ${match.groupValues[2]}", clock(), wake = true)
             },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -881,7 +885,8 @@ class QuickIntentRouter(
                 """alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // ── Reminder (task + date → list item with notification) ──
         // "remind me to <task> on <day> at <time>" or "remind me about <task> on <day> at <time>" — complete
@@ -1078,7 +1083,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                remindAlarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -1088,7 +1093,7 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> remindAlarmParams(match.groupValues[1].trim()) },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(
@@ -1097,7 +1102,8 @@ class QuickIntentRouter(
                 """wake\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // "alarm <time>" without preposition → set_alarm
         IntentPattern(
