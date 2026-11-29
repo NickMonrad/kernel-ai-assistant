@@ -72,4 +72,19 @@ class QuickIntentAlarmBareHourDeviceTest {
     fun spokenTwentyThreeHundredIsTheEveningClock() {
         assertEquals("23:00", regexParams("set an alarm for twenty three hundred")["time"])
     }
+
+    @Test
+    fun bareTwelveAsksMiddayOrMidnight() {
+        val needs = askedSlot("set an alarm for 12")
+        assertEquals("00:00", needs.intent.params["bare_time"])
+        assertEquals("12", needs.intent.params["bare_spoken"])
+    }
+
+    @Test
+    fun leadingZeroAndHundredHourReadAsTheExplicitClock() {
+        assertEquals(
+            regexParams("set an alarm for 6am")["time"],
+            regexParams("set an alarm for oh six hundred")["time"],
+        )
+    }
 }
