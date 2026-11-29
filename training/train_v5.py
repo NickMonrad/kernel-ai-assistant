@@ -100,15 +100,15 @@ class Embedder:
         return np.stack([feats[s : s + WINDOW] for s in starts]).astype(np.float16)
 
 
-def embed_dir(embedder: Embedder, root: Path, rng: np.random.Generator, last: int | None) -> tuple[np.ndarray, list[str]]:
+def embed_dir(embedder: Embedder, root: Path, rng: np.random.Generator, last: int | None, stride: int = 1) -> tuple[np.ndarray, list[str]]:
     chunks, names = [], []
-    for path in sorted(root.rglob("*.wav")):
+    for path in sorted([*root.rglob("*.wav"), *root.rglob("*.flac")]):
         try:
             x = pad_clip(trim_trailing(load_clip(path)), rng)
         except Exception as exc:  # noqa: BLE001 - report and skip, count reported below
             print(f"    SKIP {path}: {exc}")
             continue
-        w = embedder.windows(x, last)
+        w = embedder.windows(x, last)[::stride]
         if len(w):
             chunks.append(w)
             names.append(str(path.relative_to(root)))
@@ -189,6 +189,9 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("training/wakeword/output-v5"))
     ap.add_argument("--neg_train", type=int, default=500_000, help="ACAV windows sampled for training")
     ap.add_argument("--hard_k", type=int, default=20_000, help="hard-negative windows kept from mining")
+    ap.add_argument("--clean_root", type=Path, default=None,
+                    help="optional dir of 16 kHz WAV/FLAC negatives (e.g. LibriSpeech); every window is a negative")
+    ap.add_argument("--clean_stride", type=int, default=4, help="keep every Nth window of clean negatives")
     ap.add_argument("--base_steps", type=int, default=6000)
     ap.add_argument("--ft_steps", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=42)
@@ -232,6 +235,13 @@ def main() -> None:
     adv, adv_names = embed_dir(embedder, args.adversarial_root, rng, None)
     print(f"  adversarial windows={len(adv)} from {len(adv_names)} clips", flush=True)
 
+    # 2b. Clean negatives: every window is a negative; every Nth kept to bound memory.
+    clean = np.zeros((0, WINDOW, 96), np.float16)
+    if args.clean_root is not None:
+        print("== clean negatives", flush=True)
+        clean, clean_names = embed_dir(embedder, args.clean_root, rng, None, args.clean_stride)
+        print(f"  clean windows={len(clean)} from {len(clean_names)} files", flush=True)
+
     # 3. ACAV rows: 10% holdout, the rest train.
     print("== ACAV negatives", flush=True)
     acav = np.load(str(args.acav), mmap_mode="r")
@@ -264,12 +274,22 @@ def main() -> None:
     hard = np.asarray(acav[top_rows])
     print(f"  hard negatives k={len(hard)} score range [{scores[top].min():.4f}, {scores[top].max():.4f}]",
           flush=True)
+    if len(clean):
+        clean_scores = predict(model.model, clean, device)
+        k = min(args.hard_k // 4, len(clean))
+        top_clean = np.argpartition(-clean_scores, k - 1)[:k]
+        hard = np.concatenate([hard, clean[top_clean]])
+        print(f"  hard clean negatives k={k} score range [{clean_scores[top_clean].min():.4f}, {clean_scores[top_clean].max():.4f}]",
+              flush=True)
 
     # 6. Fine-tune from base weights on the augmented pool.
     print("== fine-tune with hard and adversarial negatives", flush=True)
     model.model.load_state_dict(base_state)
     ft_log: list[str] = []
-    pools = [(neg, 0.60), (hard, 0.25)] + ([(adv, 0.15)] if len(adv) else [])
+    if len(clean):
+        pools = [(neg, 0.45), (hard, 0.25), (clean, 0.15)] + ([(adv, 0.15)] if len(adv) else [])
+    else:
+        pools = [(neg, 0.60), (hard, 0.25)] + ([(adv, 0.15)] if len(adv) else [])
     train_balanced(model.model, pos, pools, args.ft_steps, 3e-4, device, rng, ft_log)
 
     # 7. Evaluate on holdout ACAV rows and held-out positive voices.

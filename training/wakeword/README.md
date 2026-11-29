@@ -131,7 +131,9 @@ Recorded for the V5 hard-negative experiment (#1669). Nothing from this list is 
 | MIT environmental impulse responses (`davidscripka/MIT_environmental_impulse_responses`) | not used | `license: unknown`, excluded |
 | Piper voices: cori, jenny_dioco, alba, aru, northern_english_male, semaine, joe, lessac | positives (`train_v5.py`) | Per `docs/legal/piper-voice-review.md`: none release-OK. Lessac-derived and semaine (CC BY-NC-SA) are not releasable as downloaded. Owner decision pending. |
 | Kokoro-82M, voices bf_emma, bf_isabella, bm_george, bm_lewis, af_heart, af_bella, am_michael, am_adam | positives (`train_v5.py`) | Model licence not verified in this checkout. Verify before any release. |
-| Qwen3-TTS, Inflect | not used (no clips produced) | n/a |
+| LibriSpeech dev-clean (OpenSLR 12, 2,703 files) | clean negatives (`train_v5.py --clean_root`, Phase 5) | CC BY 4.0 (`LICENSE.TXT` in the corpus) |
+| Qwen3-TTS-12Hz-0.6B-Base (`Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | positives (owner-clone, 18 kept clips, Phase 5) | Apache-2.0 (HF model card). The reference clip is the owner's private recording; outputs are private, not committed. |
+| Inflect | not used (no clips produced) | n/a |
 
 Excluded from training by the owner's rule: WHAM! (CC BY-NC) and unrecorded corpora. Owner recordings are private fixtures outside the repo and are never committed.
 

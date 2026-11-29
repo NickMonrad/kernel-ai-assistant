@@ -76,7 +76,7 @@ Commits: `bb0d90b41` (Phase 1 threshold correction), this PR's follow-up commit 
 |---|---|---|---|---|
 | Piper | 120 | 256 | 46.9% | 8 (cori, jenny_dioco, alba, aru, northern_english_male, semaine, joe, lessac) |
 | Kokoro-82M | 45 | 45 | 100% (small sample, timer templates, forced phonemes) | 8 |
-| Qwen3-TTS (owner clone) | 0 | 0 | unavailable | `from_pretrained` hung on ROCm; CPU load then cuda move stalled; host had 1–2 GiB free |
+| Qwen3-TTS 0.6B Base (owner clone, CPU fp32) | 18 | 32 | 56.3% | owner-clone reference; 14 `asr-mismatch`. Phase 5 |
 | Inflect | 0 | 0 | unavailable | Micro v2 needs the patched sherpa-onnx AAR; stock sherpa-onnx 1.13 has no Inflect model type |
 
 - Adversarial near-miss negatives: **0 generated.** Not reached.
@@ -132,5 +132,59 @@ Above 0.92, the candidate keeps more genuine items (56% at 0.95 versus 37%), but
 
 - Device run on S21 and S23U: skipped (offline gate not met).
 - Adversarial near-miss negatives: not generated.
-- Clean negatives: not added. ACAV is the only negative source.
+- Clean negatives: LibriSpeech dev-clean added in Phase 5 (below). Speech Commands and MUSAN not added.
 - No model replacement, NOTICE change, or Kotlin change.
+
+## Phase 5: clean negatives and Qwen positives (run 3, 29 Nov)
+
+**Result: still not clearly better. The bundled `hey_jandal.onnx` stays.** The on-device gate was not run.
+
+### Changes
+
+- `training/train_v5.py --clean_root DIR` adds a negative pool of 16 kHz WAV or FLAC files (every window is a negative; `--clean_stride`, default 4). `embed_dir` now reads FLAC as well. Clean windows enter the fine-tune pool at 15% and hard mining (top 5,000 clean windows by base-model score). Base training is unchanged (ACAV only).
+- Adversarial pool still empty (`negatives_adversarial` does not exist), as in run 2.
+
+### Clean negatives
+
+| Corpus | Licence (verified) | Files | Windows used |
+|---|---|---|---|
+| LibriSpeech dev-clean (OpenSLR 12) | CC BY 4.0, `LICENSE.TXT` in the corpus | 2,703 | 41,512 (every 4th window) |
+
+### Qwen3-TTS positives
+
+- Model: `Qwen/Qwen3-TTS-12Hz-0.6B-Base`, **Apache-2.0** (HF model card). Voice-cloned from the owner's reference clip. CPU fp32, `max_new_tokens=96`.
+- Keep rule unchanged: tiny.en transcript must match jandal/jandle/jandel. 18 of 32 kept (56.3%); 14 `asr-mismatch`.
+- Timing on this box: model load 6.7 s; one clip 49 s; batches of 4 took 134–310 s (about 35–75 s per clip). Qwen3-TTS 1.7B was not attempted.
+- Training positives: 183 clips, 169 for training, 14 held out (`piper/en_GB-aru-medium`, `kokoro-82m/bm_lewis`).
+- **Eval caveat:** the owner-clone eval set (`cloned1736-take1..4`) is synthetic speech in the same owner voice. Training on Qwen clone speech of that voice means this set is no longer an independent test. Owner-natural (5 real recordings) stays independent.
+
+### Run 3 output
+
+- `hey_jandal_v5.onnx`, 205,429 bytes, opset 13, same I/O as the bundled model. SHA-256 `bb984bb9195a94e3a1160fc09005d9de7ff36c77f1e2ec8016e5624795437cb3`. Stored in the private runs directory, not in git.
+- Base 6000 steps, fine-tune 4000 steps, 20,000 ACAV hard negatives plus 5,000 clean.
+
+### #2012 corpus re-score (1,476 items; tiny.en verifier)
+
+Rings: 4,695. The ring keys are `item@frame`, taken from each model's own candidate frames, so the ring set differs per model. This is the harness design, not noise.
+
+Verifier-accepted rates (%), genuine / near-miss, background (of 118):
+
+| Threshold | Bundled genuine | v5 (run 2) genuine | v5b (run 3) genuine | Bundled near-miss | v5 near-miss | v5b near-miss | Bundled bg | v5 bg | v5b bg |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.70 | 70.2 | 58.2 | 60.8 | 12.0 | 6.3 | 8.1 | 0 | 4 | 10 |
+| 0.75 | 69.6 | 58.1 | 60.2 | 10.9 | 6.3 | 7.9 | 0 | 4 | 10 |
+| 0.80 | 68.5 | 58.1 | 60.2 | 10.6 | 6.0 | 7.7 | 0 | 4 | 10 |
+| 0.90 | 63.5 | 56.8 | 59.7 | 6.9 | 5.4 | 7.3 | 0 | 4 | 9 |
+| 0.95 | 37.1 | 56.3 | 59.0 | 0.0 | 5.3 | 7.1 | 0 | 4 | 9 |
+
+At 0.75: owner-natural 2/5 (bundled 4/5); owner-clone 17/20 (bundled 19/20), with the caveat above.
+
+**Decision.** The owner's rule needs fewer false accepts without losing genuine recall. At 0.75 run 3 is 9.4 points lower on genuine than the bundled model. It is 3.0 points lower on near-miss, but it adds 10 background false accepts (bundled 0). Against run 2, it gains 2.1 genuine points and adds 1.6 near-miss points and 6 background accepts. Background is the worst change. Run 3 changed both data sources together, so the effect of each is not separated; no ablation was run. Threshold stays 0.75; no model, NOTICE or Kotlin change.
+
+### Not done
+
+- Qwen3-TTS 1.7B: not attempted.
+- Inflect: still blocked on the patched sherpa-onnx AAR.
+- Speech Commands and MUSAN: not downloaded.
+- Adversarial near-miss negatives: none. Mining them from the #2012 eval set would contaminate it.
+- Device runs: not run (offline gate failed).

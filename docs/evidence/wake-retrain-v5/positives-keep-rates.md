@@ -1,6 +1,6 @@
 # Wake retrain v5: positive keep rates (aggregate only)
 
-Generated from the private manifest by `tools/summarize.py`. Counts and keep rates only; no transcripts, no audio. Status is partial: see the private SUMMARY.md. Qwen3-TTS and Inflect produced no clips, and no adversarial negatives were generated.
+Generated from the private manifest (`tools/summarize.py`; Qwen rows from `logs/qwen-positives.jsonl`). Counts and keep rates only; no transcripts, no audio. Status is partial: Inflect produced no clips, and no adversarial negatives were generated.
 
 ## Positives: per engine
 
@@ -8,6 +8,7 @@ Generated from the private manifest by `tools/summarize.py`. Counts and keep rat
 |---|---|---|---|
 | piper | 256 | 120 | 46.9% |
 | kokoro-82m | 45 | 45 | 100.0% |
+| qwen3-06b (owner clone, Qwen3-TTS 0.6B Base, Apache-2.0) | 32 | 18 | 56.3% |
 
 ## Positives: per engine and voice
 
@@ -29,6 +30,7 @@ Generated from the private manifest by `tools/summarize.py`. Counts and keep rat
 | kokoro-82m | af_bella | 5 | 5 | 100.0% |
 | kokoro-82m | am_michael | 5 | 5 | 100.0% |
 | kokoro-82m | am_adam | 5 | 5 | 100.0% |
+| qwen3-06b | owner-clone | 32 | 18 | 56.3% |
 
 ## Positives: per engine and spelling
 
@@ -40,6 +42,9 @@ Generated from the private manifest by `tools/summarize.py`. Counts and keep rat
 | kokoro-82m | jandal | 16 | 16 | 100.0% |
 | kokoro-82m | jandle | 16 | 16 | 100.0% |
 | kokoro-82m | jan-dull | 13 | 13 | 100.0% |
+| qwen3-06b | jandal | 11 | 8 | 72.7% |
+| qwen3-06b | jandle | 11 | 10 | 90.9% |
+| qwen3-06b | jan-dull | 10 | 0 | 0.0% |
 
 ## Positives: rejection reasons
 
@@ -47,6 +52,7 @@ Generated from the private manifest by `tools/summarize.py`. Counts and keep rat
 |---|---|---|
 | piper | asr-mismatch | 135 |
 | piper | handle-like | 1 |
+| qwen3-06b | asr-mismatch | 14 |
 
 ## Adversarial negatives: per engine and voice
 
