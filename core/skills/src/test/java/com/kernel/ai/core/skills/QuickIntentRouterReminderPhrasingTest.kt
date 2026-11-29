@@ -321,4 +321,69 @@ class QuickIntentRouterReminderPhrasingTest {
             assertEquals("tomorrow", alarm.params["day"], "at $clock")
         }
     }
+
+    /** The round-3 table: a day part after the hour, with "this" or "on/next <day>" between them (#2164). */
+    private val partClocks = listOf("06:00", "09:00", "16:00", "23:50")
+
+    @Test
+    fun `at 7 this morning is 7 00 with no question at every clock`() {
+        partClocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum at 7 this morning")
+            assertEquals("7:00", intent.params["time"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `at 3 this afternoon is 15 00 at every clock`() {
+        partClocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum at 3 this afternoon")
+            assertEquals("15:00", intent.params["time"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `at 7 on saturday morning and at 7 next tuesday morning ask nothing`() {
+        partClocks.forEach { clock ->
+            val saturday = route(routerAt(clock), "remind me to ring mum at 7 on saturday morning")
+            assertEquals("7:00", saturday.params["time"], "saturday at $clock")
+            val tuesday = route(routerAt(clock), "remind me to ring mum at 7 next tuesday morning")
+            assertEquals("7:00", tuesday.params["time"], "tuesday at $clock")
+        }
+    }
+
+    @Test
+    fun `at 9 on friday evening is 21 00 on friday`() {
+        partClocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum at 9 on friday evening")
+            assertEquals("21:00", intent.params["time"], "at $clock")
+            assertEquals("friday", intent.params["day"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `at 3 on sunday afternoon is 15 00 on sunday`() {
+        partClocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum at 3 on sunday afternoon")
+            assertEquals("15:00", intent.params["time"], "at $clock")
+            assertEquals("sunday", intent.params["day"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `at 10 on saturday night is 22 00 on saturday`() {
+        partClocks.forEach { clock ->
+            val intent = route(routerAt(clock), "remind me to ring mum at 10 on saturday night")
+            assertEquals("22:00", intent.params["time"], "at $clock")
+            assertEquals("saturday", intent.params["day"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `at 2 on friday night asks morning or night`() {
+        partClocks.forEach { clock ->
+            val needsSlot = askedSlot(routerAt(clock), "remind me to ring mum at 2 on friday night", "time_of_day")
+            assertEquals("Morning or night?", needsSlot.missingSlot.promptTemplate, "at $clock")
+            assertEquals("friday", needsSlot.intent.params["day"], "at $clock")
+        }
+    }
 }

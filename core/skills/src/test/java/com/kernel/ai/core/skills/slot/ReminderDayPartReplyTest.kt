@@ -135,4 +135,14 @@ class ReminderDayPartReplyTest {
             assertEquals(mapOf(BARE_TIME_PARAM to "02:00", "day" to "tomorrow"), reply.schedule, "at $clock")
         }
     }
+
+    @Test
+    fun `time reply 7 this morning is 7 00 and 3 this afternoon is 15 00 at 09 00 and 16 00`() {
+        listOf("09:00", "16:00").forEach { clock ->
+            val morning = parseReminderSlotReply("7 this morning", "time", now = now(clock))
+            assertEquals("7:00", morning.schedule["time"], "morning at $clock")
+            val afternoon = parseReminderSlotReply("3 this afternoon", "time", now = now(clock))
+            assertEquals("15:00", afternoon.schedule["time"], "afternoon at $clock")
+        }
+    }
 }

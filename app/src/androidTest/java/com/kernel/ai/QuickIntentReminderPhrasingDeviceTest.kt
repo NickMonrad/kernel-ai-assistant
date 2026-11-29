@@ -89,4 +89,17 @@ class QuickIntentReminderPhrasingDeviceTest {
         assertEquals("02:00", needsSlot.intent.params["bare_time"])
         assertNull(needsSlot.intent.params["day_part"])
     }
+
+    @Test
+    fun atSevenThisMorningIsSevenAmWithNoQuestion() {
+        val params = regexParams("remind me to ring mum at 7 this morning", "add_reminder")
+        assertEquals("7:00", params["time"])
+    }
+
+    @Test
+    fun atTwoOnFridayNightAsksMorningOrNight() {
+        val needsSlot = askedSlot("remind me to ring mum at 2 on friday night")
+        assertEquals("Morning or night?", needsSlot.missingSlot.promptTemplate)
+        assertEquals("friday", needsSlot.intent.params["day"])
+    }
 }
