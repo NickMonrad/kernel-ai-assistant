@@ -206,7 +206,7 @@ object EnglishSpeechTextNormaliser {
     )
     /** "9am-5pm", "10:30–11:30". Only a time cue (colon or a.m./p.m.) makes it a time; "3-5 days" is left alone. */
     private val clockRange = Regex(
-        """(?<![\p{L}\p{N}:.,/$])(\d{1,2}(?::\d{2})?)(?:\s*([AaPp])\.?\s*[Mm]\.?)?\s*[-\u2212\u2013]\s*(\d{1,2}(?::\d{2})?)(?:\s*([AaPp])\.?\s*[Mm]\.?)?(?![\p{N}:/])""",
+        """(?<![\p{L}\p{N}:.,/$])(\d{1,2}(?::\d{2})?)(?:\s*([AaPp])\.?\s*[Mm]\.?(?!\p{L}))?\s*[-\u2212\u2013]\s*(\d{1,2}(?::\d{2})?)(?:\s*([AaPp])\.?\s*[Mm]\.?(?!\p{L}))?(?![\p{N}:/])""",
     )
     private val ratio = Regex("""(?<![\p{N}:.,/$])(\d{1,2}):(\d)(?![\p{N}:/])""")
     private val spacedRange = Regex("""(?<![\p{L}\p{N}/:.,$])(\d+)\s+[-\u2212\u2013]\s+(\d+)(?![\p{N}/:.,])""")
@@ -601,15 +601,21 @@ object EnglishSpeechTextNormaliser {
     /**
      * "9am-5pm" → "nine AM to five pm". A colon end is one time with the same rules as [timeWords]: "19:00-21:00" →
      * "nineteen hundred to twenty one hundred" in 24-hour, "seven pm to nine pm" in 12-hour. A bare hour with no colon is
-     * only a number. Without a time cue it is not a time: "5-10 km" is left to the range rule.
+     * only a number. Without a time cue it is not a time: "5-10 km" is left to the range rule. In 12-hour with no a.m. or
+     * p.m. written, an end of 13-23 is pm, so an earlier 1-11 end is am: "9:00-17:00" → "nine AM to five pm".
      */
     private fun expandClockRange(match: MatchResult, twentyFourHour: Boolean): String {
         val left = match.groupValues[1]
-        val leftSuffix = match.groupValues[2]
+        var leftSuffix = match.groupValues[2]
         val right = match.groupValues[3]
         val rightSuffix = match.groupValues[4]
         val hasCue = left.contains(':') || leftSuffix.isNotEmpty() || right.contains(':') || rightSuffix.isNotEmpty()
         if (!hasCue) return match.value
+        val leftHour = left.substringBefore(':').toInt()
+        val rightHour = right.substringBefore(':').toInt()
+        if (!twentyFourHour && leftSuffix.isEmpty() && rightSuffix.isEmpty() && leftHour in 1..11 && rightHour in 13..23) {
+            leftSuffix = "a"
+        }
         return "${clockWords(left, leftSuffix, twentyFourHour)} to ${clockWords(right, rightSuffix, twentyFourHour)}"
     }
 

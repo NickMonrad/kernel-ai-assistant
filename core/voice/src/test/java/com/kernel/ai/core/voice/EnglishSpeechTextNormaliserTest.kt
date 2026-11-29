@@ -401,7 +401,8 @@ class EnglishSpeechTextNormaliserTest {
         assertEquals("oh seven hundred to oh nine hundred", kokoroText("07:00-09:00", twentyFourHour = true))
         assertEquals("seven pm to nine pm", kokoroText("19:00-21:00", twentyFourHour = false))
         assertEquals("seven thirty pm to nine fifteen pm", kokoroText("19:30-21:15", twentyFourHour = false))
-        assertEquals("nine o clock to five pm", kokoroText("9:00-17:00", twentyFourHour = false))
+        assertEquals("nine AM to five pm", kokoroText("9:00-17:00", twentyFourHour = false))
+        assertEquals("eleven AM to one pm", kokoroText("11:00-13:00", twentyFourHour = false))
     }
 
     @Test
@@ -416,6 +417,12 @@ class EnglishSpeechTextNormaliserTest {
         assertEquals("five to ten kilometres", kokoroText("5-10 km", twentyFourHour = true))
         assertEquals("nineteen to twenty one people", kokoroText("19-21 people", twentyFourHour = true))
         assertEquals("nineteen to twenty one people", kokoroText("19-21 people", twentyFourHour = false))
+        assertEquals("three to four a month", kokoroText("3-4 a month", twentyFourHour = true))
+        assertEquals("three to four a month", kokoroText("3-4 a month", twentyFourHour = false))
+        assertEquals("one to two a meal", kokoroText("1-2 a meal", twentyFourHour = true))
+        assertEquals("one to two a meal", kokoroText("1-2 a meal", twentyFourHour = false))
+        assertEquals("five to ten a minute", kokoroText("5-10 a minute", twentyFourHour = true))
+        assertEquals("five to ten a minute", kokoroText("5-10 a minute", twentyFourHour = false))
     }
 
     @Test
