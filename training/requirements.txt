@@ -10,7 +10,7 @@ onnxruntime>=1.18.0
 # openWakeWord training pipeline
 # Install from source — PyPI release lags behind
 # pip install git+https://github.com/dscripka/openWakeWord.git
-openwakeword>=0.6.0
+openwakeword[full]>=0.6.0
 
 # Data generation
 piper-tts>=1.2.0
