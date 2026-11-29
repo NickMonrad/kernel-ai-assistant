@@ -30,6 +30,9 @@ class PronunciationLexiconTest {
     /** Kokoro path with the British accent, as the Emma and Daniel voices use. */
     private fun kokoroGb(text: String): String = PronunciationLexicon.apply(text, Engine.KOKORO, Accent.GB)
 
+    /** Kokoro path with the American accent, as the Heart voice uses. */
+    private fun kokoroUs(text: String): String = PronunciationLexicon.apply(text, Engine.KOKORO, Accent.US)
+
     @Test
     fun `parses word, say and verify and defaults verify to false`() {
         val entries = PronunciationLexicon.parse(
@@ -345,14 +348,14 @@ class PronunciationLexiconTest {
     }
 
     /**
-     * Owner picks by ear for Kokoro Emma, 2026-11-29 (#2193): the written form and the respelling the voice reads.
-     * Invercargill is the plain word, so it has no entry.
+     * Owner picks by ear for Kokoro Emma (en-gb), 2026-11-29 (#2193), updated in rounds 5-6: the written form and
+     * the respelling the voice reads. Heart (en-us) differs for some of these; see [roundSixRespellings].
      */
     private val ownerPicks = listOf(
-        "Aotearoa" to "Ow-tee-ah-row-ah",
+        "Aotearoa" to "Ow-tee-a-ro-a",
         "Coromandel" to "Corra-mandul",
         "Hāwera" to "Hah-wer-a",
-        "Hokitika" to "Hoh-ki-ti-ka",
+        "Hokitika" to "Hocky-ticka",
         "Jandal" to "Jandle",
         "Kaikōura" to "Kye-kora",
         "Kaitaia" to "Kye-tie-a",
@@ -382,8 +385,8 @@ class PronunciationLexiconTest {
         "Rangiora" to "Rangee-ora",
         "Rangitīkei" to "Rangee-ticky",
         "Remutaka" to "Reh-moo-ta-ka",
-        "Rotorua" to "Roe-tuh-roo-ah",
-        "Ruapehu" to "Roo-ah-pay-hoo",
+        "Rotorua" to "Roe-tuh-rua",
+        "Ruapehu" to "Rua-pay-hoo",
         "Taihape" to "Tie-happy",
         "Tāmaki Makaurau" to "Tah-ma-kee mah-ka-row",
         "Taranaki" to "Tarra-nacky",
@@ -451,12 +454,12 @@ class PronunciationLexiconTest {
     }
 
     @Test
-    fun `only the nine split names have a second entry, one per engine`() {
+    fun `only per-voice and per-accent respellings have several entries, each with its own engine and accent`() {
         val entries = PronunciationLexicon.parse(shippedAsset())
-        val twice = entries.groupBy { it.word }.filterValues { it.size > 1 }
-        assertEquals(pipedSplit.keys, twice.keys)
-        pipedSplit.forEach { (word, _) ->
-            assertEquals(setOf(Engine.PIPER, Engine.KOKORO), twice.getValue(word).map { it.engine }.toSet(), word)
+        val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
+        assertEquals(pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti"), several.keys)
+        several.forEach { (word, group) ->
+            assertEquals(group.size, group.map { it.engine to it.accent }.toSet().size, word)
         }
     }
 
@@ -491,10 +494,41 @@ class PronunciationLexiconTest {
         assertEquals("Why-ka-toe, Pit-oh-nee.", kokoroGb("Waikato, Petone."))
     }
 
+    private data class Respelling(val word: String, val piper: String, val gb: String, val us: String)
+
+    /**
+     * Rounds 5-6 (#2193): the respelling of each changed name on the Piper path, Kokoro gb (Emma) and Kokoro us
+     * (Heart). A name with no us entry says the same for gb and us.
+     */
+    private val roundSixRespellings = listOf(
+        Respelling("Hokitika", piper = "Hocky-ticka", gb = "Hocky-ticka", us = "Hocky-ticka"),
+        Respelling("Ruapehu", piper = "Rua-pay-hoo", gb = "Rua-pay-hoo", us = "Roo-a-pay-hoo"),
+        Respelling("Aotearoa", piper = "Ow-tee-a-ro-a", gb = "Ow-tee-a-ro-a", us = "Ow-tee-a-ro-wa"),
+        Respelling("Rotorua", piper = "Roe-tuh-rua", gb = "Roe-tuh-rua", us = "Roe-tuh-rua"),
+        Respelling("Matamata", piper = "Mah-tah-mah-tah", gb = "Mat-a-mat-a", us = "Matta-matta"),
+        Respelling("Invercargill", piper = "Invercargill", gb = "Invercargill", us = "Inver car gill"),
+        Respelling("Kāpiti", piper = "Car-pity", gb = "Car-pity", us = "Kah-pitty"),
+        Respelling("Whakatāne", piper = "Fukka-tarn-ee", gb = "Fukka-tarn-ay", us = "Fukka-ta-nay"),
+    )
+
     @Test
-    fun `shipped asset leaves Invercargill as written`() {
+    fun `shipped asset respells each round-six name on the Piper path and for Kokoro gb and us, macrons or not`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        assertEquals("Invercargill", piper("Invercargill"))
-        assertEquals("Invercargill", kokoroGb("Invercargill"))
+        roundSixRespellings.forEach { r ->
+            for (written in listOf(r.word, withoutMacrons(r.word))) {
+                assertEquals(r.piper, piper(written), "Piper: $written")
+                assertEquals(r.gb, kokoroGb(written), "Kokoro gb: $written")
+                assertEquals(r.us, kokoroUs(written), "Kokoro us: $written")
+            }
+        }
+    }
+
+    @Test
+    fun `Heart keeps the Emma respelling for every owner pick that has no us override`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        val usOverrides = roundSixRespellings.filter { it.us != it.gb }.map { it.word }.toSet()
+        ownerPicks.filterNot { it.first in usOverrides }.forEach { (word, say) ->
+            assertEquals(say, kokoroUs(word), "Heart: $word")
+        }
     }
 }
