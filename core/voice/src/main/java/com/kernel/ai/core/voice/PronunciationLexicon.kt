@@ -20,8 +20,9 @@ import java.util.regex.Pattern
  * for owner review.
  *
  * An entry can name an engine (`"engine": "piper"` or `"kokoro"`) or a Kokoro accent (`"accent": "gb"`
- * or `"us"`); absent means both. Piper passes no accent, so accent-tagged entries never reach it. An
- * engine or accent entry overrides an untagged entry for the same word.
+ * or `"us"`); absent means both. Piper passes no accent, so accent-tagged entries never reach it, and a
+ * `"piper"` entry with an accent is rejected. For the same word, an accent entry overrides an engine entry,
+ * which overrides an untagged entry.
  */
 internal object PronunciationLexicon {
     private const val TAG = "KernelAI"
@@ -83,12 +84,15 @@ internal object PronunciationLexicon {
             val word = raw.word?.trim().orEmpty()
             val say = raw.say?.trim().orEmpty()
             require(word.isNotEmpty() && say.isNotEmpty()) { "lexicon entry needs non-blank word and say" }
+            val engine = parseEngine(raw.engine)
+            val accent = parseAccent(raw.accent)
+            require(engine != Engine.PIPER || accent == null) { "lexicon entry \"$word\": accent is Kokoro-only" }
             Entry(
                 word = word,
                 say = say,
                 verify = raw.verify ?: false,
-                engine = parseEngine(raw.engine),
-                accent = parseAccent(raw.accent),
+                engine = engine,
+                accent = accent,
             )
         }
     }
@@ -132,14 +136,14 @@ internal object PronunciationLexicon {
     }
 
     /**
-     * Entries that name an engine or accent go before untagged ones, each group in file order. The first
-     * [putIfAbsent] wins, so a tagged entry overrides an untagged one for the same word, and within one group
-     * the first duplicate wins.
+     * Ranks entries: accent first, then engine, then untagged. Within one rank, file order is kept. The first
+     * [putIfAbsent] wins, so the most specific entry for a word overrides the others, and within one rank the
+     * first duplicate wins.
      */
     private fun buildTable(entries: List<Entry>): Table {
         if (entries.isEmpty()) return EMPTY
         val says = LinkedHashMap<String, String>()
-        for (entry in entries.sortedBy { if (it.engine == null && it.accent == null) 1 else 0 }) {
+        for (entry in entries.sortedBy { rank(it) }) {
             says.putIfAbsent(key(fold(entry.word)), entry.say)
         }
         // Words of a multi-word entry ("Kia ora", "Te Awamutu") match across any run of whitespace.
@@ -148,6 +152,13 @@ internal object PronunciationLexicon {
             .joinToString("|") { k -> k.split(' ').joinToString(WHITESPACE_PATTERN) { Pattern.quote(it) } }
         val pattern = Pattern.compile("(?<![\\p{L}\\p{N}])(?:$alternation)(?![\\p{L}\\p{N}])")
         return Table(pattern, says)
+    }
+
+    /** Lower ranks come first: accent-tagged, then engine-tagged, then untagged. */
+    private fun rank(entry: Entry): Int = when {
+        entry.accent != null -> 0
+        entry.engine != null -> 1
+        else -> 2
     }
 
     /** Lookup key: folded words joined by one space, so any whitespace between words finds the entry. */

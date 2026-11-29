@@ -23,7 +23,8 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 - `engine`: `"piper"` or `"kokoro"`. Absent means both. Use it where the two voices need different spellings.
 - `accent`: `"gb"` or `"us"`. Absent means both. Matched against the Kokoro voice's locale: Emma and Daniel are `en-gb`, Heart is `en-us`. Piper has no accent, so an accent entry never applies to Piper. No entry uses it yet.
 - An unknown `engine` or `accent` value fails the whole file, as a missing `say` does: the lexicon is empty and speech falls back to the written words.
-- When an entry with `engine` or `accent` and an untagged entry name the same word on the same voice, the tagged entry wins. Two entries for the same word and scope: the first in file order wins.
+- When entries for the same word and voice differ in specificity, the most specific wins: an entry with `accent` beats one with `engine`, which beats an untagged entry. Two entries of the same rank: the first in file order wins.
+- `"engine": "piper"` together with `"accent"` is rejected: accent is Kokoro-only. The file fails like an unknown value.
 
 ## Matching rules
 

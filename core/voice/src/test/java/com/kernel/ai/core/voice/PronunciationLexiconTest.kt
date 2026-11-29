@@ -76,6 +76,15 @@ class PronunciationLexiconTest {
     }
 
     @Test
+    fun `piper entry with an accent rejects the file`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse(
+                """{"entries":[{"word":"schedule","say":"Shed-yool","engine":"piper","accent":"gb"}]}""",
+            )
+        }
+    }
+
+    @Test
     fun `entry without say is rejected`() {
         assertThrows(IllegalArgumentException::class.java) {
             PronunciationLexicon.parse("""{"entries":[{"word":"Petone"}]}""")
@@ -143,6 +152,19 @@ class PronunciationLexiconTest {
         PronunciationLexicon.install(listOf(gbOnly, piperOnly, untagged))
         assertEquals("Piper", piper("Petone"))
         assertEquals("Gb", PronunciationLexicon.apply("Petone", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `accent entry beats engine entry for the same word even when listed after it`() {
+        PronunciationLexicon.install(
+            listOf(
+                Entry("Petone", "Kokoro", verify = false, engine = Engine.KOKORO),
+                Entry("Petone", "Heart", verify = false, accent = Accent.US),
+            ),
+        )
+        assertEquals("Heart", PronunciationLexicon.apply("Petone", Engine.KOKORO, Accent.US))
+        assertEquals("Kokoro", PronunciationLexicon.apply("Petone", Engine.KOKORO, Accent.GB))
+        assertEquals("Petone", piper("Petone"))
     }
 
     @Test
