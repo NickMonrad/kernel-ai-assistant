@@ -5432,7 +5432,6 @@ class QuickIntentRouter(
             }
             if (result != null && result.confidence >= similarityThreshold) {
                 val isFastPath = result.intentName in FAST_PATH_INTENTS
-                val fastPathOk = isFastPath && result.confidence >= FAST_PATH_THRESHOLD
                 return RouteResult.ClassifierMatch(
                     intent = MatchedIntent(
                         intentName = result.intentName,
@@ -5440,7 +5439,7 @@ class QuickIntentRouter(
                         source = "classifier",
                     ),
                     confidence = result.confidence,
-                    needsConfirmation = !fastPathOk && result.confidence < 0.90f,
+                    needsConfirmation = !isFastPath && result.confidence < 0.90f,
                 )
             }
             // Below threshold — report as fallthrough with best guess
@@ -5664,7 +5663,7 @@ class QuickIntentRouter(
 
         /**
          * Intent names that carry no user-supplied parameters and are safe to execute
-         * without confirmation once the classifier confidence is at or above [FAST_PATH_THRESHOLD].
+         * without confirmation once the classifier clears the 0.85 similarity gate (#2248).
          * These are the intents that RegexMatch handles with needsConfirmation = false —
          * the classifier path should behave the same way.
          *
@@ -5705,12 +5704,6 @@ class QuickIntentRouter(
             // Notes — query only (create_note requires content param)
             "list_notes",
         )
-        /**
-         * Minimum classifier confidence for fast-path execution. Intents in [FAST_PATH_INTENTS]
-         * with confidence in [FAST_PATH_THRESHOLD, 0.90) execute directly without LLM confirmation.
-         * Below this floor the intent falls through to E4B as normal.
-         */
-        const val FAST_PATH_THRESHOLD = 0.75f
 
         /**
          * Simple affirmations that confirm a pending intent without triggering a new QIR route

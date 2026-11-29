@@ -395,8 +395,9 @@ best-matching intent wins if it clears both a confidence floor and an ambiguity 
 | `MiniLMIntentScorer.CONFIDENCE_THRESHOLD` | 0.50 | Minimum cosine similarity for the classifier to return a match. Kept at or below the soft-fallback threshold so low-confidence guesses reach E4B |
 | `AMBIGUITY_MARGIN` | 0.05 | Gap between top-1 and top-2 scores; below this → ambiguous → `null` |
 | `QuickIntentRouter` `similarityThreshold` | 0.85 | Gate: a classifier result becomes `ClassifierMatch` only if `confidence ≥ 0.85`. Below it, the result is a `FallThrough` with a best guess |
-| `FAST_PATH_THRESHOLD` | 0.75 | For `FAST_PATH_INTENTS` (no-param intents), a match at or above this executes without LLM confirmation (#620). Otherwise a match below 0.90 needs confirmation. **Currently has no effect:** the 0.85 router gate (`QuickIntentRouter.kt:5433`) runs first, and the fast-path check (`:5435`) is reached only at 0.85 or above. Bug #2248 |
 | `IntentContractRegistry.SOFT_FALLBACK_THRESHOLD` | 0.55 | Minimum best-guess confidence for the Intent Recovery Orchestrator to attempt recovery |
+
+Fast-path intents (`QuickIntentRouter.FAST_PATH_INTENTS`: no-param device actions such as `get_time`, `toggle_wifi`, `stop_media`) use the same 0.85 gate. There is no lower fast-path floor (#2248): a fast-path intent scoring 0.75–0.85 falls through to Stage 3 with its best guess. At or above the gate, fast-path intents execute without confirmation; other classifier matches below 0.90 ask for confirmation (Chat only; Actions and voice run any ClassifierMatch).
 
 If the classifier is absent or returns `null`, there is no best guess. The input goes straight to
 Tier 3 (Gemma-4 E4B), without the recovery step.
