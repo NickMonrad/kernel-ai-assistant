@@ -43,6 +43,23 @@ runtime suits them. Silero stays on ORT; a v6 upgrade is being evaluated on ORT,
 - Silero v4 stays unless the v6 evaluation shows a gain on the #2167 sets and on device
   ([#2261](https://github.com/NickMonrad/kernel-ai-assistant/issues/2261)).
 
+## When to revisit
+
+The decision rests on the facts above. Reconsider it, by writing a new ADR that supersedes this one, if any of these
+change:
+
+- **Cori or sherpa-onnx changes.** Cori stops being the default voice ([ADR-0012](0012-tts-engines-and-cori-default.md)),
+  or sherpa-onnx drops its ORT dependency, or every sherpa-onnx engine the app ships is replaced.
+- **ORT gets expensive.** A measurement shows ORT costs a lot of APK size, memory or start-up time (for example the
+  #2260 preload test, or a VmHWM comparison), or ORT blocks a platform requirement (16 KB pages, a new ABI, a Play policy).
+- **ORT becomes a maintenance risk.** It stops being maintained, has unpatched security issues, or changes licence.
+- **The wake word moves anyway.** A retrained or replacement wake-word model (#1669, #2242) is not ONNX, or the wake word
+  moves to another runtime (for example LiteRT) for its own reasons.
+- **ExecuTorch catches up.** Equivalent ExecuTorch exports exist for Piper and Inflect with equal or better speed, and the
+  always-on wake word can run without contending with asr4all and Kokoro on one thread pool.
+- **ORT has almost no users left.** If its consumers shrink to one small model, its footprint may no longer be worth a
+  second runtime.
+
 ## References
 
 #2007 (dependency map), #2245 (options paper), #2254 (PR, `docs/research/2245-onnx-runtime-options.md`), #1557, #1669 (PR #2236),
