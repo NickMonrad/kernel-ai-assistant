@@ -3,6 +3,7 @@ package com.kernel.ai
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,5 +77,16 @@ class QuickIntentReminderPhrasingDeviceTest {
         assertEquals("book a table", needsSlot.intent.params["item"])
         assertEquals("friday", needsSlot.intent.params["day"])
         assertEquals("night", needsSlot.intent.params["day_part"])
+    }
+
+    @Test
+    fun tomorrowAtTwoForTheNightShiftAsksMorningOrEvening() {
+        val needsSlot = askedSlot("remind me to ring mum tomorrow at 2 for the night shift")
+        assertEquals("time_of_day", needsSlot.missingSlot.name)
+        assertEquals("Morning or evening?", needsSlot.missingSlot.promptTemplate)
+        assertEquals("ring mum", needsSlot.intent.params["item"])
+        assertEquals("tomorrow", needsSlot.intent.params["day"])
+        assertEquals("02:00", needsSlot.intent.params["bare_time"])
+        assertNull(needsSlot.intent.params["day_part"])
     }
 }

@@ -54,7 +54,6 @@ private val EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\b(?!')""", Regex
 private val TRAILING_EVENING_CUE = Regex("""\b(?:tonight|this\s+evening)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
 private val DAY_PART = Regex("""\b(?:morning|afternoon|evening|night)\b""", RegexOption.IGNORE_CASE)
 private val AM_PM = Regex("""(?<![a-z])(?:am|pm|a\.m\.?|p\.m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
-private val NIGHT_WORD = Regex("""\bnight\b""", RegexOption.IGNORE_CASE)
 
 /** "N to H" or "quarter to H" with the spoken hour H, after [normalizeSpokenClock]. */
 private val TO_HOUR_PHRASE = Regex("""\b(quarter|\d{1,2})\s+to\s+(\d{1,2})(?![\d:])""", RegexOption.IGNORE_CASE)
@@ -90,9 +89,9 @@ internal fun bareHourIn(timePhrase: String, evening: Boolean = hasEveningCue(tim
     val parsed = QuickIntentRouter.parseAlarmTime(cleaned)
     // "tonight" and "this evening" are the evening cue, not a day part: "this evening at 7" is a bare 7.
     // "at night" is a day part, except that "tonight at 2 at night" is asked which, like "tonight at 2".
-    val dayParts = DAY_PART.findAll(EVENING_CUE.replace(cleaned, " ")).map { it.value }.toList()
-    if (dayParts.isNotEmpty()) {
-        val asked = dayParts.all { it == "night" } && evening && parsed["hours"]?.toInt() in 1..4
+    val dayPart = QuickIntentRouter.parseClockTime(EVENING_CUE.replace(cleaned, " ")).dayPartNextToHour
+    if (dayPart != null) {
+        val asked = dayPart == "night" && evening && parsed["hours"]?.toInt() in 1..4
         if (!asked) return null
     }
 
@@ -229,7 +228,7 @@ internal fun reminderScheduleParams(
     val day = dayWord ?: parsed["day"]
     val evening = eveningCue || day == "tonight"
     val sameDay = day == null || day == "today" || day == "tonight"
-    val schedule = scheduleFromPhrase(timePhrase, phrase, parsed, day, evening, sameDay, now)
+    val schedule = scheduleFromPhrase(timePhrase, phrase, parsed, clock.nightNextToHour, day, evening, sameDay, now)
     // "<day> night at 12:xx" is 00:xx at the end of that night, so the day after (#2164). Only the 12-to-0 night
     // conversion moves the day: an am/pm time, or a night word in the label or task, does not.
     val nextDay = day?.takeIf { clock.midnightOfNight && schedule["hours"] == "0" && it != "tonight" }
@@ -241,6 +240,7 @@ private fun scheduleFromPhrase(
     timePhrase: String,
     phrase: String,
     parsed: Map<String, String>,
+    nightNextToHour: Boolean,
     day: String?,
     evening: Boolean,
     sameDay: Boolean,
@@ -249,7 +249,7 @@ private fun scheduleFromPhrase(
     val hours = parsed["hours"]?.toInt()
     val minutes = parsed["minutes"]?.toInt() ?: 0
     // "tomorrow night at 2" is 2 am or 2 at night on that day: ask which, as "tonight at 2" does.
-    if (day != null && !sameDay && hours != null && hours in 1..4 && NIGHT_WORD.containsMatchIn(phrase) && !AM_PM.containsMatchIn(phrase)) {
+    if (day != null && !sameDay && hours != null && hours in 1..4 && nightNextToHour) {
         return mapOf(BARE_TIME_PARAM to clockText(hours, minutes), "day" to day, DAY_PART_PARAM to "night")
     }
     val bare = bareHourIn(phrase, evening)

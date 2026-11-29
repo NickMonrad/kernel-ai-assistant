@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.slot.parseReminderSlotReply
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
@@ -246,6 +247,78 @@ class QuickIntentRouterReminderPhrasingTest {
             assertEquals("ring mum", needsSlot.intent.params["item"], "at $clock")
             assertEquals("tomorrow", needsSlot.intent.params["day"], "at $clock")
             assertEquals("02:00", needsSlot.intent.params["bare_time"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `a night shift after a bare hour asks morning or evening, with no day part`() {
+        clocks.forEach { clock ->
+            val needsSlot = askedSlot(routerAt(clock), "remind me to ring mum tomorrow at 2 for the night shift", "time_of_day")
+            assertEquals("tomorrow", needsSlot.intent.params["day"], "at $clock")
+            assertEquals("02:00", needsSlot.intent.params["bare_time"], "at $clock")
+            assertNull(needsSlot.intent.params["day_part"], "at $clock")
+            assertEquals("Morning or evening?", needsSlot.missingSlot.promptTemplate, "at $clock")
+        }
+    }
+
+    @Test
+    fun `a before-the-night-shift trailing phrase asks morning or evening, with no day part`() {
+        clocks.forEach { clock ->
+            val needsSlot = askedSlot(routerAt(clock), "remind me to ring mum tomorrow at 2 before the night shift", "time_of_day")
+            assertNull(needsSlot.intent.params["day_part"], "at $clock")
+            assertEquals("Morning or evening?", needsSlot.missingSlot.promptTemplate, "at $clock")
+        }
+    }
+
+    @Test
+    fun `night in the task after a day and a bare hour does not move the day`() {
+        clocks.forEach { clock ->
+            val needsSlot = askedSlot(routerAt(clock), "remind me to pack the car on friday at 3 for date night", "time_of_day")
+            assertEquals("friday", needsSlot.intent.params["day"], "at $clock")
+            assertEquals("03:00", needsSlot.intent.params["bare_time"], "at $clock")
+            assertNull(needsSlot.intent.params["day_part"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `afternoon after the night shift trailing text is 14 00 on the named day`() {
+        clocks.forEach { clock ->
+            val needsSlot = askedSlot(routerAt(clock), "remind me to ring mum tomorrow at 2 for the night shift", "time_of_day")
+            val reply = parseReminderSlotReply("afternoon", TIME_OF_DAY_SLOT, needsSlot.intent.params, date.atTime(9, 0))
+            assertEquals("14:00", reply.schedule["time"], "at $clock")
+            assertEquals("tomorrow", reply.schedule["day"], "at $clock")
+        }
+    }
+
+    @Test
+    fun `today night at 12 is midnight on the day after on the reminder and alarm paths`() {
+        clocks.forEach { clock ->
+            val reminder = route(routerAt(clock), "remind me to ring mum today night at 12")
+            assertEquals("2026-11-28", reminder.params["day"], "reminder at $clock")
+            assertEquals("0", reminder.params["hours"], "reminder at $clock")
+            val alarm = route(routerAt(clock), "set an alarm for today night at 12")
+            assertEquals("2026-11-28", alarm.params["day"], "alarm at $clock")
+            assertEquals("0", alarm.params["hours"], "alarm at $clock")
+        }
+    }
+
+    @Test
+    fun `night shift before tomorrow after a bare hour asks morning or evening, with no day part`() {
+        clocks.forEach { clock ->
+            val needsSlot = askedSlot(routerAt(clock), "remind me to ring mum at 2 for the night shift tomorrow", "time_of_day")
+            assertEquals("tomorrow", needsSlot.intent.params["day"], "at $clock")
+            assertEquals("02:00", needsSlot.intent.params["bare_time"], "at $clock")
+            assertNull(needsSlot.intent.params["day_part"], "at $clock")
+            assertEquals("Morning or evening?", needsSlot.missingSlot.promptTemplate, "at $clock")
+        }
+    }
+
+    @Test
+    fun `night shift label on an alarm keeps the bare hour on the named day`() {
+        clocks.forEach { clock ->
+            val alarm = route(routerAt(clock), "set an alarm for 2 tomorrow for the night shift")
+            assertEquals("2", alarm.params["hours"], "at $clock")
+            assertEquals("tomorrow", alarm.params["day"], "at $clock")
         }
     }
 }

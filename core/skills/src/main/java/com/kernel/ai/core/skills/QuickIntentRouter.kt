@@ -75,7 +75,7 @@ class QuickIntentRouter(
         val parsed = parseClockTime(raw)
         val day = parsed.params["day"]
         val nextDay = day
-            ?.takeIf { parsed.midnightOfNight && it != "today" && it != "tonight" }
+            ?.takeIf { parsed.midnightOfNight && it != "tonight" }
             ?.let { dayAfterIso(it, clock()) }
         return if (nextDay != null) parsed.params + ("day" to nextDay) else parsed.params
     }
@@ -5657,6 +5657,8 @@ class QuickIntentRouter(
         private val PM_DAY_PART_BEFORE_HOUR = Regex("""\b(?:evening|afternoon)\s+(?:at\s+)?$""")
         private val NIGHT_BEFORE_HOUR = Regex("""\bnight\s+(?:at\s+)?$""")
         private val EVENING_CUE_BEFORE_HOUR = Regex("""\b(?:tonight|this\s+evening)\s+(?:at\s+|by\s+)?$""")
+        private val DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?(?:at\s+|in\s+the\s+)?(morning|afternoon|evening|night)\b""")
+        private val DAY_PART_BEFORE_HOUR = Regex("""\b(morning|afternoon|evening|night)\s+(?:at\s+)?$""")
 
         /**
          * Spoken and dotted clock phrases to "H:MM" (#2146): "half past 7", "quarter past 7", "quarter to 8",
@@ -5707,8 +5709,15 @@ class QuickIntentRouter(
          * A parsed time. [midnightOfNight] is set only when a bare "12" became 00:xx because a night phrase is adjacent
          * ("tomorrow night at 12", "12 at night"): that midnight ends the night, so its day is the day after (#2164).
          * An am/pm time never sets it, so "12am tomorrow for night shift" keeps its named day.
+         * [nightNextToHour] is the same night adjacency with no am/pm, for any hour: the bare-hour question asks on it.
+         * [dayPartNextToHour] is the day part word (morning, afternoon, evening or night) next to the hour, or null.
          */
-        internal data class ClockTime(val params: Map<String, String>, val midnightOfNight: Boolean)
+        internal data class ClockTime(
+            val params: Map<String, String>,
+            val midnightOfNight: Boolean,
+            val nightNextToHour: Boolean = false,
+            val dayPartNextToHour: String? = null,
+        )
 
         internal fun parseClockTime(raw: String): ClockTime {
             val params = mutableMapOf<String, String>()
@@ -5746,14 +5755,18 @@ class QuickIntentRouter(
                 hours += 12
             }
             if (hours !in 0..23) return ClockTime(params, false)
-            // "tomorrow night at 12" and "12 at night" are midnight, the end of that night (#2164).
-            var midnightOfNight = false
-            if (meridiem.isBlank() && hours == 12 && (
+            // A night phrase next to the hour, with no am/pm: "tomorrow night at 2", "2 tomorrow night", "2 at night".
+            // Night further along ("2 for the night shift") is the task or label, not the hour's day part.
+            val nightNextToHour = meridiem.isBlank() && (
                     AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) ||
                         NIGHT_DAY_AFTER_HOUR.containsMatchIn(afterHour) ||
                         NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour)
                     )
-            ) {
+            val dayPartNextToHour = DAY_PART_AFTER_HOUR.find(afterHour)?.groupValues?.get(1)
+                ?: DAY_PART_BEFORE_HOUR.find(beforeHour)?.groupValues?.get(1)
+            // "tomorrow night at 12" and "12 at night" are midnight, the end of that night (#2164).
+            var midnightOfNight = false
+            if (nightNextToHour && hours == 12) {
                 hours = 0
                 midnightOfNight = true
             }
@@ -5817,7 +5830,7 @@ class QuickIntentRouter(
                 }
             }
 
-            return ClockTime(params, midnightOfNight)
+            return ClockTime(params, midnightOfNight, nightNextToHour, dayPartNextToHour)
         }
 
         private fun normalizeCompactAlarmText(raw: String): String {
