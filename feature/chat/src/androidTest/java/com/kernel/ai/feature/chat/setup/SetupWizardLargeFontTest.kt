@@ -72,7 +72,7 @@ class SetupWizardLargeFontTest {
     fun step1ButtonsReachableAtLargeFontPortrait() {
         setWizard(step = SetupStep.HOW_IT_WORKS, size = PORTRAIT)
 
-        assertButtonsReachable(primary = "Continue", skip = "Skip setup", size = PORTRAIT, compact = false)
+        assertButtonsReachable(primary = "Continue", skip = "Skip setup", back = "Exit", size = PORTRAIT, compact = false)
     }
 
     @Test
@@ -157,9 +157,11 @@ class SetupWizardLargeFontTest {
 
     // ── Last item above the footer, "More below" and scroll reset (#1936, #1929) ──
 
+    // The last welcome item is the Terms of Use link under the checkbox. The "Chat needs a one-time download" row is
+    // not last: once scrolled to the end it sits above the content top, so it cannot be the item checked here.
     @Test
     fun lastItemFullyVisibleAboveFooter_welcome() =
-        assertLastItemAboveFooter(SetupStep.HOW_IT_WORKS, hasText("Chat needs a one-time download", substring = true))
+        assertLastItemAboveFooter(SetupStep.HOW_IT_WORKS, hasClickAction() and hasText("Read the Terms of Use"))
 
     @Test
     fun lastItemFullyVisibleAboveFooter_voice() =
@@ -255,7 +257,7 @@ class SetupWizardLargeFontTest {
      * the scrolling content must end at or above the footer's top. Compact layout: scroll each button into view
      * first, since the whole page scrolls and the content container includes the buttons.
      */
-    private fun assertButtonsReachable(primary: String, skip: String, size: DpSize, compact: Boolean) {
+    private fun assertButtonsReachable(primary: String, skip: String, size: DpSize, compact: Boolean, back: String = "Back") {
         val window = Rect(0f, 0f, size.width.value * layoutDensity, size.height.value * layoutDensity)
         if (!compact) {
             val content = contentBounds()
@@ -266,7 +268,7 @@ class SetupWizardLargeFontTest {
             )
         }
         val minHeightPx = MIN_TOUCH_DP * layoutDensity
-        listOf(primary, "Back", skip).forEach { label ->
+        listOf(primary, back, skip).forEach { label ->
             if (compact) {
                 composeRule.onNode(hasClickAction() and hasText(label)).performScrollTo()
             }
