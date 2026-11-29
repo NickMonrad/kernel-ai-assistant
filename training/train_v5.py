@@ -100,9 +100,10 @@ class Embedder:
         return np.stack([feats[s : s + WINDOW] for s in starts]).astype(np.float16)
 
 
-def embed_dir(embedder: Embedder, root: Path, rng: np.random.Generator, last: int | None, stride: int = 1) -> tuple[np.ndarray, list[str]]:
+def embed_paths(embedder: Embedder, paths: list[Path], root: Path, rng: np.random.Generator, last: int | None,
+                stride: int = 1) -> tuple[np.ndarray, list[str]]:
     chunks, names = [], []
-    for path in sorted([*root.rglob("*.wav"), *root.rglob("*.flac")]):
+    for path in paths:
         try:
             x = pad_clip(trim_trailing(load_clip(path)), rng)
         except Exception as exc:  # noqa: BLE001 - report and skip, count reported below
@@ -115,6 +116,28 @@ def embed_dir(embedder: Embedder, root: Path, rng: np.random.Generator, last: in
     if not chunks:
         return np.zeros((0, WINDOW, 96), np.float16), names
     return np.concatenate(chunks), names
+
+
+def embed_dir(embedder: Embedder, root: Path, rng: np.random.Generator, last: int | None, stride: int = 1,
+              max_files: int = 0) -> tuple[np.ndarray, list[str]]:
+    """All wav/flac under root. max_files > 0 takes a random subset (rng-seeded) to bound memory."""
+    paths = sorted([*root.rglob("*.wav"), *root.rglob("*.flac")])
+    if max_files and len(paths) > max_files:
+        idx = np.sort(rng.choice(len(paths), size=max_files, replace=False))
+        paths = [paths[i] for i in idx]
+    return embed_paths(embedder, paths, root, rng, last, stride)
+
+
+def select_positives(root: Path, includes: list[str], excludes: list[str]) -> dict[str, list[Path]]:
+    """Group positive clips by engine/voice. includes are globs under root; excludes are substrings of the relative path."""
+    found: dict[str, set[Path]] = {}
+    for pattern in includes:
+        for path in root.glob(pattern):
+            rel = path.relative_to(root)
+            if not path.is_file() or any(s in str(rel) for s in excludes):
+                continue
+            found.setdefault("/".join(rel.parts[:2]), set()).add(path)
+    return {k: sorted(v) for k, v in sorted(found.items())}
 
 
 def make_model(device: torch.device) -> OWWModel:
@@ -179,19 +202,24 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--positives_root", type=Path, required=True,
                     help="positives/<engine>/<voice>/*.wav (private)")
+    ap.add_argument("--positive_include", nargs="+", default=["*/*/*.wav"],
+                    help="glob(s) under positives_root selecting clips (used by ablation configs)")
+    ap.add_argument("--positive_exclude", nargs="*", default=[],
+                    help="substrings of the path relative to positives_root; matching clips are dropped")
     ap.add_argument("--holdout_voices", nargs="*", default=[],
                     help="engine/voice dirs held out of training, for recall (e.g. kokoro/bf_emma)")
-    ap.add_argument("--adversarial_root", type=Path, required=True,
-                    help="negatives_adversarial/<engine>/<voice>/*.wav (private)")
+    ap.add_argument("--adversarial_root", type=Path, default=None,
+                    help="optional negatives_adversarial/<engine>/<voice>/*.wav (private); absent = no near-miss pool")
     ap.add_argument("--acav", type=Path, required=True,
                     help="openwakeword_features_ACAV100M_2000_hrs_16bit.npy (float16, (N,16,96))")
     ap.add_argument("--assets", type=Path, default=Path("app/src/main/assets/models/wakeword"))
     ap.add_argument("--out", type=Path, default=Path("training/wakeword/output-v5"))
     ap.add_argument("--neg_train", type=int, default=500_000, help="ACAV windows sampled for training")
     ap.add_argument("--hard_k", type=int, default=20_000, help="hard-negative windows kept from mining")
-    ap.add_argument("--clean_root", type=Path, default=None,
-                    help="optional dir of 16 kHz WAV/FLAC negatives (e.g. LibriSpeech); every window is a negative")
+    ap.add_argument("--clean_root", type=Path, nargs="*", default=[],
+                    help="optional dirs of 16 kHz WAV/FLAC negatives (e.g. LibriSpeech, Speech Commands, MUSAN); every window is a negative")
     ap.add_argument("--clean_stride", type=int, default=4, help="keep every Nth window of clean negatives")
+    ap.add_argument("--clean_max_files", type=int, default=0, help="per clean root, random subset of files (0 = all)")
     ap.add_argument("--base_steps", type=int, default=6000)
     ap.add_argument("--ft_steps", type=int, default=4000)
     ap.add_argument("--seed", type=int, default=42)
@@ -212,11 +240,8 @@ def main() -> None:
     # 1. Positives, with held-out voices split out.
     print("== positives", flush=True)
     pos_all, pos_names, pos_hold, hold_names = [], [], [], []
-    for path in sorted(args.positives_root.glob("*/*")):
-        if not path.is_dir():
-            continue
-        key = f"{path.parent.name}/{path.name}"
-        w, names = embed_dir(embedder, path, rng, POS_LAST_WINDOWS)
+    for key, paths in select_positives(args.positives_root, args.positive_include, args.positive_exclude).items():
+        w, names = embed_paths(embedder, paths, args.positives_root, rng, POS_LAST_WINDOWS)
         if key in args.holdout_voices:
             pos_hold.append(w)
             hold_names.append(key)
@@ -230,17 +255,23 @@ def main() -> None:
     print(f"  train positive windows={len(pos)} from {len(pos_names)} clips; "
           f"held-out windows={len(pos_hold_w)} voices={hold_names}", flush=True)
 
-    # 2. Adversarial negatives: every window is a negative.
+    # 2. Adversarial negatives: every window is a negative. Empty when no root is given.
     print("== adversarial negatives", flush=True)
-    adv, adv_names = embed_dir(embedder, args.adversarial_root, rng, None)
+    if args.adversarial_root is not None:
+        adv, adv_names = embed_dir(embedder, args.adversarial_root, rng, None)
+    else:
+        adv, adv_names = np.zeros((0, WINDOW, 96), np.float16), []
     print(f"  adversarial windows={len(adv)} from {len(adv_names)} clips", flush=True)
 
-    # 2b. Clean negatives: every window is a negative; every Nth kept to bound memory.
-    clean = np.zeros((0, WINDOW, 96), np.float16)
-    if args.clean_root is not None:
-        print("== clean negatives", flush=True)
-        clean, clean_names = embed_dir(embedder, args.clean_root, rng, None, args.clean_stride)
-        print(f"  clean windows={len(clean)} from {len(clean_names)} files", flush=True)
+    # 2b. Clean negatives: every window is a negative; every Nth kept, optional per-root file cap.
+    clean_parts, clean_names = [], []
+    for root in args.clean_root:
+        print(f"== clean negatives: {root}", flush=True)
+        w, names = embed_dir(embedder, root, rng, None, args.clean_stride, args.clean_max_files)
+        clean_parts.append(w)
+        clean_names.extend(names)
+    clean = np.concatenate(clean_parts) if clean_parts else np.zeros((0, WINDOW, 96), np.float16)
+    print(f"  clean windows={len(clean)} from {len(clean_names)} files", flush=True)
 
     # 3. ACAV rows: 10% holdout, the rest train.
     print("== ACAV negatives", flush=True)
@@ -343,6 +374,7 @@ def main() -> None:
         "heldout_positive_voices": hold_names,
         "adversarial_clips": len(adv_names),
         "adversarial_windows": int(len(adv)),
+        "clean_clips": len(clean_names),
         "hard_negatives": int(len(hard)),
         "acav_rows": int(len(acav)),
         "acav_train_rows": int(len(train_idx)),
