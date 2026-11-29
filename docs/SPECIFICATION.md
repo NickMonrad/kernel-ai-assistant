@@ -374,10 +374,11 @@ best-matching intent wins if it clears both a confidence floor and an ambiguity 
 
 | Threshold | Value | Role |
 |-----------|-------|------|
-| `CONFIDENCE_THRESHOLD` | 0.75 | Minimum cosine similarity to return a match |
+| `CONFIDENCE_THRESHOLD` | 0.50 | Minimum cosine similarity to return a match (`MiniLMIntentScorer`) |
 | `AMBIGUITY_MARGIN` | 0.05 | Gap between top-1 and top-2 scores; below this → ambiguous → `null` |
-| `FAST_PATH_THRESHOLD` | 0.75 | Minimum confidence for no-param fast-path intents to execute without LLM confirmation |
-| `similarityThreshold` | 0.85 | `QuickIntentRouter` gate: `ClassifierMatch` only if `confidence ≥ 0.85` |
+| `similarityThreshold` | 0.85 | `QuickIntentRouter` gate: `ClassifierMatch` only if `confidence ≥ 0.85`, for every intent |
+
+Fast-path intents (`QuickIntentRouter.FAST_PATH_INTENTS`: no-param device actions such as `get_time`, `toggle_wifi`, `stop_media`) use the same 0.85 gate. There is no lower fast-path floor (#2248): a fast-path intent scoring 0.75–0.85 falls through to Stage 3 with its best guess. Above the gate, fast-path intents execute without confirmation; other classifier matches below 0.90 ask for confirmation.
 
 If the classifier is absent or returns `null`, the input falls through to Stage 3 (Gemma-4 E4B).
 
