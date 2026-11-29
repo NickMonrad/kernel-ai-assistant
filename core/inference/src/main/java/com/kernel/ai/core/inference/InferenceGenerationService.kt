@@ -70,7 +70,7 @@ internal fun interface CancelDelayed {
  * service promoted for [lingerMs] (`lingerAfterCompletion`), which covers the gap before speech starts. The linger is
  * scheduled even while earlier speech is held: that speech ending must not stop the service before this reply's speech
  * starts. Any other reply end stops the service at once, or waits for speech to end when speech is held. A new reply
- * cancels a pending linger.
+ * cancels a pending linger. Speech that starts during a linger cancels it, and the speech hold then covers that speech.
  *
  * A speech hold is bounded: it is released [maxSpeechHoldMs] after the latest speech start if speech end was never
  * reported. Such a missing end happens when [FallbackVoiceOutputController] drops the old engine's SpeakingStopped on an
@@ -155,6 +155,11 @@ internal class ReplyLingerGate(
             holdSeq++
             pendingHoldCap?.cancel()
             pendingHoldCap = null
+            if (held && pendingLinger != null) {
+                // This reply's speech now holds the service, so the linger's gap is over.
+                cancelLinger()
+                holdingForSpeech = true
+            }
             if (held) {
                 val seq = holdSeq
                 pendingHoldCap = schedule(maxSpeechHoldMs) { onHoldCap(seq) }

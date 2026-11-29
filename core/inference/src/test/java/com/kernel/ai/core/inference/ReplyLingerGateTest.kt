@@ -156,17 +156,18 @@ class ReplyLingerGateTest {
     }
 
     @Test
-    fun `speech started after the screen turned off keeps the service promoted past the linger deadline`() {
+    fun `speech starting after the reply end replaces the linger and stops the service when it ends`() {
         screenOff = false
         gate.onReplyStart()
         // The screen turns off before the reply's speech starts.
         screenOff = true
         gate.onReplyEnd(lingerAfterCompletion = true)
-        gate.onSpeechHeld(true)
 
-        delays.fireLive(LINGER_MS)
+        gate.onSpeechHeld(true)
+        assertFalse(gate.isLingering)
         assertEquals(0, stops)
 
+        // The service stops when the reply's speech ends, not at the old linger deadline.
         gate.onSpeechHeld(false)
         assertEquals(1, stops)
     }
@@ -194,17 +195,14 @@ class ReplyLingerGateTest {
     }
 
     @Test
-    fun `speech ending during the linger leaves the linger to its deadline`() {
+    fun `speech during the linger stops the service when that speech ends, not at the linger deadline`() {
         gate.onReplyStart()
         gate.onReplyEnd(lingerAfterCompletion = true)
         gate.onSpeechHeld(true)
         gate.onSpeechHeld(false)
 
-        assertEquals(0, stops)
-        assertTrue(gate.isLingering)
-
-        delays.fireLive(LINGER_MS)
         assertEquals(1, stops)
+        assertFalse(gate.isLingering)
     }
 
     @Test
@@ -219,7 +217,7 @@ class ReplyLingerGateTest {
         assertTrue(gate.isLingering)
 
         gate.onSpeechHeld(true) // this reply's speech starts
-        delays.fireLive(LINGER_MS)
+        assertFalse(gate.isLingering)
         assertEquals(0, stops)
 
         gate.onSpeechHeld(false)
