@@ -7,9 +7,12 @@ import org.junit.jupiter.api.Test
  * Frame routing for the wake detector (#2018).
  *
  * Scores at or above the high threshold activate without STT verification. Scores in
- * [low, high) go to the verifier when one is wired. Everything else is ignored. The
- * production default high threshold must keep the 0.65–0.88 band verified: #2018 measured
- * that the old 0.65 fast path accepted 90/700 near-miss phrases unverified.
+ * [low, high) go to the verifier when one is wired. Everything else is ignored.
+ *
+ * The production high threshold is the knee chosen by `scripts/wake_threshold_sweep.py`
+ * on the #2012 corpus (see docs/evidence/wake-verifier/fast-path-sweep-2018.md). The pin
+ * test below guards against an accidental edit; re-sweep rather than editing it by hand.
+ * The routing tests derive their scores from the constants so they stay valid after a re-sweep.
  */
 class WakeFrameDecisionTest {
 
@@ -17,14 +20,16 @@ class WakeFrameDecisionTest {
     private val high = WAKE_WORD_DEFAULT_THRESHOLD
 
     @Test
-    fun `score above the old fast path but below the production fast path is verified, not accepted`() {
+    fun `production fast path threshold is the swept knee`() {
+        assertEquals(0.69f, WAKE_WORD_DEFAULT_THRESHOLD)
+    }
+
+    @Test
+    fun `score in the verifier band below the fast path is verified, not accepted`() {
+        val midBand = (low + high) / 2f
         assertEquals(
             WakeFrameDecision.VERIFY,
-            decideWakeFrame(confidence = 0.70f, highThreshold = high, lowThreshold = low, verifierWired = true),
-        )
-        assertEquals(
-            WakeFrameDecision.VERIFY,
-            decideWakeFrame(confidence = 0.87f, highThreshold = high, lowThreshold = low, verifierWired = true),
+            decideWakeFrame(confidence = midBand, highThreshold = high, lowThreshold = low, verifierWired = true),
         )
     }
 
@@ -63,9 +68,10 @@ class WakeFrameDecisionTest {
 
     @Test
     fun `without a verifier the band below the fast path is ignored`() {
+        val midBand = (low + high) / 2f
         assertEquals(
             WakeFrameDecision.IGNORE,
-            decideWakeFrame(confidence = 0.70f, highThreshold = high, lowThreshold = low, verifierWired = false),
+            decideWakeFrame(confidence = midBand, highThreshold = high, lowThreshold = low, verifierWired = false),
         )
     }
 }

@@ -20,11 +20,12 @@ private val Context.wakeWordPrefsDataStore by preferencesDataStore(name = "wake_
 
 /**
  * Detection fires without STT verification when confidence ≥ this value. Below it, frames in
- * the verifier band are verified. Raised 0.65 → 0.88 (#2018): on the #2012 corpus the old
- * fast path accepted 90/700 near-miss phrases unverified; 0.88 leaves 56/700 near-miss
- * accepted, and no owner-voice item the old path accepted is lost.
+ * the verifier band are verified. Set to the knee of `scripts/wake_threshold_sweep.py` on the
+ * #2012 corpus (#2018): 0.69 removes 6 of 90 near-miss fast-path accepts (84/700 remain) for
+ * 3 of 625 genuine items (441/625 kept, 70.6% vs 71.0%), with no owner-voice loss and no
+ * background or non-speech acceptances. Re-sweep after any wake model change (#1669).
  */
-const val WAKE_WORD_DEFAULT_THRESHOLD = 0.88f
+const val WAKE_WORD_DEFAULT_THRESHOLD = 0.69f
 
 /**
  * Secondary (lower) threshold for the dual-threshold verification path.

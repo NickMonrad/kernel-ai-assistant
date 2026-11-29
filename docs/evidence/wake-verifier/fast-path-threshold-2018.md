@@ -1,35 +1,33 @@
-# Fast-path threshold decision (#2018)
+# Wake fast-path threshold sweep (#2018)
 
-Counts only. Audio, transcripts, and per-item rows are private and not committed.
+Counts only. Corpus: #2012 labelled set, Whisper tiny.en verifier (simulated from precomputed verdicts). No audio or transcripts.
 
-## Method
+Full sweep 0.65–0.95 in 0.01 steps: `fast-path-sweep-2018.csv` (all counts), `fast-path-sweep-2018.md` (summary table).
+Regenerate with `scripts/wake_threshold_sweep.py`.
 
-- Corpus: the #2012 digital corpus (1476 items: 625 genuine, 700 near-miss, 118 background speech, 33 non-speech; owner-natural 5, owner-clone 20).
-- Per-frame stage-3 scores from the production detector; Whisper tiny.en verifier verdicts from the production `containsWakePhrase` matcher.
-- Policy simulated per item: frames with score ≥ H fast-accept; frames in [0.50, H) are verified; frames < 0.50 are ignored.
-- Baseline (H = 0.65) reproduces the #2012 README figures exactly.
+## Knee rule
 
-## Results
+Baseline is 0.65 (the previous production threshold). Candidates must lose no owner-voice acceptance (natural or clone) and must remove at least one near-miss. Score = near-miss items removed ÷ genuine recall lost, in percentage points of the genuine set. The highest score wins; ties go to the lower threshold. This is `select_knee()` in the script.
 
-| Policy | Genuine accepted | Owner-natural (of 5) | Owner-clone (of 20) | Near-miss accepted | Background/non-speech accepted |
-|---|---|---|---|---|---|
-| H = 0.65 (before) | 444 / 625 (71.0%) | 4 | 19 | 90 / 700 (12.9%) | 0 |
-| H = 0.80 | 428 (68.5%) | 4 | 19 | 74 (10.6%) | 0 |
-| H = 0.85 | 414 (66.2%) | 4 | 19 | 59 (8.4%) | 0 |
-| **H = 0.88 (after)** | **404 (64.6%)** | **4** | **19** | **56 (8.0%)** | **0** |
-| H = 0.90 | 397 (63.5%) | 4 | 18 | 48 (6.9%) | 0 |
-| H = 0.93 | 298 (47.7%) | 3 | 8 | 6 (0.9%) | 0 |
-| verify all ≥ 0.50 | 232 (37.1%) | 3 | 8 | 0 | 0 |
+Result: 0.69 (score 12.5). The rule favours small early cuts, and this one is small: 6 of 90 near-miss accepts removed for 3 of 625 genuine items. Three items is within sampling noise on a set this size. The 0.88 setting from the previous revision removes 34 near-miss accepts for 40 genuine items (score 5.3), so the rule does not prefer it.
 
-At H = 0.88 versus H = 0.65:
+## Selected rows
 
-- Owner-voice items accepted before are all still accepted (owner-natural 4/5, owner-clone 19/20; no loss).
-- Genuine items accepted before and not after: 40. These are frames that now go to the verifier and are rejected by it, or never reach an accepting frame.
-- Genuine items accepted under both: 404. Median accept-frame delta 0 frames (0 ms); mean +0.30 frames (≈ +24 ms at 80 ms per frame).
-- Median extra verifier calls for those 404 items: 1 (mean +0.57 calls).
-- Verifier cost per call (#2012 README, Whisper tiny.en warm p50): S21 ≈ 507 ms, S23U ≈ 218 ms. Expected added verifier time per genuine accept at H = 0.88: mean ≈ 0.57 × 507 ≈ 290 ms on S21, ≈ 125 ms on S23U. These are simulation estimates, not device measurements.
+| Threshold | Genuine kept (of 625) | Owner natural (of 5) | Owner clone (of 20) | Near-miss accepted (of 700) | Background / non-speech accepted | Genuine verifier ms, mean S21 / S23U |
+|---|---|---|---|---|---|---|
+| 0.65 (baseline) | 444 (71.04%) | 4 | 19 | 90 (12.86%) | 0 / 0 | 52.7 / 22.7 |
+| **0.69 (selected)** | 441 (70.56%) | 4 | 19 | 84 (12.00%) | 0 / 0 | 69.8 / 30.0 |
+| 0.88 (previous) | 404 (64.64%) | 4 | 19 | 56 (8.00%) | 0 / 0 | 295.3 / 127.0 |
+| 0.92 | 367 (58.72%) | 4 | 14 | 31 (4.43%) | 0 / 0 | 528.9 / 227.4 |
+| 0.94 | 232 (37.12%) | 3 | 8 | 0 (0.00%) | 0 / 0 | 833.9 / 358.6 |
 
-## Residual
+Latency column: mean verifier time per genuine utterance (calls × warm p50 per call, S21 507 ms, S23U 218 ms, from the #2012 README). Estimates, not device measurements. Relative to baseline, the selected threshold adds about 17 ms (S21) and 7 ms (S23U) per genuine utterance.
 
-- Near-miss acceptance remains 8.0% on this corpus at H = 0.88. The threshold change alone does not separate owner speech from near-miss speech: near-miss maxima (~0.93) overlap genuine and owner-clone maxima.
-- The matcher forms `handel`/`handal` and bare `a` changed zero outcomes on this corpus under any policy above, so they are unchanged.
+Background and non-speech items are accepted at 0 for every threshold from 0.65 to 0.92.
+
+## Caveats
+
+- Verifier outcomes are the precomputed Whisper verdicts, not live verifier calls. The owner items are 5 natural and 20 clone clips, so one owner item is 5% or 20% of its group.
+- The near-miss floor of 84 at 0.69 is not a fixed property of the verifier. Above 0.92 the owner and genuine costs rise sharply, so no threshold removes all near-miss accepts without cost.
+- Device verification on S21 and S23U was not run for this threshold (see PR #2232).
+- Re-sweep after the wake model retrain (#1669).
