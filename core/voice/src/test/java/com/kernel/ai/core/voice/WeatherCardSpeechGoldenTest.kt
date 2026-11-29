@@ -34,14 +34,14 @@ class WeatherCardSpeechGoldenTest {
     fun `inflect spells out numbers through its own frontend`() {
         assertEquals(
             "Oakland, eleven degrees, Clear sky. Today: high seven teen, low ten. humidity ninety two percent",
-            InflectMicroTextFrontend.normalize(SpeechCardText.speakable(card)),
+            InflectMicroTextFrontend.normalize(SpeechCardText.speakable(card), false),
         )
     }
 
     @Test
     fun `dated weather day reaches inflect with no digits, symbols or abbreviations`() {
         val day = "Mon 23 Nov: ☁️ Overcast, high 27°C, low 19°C, 0mm rain | UV max: 9 (Very High) | 🌅 04:46 / 18:22"
-        val spoken = InflectMicroTextFrontend.normalize(SpeechCardText.speakable(day))
+        val spoken = InflectMicroTextFrontend.normalize(SpeechCardText.speakable(day), false)
         assertTrue(spoken.startsWith("Monday the twenty third of November: Overcast"), spoken)
         assertFalse(Regex("[0-9°%|/]").containsMatchIn(spoken), spoken)
     }

@@ -56,6 +56,8 @@ import com.kernel.ai.core.skills.ImportantDateRecovery
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
@@ -66,6 +68,7 @@ import java.time.LocalTime
 import java.time.MonthDay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -544,9 +547,10 @@ class NativeIntentHandler @Inject constructor(
         return when (result) {
             is SchedulingResult.Success -> {
                 val scheduled = result.data
-                val formatter = DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma")
-                    .withZone(ZoneId.systemDefault())
-                val formattedTime = formatter.format(Instant.ofEpochMilli(scheduled.triggerAtMillis))
+                val formattedTime = JandalDateTimeFormat.formatWeekdayDateAtTime(
+                    Instant.ofEpochMilli(scheduled.triggerAtMillis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+                    DateTimeDisplaySettings.current(),
+                )
                 val warningText = result.warnings.mapNotNull { warning ->
                     when (warning) {
                         SchedulingWarning.EXACT_ALARM_UNAVAILABLE ->
@@ -968,11 +972,9 @@ class NativeIntentHandler @Inject constructor(
         }
         val zone = ZoneId.systemDefault()
 
-        var resolvedTimeLabel: String? = null
         val (beginMillis, endMillis) = if (timeStr != null) {
             val time = resolveTime(timeStr)
                 ?: return SkillResult.Failure("run_intent", "Invalid time format '$timeStr' — expected HH:MM (24h).")
-            resolvedTimeLabel = time.format(DateTimeFormatter.ofPattern("HH:mm"))
             val begin = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
             val end = begin + durationMinutes * 60_000L
             begin to end
@@ -1054,6 +1056,7 @@ class NativeIntentHandler @Inject constructor(
         }
 
     private fun getTime(params: Map<String, String> = emptyMap()): SkillResult {
+        val style = DateTimeDisplaySettings.current()
         val relativeDay = params["relative_day"]?.trim()?.lowercase()
         val offsetDays = params["offset_days"]?.trim()?.toLongOrNull()
         val dayOffset = offsetDays ?: when (relativeDay) {
@@ -1084,13 +1087,13 @@ class NativeIntentHandler @Inject constructor(
                     val targetZoned = zonedNow.plusDays(dayOffset)
                     when (params["query_type"]) {
                         "date" -> SkillResult.DirectReply(
-                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetZoned.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")), embedded = true)}",
+                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, JandalDateTimeFormat.formatDateWithWeekday(targetZoned.toLocalDate(), style), embedded = true)}",
                         )
                         "day_of_week" -> SkillResult.DirectReply(
-                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetZoned.format(DateTimeFormatter.ofPattern("EEEE")), embedded = true)}",
+                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetZoned.dayOfWeek.getDisplayName(TextStyle.FULL, style.locale), embedded = true)}",
                         )
                         else -> SkillResult.DirectReply(
-                            "In ${resolution.candidate.displayName}, it's ${zonedNow.format(DateTimeFormatter.ofPattern("h:mm a"))} on ${zonedNow.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))}",
+                            "In ${resolution.candidate.displayName}, it's ${JandalDateTimeFormat.formatTime(zonedNow.toLocalTime(), style)} on ${JandalDateTimeFormat.formatDateWithWeekday(zonedNow.toLocalDate(), style)}",
                         )
                     }
                 }
@@ -1113,25 +1116,25 @@ class NativeIntentHandler @Inject constructor(
         // (e.g. "3:47 PM" → "nearly four o'clock") and adds no value for a simple query.
         return when (params["query_type"]) {
             "time" -> SkillResult.DirectReply(
-                "It's ${now.format(DateTimeFormatter.ofPattern("h:mm a"))}",
+                "It's ${JandalDateTimeFormat.formatTime(now.toLocalTime(), style)}",
             )
             "date" -> SkillResult.DirectReply(
-                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetDateTime.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))),
+                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, JandalDateTimeFormat.formatDateWithWeekday(targetDateTime.toLocalDate(), style)),
             )
             "day_of_week" -> SkillResult.DirectReply(
-                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetDateTime.format(DateTimeFormatter.ofPattern("EEEE"))),
+                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetDateTime.dayOfWeek.getDisplayName(TextStyle.FULL, style.locale)),
             )
             "year" -> SkillResult.DirectReply("It's ${now.year}")
             "month" -> SkillResult.DirectReply(
-                "It's ${now.format(DateTimeFormatter.ofPattern("MMMM"))}",
+                "It's ${now.month.getDisplayName(TextStyle.FULL, style.locale)}",
             )
             "week" -> {
                 val week = now.get(WeekFields.ISO.weekOfWeekBasedYear())
                 SkillResult.DirectReply("It's week $week of ${now.year}")
             }
             else -> {
-                val time = now.format(DateTimeFormatter.ofPattern("h:mm a"))
-                val date = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+                val time = JandalDateTimeFormat.formatTime(now.toLocalTime(), style)
+                val date = JandalDateTimeFormat.formatDateWithWeekday(now.toLocalDate(), style)
                 SkillResult.DirectReply("It's $time on $date")
             }
         }
@@ -2701,7 +2704,7 @@ class NativeIntentHandler @Inject constructor(
         } else {
             "on ${dayRaw.replaceFirstChar { it.uppercase() }}"
         }
-        val timeDisplay = formatReminderTime(targetTime)
+        val timeDisplay = JandalDateTimeFormat.formatTime(targetTime, DateTimeDisplaySettings.current())
         val listPhrase = if (persistedListName.endsWith("list", ignoreCase = true)) persistedListName else "$persistedListName list"
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
@@ -2713,12 +2716,6 @@ class NativeIntentHandler @Inject constructor(
                 detail = persistedListName.replaceFirstChar { it.uppercase() },
             ),
         )
-    }
-
-    /** Spoken-style reminder time: "7 pm" on the hour, "7:30 pm" otherwise. */
-    private fun formatReminderTime(time: LocalTime): String {
-        val pattern = if (time.minute == 0) "h a" else "h:mm a"
-        return time.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)).lowercase(Locale.ENGLISH)
     }
 
     private data class ReminderInsertResult(
@@ -2857,13 +2854,10 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
 
-    /** "11 PM tonight has passed" with the tomorrow suggestion (#2132). */
+    /** "11:00 pm tonight has passed" with the tomorrow suggestion (#2132). */
     private fun passedTonightMessage(time: LocalTime): String {
-        val hour12 = if (time.hour % 12 == 0) 12 else time.hour % 12
-        val minutes = if (time.minute == 0) "" else ":%02d".format(time.minute)
-        val meridiem = if (time.hour < 12) "am" else "pm"
-        return "$hour12$minutes ${meridiem.uppercase()} tonight has passed. " +
-            "Say 'tomorrow at $hour12$minutes $meridiem' to set it for tomorrow."
+        val formatted = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+        return "$formatted tonight has passed. Say 'tomorrow at $formatted' to set it for tomorrow."
     }
 
     private fun getDateDiff(params: Map<String, String>): SkillResult {
@@ -2909,9 +2903,7 @@ class NativeIntentHandler @Inject constructor(
         val absDays = Math.abs(days)
         val weeks = absDays / 7
         val remainderDays = absDays % 7
-        val targetFormatted = targetDate.format(
-            DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)
-        )
+        val targetFormatted = JandalDateTimeFormat.formatDateWithWeekday(targetDate, DateTimeDisplaySettings.current())
 
         val reply = when {
             days == 0L -> "That's today — $targetFormatted."
@@ -3147,9 +3139,9 @@ class NativeIntentHandler @Inject constructor(
 
             val roundedAmount = result.outputAmount.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
             val roundedRate = result.rate.setScale(4, RoundingMode.HALF_UP).stripTrailingZeros()
-            val spokenDate = result.rateDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
-            val content = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code}. 1 ${result.fromCurrency.code} = ${roundedRate.toPlainString()} ${result.toCurrency.code}. This uses the latest ${result.sourceLabel} from ${result.rateDate}. Exchange rates are not real-time and may have moved since then."
-            val spokenSummary = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code} at the $spokenDate ${result.sourceLabel}."
+            val rateDate = JandalDateTimeFormat.formatDate(result.rateDate, DateTimeDisplaySettings.current())
+            val content = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code}. 1 ${result.fromCurrency.code} = ${roundedRate.toPlainString()} ${result.toCurrency.code}. This uses the latest ${result.sourceLabel} from $rateDate. Exchange rates are not real-time and may have moved since then."
+            val spokenSummary = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code} at the $rateDate ${result.sourceLabel}."
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: CancellationException) {
             throw e
@@ -3181,9 +3173,9 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun formatImportantDate(month: Int, day: Int, year: Int?): String {
-        val date = LocalDate.of(year ?: 2000, month, day)
-        val pattern = if (year != null) "d MMMM yyyy" else "d MMMM"
-        return date.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+        if (year != null) return JandalDateTimeFormat.formatDate(LocalDate.of(year, month, day), DateTimeDisplaySettings.current())
+        // Without a year, the day and month alone.
+        return JandalDateTimeFormat.formatDayMonth(LocalDate.of(2000, month, day), DateTimeDisplaySettings.current())
     }
 
     /**

@@ -59,7 +59,7 @@ object InflectMicroTextFrontend {
      */
     private val millionCentsClause = Regex("""\b(million|billion) ((?:(?:$NUMBER_WORD_ALTERNATION|and|teen) )+dollars) and ((?:[a-z]+ )*?[a-z]+) cents\b""")
 
-    fun normalize(text: String): String {
+    fun normalize(text: String, twentyFourHour: Boolean): String {
         // "(09) 123 4567" → "09 123 4567" before brackets become commas, so the shared normaliser reads grouped digits.
         var value = text.replace(Regex("""\((0\d{1,2})\)\s*""")) { match -> "${match.groupValues[1]} " }
             .replace('‘', '\'')
@@ -92,7 +92,7 @@ object InflectMicroTextFrontend {
         value = value.replace(
             Regex("\\b(\\d{3})(?=\\s+(?:North|South|East|West)\\b)", RegexOption.IGNORE_CASE),
         ) { match -> EnglishSpeechTextNormaliser.expandDigits(match.groupValues[1]) }
-        value = EnglishSpeechTextNormaliser.normalize(value)
+        value = EnglishSpeechTextNormaliser.normalize(value, twentyFourHour)
         value = splitTeens(value)
         value = millionCentsClause.replace(value) { match ->
             "${match.groupValues[1]}, ${match.groupValues[2]}. And ${match.groupValues[3]} cents"
@@ -167,11 +167,12 @@ object InflectMicroTextFrontend {
      */
     fun speechPieces(
         rawText: String,
+        twentyFourHour: Boolean,
         onSkip: (Exception) -> Unit,
         phonemize: (String) -> String,
     ): Sequence<PhonemizedChunk> = sequence {
         val normalized = try {
-            normalize(SpeechCardText.speakable(rawText))
+            normalize(SpeechCardText.speakable(rawText), twentyFourHour)
         } catch (error: Exception) {
             onSkip(error)
             return@sequence

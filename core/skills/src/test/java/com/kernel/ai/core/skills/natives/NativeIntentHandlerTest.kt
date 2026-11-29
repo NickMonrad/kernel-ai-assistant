@@ -49,6 +49,8 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SettingsAction
 import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentation
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -78,9 +80,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class NativeIntentHandlerTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
+
     private val context = mockk<Context>(relaxed = true)
     private val contentResolver = mockk<ContentResolver>(relaxed = true)
     private val contactAliasRepository = mockk<ContactAliasRepository>(relaxed = true)
@@ -451,7 +458,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns tomorrow date when relative day date query is requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "relative_day" to "tomorrow"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().plusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().plusDays(1), DateTimeDisplaySettings.current())
         assertEquals("Tomorrow is $expectedDate", reply.content)
     }
 
@@ -467,7 +474,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns yesterday date when relative day date query is requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "relative_day" to "yesterday"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().minusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().minusDays(1), DateTimeDisplaySettings.current())
         assertEquals("Yesterday was $expectedDate", reply.content)
     }
 
@@ -475,7 +482,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns future offset date when offset days are requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "2"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().plusDays(2).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().plusDays(2), DateTimeDisplaySettings.current())
         assertEquals("In 2 days, it will be $expectedDate", reply.content)
     }
 
@@ -483,7 +490,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns past offset date when offset days are requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "-2"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().minusDays(2).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().minusDays(2), DateTimeDisplaySettings.current())
         assertEquals("2 days ago was $expectedDate", reply.content)
     }
 
@@ -491,7 +498,7 @@ class NativeIntentHandlerTest {
     fun `get_time uses singular day wording for future offset one`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "1"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().plusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().plusDays(1), DateTimeDisplaySettings.current())
         assertEquals("In 1 day, it will be $expectedDate", reply.content)
     }
 
@@ -499,7 +506,7 @@ class NativeIntentHandlerTest {
     fun `get_time uses singular day wording for past offset one`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "-1"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().minusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().minusDays(1), DateTimeDisplaySettings.current())
         assertEquals("1 day ago was $expectedDate", reply.content)
     }
 
@@ -507,10 +514,13 @@ class NativeIntentHandlerTest {
     fun `get_time world clock future offset avoids duplicated in phrasing`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "location" to "London", "offset_days" to "2"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = java.time.Instant.ofEpochMilli(System.currentTimeMillis())
-            .atZone(java.time.ZoneId.of("Europe/London"))
-            .plusDays(2)
-            .format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(
+            java.time.Instant.ofEpochMilli(System.currentTimeMillis())
+                .atZone(java.time.ZoneId.of("Europe/London"))
+                .plusDays(2)
+                .toLocalDate(),
+            DateTimeDisplaySettings.current(),
+        )
         assertEquals("In London, 2 days from now will be $expectedDate", reply.content)
     }
 
@@ -3425,7 +3435,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember mum's birthday as 15 March.",
+            "I'll remember mum's birthday as ${dayMonth(3, 15)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("mum's birthday", 3, 15, null) }
@@ -3440,7 +3450,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember Emily's birthday as 19 November.",
+            "I'll remember Emily's birthday as ${dayMonth(11, 19)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("Emily's birthday", 11, 19, null) }
@@ -3455,7 +3465,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember Emily's birthday as 3 April.",
+            "I'll remember Emily's birthday as ${dayMonth(4, 3)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("Emily's birthday", 4, 3, null) }
@@ -3470,7 +3480,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember Emily's birthday as 3 April.",
+            "I'll remember Emily's birthday as ${dayMonth(4, 3)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("Emily's birthday", 4, 3, null) }
@@ -3507,8 +3517,8 @@ class NativeIntentHandlerTest {
         }
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertEquals("I'll remember your birthday is 3 April.", reply.content)
-        assertEquals("I'll remember your birthday is 3 April.", reply.spokenSummary)
+        assertEquals("I'll remember your birthday is ${dayMonth(4, 3)}.", reply.content)
+        assertEquals("I'll remember your birthday is ${dayMonth(4, 3)}.", reply.spokenSummary)
         coVerify(exactly = 1) { importantDateRepository.save("Nick's birthday", 4, 3, null) }
     }
 
@@ -3529,7 +3539,7 @@ class NativeIntentHandlerTest {
 
             val result = handleIntent(namedHandler, "get_date_diff", mapOf("target_date" to query))
             val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-            assertTrue(reply.content.contains("3 April"), reply.content)
+            assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
 
             val listed = handleIntent(namedHandler, "list_important_dates", emptyMap())
             val listedContent = assertInstanceOf(SkillResult.DirectReply::class.java, listed).content
@@ -3547,7 +3557,7 @@ class NativeIntentHandlerTest {
         assertTrue(dates.containsKey(ImportantDateRepository.normalizeLabel("birthday")))
         val result = handleIntent(unnamedHandler, "get_date_diff", mapOf("target_date" to "my birthday"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(reply.content.contains("3 April"), reply.content)
+        assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
     }
 
     @Test
@@ -3586,7 +3596,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent("get_date_diff", mapOf("target_date" to "Sam's birthday"))
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(reply.content.contains("3 April"), reply.content)
+        assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
     }
 
     @Test
@@ -3603,7 +3613,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent(namedHandler, "get_date_diff", mapOf("target_date" to "my birthday"))
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(reply.content.contains("3 April"), reply.content)
+        assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
     }
 
     @Test
@@ -3674,8 +3684,8 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.DirectReply)
         val reply = (result as SkillResult.DirectReply).content
         assertTrue(reply.contains("Important dates:"))
-        assertTrue(reply.contains("mum's birthday — 15 March"))
-        assertTrue(reply.contains("our anniversary — 22 June 2018"))
+        assertTrue(reply.contains("mum's birthday — ${dayMonth(3, 15)}"))
+        assertTrue(reply.contains("our anniversary — ${JandalDateTimeFormat.formatDate(java.time.LocalDate.of(2018, 6, 22), DateTimeDisplaySettings.current())}"))
     }
 
     @Test
@@ -3915,7 +3925,7 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.DirectReply, result.toString())
         val content = (result as SkillResult.DirectReply).content
         assertTrue(content.contains("ago"), content)
-        assertTrue(content.contains(expected.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH))), content)
+        assertTrue(content.contains(JandalDateTimeFormat.formatDateWithWeekday(expected, DateTimeDisplaySettings.current())), content)
     }
 
     @Test
@@ -4602,10 +4612,11 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("convert_currency", mapOf("amount" to "100", "from_currency" to "AUD", "to_currency" to "NZD"))
 
+        val rateDate = JandalDateTimeFormat.formatDate(LocalDate.of(2026, 5, 8), DateTimeDisplaySettings.current())
         assertEquals(
             SkillResult.DirectReply(
-                "100 AUD converts to approximately 121.38 NZD. 1 AUD = 1.2138 NZD. This uses the latest ECB reference rate via Frankfurter from 2026-05-08. Exchange rates are not real-time and may have moved since then.",
-                spokenSummary = "100 AUD converts to approximately 121.38 NZD at the 8 May 2026 ECB reference rate via Frankfurter.",
+                "100 AUD converts to approximately 121.38 NZD. 1 AUD = 1.2138 NZD. This uses the latest ECB reference rate via Frankfurter from $rateDate. Exchange rates are not real-time and may have moved since then.",
+                spokenSummary = "100 AUD converts to approximately 121.38 NZD at the $rateDate ECB reference rate via Frankfurter.",
             ),
             result,
         )
@@ -5148,7 +5159,7 @@ class NativeIntentHandlerTest {
             }
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "tomorrow", "time" to "9:00"))
             assertEquals(
-                "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9 am.",
+                "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5164,7 +5175,7 @@ class NativeIntentHandlerTest {
             val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
             val card = assertInstanceOf(ToolPresentation.Status::class.java, reply.presentation)
             assertEquals("call mum", card.title)
-            assertEquals("Tomorrow at 7 pm", card.subtitle)
+            assertEquals("Tomorrow at 7:00 pm", card.subtitle)
             assertEquals("To-do list", card.detail)
         }
 
@@ -5187,7 +5198,7 @@ class NativeIntentHandlerTest {
                 mapOf("item" to "milk", "list_name" to "shopping list", "day" to "tomorrow", "time" to "9:00"),
             )
             assertEquals(
-                "Added \"milk\" to your shopping list, with a reminder tomorrow at 9 am.",
+                "Added \"milk\" to your shopping list, with a reminder tomorrow at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5201,7 +5212,7 @@ class NativeIntentHandlerTest {
             }
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "monday", "time" to "9:00"))
             assertEquals(
-                "Added \"dentist\" to your to-do list, with a reminder on Monday at 9 am.",
+                "Added \"dentist\" to your to-do list, with a reminder on Monday at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5216,7 +5227,7 @@ class NativeIntentHandlerTest {
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "time" to "9:00"))
             val expectedDay = if (defaultReminderDate(LocalTime.of(9, 0), LocalDateTime.now()) == LocalDate.now()) "today" else "tomorrow"
             assertEquals(
-                "Added \"dentist\" to your to-do list, with a reminder $expectedDay at 9 am.",
+                "Added \"dentist\" to your to-do list, with a reminder $expectedDay at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5263,7 +5274,7 @@ class NativeIntentHandlerTest {
             assertEquals(
                 SkillResult.Failure(
                     "add_reminder",
-                    "11 PM tonight has passed. Say 'tomorrow at 11 pm' to set it for tomorrow.",
+                    "11:00 pm tonight has passed. Say 'tomorrow at 11:00 pm' to set it for tomorrow.",
                 ),
                 result,
             )
@@ -5279,7 +5290,7 @@ class NativeIntentHandlerTest {
             val now = LocalDateTime.of(2026, 11, 27, 14, 0)
             val result = handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "bins", "day" to "today", "time" to "19:00"))
             assertEquals(
-                "Added \"bins\" to your to-do list, with a reminder today at 7 pm.",
+                "Added \"bins\" to your to-do list, with a reminder today at 7:00 pm.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5308,7 +5319,7 @@ class NativeIntentHandlerTest {
             val now = LocalDateTime.of(2026, 11, 27, 19, 0)
             val result = handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "bins", "time" to "06:00"))
             assertEquals(
-                "Added \"bins\" to your to-do list, with a reminder tomorrow at 6 am.",
+                "Added \"bins\" to your to-do list, with a reminder tomorrow at 6:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5615,4 +5626,16 @@ class NativeIntentHandlerTest {
             }
         }
     }
+}
+
+/** Year-less date text from the same formatter the app uses, so expectations follow the device locale. */
+private fun dayMonth(month: Int, day: Int): String =
+    JandalDateTimeFormat.formatDayMonth(java.time.LocalDate.of(2000, month, day), DateTimeDisplaySettings.current())
+
+/** The date-diff reply formats the next occurrence with the weekday and year, so expectations follow the same rule. */
+private fun nextDateText(month: Int, day: Int): String {
+    val today = java.time.LocalDate.now()
+    val thisYear = java.time.LocalDate.of(today.year, month, day)
+    val next = if (thisYear.isBefore(today)) thisYear.plusYears(1) else thisYear
+    return JandalDateTimeFormat.formatDateWithWeekday(next, DateTimeDisplaySettings.current())
 }

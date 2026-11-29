@@ -14,6 +14,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.kernel.ai.alarm.ClockStopwatchNotificationCoordinator
 import com.kernel.ai.alarm.ClockTimerNotificationCoordinator
+import com.kernel.ai.core.datetime.DateTimeSettingsRepository
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.memory.worker.ArchiveCleanupWorker
 import com.kernel.ai.core.memory.worker.MemoryEmbeddingWorker
@@ -74,6 +75,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var kokoroAutoCheck: KokoroAutoCheck
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
+    /** Primes the Date & time snapshot so the first formatted string already uses the saved choice (#2202). */
+    @Inject lateinit var dateTimeSettingsRepository: DateTimeSettingsRepository
 
     /** Process-lifetime scope for the Kokoro warm-up. A failure in it is logged; the app keeps running. */
     private val kokoroWarmUpScope = CoroutineScope(

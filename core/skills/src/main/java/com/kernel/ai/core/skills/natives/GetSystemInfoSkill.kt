@@ -8,6 +8,8 @@ import android.os.BatteryManager
 import android.os.Build
 import android.util.Log
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillResult
@@ -16,8 +18,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -61,7 +61,7 @@ class GetSystemInfoSkill @Inject constructor(
 
                 val info = buildString {
                     val now = LocalDateTime.now()
-                    appendLine("Date/time: ${now.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy, HH:mm", Locale.ENGLISH))}")
+                    appendLine("Date/time: ${JandalDateTimeFormat.formatWeekdayDateAtTime(now, DateTimeDisplaySettings.current())}")
                     appendLine("Hardware tier: ${profile.tier.name}")
                     appendLine("SoC: ${profile.socManufacturer} ${profile.socModel}".trim())
                     appendLine("Total RAM: ${profile.ramLabel}")

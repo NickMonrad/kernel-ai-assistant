@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Debug
 import android.util.Log
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.InflectMicroOnnxRunner
 import com.kernel.ai.core.voice.InflectMicroTextFrontend
@@ -147,14 +148,20 @@ class InflectSpikeReceiver : BroadcastReceiver() {
             InflectMicroTextFrontend.applyPhonemeOverrides(InflectPhonemizer.phonemize(chunkText, dataDirectory)),
         ) { acc, (from, to) -> acc.replace(from, to) }
         val normalizeStarted = System.nanoTime()
-        val normalized = InflectMicroTextFrontend.normalize(SpeechCardText.speakable(text))
+        val normalized = InflectMicroTextFrontend.normalize(
+            SpeechCardText.speakable(text),
+            DateTimeDisplaySettings.current().twentyFourHour,
+        )
         val normalizeMs = elapsedMs(normalizeStarted)
         val phonemizeStarted = System.nanoTime()
         val chunks = if (segments == null) {
             InflectMicroTextFrontend.phonemizeSpeechChunks(normalized, phonemize = ::phonemizeChunk).toList()
         } else {
             segments.map { segment ->
-                val segmentText = InflectMicroTextFrontend.normalize(SpeechCardText.speakable(segment))
+                val segmentText = InflectMicroTextFrontend.normalize(
+                    SpeechCardText.speakable(segment),
+                    DateTimeDisplaySettings.current().twentyFourHour,
+                )
                 InflectMicroTextFrontend.PhonemizedChunk(segmentText, phonemizeChunk(segmentText))
             }
         }

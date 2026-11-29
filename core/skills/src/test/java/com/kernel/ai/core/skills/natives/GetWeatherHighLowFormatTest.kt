@@ -21,6 +21,11 @@ import org.junit.jupiter.api.Test
  * "30°C / 25°C" was read back as "high 25°C" by Gemma E-2B.
  */
 class GetWeatherHighLowFormatTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
 
     private val context = mockk<Context>(relaxed = true)
 
@@ -256,10 +261,10 @@ class GetWeatherHighLowFormatTest {
             SkillResult.DirectReply::class.java,
             skill.parseForecastRange(json, "Wellington", fromIndex = 1, count = 2),
         )
-        assertTrue(direct.content.contains("23 Nov"), "text=${direct.content}")
-        assertTrue(direct.content.contains("24 Nov"), "text=${direct.content}")
-        assertFalse(direct.content.contains("22 Nov"), "text=${direct.content}")
-        assertFalse(direct.content.contains("25 Nov"), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-11-23")), "text=${direct.content}")
+        assertTrue(direct.content.contains(formatForecastDate("2026-11-24")), "text=${direct.content}")
+        assertFalse(direct.content.contains(formatForecastDate("2026-11-22")), "text=${direct.content}")
+        assertFalse(direct.content.contains(formatForecastDate("2026-11-25")), "text=${direct.content}")
     }
 
     /** The place's date decides "today": London asked from NZ on the morning of 23 Nov still has 22 Nov as its today. */

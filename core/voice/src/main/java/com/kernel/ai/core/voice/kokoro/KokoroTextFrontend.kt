@@ -16,11 +16,11 @@ internal object KokoroTextFrontend {
      * reads "I'll" as "ˌIl" (ill), so British voices said "I remind you" for "I'll remind you" (#2116, #2117). en-us
      * keeps its lexicon's reading, which the owner judged correct, so its text is unchanged.
      */
-    fun phonemizerInput(text: String, locale: String): String {
+    fun phonemizerInput(text: String, locale: String, twentyFourHour: Boolean): String {
         val spoken = foldMacrons(
             PronunciationLexicon.apply(SpeechCardText.speakable(text), Engine.KOKORO, accentOf(locale)),
         )
-        val normalised = separateJoinedWords(EnglishSpeechTextNormaliser.normalize(spoken))
+        val normalised = separateJoinedWords(EnglishSpeechTextNormaliser.normalize(spoken, twentyFourHour))
         return if (locale == NativeKokoroPhonemizer.LOCALE_EN_GB) expandContractions(normalised) else normalised
     }
 

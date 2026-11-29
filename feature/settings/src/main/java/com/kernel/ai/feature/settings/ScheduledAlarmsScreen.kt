@@ -54,12 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import com.kernel.ai.core.memory.clock.ClockAlarm
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -237,8 +238,7 @@ fun ScheduledAlarmsScreen(
             title = { Text("Cancel alarm?") },
             text = {
                 val label = alarm.label ?: "Alarm"
-                val formatted = Instant.ofEpochMilli(alarm.triggerAtMillis)
-                    .let { DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma").withZone(ZoneId.systemDefault()).format(it) }
+                val formatted = formatAlarmTime(alarm.triggerAtMillis)
                 Text("Cancel \"$label\" scheduled for $formatted?")
             },
             confirmButton = {
@@ -318,7 +318,7 @@ private fun AlarmCreateEditDialog(
     val timeState = rememberTimePickerState(
         initialHour = defaultZdt.hour,
         initialMinute = defaultZdt.minute,
-        is24Hour = false,
+        is24Hour = DateTimeDisplaySettings.current().twentyFourHour,
     )
 
     when (step) {
@@ -363,11 +363,7 @@ private fun AlarmCreateEditDialog(
                 localDate.atTime(LocalTime.of(timeState.hour, timeState.minute))
                     .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             }
-            val formatted = remember(triggerAtMillis) {
-                DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma")
-                    .withZone(ZoneId.systemDefault())
-                    .format(Instant.ofEpochMilli(triggerAtMillis))
-            }
+            val formatted = remember(triggerAtMillis) { formatAlarmTime(triggerAtMillis) }
             AlertDialog(
                 onDismissRequest = onDismiss,
                 modifier = Modifier.testTag("alarm_dialog"),
@@ -417,10 +413,7 @@ private fun AlarmRow(
     onCancel: () -> Unit,
     onToggle: () -> Unit,
 ) {
-    val formatted = remember(alarm.triggerAtMillis) {
-        Instant.ofEpochMilli(alarm.triggerAtMillis)
-            .let { DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma").withZone(ZoneId.systemDefault()).format(it) }
-    }
+    val formatted = remember(alarm.triggerAtMillis) { formatAlarmTime(alarm.triggerAtMillis) }
     val dimAlpha = if (alarm.enabled) 1f else 0.4f
     ListItem(
         modifier = Modifier
@@ -472,3 +465,9 @@ private fun AlarmRow(
         },
     )
 }
+
+private fun formatAlarmTime(triggerAtMillis: Long): String =
+    JandalDateTimeFormat.formatWeekdayDateAtTime(
+        Instant.ofEpochMilli(triggerAtMillis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+        DateTimeDisplaySettings.current(),
+    )

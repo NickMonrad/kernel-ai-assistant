@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
@@ -101,7 +102,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 isCurrent = { isCurrent(generation) },
                 unavailable = unavailable,
                 chunker = { text, onSkip ->
-                    InflectMicroTextFrontend.speechPieces(text, onSkip) { chunkText ->
+                    InflectMicroTextFrontend.speechPieces(text, DateTimeDisplaySettings.current().twentyFourHour, onSkip) { chunkText ->
                         InflectMicroTextFrontend.applyPhonemeOverrides(
                             InflectPhonemizer.phonemize(chunkText, checkNotNull(prepared).dataDirectory),
                         )

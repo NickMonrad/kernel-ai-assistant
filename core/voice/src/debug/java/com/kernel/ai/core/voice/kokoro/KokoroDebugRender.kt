@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice.kokoro
 
 import android.content.Context
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoicePcmSink
@@ -50,7 +51,7 @@ object KokoroDebugRender {
                     isCurrent = { true },
                     unavailable = null,
                     chunker = { raw, _ ->
-                        val split = engine.splitText(KokoroTextFrontend.phonemizerInput(raw, voice.locale))
+                        val split = engine.splitText(KokoroTextFrontend.phonemizerInput(raw, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
                         chunks += split
                         split.asSequence()
                     },
