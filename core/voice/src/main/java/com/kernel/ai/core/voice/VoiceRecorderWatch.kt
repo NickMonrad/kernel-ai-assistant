@@ -23,15 +23,37 @@ suspend fun runWhileUsageAccessGranted(granted: StateFlow<Boolean>, runMonitor: 
 /**
  * Keeps [granted] in step with Usage Access for this app through an AppOps change listener, not a poll (#2108).
  * Returns the call that stops the listener.
+ *
+ * #2221: the listener is registered before the grant is read, so a grant or revoke in between is not missed.
  */
 fun watchUsageAccess(context: Context, granted: MutableStateFlow<Boolean>): () -> Unit {
     val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return {}
     val packageName = context.packageName
+    return watchUsageAccessWith(
+        granted = granted,
+        packageName = packageName,
+        startWatching = { listener ->
+            appOps.startWatchingMode(AppOpsManager.OPSTR_GET_USAGE_STATS, packageName, listener)
+        },
+        stopWatching = { listener -> appOps.stopWatchingMode(listener) },
+        readGranted = { HonorCameraCoexistence.hasUsageAccess(context) },
+    )
+}
+
+/** The seam behind [watchUsageAccess]: register, then the first read, then a read on each change for this package. */
+internal fun watchUsageAccessWith(
+    granted: MutableStateFlow<Boolean>,
+    packageName: String,
+    startWatching: (AppOpsManager.OnOpChangedListener) -> Unit,
+    stopWatching: (AppOpsManager.OnOpChangedListener) -> Unit,
+    readGranted: () -> Boolean,
+): () -> Unit {
     val listener = AppOpsManager.OnOpChangedListener { op, changed ->
         if (op == AppOpsManager.OPSTR_GET_USAGE_STATS && changed == packageName) {
-            granted.value = HonorCameraCoexistence.hasUsageAccess(context)
+            granted.value = readGranted()
         }
     }
-    appOps.startWatchingMode(AppOpsManager.OPSTR_GET_USAGE_STATS, packageName, listener)
-    return { appOps.stopWatchingMode(listener) }
+    startWatching(listener)
+    granted.value = readGranted()
+    return { stopWatching(listener) }
 }
