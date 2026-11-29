@@ -76,6 +76,8 @@ data class PendingPlaceDidYouMean(
     val suggestedPlace: String,
     val silentRetries: Int = 0,
     val lookupMiss: Boolean = false,
+    /** The place the geocoder missed, set only on a geocoder-miss offer; see [shapedAfter]. */
+    val heardPlace: String? = null,
 ) {
     val prompt: String get() = "Did you mean $suggestedPlace?"
 }
@@ -194,7 +196,29 @@ fun lookupMissQuestion(heardPlace: String, suggestion: PlaceSuggestion): Pending
         suggestedText = "weather in ${suggestion.place}",
         suggestedPlace = suggestion.place,
         lookupMiss = true,
+        heardPlace = heardPlace,
     )
+
+/**
+ * #2230: a geocoder-miss offer keeps the shape of the request it came from. "7 day forecast for Rupeo" becomes
+ * "7 day forecast for Ruapehu", so a yes runs the same request for the suggested place. The heard place must be a
+ * whole word in the request, matched case-insensitively. Returns this unchanged when there is no heard place or
+ * the request does not contain it.
+ */
+fun PendingPlaceDidYouMean.shapedAfter(request: String): PendingPlaceDidYouMean {
+    val heard = heardPlace ?: return this
+    val found = Regex(
+        "(?<![\\p{L}\\p{M}\\p{Nd}])${Regex.escape(heard)}(?![\\p{L}\\p{M}\\p{Nd}])",
+        RegexOption.IGNORE_CASE,
+    ).find(request) ?: return this
+    return copy(
+        originalText = request,
+        suggestedText = request.replaceRange(found.range, suggestedPlace),
+    )
+}
+
+/** Spoken or written when the user declines a geocoder-miss offer. Chat and Actions both use it. */
+const val PLACE_MISS_ENDED_REPLY = "Okay. Try another place, like \"weather in Brisbane\"."
 
 private const val TAG = "KernelAI"
 

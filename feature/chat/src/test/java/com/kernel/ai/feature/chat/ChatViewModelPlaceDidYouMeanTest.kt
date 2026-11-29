@@ -35,7 +35,9 @@ import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.PlaceSuggestion
+import com.kernel.ai.core.skills.intent.lookupMissQuestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
@@ -139,6 +141,8 @@ class ChatViewModelPlaceDidYouMeanTest {
             return SkillResult.DirectReply("Navigating.")
         }
     }
+
+    private val offers = PlaceQuestionOffers()
 
     @BeforeEach
     fun setUp() {
@@ -254,6 +258,7 @@ class ChatViewModelPlaceDidYouMeanTest {
         mealPlanSessionRepository = mealPlanSessionRepository,
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
+        placeQuestionOffers = offers,
     )
 
     /** Sends [text] and lets the ViewModel's coroutine run to its next suspension (no virtual time). */
@@ -435,5 +440,43 @@ class ChatViewModelPlaceDidYouMeanTest {
         coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         assertTrue(vm.getConversationAsText().contains("Okay, I didn't act on that."))
         assertEquals(emptyList<Any?>(), destinations())
+    }
+
+    @Test
+    fun `geocoder miss yes keeps the shape of the request it came from`() = runTest(dispatcher) {
+        val weatherRuns = mutableListOf<SkillCall>()
+        every { skillRegistry.get("get_weather") } returns object : Skill {
+            override val name = "get_weather"
+            override val description = "Weather"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult {
+                weatherRuns += call
+                return SkillResult.DirectReply("Forecast.")
+            }
+        }
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        // The earlier turn's weather skill reported the geocoder miss and left its offer for the next turn.
+        send(vm, "7 day forecast for Rupeo")
+        settleUntil(weatherRuns, 1)
+        offers.offer(lookupMissQuestion("Rupeo", PlaceSuggestion("Ruapehu", 0..4)))
+
+        send(vm, "yes")
+        settleUntil(weatherRuns, 2)
+
+        // The yes replays the request with the place swapped: a 7 day forecast for Ruapehu, not plain weather.
+        assertEquals(listOf<Any?>("Rupeo", "Ruapehu"), weatherRuns.map { it.arguments["location"] })
+        assertEquals("7", weatherRuns.last().arguments["forecast_days"])
+    }
+
+    /** The weather skill runs on Dispatchers.Default in real time; wait for [count] runs before the next turn. */
+    private fun TestScope.settleUntil(runs: List<SkillCall>, count: Int) {
+        repeat(400) {
+            if (runs.size >= count) return
+            Thread.sleep(5)
+            runCurrent()
+        }
     }
 }

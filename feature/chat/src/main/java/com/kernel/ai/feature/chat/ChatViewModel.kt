@@ -60,12 +60,14 @@ import com.kernel.ai.core.skills.toSpokenSummary
 import com.kernel.ai.core.skills.natives.isPersonalMemoryRecallQuery
 import com.kernel.ai.core.skills.natives.isCurrentConversationRecallQuery
 import com.kernel.ai.core.skills.intent.IntentCandidate
+import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanReply
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.placeDidYouMeanQuestionWithin
+import com.kernel.ai.core.skills.intent.shapedAfter
 import com.kernel.ai.core.skills.intent.RecoveryResult
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
@@ -396,6 +398,8 @@ class ChatViewModel @Inject constructor(
      * "Did you mean" setting is on. Never acted on without an explicit yes.
      */
     private var pendingPlaceDidYouMean: PendingPlaceDidYouMean? = null
+    /** The previous turn's text. A geocoder-miss yes replays it with the place swapped (#2230). */
+    private var lastRoutedUserText: String? = null
 
     /**
      * Set true by [submitInitialQueryIfNeeded] to signal [sendMessage] that the upcoming
@@ -2470,7 +2474,9 @@ class ChatViewModel @Inject constructor(
             // #2079: a reply to a pending "Did you mean" question routes as the suggested place (yes) or
             // the heard text (no). Any other reply drops the question and routes as typed.
             // #2093: a geocoder-miss offer from the weather skill's last reply is asked here too.
-            val placeQuestion = pendingPlaceDidYouMean ?: placeQuestionOffers?.take()
+            val placeQuestion = pendingPlaceDidYouMean
+                ?: placeQuestionOffers?.take()?.shapedAfter(lastRoutedUserText ?: text)
+            lastRoutedUserText = text
             val placeAnswer = placeQuestion?.let { PlaceDidYouMeanReply.interpret(text) }
             pendingPlaceDidYouMean = null
             val routedText = placeQuestion?.let { question ->
@@ -2484,7 +2490,7 @@ class ChatViewModel @Inject constructor(
             val placeCheckSkipped = placeAnswer == PlaceDidYouMeanAnswer.Yes || placeAnswer == PlaceDidYouMeanAnswer.No
             // #2093: "no" to a geocoder-miss offer ends it. Re-routing the heard place would miss again and ask again.
             if (placeQuestion?.lookupMiss == true && placeAnswer == PlaceDidYouMeanAnswer.No) {
-                appendAssistantMessage(convId, "Okay. Try another place, like \"weather in Brisbane\".", shouldIndex = false)
+                appendAssistantMessage(convId, PLACE_MISS_ENDED_REPLY, shouldIndex = false)
                 return@launch
             }
             // Keep the exact DEBUG recovery follow-up on ordinary model generation, not QIR actions.

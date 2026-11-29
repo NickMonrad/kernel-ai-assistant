@@ -52,4 +52,12 @@ class WeatherOnPlaceDeviceTest {
         assertNoPlace("weather on the weekend")
         assertNoPlace("weather on Monday morning")
     }
+
+    @Test
+    fun sevenDayForecastForMacronPlace_routesToPlaceWithDays() {
+        // #2230 shaped yes: "7 day forecast for Rupeo" becomes "7 day forecast for Ruapehu"; the macron form routes too.
+        assertWeatherLocation("7 day forecast for Whakatāne", "Whakatāne")
+        val intent = (router.route("7 day forecast for Whakatāne") as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("7", intent.params["forecast_days"])
+    }
 }
