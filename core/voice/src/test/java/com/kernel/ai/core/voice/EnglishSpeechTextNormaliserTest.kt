@@ -406,6 +406,13 @@ class EnglishSpeechTextNormaliserTest {
     }
 
     @Test
+    fun colonless_right_end_is_not_a_24_hour_cue_in_12_hour_mode() {
+        assertEquals("John three sixteen to eighteen", kokoroText("John 3:16-18", twentyFourHour = false))
+        assertEquals("eight thirty to fourteen", kokoroText("8:30-14", twentyFourHour = false))
+        assertEquals("won three thirty to twenty one final", kokoroText("won 3:30-21 final", twentyFourHour = false))
+    }
+
+    @Test
     fun clock_ranges_with_am_or_pm_stay_12_hour_in_both_settings() {
         assertEquals("nine AM to five pm", kokoroText("9am-5pm", twentyFourHour = true))
         assertEquals("nine thirty AM to five fifteen pm", kokoroText("9:30am-5:15pm", twentyFourHour = true))

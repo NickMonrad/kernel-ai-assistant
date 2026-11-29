@@ -602,7 +602,8 @@ object EnglishSpeechTextNormaliser {
      * "9am-5pm" → "nine AM to five pm". A colon end is one time with the same rules as [timeWords]: "19:00-21:00" →
      * "nineteen hundred to twenty one hundred" in 24-hour, "seven pm to nine pm" in 12-hour. A bare hour with no colon is
      * only a number. Without a time cue it is not a time: "5-10 km" is left to the range rule. In 12-hour with no a.m. or
-     * p.m. written, an end of 13-23 is pm, so an earlier 1-11 end is am: "9:00-17:00" → "nine AM to five pm".
+     * p.m. written, a colon end of 13-23 is pm, so an earlier 1-11 end is am: "9:00-17:00" → "nine AM to five pm". A bare
+     * hour end never gets am/pm: "John 3:16-18" → "John three sixteen to eighteen".
      */
     private fun expandClockRange(match: MatchResult, twentyFourHour: Boolean): String {
         val left = match.groupValues[1]
@@ -613,7 +614,7 @@ object EnglishSpeechTextNormaliser {
         if (!hasCue) return match.value
         val leftHour = left.substringBefore(':').toInt()
         val rightHour = right.substringBefore(':').toInt()
-        if (!twentyFourHour && leftSuffix.isEmpty() && rightSuffix.isEmpty() && leftHour in 1..11 && rightHour in 13..23) {
+        if (!twentyFourHour && leftSuffix.isEmpty() && rightSuffix.isEmpty() && right.contains(':') && leftHour in 1..11 && rightHour in 13..23) {
             leftSuffix = "a"
         }
         return "${clockWords(left, leftSuffix, twentyFourHour)} to ${clockWords(right, rightSuffix, twentyFourHour)}"
