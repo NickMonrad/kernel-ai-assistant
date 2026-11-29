@@ -11,13 +11,13 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -58,7 +58,7 @@ class SetupWizardLargeFontTest {
     private var layoutDensity: Float = 0f
 
     @Test
-    fun step1LastParagraphScrollsIntoViewAtLargeFont() {
+    fun step1DownloadRowScrollsIntoViewAtLargeFont() {
         setWizard(step = SetupStep.HOW_IT_WORKS, size = PORTRAIT)
 
         composeRule.onNodeWithTag(SETUP_WIZARD_CONTENT_TAG)
@@ -72,7 +72,7 @@ class SetupWizardLargeFontTest {
     fun step1ButtonsReachableAtLargeFontPortrait() {
         setWizard(step = SetupStep.HOW_IT_WORKS, size = PORTRAIT)
 
-        assertButtonsReachable(primary = "Continue", skip = "Skip setup", size = PORTRAIT, compact = false)
+        assertButtonsReachable(primary = "Continue", skip = "Skip setup", back = "Exit", size = PORTRAIT, compact = false)
     }
 
     @Test
@@ -157,25 +157,23 @@ class SetupWizardLargeFontTest {
 
     // ── Last item above the footer, "More below" and scroll reset (#1936, #1929) ──
 
+    // The third welcome row has scrolled out of view by the end of the scroll. The last item is the Terms of Use
+    // link under the checkbox, the last child of the content.
     @Test
     fun lastItemFullyVisibleAboveFooter_welcome() =
-        assertLastItemAboveFooter(SetupStep.HOW_IT_WORKS, hasText("Chat needs a one-time download", substring = true))
+        assertLastItemAboveFooter(SetupStep.HOW_IT_WORKS)
 
     @Test
     fun lastItemFullyVisibleAboveFooter_voice() =
-        assertLastItemAboveFooter(SetupStep.VOICE, hasText("Phone's built-in voice", substring = true))
+        assertLastItemAboveFooter(SetupStep.VOICE)
 
     @Test
     fun lastItemFullyVisibleAboveFooter_download() =
-        assertLastItemAboveFooter(SetupStep.DOWNLOAD, hasText("Wi-Fi or mobile data", substring = true))
+        assertLastItemAboveFooter(SetupStep.DOWNLOAD)
 
     @Test
     fun lastItemFullyVisibleAboveFooter_makeJandalYours() =
-        assertLastItemAboveFooter(
-            SetupStep.MAKE_JANDAL_YOURS,
-            hasClickAction() and hasText("Open settings"),
-            tallMakeYours = true,
-        )
+        assertLastItemAboveFooter(SetupStep.MAKE_JANDAL_YOURS, tallMakeYours = true)
 
     /** Needs access is the widest chip; the title must stay on one line, with the chip moving under it if needed. */
     @Test
@@ -211,12 +209,14 @@ class SetupWizardLargeFontTest {
         assertTrue("heading top $top must be at or below content top $contentTop", top >= contentTop - TOLERANCE_PX)
     }
 
-    private fun assertLastItemAboveFooter(step: SetupStep, last: SemanticsMatcher, tallMakeYours: Boolean = false) {
+    /** The last child of the scrolling content, found by structure rather than text, must sit above the footer. */
+    private fun assertLastItemAboveFooter(step: SetupStep, tallMakeYours: Boolean = false) {
         setWizard(step, PORTRAIT, tallMakeYours)
         swipeToEnd()
 
         composeRule.onNodeWithTag(SETUP_MORE_BELOW_TAG).assertDoesNotExist()
-        val lastBounds = composeRule.onAllNodes(last).onLast().unclippedBounds()
+        val content = composeRule.onNodeWithTag(SETUP_WIZARD_CONTENT_TAG)
+        val lastBounds = content.onChildren().onLast().lastLeaf().unclippedBounds()
         val footerTop = composeRule.onNodeWithTag(SETUP_FOOTER_TAG).unclippedBounds().top
         assertTrue(
             "last bottom ${lastBounds.bottom} must be at or above footer top $footerTop",
@@ -224,6 +224,10 @@ class SetupWizardLargeFontTest {
         )
         assertInside(lastBounds, contentBounds())
     }
+
+    /** Walks the last child down to a node without children, so the bounds are an item's, not a group's. */
+    private fun SemanticsNodeInteraction.lastLeaf(): SemanticsNodeInteraction =
+        if (fetchSemanticsNode().children.isEmpty()) this else onChildren().onLast().lastLeaf()
 
     private fun swipeToEnd() {
         composeRule.onNodeWithTag(SETUP_WIZARD_CONTENT_TAG).performTouchInput { repeat(10) { swipeUp() } }
@@ -255,7 +259,7 @@ class SetupWizardLargeFontTest {
      * the scrolling content must end at or above the footer's top. Compact layout: scroll each button into view
      * first, since the whole page scrolls and the content container includes the buttons.
      */
-    private fun assertButtonsReachable(primary: String, skip: String, size: DpSize, compact: Boolean) {
+    private fun assertButtonsReachable(primary: String, skip: String, size: DpSize, compact: Boolean, back: String = "Back") {
         val window = Rect(0f, 0f, size.width.value * layoutDensity, size.height.value * layoutDensity)
         if (!compact) {
             val content = contentBounds()
@@ -266,7 +270,7 @@ class SetupWizardLargeFontTest {
             )
         }
         val minHeightPx = MIN_TOUCH_DP * layoutDensity
-        listOf(primary, "Back", skip).forEach { label ->
+        listOf(primary, back, skip).forEach { label ->
             if (compact) {
                 composeRule.onNode(hasClickAction() and hasText(label)).performScrollTo()
             }

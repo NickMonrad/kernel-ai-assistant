@@ -1,10 +1,13 @@
 ---
 status: proposed
 date: 2026-11-29
-decided-by: pending; becomes accepted when PR #2237 merges and a measured screen-off chunk gap is ≤ ~1 s on the S21 or S23U
+decided-by: pending. PR #2237 merged 29 Nov 2026 (`68058fcec`); accepted only once a measured screen-off chunk gap is ≤ ~1 s on the S21 or S23U
 ---
 
 # The reply's generation service stays up while the reply is spoken, with a time limit
+
+> **Status, 29 Nov 2026:** the code is on main (PR #2237). The decision stays `proposed` until the measurement in
+> the open question below shows it fixes the screen-off gaps. If it does not, supersede this ADR.
 
 When a reply starts or finishes with the screen off or the phone locked, Android moves Jandal's process to the
 small cores. Speech synthesis then ran at about 3× real time instead of 0.4–0.9×, and testers heard 13–20 s of
