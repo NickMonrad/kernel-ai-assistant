@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -948,9 +949,9 @@ class Asr4allVoiceInputControllerTest {
 
     @Test
     @Timeout(value = 30, unit = TimeUnit.SECONDS)
-    fun `a second tap after the wall limit released a hung load gets an error within the join bound`() =
+    fun `a second tap after the wall limit released a hung load gets the restart error and opens no mic`() =
         runBlocking(Dispatchers.IO) {
-            // No cancel here: the first start is released by the wall limit, then a second tap joins the same hung load.
+            // No cancel here: the first start is released by the wall limit. By the second tap the load is older than the wall limit.
             val c = controller(captureWallLimitMs = 300L, captureJoinTimeoutMs = 200L, loadJoinWaitMs = 300L)
             val scope = CoroutineScope(Dispatchers.IO)
             val collected = Collected(c.events, scope)
@@ -966,14 +967,16 @@ class Asr4allVoiceInputControllerTest {
                     "first start result=$firstResult",
                 )
                 collected.awaitStops(1)
+                val opensBefore = micOpens.get()
                 val second = withTimeout(10_000) { c.startListening(VoiceCaptureMode.Command) }
                 assertEquals(
-                    "Offline speech model is still loading. Try again in a moment.",
+                    "Offline speech model did not finish loading. Restart the app.",
                     (second as? VoiceInputStartResult.Unavailable)?.message,
                     "second tap result=$second",
                 )
-                collected.awaitStops(1) // the first stop was consumed above; this is the second tap's
-                assertEquals(2, collected.stoppedCount())
+                assertEquals(opensBefore, micOpens.get(), "a hung load must not open the mic")
+                assertEquals(1, collected.events.count { it is VoiceInputEvent.ListeningRequested }, "the second tap must not announce a session")
+                assertEquals(1, collected.stoppedCount())
                 assertEquals(1, collected.events.filterIsInstance<VoiceInputEvent.Error>().size, "only the first tap reports the deadline")
                 assertEquals(emptyList<String>(), collected.transcripts())
             } finally {
@@ -983,6 +986,64 @@ class Asr4allVoiceInputControllerTest {
                 scope.cancel()
             }
         }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    fun `a release during a load that finishes within the join bound closes the engine`() = runBlocking(Dispatchers.IO) {
+        // loadJoinWaitMs is short, so prewarm returns while the load still runs and the release meets a live load.
+        val c = controller(captureJoinTimeoutMs = 2_000L, loadJoinWaitMs = 100L)
+        val gate = CountDownLatch(1)
+        engineGate = gate
+        try {
+            c.prewarm()
+            assertTrue(engineEntered.await(5, TimeUnit.SECONDS))
+            val release = async { c.withEngineReleased { log += "deleted" } }
+            delay(300)
+            gate.countDown()
+            assertNotNull(withTimeout(5_000) { release.await() }, "a release that waits out a load finishing in time must run")
+            val opened = log.indexOf("open#1")
+            val closed = log.indexOf("close#1")
+            val deleted = log.indexOf("deleted")
+            assertTrue(opened >= 0 && closed > opened && deleted > closed, "open, then close, then the block: $log")
+        } finally {
+            gate.countDown()
+            engineGate = null
+        }
+    }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    fun `after a hung load is released the next tap starts and the engine opens once`() = runBlocking(Dispatchers.IO) {
+        val c = controller(loadJoinWaitMs = 300L)
+        val scope = CoroutineScope(Dispatchers.IO)
+        val collected = Collected(c.events, scope)
+        val gate = CountDownLatch(1)
+        engineGate = gate
+        try {
+            val first = launch { c.startListening(VoiceCaptureMode.Command) }
+            assertTrue(engineEntered.await(5, TimeUnit.SECONDS))
+            first.cancel()
+            first.join()
+            val second = withTimeout(10_000) { c.startListening(VoiceCaptureMode.Command) }
+            assertEquals(
+                "Offline speech model is still loading. Try again in a moment.",
+                (second as? VoiceInputStartResult.Unavailable)?.message,
+                "second tap result=$second",
+            )
+            collected.awaitStops(2)
+            // The load returns now; the next tap must start on that same engine.
+            gate.countDown()
+            val third = withTimeout(10_000) { c.startListening(VoiceCaptureMode.Command) }
+            startedId(third)
+            assertEquals(1, log.count { it.startsWith("open#") }, "the engine must open once: $log")
+            c.stopListening()
+        } finally {
+            gate.countDown()
+            engineGate = null
+            collected.job.cancel()
+            scope.cancel()
+        }
+    }
 
     @Test
     fun `a capture at the 20 s cap with text heard and an empty final is not a microphone failure`() =

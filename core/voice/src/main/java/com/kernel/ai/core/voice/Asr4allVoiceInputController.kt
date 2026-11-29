@@ -58,6 +58,7 @@ private const val ZERO_READ_PAUSE_MS = 10L
 /** Longest a start waits to join an engine load that another start began; past it that start fails (#2218). */
 internal const val LOAD_JOIN_WAIT_MS = 5_000L
 private const val LOAD_STILL_RUNNING_MESSAGE = "Offline speech model is still loading. Try again in a moment."
+private const val LOAD_HUNG_MESSAGE = "Offline speech model did not finish loading. Restart the app."
 
 /** How a start's wait on the engine load ended (#2218). */
 private sealed interface LoadOutcome {
@@ -205,6 +206,8 @@ class Asr4allVoiceInputController internal constructor(
     private var sileroVad: SileroVad? = null // guarded by startLock; loaded once, kept for the controller's life
     /** The engine load in flight, if any (guarded by startLock). A load that never returns stays here, and no second load starts beside it. */
     private var pendingLoad: Deferred<Asr4AllEngine?>? = null
+    /** When the active load began, from [System.nanoTime] (guarded by startLock). Used to tell a hung load from a slow one. */
+    private var pendingLoadStartedNanos = 0L
     /** Guards the stop count and the mic-open decision, like Sherpa's captureLock. */
     private val captureLock = Any()
     private var stopCount = 0 // guarded by captureLock
@@ -303,6 +306,11 @@ class Asr4allVoiceInputController internal constructor(
                 return@withLock VoiceInputStartResult.Unavailable(
                     "Voice detection could not start. Restart the app; if it keeps failing, reinstall it.",
                 )
+            }
+            // A load past the wall limit is hung, not slow: no session is announced and the mic stays closed (#2218).
+            if (activeLoadOutlivedWallLimit(mode)) {
+                JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+                return@withLock VoiceInputStartResult.Unavailable(LOAD_HUNG_MESSAGE)
             }
             val sessionId = VoiceCaptureSessionIds.allocate()
             val stop = AtomicBoolean(false)
@@ -499,7 +507,23 @@ class Asr4allVoiceInputController internal constructor(
     private fun activeLoad(): Deferred<Asr4AllEngine?>? = pendingLoad?.takeIf { it.isActive }
 
     /** Starts the engine load on the controller scope as [pendingLoad]. Callers hold [startLock] and have seen no [activeLoad]. */
-    private fun startLoad(): Deferred<Asr4AllEngine?> = scope.async(Dispatchers.IO) { ensureEngine() }.also { pendingLoad = it }
+    private fun startLoad(): Deferred<Asr4AllEngine?> {
+        pendingLoadStartedNanos = System.nanoTime()
+        return scope.async(Dispatchers.IO) { ensureEngine() }.also { pendingLoad = it }
+    }
+
+    /** Waits up to [captureJoinTimeoutMs] for the active load. False if it is still running. Callers hold [startLock]. */
+    private suspend fun awaitLoadSettled(): Boolean {
+        val load = activeLoad() ?: return true
+        return withTimeoutOrNull(captureJoinTimeoutMs) { load.join() } != null
+    }
+
+    /** True when the active load has run past the capture wall limit: it is hung, not slow. Callers hold [startLock]. */
+    private fun activeLoadOutlivedWallLimit(mode: VoiceCaptureMode): Boolean {
+        if (activeLoad() == null) return false
+        val limitMs = captureWallLimitMs ?: captureLimitsFor(mode).wallLimitMs
+        return System.nanoTime() - pendingLoadStartedNanos > limitMs * 1_000_000L
+    }
 
     /**
      * Opens the mic with its own focus hold and starts its reader. Returns null, with the focus
@@ -971,7 +995,7 @@ class Asr4allVoiceInputController internal constructor(
      * during the deletion.
      *
      * Returns null without running [block] if the capture is still running after
-     * [captureJoinTimeoutMs]; the engine stays open in that case.
+     * [captureJoinTimeoutMs], or an engine load still running after it; the engine stays open in that case.
      */
     suspend fun <T> withEngineReleased(block: suspend () -> T): T? {
         supersedeCapture()
@@ -979,8 +1003,8 @@ class Asr4allVoiceInputController internal constructor(
         return startLock.withLock {
             supersedeCapture()
             if (!awaitCaptureEnded()) return@withLock null
-            // A load that has not returned may still open an engine after this release, so none is closed under it.
-            if (activeLoad() != null) return@withLock null
+            // A load still running may open an engine after this release, so it gets a bounded wait first.
+            if (!awaitLoadSettled()) return@withLock null
             withContext(Dispatchers.IO) {
                 if (engine != null) Log.i(TAG, "asr4all engine released")
                 engine?.close()
@@ -997,12 +1021,12 @@ class Asr4allVoiceInputController internal constructor(
 
     /**
      * Like [withEngineReleased], but never supersedes a capture: returns null without running [block]
-     * while a capture is live, still ending past [captureJoinTimeoutMs], or an engine load has not returned. The check runs under
+     * while a capture is live, still ending past [captureJoinTimeoutMs], or an engine load still running after it. The check runs under
      * [startLock], and every capture starts under it, so no capture can begin between the check and
      * [block].
      */
     internal suspend fun <T> withEngineReleasedIfIdle(block: suspend () -> T): T? = startLock.withLock {
-        if (hasActiveCapture() || !awaitCaptureEnded() || activeLoad() != null) return@withLock null
+        if (hasActiveCapture() || !awaitCaptureEnded() || !awaitLoadSettled()) return@withLock null
         withContext(Dispatchers.IO) {
             engine?.close()
             engine = null
