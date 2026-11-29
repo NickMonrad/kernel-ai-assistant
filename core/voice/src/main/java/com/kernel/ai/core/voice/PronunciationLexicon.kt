@@ -8,7 +8,7 @@ import java.text.Normalizer
 import java.util.regex.Pattern
 
 /**
- * Whole-word respellings applied to text before the Sherpa voices (Piper, Kokoro) speak it (#1852).
+ * Whole-word respellings applied to text before the Piper and Kokoro voices speak it (#1852).
  *
  * Data: `core/voice/src/lexicon/assets/pronunciation_lexicon.json`. Format and how to add entries:
  * `docs/pronunciation-lexicon.md`.
@@ -18,12 +18,33 @@ import java.util.regex.Pattern
  * either side blocks a match) and leaves surrounding punctuation alone. All entries are matched in
  * one pass, longest word first. Entries with `verify: true` are applied too; the flag marks them
  * for owner review.
+ *
+ * An entry can name an engine (`"engine": "piper"` or `"kokoro"`) or a Kokoro accent (`"accent": "gb"`
+ * or `"us"`); absent means both. Piper passes no accent, so accent-tagged entries never reach it, and a
+ * `"piper"` entry with an accent is rejected. For the same word, an accent entry overrides an engine entry,
+ * which overrides an untagged entry.
  */
 internal object PronunciationLexicon {
     private const val TAG = "KernelAI"
     const val ASSET_NAME = "pronunciation_lexicon.json"
 
-    data class Entry(val word: String, val say: String, val verify: Boolean)
+    /** Which voice reads the text. Piper and Kokoro keep separate respellings where they differ. */
+    enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro") }
+
+    /** Kokoro voice accent, from the voice locale. Piper has none, so accent-tagged entries never reach it. */
+    enum class Accent(val wire: String) { GB("gb"), US("us") }
+
+    /** One respelling. [engine] and [accent] are null for an entry that applies to every engine or accent. */
+    data class Entry(
+        val word: String,
+        val say: String,
+        val verify: Boolean,
+        val engine: Engine? = null,
+        val accent: Accent? = null,
+    ) {
+        fun appliesTo(engine: Engine, accent: Accent?): Boolean =
+            (this.engine == null || this.engine == engine) && (this.accent == null || this.accent == accent)
+    }
 
     // Field names are read by Gson reflection. @SerializedName plus the keep rule in
     // core/voice/consumer-rules.pro stop R8 from renaming them in release builds.
@@ -35,6 +56,8 @@ internal object PronunciationLexicon {
         @SerializedName("word") val word: String?,
         @SerializedName("say") val say: String?,
         @SerializedName("verify") val verify: Boolean?,
+        @SerializedName("engine") val engine: String?,
+        @SerializedName("accent") val accent: String?,
     )
 
     /** Combined pattern over folded words (longest first) and folded-word → say lookup. */
@@ -42,12 +65,15 @@ internal object PronunciationLexicon {
 
     private val EMPTY = Table(pattern = null, says = emptyMap())
 
+    /** One table per engine and accent scope. */
+    private data class Scope(val engine: Engine, val accent: Accent?)
+
     private val MACRON_BASE: Map<Char, Char> = mapOf(
         'ā' to 'a', 'ē' to 'e', 'ī' to 'i', 'ō' to 'o', 'ū' to 'u',
         'Ā' to 'a', 'Ē' to 'e', 'Ī' to 'i', 'Ō' to 'o', 'Ū' to 'u',
     )
 
-    @Volatile private var table: Table = EMPTY
+    @Volatile private var tables: Map<Scope, Table> = emptyMap()
     @Volatile private var loaded = false
 
     /** Parses the JSON file. Throws [IllegalArgumentException] for a malformed entry. */
@@ -58,8 +84,25 @@ internal object PronunciationLexicon {
             val word = raw.word?.trim().orEmpty()
             val say = raw.say?.trim().orEmpty()
             require(word.isNotEmpty() && say.isNotEmpty()) { "lexicon entry needs non-blank word and say" }
-            Entry(word = word, say = say, verify = raw.verify ?: false)
+            val engine = parseEngine(raw.engine)
+            val accent = parseAccent(raw.accent)
+            require(engine != Engine.PIPER || accent == null) { "lexicon entry \"$word\": accent is Kokoro-only" }
+            Entry(
+                word = word,
+                say = say,
+                verify = raw.verify ?: false,
+                engine = engine,
+                accent = accent,
+            )
         }
+    }
+
+    private fun parseEngine(wire: String?): Engine? = wire?.let { w ->
+        Engine.values().firstOrNull { it.wire == w } ?: throw IllegalArgumentException("unknown lexicon engine: $w")
+    }
+
+    private fun parseAccent(wire: String?): Accent? = wire?.let { w ->
+        Accent.values().firstOrNull { it.wire == w } ?: throw IllegalArgumentException("unknown lexicon accent: $w")
     }
 
     /** Loads the bundled asset once. A missing or malformed file leaves the lexicon empty. */
@@ -77,15 +120,30 @@ internal object PronunciationLexicon {
         }
     }
 
-    /** Replaces the active entries. Used by [ensureLoaded] and tests. First duplicate word wins. */
+    /**
+     * Replaces the active entries. Used by [ensureLoaded] and tests. Builds one table for each engine and
+     * accent scope (Piper and Kokoro, each with no accent, GB or US) up front.
+     */
     internal fun install(entries: List<Entry>) {
-        if (entries.isEmpty()) {
-            table = EMPTY
-            loaded = true
-            return
+        tables = buildMap<Scope, Table> {
+            for (engine in Engine.values()) {
+                for (accent in listOf<Accent?>(null) + Accent.values()) {
+                    put(Scope(engine, accent), buildTable(entries.filter { it.appliesTo(engine, accent) }))
+                }
+            }
         }
+        loaded = true
+    }
+
+    /**
+     * Ranks entries: accent first, then engine, then untagged. Within one rank, file order is kept. The first
+     * [putIfAbsent] wins, so the most specific entry for a word overrides the others, and within one rank the
+     * first duplicate wins.
+     */
+    private fun buildTable(entries: List<Entry>): Table {
+        if (entries.isEmpty()) return EMPTY
         val says = LinkedHashMap<String, String>()
-        for (entry in entries) {
+        for (entry in entries.sortedBy { rank(it) }) {
             says.putIfAbsent(key(fold(entry.word)), entry.say)
         }
         // Words of a multi-word entry ("Kia ora", "Te Awamutu") match across any run of whitespace.
@@ -93,8 +151,14 @@ internal object PronunciationLexicon {
             .sortedByDescending { it.length }
             .joinToString("|") { k -> k.split(' ').joinToString(WHITESPACE_PATTERN) { Pattern.quote(it) } }
         val pattern = Pattern.compile("(?<![\\p{L}\\p{N}])(?:$alternation)(?![\\p{L}\\p{N}])")
-        table = Table(pattern, says)
-        loaded = true
+        return Table(pattern, says)
+    }
+
+    /** Lower ranks come first: accent-tagged, then engine-tagged, then untagged. */
+    private fun rank(entry: Entry): Int = when {
+        entry.accent != null -> 0
+        entry.engine != null -> 1
+        else -> 2
     }
 
     /** Lookup key: folded words joined by one space, so any whitespace between words finds the entry. */
@@ -120,8 +184,11 @@ internal object PronunciationLexicon {
         return String(out)
     }
 
-    fun apply(text: String): String {
-        val current = table
+    /**
+     * Applies the entries for [engine] and [accent]. Pass an accent only for a Kokoro voice; Piper passes none.
+     */
+    fun apply(text: String, engine: Engine, accent: Accent? = null): String {
+        val current = tables[Scope(engine, accent)] ?: return text
         val pattern = current.pattern ?: return text
         val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
         val matcher = pattern.matcher(fold(nfc))
