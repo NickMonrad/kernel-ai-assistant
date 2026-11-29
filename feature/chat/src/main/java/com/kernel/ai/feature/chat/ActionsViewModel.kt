@@ -33,6 +33,8 @@ import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
+import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
+import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanReply
@@ -381,6 +383,8 @@ class ActionsViewModel @Inject constructor(
     private val _slotPromptPlaybackStarted = MutableStateFlow(false)
     val slotPromptPlaybackStarted: StateFlow<Boolean> = _slotPromptPlaybackStarted.asStateFlow()
     private var expectedSlotPromptSpeech: String? = null
+    /** The slot question's own speech job. A rephrased start counts as the question heard only while it runs (#2078). */
+    private var slotQuestionSpeechJob: Job? = null
     private var shouldAutoStartVoiceSlotReply = false
     private var pendingVoiceSlotReplyRestartJob: Job? = null
     private var pendingVoiceSpeechJob: Job? = null
@@ -678,14 +682,16 @@ class ActionsViewModel @Inject constructor(
                             if (slotPromptStart) onSlotPromptPlaybackStarted()
                             return@collect
                         }
-                        // Re-arm job only. Any start while a slot question is pending counts as the question heard:
-                        // the engine may rephrase it, and an unheard question is the only case that stays closed (#2078).
+                        // Re-arm job only. A start whose text is the question counts as heard. A rephrased start counts
+                        // only while the question's speech job runs: any other start belongs to a stale reply (#2078).
                         pendingVoiceSlotReplyRestartJob?.cancel()
                         pendingVoiceSlotReplyRestartJob = null
                         if (_speakingActionId.value == null) {
                             _voicePlaybackState.value = VoicePlaybackState.Speaking(event.text)
                         }
-                        if (slotPromptStart || expectedSlotPromptSpeech != null) onSlotPromptPlaybackStarted()
+                        if (slotPromptStart || (expectedSlotPromptSpeech != null && slotQuestionSpeechJob?.isActive == true)) {
+                            onSlotPromptPlaybackStarted()
+                        }
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
                         _voicePlaybackState.value = VoicePlaybackState.Idle
@@ -791,7 +797,11 @@ class ActionsViewModel @Inject constructor(
         actionsVoiceAwaitingFinal = false
         actionsVoiceNoticeJob = viewModelScope.launch {
             voiceInputController.noticesFor(captureSessionId).collect {
-                if (attemptId == actionsVoiceAttemptId && actionsVoiceSessionId == captureSessionId) _error.value = it
+                if (attemptId == actionsVoiceAttemptId && actionsVoiceSessionId == captureSessionId) {
+                    _error.value = it
+                    // A hand-off to the offline model starts a new capture: its 40 s limit runs from the hand-off.
+                    if (it == ASR4ALL_START_NOTICE || it == ASR4ALL_STALL_NOTICE) armCaptureDeadline(captureSessionId)
+                }
             }
         }
     }
@@ -2583,7 +2593,7 @@ class ActionsViewModel @Inject constructor(
             // Other replies go sentence by sentence, so long ones (e.g. weather) start sooner.
             val speechJob = currentCoroutineContext()[Job]
             val result = try {
-                if (!isSlotPrompt) chunkedVoiceSpeechJob = speechJob
+                if (isSlotPrompt) slotQuestionSpeechJob = speechJob else chunkedVoiceSpeechJob = speechJob
                 if (isSlotPrompt) {
                     voiceOutputController.speak(VoiceSpeakRequest(text = summary))
                 } else {

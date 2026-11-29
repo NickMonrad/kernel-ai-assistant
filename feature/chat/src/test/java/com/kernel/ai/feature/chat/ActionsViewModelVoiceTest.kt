@@ -15,6 +15,7 @@ import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
@@ -742,6 +743,14 @@ class ActionsViewModelVoiceTest {
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.SlotReply)
         } returns VoiceInputStartResult.Started(1L)
+        // Inflect awaits playback, so the question's speech is still running when its rephrased start arrives.
+        val questionPlayed = CompletableDeferred<Unit>()
+        coEvery {
+            voiceOutputController.speak(match<VoiceSpeakRequest> { it.text.contains("wife") })
+        } coAnswers {
+            questionPlayed.await()
+            VoiceOutputResult.Spoken
+        }
 
         viewModel.executeAction("send a text message to my wife", InputMode.Voice)
         advanceTimeBy(200)
@@ -757,6 +766,29 @@ class ActionsViewModelVoiceTest {
         advanceTimeBy(11_500)
         runCurrent()
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        questionPlayed.complete(Unit)
+    }
+
+    @Test
+    fun `stale start from another reply does not count as the slot question heard`() = runTest(dispatcher) {
+        stubWifeSmsSlot()
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("send a text message to my wife", InputMode.Voice)
+        advanceTimeBy(200)
+        runCurrent()
+        // The question's speech has already returned, so nothing is playing: a non-matching start and its stop
+        // belong to a stale reply. The question was never heard, so the mic must stay closed.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Here is the weather."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        advanceTimeBy(60_000)
+        runCurrent()
+
+        coVerify(exactly = 0) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
     }
 
     @Test
@@ -3556,6 +3588,32 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
+    fun `a hand-off to the offline model restarts the UI deadline for its capture`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        // Android speech ran 30 s, then handed off: the offline capture's 40 s limit runs from the hand-off.
+        advanceTimeBy(30_000)
+        runCurrent()
+        voiceInputNotices.emit(VoiceNotice(1L, ASR4ALL_START_NOTICE))
+        runCurrent()
+        advanceTimeBy(30_000)
+        runCurrent()
+
+        assertEquals(ASR4ALL_START_NOTICE, viewModel.error.value)
+        assertEquals(emptyList<Long>(), admissionAwareVoiceInputController.cancelledSessionIds)
+
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        assertEquals("Voice input took too long. Try again.", viewModel.error.value)
+    }
+
+    @Test
     fun `hand-off note is shown for this capture and the handed-off command is not retried`() = runTest(dispatcher) {
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.Command)
@@ -3566,14 +3624,14 @@ class ActionsViewModelVoiceTest {
         )
 
         viewModel.startVoiceCommand()
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             "Android speech isn't available on this phone right now. Using the offline speech model for this request.",
             viewModel.error.value,
         )
 
         voiceInputNotices.emit(VoiceNotice(9L, "Another surface's note"))
-        advanceUntilIdle()
+        runCurrent()
         assertEquals(
             "Android speech isn't available on this phone right now. Using the offline speech model for this request.",
             viewModel.error.value,
