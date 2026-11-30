@@ -22,7 +22,7 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            // ExecuTorch 1.5.1 supplies only these ABIs; other native libraries retain their own ABI set.
+            // ExecuTorch 1.5.1 supplies only these ABIs; the app-wide filter in :app governs packaging.
             abiFilters += setOf("arm64-v8a", "x86_64")
         }
     }

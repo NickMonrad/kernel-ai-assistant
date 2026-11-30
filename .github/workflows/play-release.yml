@@ -1,8 +1,9 @@
 name: Play release
 
-# Manually triggered, approval-gated upload of a signed release AAB to a Google Play
+# Manually triggered upload of a signed release AAB to a Google Play
 # test track. Ordinary CI (ci.yml) never receives signing or Play credentials; only
-# this workflow does, through secrets scoped to the `play-release` environment.
+# this workflow does, through secrets scoped to the `play-release` (alpha, required
+# reviewer) and `play-internal` (internal, 5-minute wait timer) environments.
 # Setup and security model: docs/PLAY_RELEASE_BUILD.md ("Publish from GitHub").
 
 on:
@@ -60,13 +61,15 @@ jobs:
     needs: check-ref
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: play-release
+    # Internal-track runs use play-internal (wait timer, no reviewer); alpha keeps the reviewer gate on play-release.
+    environment: ${{ inputs.track == 'internal' && 'play-internal' || 'play-release' }}
     permissions:
       contents: read
 
     steps:
       - name: Check required secrets
         env:
+          DEPLOY_ENV: ${{ inputs.track == 'internal' && 'play-internal' || 'play-release' }}
           PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
           PLAY_UPLOAD_STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
@@ -77,7 +80,7 @@ jobs:
           for name in PLAY_UPLOAD_KEYSTORE_BASE64 PLAY_UPLOAD_STORE_PASSWORD \
             PLAY_UPLOAD_KEY_ALIAS PLAY_UPLOAD_KEY_PASSWORD PLAY_SERVICE_ACCOUNT_JSON; do
             if [ -z "${!name}" ]; then
-              echo "::error::Missing secret $name in the play-release environment."
+              echo "::error::Missing secret $name in the $DEPLOY_ENV environment."
               missing=1
             fi
           done
