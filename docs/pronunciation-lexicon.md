@@ -144,8 +144,10 @@ Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 ar
    | schwa (gb) | `ɐ` | Emma, Daniel (gb) | Tokoroa |
    | short i /ɪ/ | `ɪ` | both | Taumarunui |
    | stress | `ˈ`, `ˌ` | both | all |
+   | long e /eː/ (eSpeak) | `e` | both | tēnā (round 10) |
+   | long a /aː/ (eSpeak) | `ɑː` | both | tēnā (round 10) |
 
-   - TODO: add the round 10 substitutions once `~/private-acoustic-fixtures/listening-2193/round10/round10.json` exists. It was absent when this section was written.
+   - Round 10 (#2226): the eSpeak baseline won for `tēnā`; see the worked example below. `katoa` has no accepted take yet (round 11).
 4. **Render candidates on a device.** Take 1 is the current shipped pronunciation. Add 3-5 exact phoneme takes, and for te reo words one "eSpeak Māori baseline" take from step 2. Render the carrier sentence on the S23U first, under the device rules and lock protocol in `.docs/agents/risk-based-evidence-policy.md`. Confirm each override reached the Kokoro chunk log: the `<label>.json` report from `KokoroChunkWavReceiver` records the `lexicon` extra, and the override phonemes must appear in its chunks.
 5. **Owner picks by ear** on the private Voice Trials artifact (one section per round; Pick buttons save to the page's db). Audio never goes in git, PRs or issue comments; it stays under `~/private-acoustic-fixtures/`.
 6. **Add the pick to `core/voice/src/lexicon/assets/pronunciation_lexicon.json`:**
@@ -153,6 +155,15 @@ Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 ar
    - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper.
    - Add unit tests for the new entry and for any new matching behaviour.
 7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section in the PR where each voice the PR changes is marked right or not right. Merge only when every changed voice is marked right.
+
+### Worked example: tēnā koe (round 10)
+
+- Reference (step 2): `espeak-ng -v mi -q --ipa "tēnā koe"` gives `tˈeːnaː kwˈe`.
+- Substitutions (step 3): `eː` → `e`, `aː` → `ɑː`; `koe` unchanged. Result: `tēnā` → `tˈenɑː`, `koe` → `kwˈe`.
+- Takes (step 4): on Heart, take 1 is the current pronunciation, takes 2-6 are hand-made respellings (`te-NAH kway`, `te-NAH kweh`, `TEN-ah kway`, `te-NAH kwuh`, run together as `tenakwe`), and take 7 is the eSpeak Māori baseline. All hand-made respellings lost.
+- Owner pick (round 10): take 7, the eSpeak Māori baseline, for both Heart and Emma.
+- This supports step 2: the reference, not a guessed respelling, won.
+- `tēnā koutou katoa`: no take accepted. `katoa` needs a longer vowel closer to "car door"; round 11 pending.
 
 ## Not done here
 
