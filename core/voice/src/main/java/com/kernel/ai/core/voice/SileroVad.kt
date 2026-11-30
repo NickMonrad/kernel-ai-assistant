@@ -5,6 +5,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.res.AssetManager
 import java.nio.FloatBuffer
+import java.nio.LongBuffer
 
 /**
  * Per-chunk speech decision for the asr4all reader. Stateful: [reset] runs when a capture opens, so one
@@ -18,8 +19,9 @@ internal fun interface SpeechDetector {
 }
 
 /**
- * Silero VAD v4, 16 kHz branch (k2-fsa export; upstream MIT, see `docs/VOICE_MODEL_ATTRIBUTION.md`), run on
- * onnxruntime. The model takes 512-sample frames (32 ms) with recurrent state `h` and `c`, each [2, 1, 64].
+ * Silero VAD v6.3, 16 kHz branch (upstream snakers4/silero-vad, MIT; see `docs/VOICE_MODEL_ATTRIBUTION.md`), run on
+ * onnxruntime. Each call takes a 576-sample window: the previous window's last [CONTEXT] samples, then the new
+ * 512-sample frame (32 ms). Recurrent state `state` is [2, 1, 128].
  *
  * Hysteresis: a frame enters speech at [START_THRESHOLD] and leaves it only below [END_THRESHOLD], so a dip inside
  * a word does not split the utterance. A chunk is speech when any frame completing inside it is in speech.
@@ -28,23 +30,22 @@ internal class SileroVad private constructor(
     private val env: OrtEnvironment,
     private val session: OrtSession,
 ) : SpeechDetector {
-    private val frame = FloatArray(FRAME)
+    private val window = FloatArray(WINDOW) // [context | frame]
     private var filled = 0
-    private val h = FloatArray(STATE_SIZE)
-    private val c = FloatArray(STATE_SIZE)
+    private val state = FloatArray(STATE_SIZE)
     private var inSpeech = false
 
     override fun reset() {
         filled = 0
-        h.fill(0f)
-        c.fill(0f)
+        window.fill(0f)
+        state.fill(0f)
         inSpeech = false
     }
 
     override fun isSpeech(pcm: ShortArray, n: Int): Boolean {
         var speech = false
         for (i in 0 until n) {
-            frame[filled++] = pcm[i] / 32768f
+            window[CONTEXT + filled++] = pcm[i] / 32768f
             if (filled == FRAME) {
                 filled = 0
                 val p = probability()
@@ -56,13 +57,14 @@ internal class SileroVad private constructor(
     }
 
     private fun probability(): Float {
-        OnnxTensor.createTensor(env, FloatBuffer.wrap(frame), longArrayOf(1, FRAME.toLong())).use { x ->
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(h), STATE_SHAPE).use { ht ->
-                OnnxTensor.createTensor(env, FloatBuffer.wrap(c), STATE_SHAPE).use { ct ->
-                    session.run(mapOf("x" to x, "h" to ht, "c" to ct)).use { out ->
-                        val prob = (out.get("prob").get() as OnnxTensor).floatBuffer.get(0)
-                        (out.get("new_h").get() as OnnxTensor).floatBuffer.get(h)
-                        (out.get("new_c").get() as OnnxTensor).floatBuffer.get(c)
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(window), longArrayOf(1, WINDOW.toLong())).use { x ->
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(state), STATE_SHAPE).use { st ->
+                OnnxTensor.createTensor(env, LongBuffer.wrap(SAMPLE_RATE), longArrayOf()).use { sr ->
+                    session.run(mapOf("input" to x, "state" to st, "sr" to sr)).use { out ->
+                        val prob = (out.get("output").get() as OnnxTensor).floatBuffer.get(0)
+                        (out.get("stateN").get() as OnnxTensor).floatBuffer.get(state)
+                        // The next window's context is this window's last CONTEXT samples.
+                        window.copyInto(window, 0, WINDOW - CONTEXT, WINDOW)
                         return prob
                     }
                 }
@@ -72,10 +74,13 @@ internal class SileroVad private constructor(
 
     companion object {
         const val FRAME = 512
-        const val START_THRESHOLD = 0.5f
-        const val END_THRESHOLD = 0.35f
-        private const val STATE_SIZE = 2 * 64
-        private val STATE_SHAPE = longArrayOf(2, 1, 64)
+        const val START_THRESHOLD = 0.3f
+        const val END_THRESHOLD = 0.1f
+        private const val CONTEXT = 64
+        private const val WINDOW = CONTEXT + FRAME
+        private const val STATE_SIZE = 2 * 128
+        private val STATE_SHAPE = longArrayOf(2, 1, 128)
+        private val SAMPLE_RATE = longArrayOf(16_000L)
         private const val MODEL_ASSET = "silero_vad.onnx"
 
         fun load(assets: AssetManager): SileroVad = fromBytes(assets.open(MODEL_ASSET).use { it.readBytes() })

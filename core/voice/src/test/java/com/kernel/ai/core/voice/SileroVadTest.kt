@@ -4,6 +4,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -65,29 +67,29 @@ class SileroVadTest {
     }
 
     /**
-     * A 100 ms start cue (400 Hz + 1200 Hz) at 150-300 ms over a -55 dBFS room floor. Its speech-like tail must not arm
-     * the endpoint inside the 500 ms start guard, so the capture runs to the no-speech window. Without the guard the same
-     * stimulus must arm and end by VAD; that side of the assertion proves the stimulus can fail this test.
+     * A 300 ms speech-like burst (formant-shaped harmonic complex, 120 Hz f0) at 100-150 ms over a -55 dBFS room floor.
+     * Its speech-like body must not arm the endpoint inside the 500 ms start guard, so the capture runs to the no-speech
+     * window. Without the guard the same stimulus must arm and end by VAD; that side proves the stimulus can fail this
+     * test. The shipped 400 + 1200 Hz start cue is not used: v6 never arms on it, even unguarded.
      */
     @Test
-    fun `the shipped start cue over a minus 55 dB floor does not arm the endpoint inside the 500 ms guard`() {
+    fun `a speech-like burst at the start cue position over a minus 55 dB floor does not arm the endpoint inside the 500 ms guard`() {
         val rng = java.util.Random(7)
         val sigma = 32_767 * Math.pow(10.0, -55 / 20.0)
         val guardSamples = (START_CUE_GUARD_MS * 16).toInt()
+        val burst = formantBurst(BURST_MS * 16)
         val unguardedReasons = mutableListOf<EndpointReason?>()
-        for (cueStartMs in listOf(150, 200, 250, 300)) {
+        for (cueStartMs in listOf(100, 120, 150)) {
             val pcm = ShortArray(11 * 16_000) { (rng.nextGaussian() * sigma).toInt().toShort() }
-            val cueAt = cueStartMs * 16
-            for (i in 0 until START_CUE_DURATION_MS * 16) {
-                val t = i / 16_000.0
-                val tone = 0.5 * 32_767 * (sin(2 * PI * 400 * t) + sin(2 * PI * 1_200 * t)) / 2
-                pcm[cueAt + i] = (pcm[cueAt + i] + tone).roundToInt().coerceIn(-32_768, 32_767).toShort()
+            val at = cueStartMs * 16
+            for (i in burst.indices) {
+                pcm[at + i] = (pcm[at + i] + 0.3 * 32_767 * burst[i]).roundToInt().coerceIn(-32_768, 32_767).toShort()
             }
             val chunks = speechChunks(pcm)
             assertEquals(
                 EndpointReason.NO_SPEECH,
                 endpoint(chunks, cueGuardSamples = guardSamples).first,
-                "cue at ${cueStartMs}ms armed the endpoint inside the guard",
+                "burst at ${cueStartMs}ms armed the endpoint inside the guard",
             )
             unguardedReasons += endpoint(chunks).first
         }
@@ -95,6 +97,20 @@ class SileroVadTest {
             EndpointReason.VAD in unguardedReasons,
             "the stimulus must arm without the guard, or this test proves nothing: $unguardedReasons",
         )
+    }
+
+    /** Peak-normalised formant-shaped harmonic burst with a sin^2 envelope: 120 Hz harmonics, formants at 700/1200/2600 Hz. */
+    private fun formantBurst(samples: Int): DoubleArray {
+        val x = DoubleArray(samples)
+        for (k in 1..39) {
+            val f = k * 120.0
+            if (f > 4_000.0) break
+            val w = FORMANTS_HZ.sumOf { fc -> val d = (f - fc) / 180.0; exp(-0.5 * d * d) } + 0.05
+            for (i in 0 until samples) x[i] += w * sin(2 * PI * f * i / 16_000.0)
+        }
+        val peak = x.maxOf { abs(it) }
+        for (i in 0 until samples) x[i] = x[i] / peak * sin(PI * i / samples).let { it * it }
+        return x
     }
 
     private fun assertReplayEndsAfterSpeech(pcm: ShortArray) {
@@ -159,6 +175,8 @@ class SileroVadTest {
     private companion object {
         const val CHUNK = 1_600 // 100 ms at 16 kHz, the reader's cadence
         const val REFERENCE_WAV = "src/androidTest/assets/asr4all/84-121550-0015.wav"
+        const val BURST_MS = 300
+        val FORMANTS_HZ = doubleArrayOf(700.0, 1_200.0, 2_600.0)
     }
 }
 
