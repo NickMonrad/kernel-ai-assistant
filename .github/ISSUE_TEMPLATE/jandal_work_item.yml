@@ -101,13 +101,13 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: The intended solution, or "To investigate:" followed by open questions.
+      description: 'The intended solution, or "To investigate:" followed by open questions.'
 
   - type: textarea
     id: decisions
     attributes:
       label: Decisions
-      description: Settled choices with their source: owner decision (date), ADR, or PR.
+      description: 'Settled choices with their source: owner decision (date), ADR, or PR.'
 
   - type: textarea
     id: out_of_scope
