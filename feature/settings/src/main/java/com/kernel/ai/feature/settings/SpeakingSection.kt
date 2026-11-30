@@ -2,35 +2,40 @@ package com.kernel.ai.feature.settings
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kernel.ai.core.inference.download.DownloadState
@@ -43,6 +48,8 @@ import com.kernel.ai.core.ui.InfoTagStyle
 import com.kernel.ai.core.ui.SectionLabel
 import com.kernel.ai.core.ui.StatusChip
 import com.kernel.ai.core.ui.terms.TermsOfUseLinkWithSheet
+import com.kernel.ai.core.ui.voice.KokoroVoicePicker
+import com.kernel.ai.core.ui.voice.VoiceSampleButton
 import com.kernel.ai.core.ui.theme.JandalTheme
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
@@ -101,13 +108,14 @@ internal fun SpeakingSection(
     onDownloadSherpaVoice: (SherpaPiperVoice) -> Unit,
     onCancelSherpaVoice: (SherpaPiperVoice) -> Unit,
     onDeleteSherpaVoice: (SherpaPiperVoice) -> Unit,
-    onPlaySherpaSample: (SherpaPiperVoice) -> Unit,
+    onTogglePiperSample: (SherpaPiperVoice) -> Unit,
+    onToggleVoiceSample: (VoiceSampleCard) -> Unit,
     onUseMobileDataForVoice: (SherpaPiperVoice) -> Unit,
     onDownloadKokoroPack: () -> Unit,
     onCancelKokoroPack: () -> Unit,
     onDeleteKokoroPack: () -> Unit,
     onUseMobileDataForKokoro: () -> Unit = {},
-    onTestKokoroSpeed: () -> Unit = {},
+    onCheckKokoroSpeed: () -> Unit = {},
     onDownloadInflectMicro: () -> Unit,
     onCancelInflectMicro: () -> Unit,
     onDeleteInflectMicro: () -> Unit,
@@ -124,8 +132,28 @@ internal fun SpeakingSection(
         .firstOrNull { it.voice == uiState.selectedSherpaVoice }?.downloadState is VoicePackDownloadState.Downloading
     val inflectGraphsReady = uiState.inflectMicroStates.isNotEmpty() &&
         uiState.inflectMicroStates.values.all { it is DownloadState.Downloaded }
+    // Delete of the voice Inflect needs asks first (#2085): holds the voice and its confirmation text.
+    var pendingVoiceDelete by remember { mutableStateOf<Pair<SherpaPiperVoice, String>?>(null) }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        pendingVoiceDelete?.let { (voice, warning) ->
+            AlertDialog(
+                onDismissRequest = { pendingVoiceDelete = null },
+                title = { Text("Delete ${voice.displayName}?") },
+                text = { Text(warning) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingVoiceDelete = null
+                            onDeleteSherpaVoice(voice)
+                        },
+                    ) { Text("Delete") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingVoiceDelete = null }) { Text("Cancel") }
+                },
+            )
+        }
         SectionLabel(
             text = "Speaking",
             icon = Icons.AutoMirrored.Outlined.VolumeUp,
@@ -144,6 +172,7 @@ internal fun SpeakingSection(
                         val voice = option.row.voice
                         val downloadState = option.row.downloadState
                         val downloaded = downloadState is VoicePackDownloadState.Downloaded
+                        val packBusy = downloadState is VoicePackDownloadState.Downloading
                         val isCori = voice == SherpaPiperVoice.CoriHigh
                         val isMultiSpeaker = voice == SherpaPiperVoice.VctkMedium ||
                             voice == SherpaPiperVoice.SemaineMedium
@@ -156,6 +185,7 @@ internal fun SpeakingSection(
                         // Wi-Fi waiting and Cancel show under any engine for the selected voice, unless Inflect owns it.
                         val cardActionsVisible = (sherpaSelected || isSelectedVoice) && !inflectOwnsDownload
                         ChoiceCard(
+                            enabled = !packBusy && uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                             title = if (isCori) {
                                 VoiceOutputCopy.title(VoiceOutputEngine.SherpaExperimental)
                             } else {
@@ -180,7 +210,7 @@ internal fun SpeakingSection(
                             },
                             index = index,
                             modifier = Modifier.testTag(speakingCardTestTag(option)),
-                            tag = if (downloaded) downloadedChip() else sizeTag(voice.approxDownloadBytes),
+                            tag = if (downloaded) downloadedChip() else sizeTag(formatBytes(voice.approxDownloadBytes)),
                             extraLine = downloadStatusLine(downloadState) ?: if (sherpaSelected && isSelectedVoice && !downloaded) {
                                 "Selected. The phone's voice speaks until this downloads."
                             } else {
@@ -197,26 +227,24 @@ internal fun SpeakingSection(
                                             },
                                         ) { Text("Download") }
                                         is VoicePackDownloadState.Downloading -> Unit // Wi-Fi waiting shows below.
-                                        is VoicePackDownloadState.Downloaded -> Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (isSelectedVoice) {
-                                                Button(
-                                                    onClick = { onPlaySherpaSample(voice) },
-                                                    modifier = Modifier.semantics {
-                                                        contentDescription = "Play ${voice.displayName} sample"
-                                                    },
-                                                ) { Text("Play sample") }
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                            }
-                                            OutlinedButton(
-                                                onClick = { onDeleteSherpaVoice(voice) },
-                                                colors = accentOutlinedColors,
-                                                modifier = Modifier.semantics {
-                                                    contentDescription = "Delete ${voice.displayName}"
-                                                },
-                                            ) { Text("Delete") }
-                                        }
+                                        is VoicePackDownloadState.Downloaded -> OutlinedButton(
+                                            onClick = {
+                                                val warning = inflectDeleteWarning(
+                                                    voice = voice,
+                                                    selectedSherpaVoice = uiState.selectedSherpaVoice,
+                                                    inflectGraphStates = uiState.inflectMicroStates.values,
+                                                )
+                                                if (warning == null) {
+                                                    onDeleteSherpaVoice(voice)
+                                                } else {
+                                                    pendingVoiceDelete = voice to warning
+                                                }
+                                            },
+                                            colors = accentOutlinedColors,
+                                            modifier = Modifier.semantics {
+                                                contentDescription = "Delete ${voice.displayName}"
+                                            },
+                                        ) { Text("Delete") }
                                         is VoicePackDownloadState.Error -> OutlinedButton(
                                             onClick = { onDownloadSherpaVoice(voice) },
                                             colors = accentOutlinedColors,
@@ -225,6 +253,14 @@ internal fun SpeakingSection(
                                             },
                                         ) { Text("Retry") }
                                     }
+                                }
+                                if (downloaded) {
+                                    VoiceSampleButton(
+                                        playing = uiState.activeVoiceSample == VoiceSampleCard.PIPER && uiState.activeSampleVoice == voice,
+                                        onClick = { onTogglePiperSample(voice) },
+                                        voiceName = voice.displayName,
+                                        enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
+                                    )
                                 }
                                 // Wi-Fi waiting and Cancel show under any engine for the selected voice, as the old status line did.
                                 if (downloadState is VoicePackDownloadState.Downloading && downloadState.waitingForWifi && cardActionsVisible) {
@@ -297,6 +333,8 @@ internal fun SpeakingSection(
                         val state = uiState.inflectMicroAvailability
                         val selected = engine == VoiceOutputEngine.InflectMicroExperimental
                         ChoiceCard(
+                            enabled = state !is ModelAvailabilityState.Preparing &&
+                                uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                             title = VoiceOutputCopy.title(VoiceOutputEngine.InflectMicroExperimental),
                             description = "${VoiceOutputCopy.body(VoiceOutputEngine.InflectMicroExperimental)} " +
                                 "Also needs the ${uiState.selectedSherpaVoice.displayName} voice pack.",
@@ -320,6 +358,14 @@ internal fun SpeakingSection(
                             },
                             subContent = {
                                 TermsOfUseLinkWithSheet()
+                                if (state is ModelAvailabilityState.Ready) {
+                                    VoiceSampleButton(
+                                        playing = uiState.activeVoiceSample == VoiceSampleCard.INFLECT,
+                                        onClick = { onToggleVoiceSample(VoiceSampleCard.INFLECT) },
+                                        voiceName = VoiceOutputCopy.title(VoiceOutputEngine.InflectMicroExperimental),
+                                        enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
+                                    )
+                                }
                                 when {
                                     state is ModelAvailabilityState.Preparing -> OutlinedButton(
                                         onClick = onCancelInflectMicro,
@@ -371,6 +417,8 @@ internal fun SpeakingSection(
                             title = VoiceOutputCopy.title(VoiceOutputEngine.KokoroExperimental),
                             description = VoiceOutputCopy.body(VoiceOutputEngine.KokoroExperimental),
                             selected = kokoroSelected,
+                            enabled = !downloading && !uiState.kokoroWaitingForWifi &&
+                                uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                             onSelect = {
                                 onOutputEngineSelected(VoiceOutputEngine.KokoroExperimental)
                                 // A tap starts a missing pack, as the Download button does.
@@ -378,24 +426,55 @@ internal fun SpeakingSection(
                             },
                             index = index,
                             modifier = Modifier.testTag(speakingCardTestTag(option)),
-                            tag = if (ready) downloadedChip() else sizeTag(KokoroSetup.approxSizeBytes()),
+                            tag = if (ready) downloadedChip() else sizeTag(KokoroSetup.approxSizeText()),
                             extraLine = when {
                                 uiState.kokoroWaitingForWifi -> "Waiting for Wi-Fi"
                                 downloading -> "Downloading ${(progress.coerceIn(0f, 1f) * 100).toInt()}%"
                                 failed -> "Download failed. Tap Retry."
                                 kokoroSelected && !ready -> "Selected. Download the pack first; other voices speak until then."
+                                ready && !kokoroSelected && uiState.kokoroSpeed == KokoroSpeedUiState.Idle ->
+                                    "Tap to check this phone can use Kokoro"
                                 else -> null
                             },
                             subContent = {
                                 TermsOfUseLinkWithSheet()
                                 if (ready) {
-                                    OutlinedButton(
-                                        onClick = onTestKokoroSpeed,
-                                        enabled = uiState.kokoroSpeed != KokoroSpeedUiState.Running,
-                                        colors = accentOutlinedColors,
-                                        modifier = Modifier.semantics { contentDescription = "Test Kokoro voice speed" },
-                                    ) { Text("Test voice speed") }
-                                    KokoroSpeedPanel(uiState.kokoroSpeed)
+                                    when (val check = uiState.kokoroSpeed) {
+                                        is KokoroSpeedUiState.Checking -> KokoroCheckProgress(check)
+                                        is KokoroSpeedUiState.Failed -> {
+                                            Text(
+                                                text = if (check.memoryShort) {
+                                                    "This phone doesn't have enough free memory for Kokoro right now. Staying on ${check.stayingOn}."
+                                                } else {
+                                                    "This phone isn't fast enough for Kokoro; replies would stutter. Staying on ${check.stayingOn}."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                            check.details?.let { CheckDetails(it) }
+                                        }
+                                        is KokoroSpeedUiState.CannotRun -> {
+                                            Text(text = check.reason, style = MaterialTheme.typography.bodySmall)
+                                            check.details?.let { CheckDetails(it) }
+                                        }
+                                        else -> Unit
+                                    }
+                                    if (uiState.kokoroSpeed is KokoroSpeedUiState.Failed ||
+                                        uiState.kokoroSpeed is KokoroSpeedUiState.CannotRun
+                                    ) {
+                                        TextButton(
+                                            onClick = onCheckKokoroSpeed,
+                                            modifier = Modifier.semantics { contentDescription = "Check Kokoro again" },
+                                        ) { Text("Check again") }
+                                    }
+                                    uiState.kokoroSampleError?.let {
+                                        Text(text = it, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    VoiceSampleButton(
+                                        playing = uiState.activeVoiceSample == VoiceSampleCard.KOKORO,
+                                        onClick = { onToggleVoiceSample(VoiceSampleCard.KOKORO) },
+                                        voiceName = VoiceOutputCopy.title(VoiceOutputEngine.KokoroExperimental),
+                                        enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
+                                    )
                                 }
                                 when {
                                     downloading -> OutlinedButton(
@@ -405,6 +484,7 @@ internal fun SpeakingSection(
                                     ) { Text("Cancel") }
                                     ready -> OutlinedButton(
                                         onClick = onDeleteKokoroPack,
+                                        enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                                         colors = accentOutlinedColors,
                                         modifier = Modifier.semantics { contentDescription = "Delete Kokoro" },
                                     ) { Text("Delete") }
@@ -442,18 +522,27 @@ internal fun SpeakingSection(
                     }
 
                     SpeakingOption.PhoneVoice -> ChoiceCard(
+                        enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                         title = VoiceOutputCopy.title(VoiceOutputEngine.AndroidTts),
                         description = VoiceOutputCopy.body(VoiceOutputEngine.AndroidTts),
                         selected = engine == VoiceOutputEngine.AndroidTts,
                         onSelect = { onOutputEngineSelected(VoiceOutputEngine.AndroidTts) },
                         index = index,
                         modifier = Modifier.testTag(speakingCardTestTag(option)),
+                        subContent = {
+                            VoiceSampleButton(
+                                playing = uiState.activeVoiceSample == VoiceSampleCard.PHONE,
+                                onClick = { onToggleVoiceSample(VoiceSampleCard.PHONE) },
+                                voiceName = VoiceOutputCopy.title(VoiceOutputEngine.AndroidTts),
+                                enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
+                            )
+                        },
                     )
                 }
             }
         }
 
-        uiState.sherpaSampleError?.let { message ->
+        uiState.voiceSampleError?.let { message ->
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
@@ -508,58 +597,47 @@ private fun downloadedChip(): @Composable () -> Unit = {
     StatusChip(status = ChipStatus.On, label = "Downloaded")
 }
 
+/**
+ * The Kokoro speed check while it runs (#2173): the phone is timed on three passes, so the card names the pass in progress.
+ */
 @Composable
-private fun KokoroVoicePicker(
-    selected: KokoroVoice,
-    onSelected: (KokoroVoice) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = "Voice",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        KokoroVoice.entries.forEach { voice ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .selectable(
-                        selected = voice == selected,
-                        onClick = { onSelected(voice) },
-                        role = Role.RadioButton,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = voice == selected, onClick = null)
+private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking) {
+    val run = check.run.coerceIn(1, check.runs)
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+            Spacer(modifier = Modifier.width(16.dp))
+            Column {
                 Text(
-                    text = "${voice.displayName}: ${voice.description}",
+                    text = "Checking this phone can speak Kokoro smoothly",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = "Run $run of ${check.runs}",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
+        LinearProgressIndicator(
+            progress = { run.toFloat() / check.runs },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        )
     }
 }
 
 @Composable
-private fun KokoroSpeedPanel(state: KokoroSpeedUiState) {
-    when (state) {
-        KokoroSpeedUiState.Idle -> Unit
-        KokoroSpeedUiState.Running -> Text(
-            text = "Testing voice speed…",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        is KokoroSpeedUiState.Done -> Column(modifier = Modifier.fillMaxWidth()) {
-            state.lines.forEach { line ->
-                Text(text = line, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
+private fun CheckDetails(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
-private fun sizeTag(bytes: Long): @Composable () -> Unit = {
-    InfoTag(text = formatBytes(bytes), style = InfoTagStyle.Neutral)
+private fun sizeTag(text: String): @Composable () -> Unit = {
+    InfoTag(text = text, style = InfoTagStyle.Neutral)
 }
 
 /** Progress or failure line under a voice card. Wi-Fi waiting is shown in the card's sub-content instead. */

@@ -5,11 +5,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
@@ -21,6 +26,7 @@ import com.kernel.ai.core.model.availability.ActionReason
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
 import com.kernel.ai.core.ui.theme.KernelAITheme
 import com.kernel.ai.core.inference.download.DownloadState
+import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.SherpaPiperVoice
@@ -73,23 +79,6 @@ class SpeakingSectionTest {
         tapCard(piperCardTag(SherpaPiperVoice.CoriHigh))
 
         assertEquals(listOf("engine(SherpaExperimental)", "download(CoriHigh)"), calls)
-    }
-
-    @Test
-    fun tappingDownloadingPiperCardOnlySelectsEngine() {
-        setSection(
-            VoiceUiState(
-                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.AndroidTts),
-                selectedOutputEngine = VoiceOutputEngine.AndroidTts,
-                sherpaVoices = listOf(
-                    SherpaVoiceRowUiState(SherpaPiperVoice.CoriHigh, VoicePackDownloadState.Downloading(progress = 0.3f)),
-                ),
-            ),
-        )
-
-        tapCard(piperCardTag(SherpaPiperVoice.CoriHigh))
-
-        assertEquals(listOf("engine(SherpaExperimental)"), calls)
     }
 
     @Test
@@ -193,7 +182,7 @@ class SpeakingSectionTest {
     }
 
     @Test
-    fun tappingPreparingInflectMicroCardOnlySelectsEngine() {
+    fun preparingInflectMicroCardIsDisabled() {
         setSection(
             VoiceUiState(
                 availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.InflectMicroExperimental),
@@ -203,9 +192,7 @@ class SpeakingSectionTest {
             ),
         )
 
-        tapCard(inflectCardTag)
-
-        assertEquals(listOf("engine(InflectMicroExperimental)"), calls)
+        cardClickable(inflectCardTag).assertIsNotEnabled()
     }
 
     @Test
@@ -240,7 +227,7 @@ class SpeakingSectionTest {
     }
 
     @Test
-    fun piperCardActionsHiddenWhileAnotherEngineSelected() {
+    fun piperCardHidesDeleteButKeepsSampleWhileAnotherEngineSelected() {
         setSection(
             VoiceUiState(
                 availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.AndroidTts),
@@ -253,11 +240,11 @@ class SpeakingSectionTest {
         )
 
         cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").assertDoesNotExist()
-        cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Play sample").assertDoesNotExist()
+        piperSampleNode(SherpaPiperVoice.CoriHigh).assertExists()
     }
 
     @Test
-    fun playSampleRecordsSampleWhilePiperSelected() {
+    fun playSampleSpeaksThatVoiceOnly() {
         setSection(
             VoiceUiState(
                 availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.AndroidTts),
@@ -269,16 +256,13 @@ class SpeakingSectionTest {
             ),
         )
 
-        composeTestRule.onNode(
-            hasContentDescription("Play Cori sample") and hasAnyAncestor(hasTestTag(piperCardTag(SherpaPiperVoice.CoriHigh))),
-            useUnmergedTree = true,
-        ).performScrollTo().performClick()
+        piperSampleNode(SherpaPiperVoice.CoriHigh).performScrollTo().performClick()
 
         assertEquals(listOf("sample(CoriHigh)"), calls)
     }
 
     @Test
-    fun coriDeleteAndPlaySampleHiddenWhileInflectSelected() {
+    fun coriDeleteHiddenAndSampleKeptWhileInflectSelected() {
         setSection(
             VoiceUiState(
                 availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.InflectMicroExperimental),
@@ -292,7 +276,41 @@ class SpeakingSectionTest {
         )
 
         cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").assertDoesNotExist()
-        cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Play sample").assertDoesNotExist()
+        piperSampleNode(SherpaPiperVoice.CoriHigh).assertExists()
+    }
+
+    @Test
+    fun coriDeleteWithInflectAsksFirstAndOnlyConfirmedDeleteRemovesVoice() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.InflectMicroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                selectedSherpaVoice = SherpaPiperVoice.CoriHigh,
+                sherpaVoices = listOf(
+                    SherpaVoiceRowUiState(SherpaPiperVoice.CoriHigh, VoicePackDownloadState.Downloaded("")),
+                ),
+                inflectMicroStates = InflectMicroSetup.kernelModels().associateWith { DownloadState.Downloaded("") },
+                inflectMicroAvailability = ModelAvailabilityState.Ready,
+            ),
+        )
+        val dialogDelete = composeTestRule.onNode(hasText("Delete") and hasAnyAncestor(isDialog()), useUnmergedTree = true)
+        val dialogCancel = composeTestRule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog()), useUnmergedTree = true)
+
+        cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithText("Delete Cori?").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Inflect Micro also stops working until Cori is downloaded again.").assertIsDisplayed()
+        assertEquals(emptyList<String>(), calls)
+
+        dialogCancel.performClick()
+
+        composeTestRule.onNodeWithText("Delete Cori?").assertDoesNotExist()
+        assertEquals(emptyList<String>(), calls)
+
+        cardButton(piperCardTag(SherpaPiperVoice.CoriHigh), "Delete").performScrollTo().performClick()
+        dialogDelete.performClick()
+
+        assertEquals(listOf("delete(CoriHigh)"), calls)
     }
 
     @Test
@@ -429,7 +447,7 @@ class SpeakingSectionTest {
     }
 
     @Test
-    fun tappingDownloadingKokoroCardOnlySelectsEngine() {
+    fun tappingDownloadingKokoroCardDoesNothing() {
         setSection(
             VoiceUiState(
                 availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
@@ -441,7 +459,160 @@ class SpeakingSectionTest {
 
         tapCard(kokoroCardTag)
 
-        assertEquals(listOf("engine(KokoroExperimental)"), calls)
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun tappingKokoroCardWhileCheckingDoesNothing() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Checking(),
+            ),
+        )
+
+        tapCard(kokoroCardTag)
+
+        assertEquals(emptyList<String>(), calls)
+    }
+
+    @Test
+    fun kokoroCardDisabledWhileDownloading() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloading(progress = 0.3f)),
+            ),
+        )
+
+        cardClickable(kokoroCardTag).assertIsNotEnabled()
+    }
+
+    @Test
+    fun kokoroCardDisabledWhileChecking() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Checking(),
+            ),
+        )
+
+        cardClickable(kokoroCardTag).assertIsNotEnabled()
+    }
+
+    @Test
+    fun piperCardDisabledWhileDownloading() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.AndroidTts),
+                selectedOutputEngine = VoiceOutputEngine.AndroidTts,
+                sherpaVoices = listOf(
+                    SherpaVoiceRowUiState(SherpaPiperVoice.CoriHigh, VoicePackDownloadState.Downloading(progress = 0.3f)),
+                ),
+            ),
+        )
+
+        cardClickable(piperCardTag(SherpaPiperVoice.CoriHigh)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun piperCardDisabledWhileKokoroChecks() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.KokoroExperimental,
+                sherpaVoices = listOf(
+                    SherpaVoiceRowUiState(SherpaPiperVoice.CoriHigh, VoicePackDownloadState.NotDownloaded),
+                ),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Checking(),
+            ),
+        )
+
+        cardClickable(piperCardTag(SherpaPiperVoice.CoriHigh)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun checkingKokoroShowsProgressLine() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Checking(),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Checking this phone can speak Kokoro smoothly").assertExists()
+        composeTestRule.onNodeWithText("Run 1 of 3").assertExists()
+    }
+
+    @Test
+    fun kokoroNotSelectedAndDownloadedOffersTapToCheck() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+            ),
+        )
+
+        composeTestRule.onNodeWithText("Tap to check this phone can use Kokoro").assertExists()
+    }
+
+    @Test
+    fun failedKokoroCheckNamesTheVoiceAndOffersCheckAgain() {
+        val staying = com.kernel.ai.core.voice.VoiceOutputCopy.title(VoiceOutputEngine.SherpaExperimental)
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Failed(stayingOn = staying),
+            ),
+        )
+
+        composeTestRule.onNodeWithText(
+            "This phone isn't fast enough for Kokoro; replies would stutter. Staying on $staying.",
+        ).assertExists()
+        cardButton(kokoroCardTag, "Check again").performScrollTo().performClick()
+
+        assertEquals(listOf("checkKokoro"), calls)
+    }
+
+    @Test
+    fun memoryShortKokoroCheckShowsFiguresWithoutCloseAppsAdvice() {
+        val staying = com.kernel.ai.core.voice.VoiceOutputCopy.title(VoiceOutputEngine.SherpaExperimental)
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.SherpaExperimental,
+                sherpaVoices = emptyList(),
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Failed(
+                    stayingOn = staying,
+                    memoryShort = true,
+                    details = "MemAvailable=900 MiB availMem=950 MiB threshold=1280 MiB lowMemory=false",
+                ),
+            ),
+        )
+
+        composeTestRule.onNodeWithText(
+            "This phone doesn't have enough free memory for Kokoro right now. Staying on $staying.",
+        ).assertExists()
+        composeTestRule.onNodeWithText("MemAvailable=900 MiB", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Close other apps", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -627,6 +798,36 @@ class SpeakingSectionTest {
     }
 
     @Test
+    fun kokoroVoicePickerTicksTheStoredVoice() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                sherpaVoices = emptyList(),
+                selectedOutputEngine = VoiceOutputEngine.KokoroExperimental,
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                selectedKokoroVoice = KokoroVoice.HEART,
+            ),
+        )
+
+        composeTestRule.onNodeWithText(KokoroVoice.HEART.displayName, substring = true).assertIsSelected()
+        composeTestRule.onNodeWithText(KokoroVoice.EMMA.displayName, substring = true).assertIsNotSelected()
+    }
+
+    @Test
+    fun kokoroVoicePickerDefaultsToEmmaWhenNoVoiceChosen() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.KokoroExperimental),
+                sherpaVoices = emptyList(),
+                selectedOutputEngine = VoiceOutputEngine.KokoroExperimental,
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+            ),
+        )
+
+        composeTestRule.onNodeWithText(KokoroVoice.EMMA.displayName, substring = true).assertIsSelected()
+    }
+
+    @Test
     fun kokoroVoicePickerHiddenWhilePiperSelected() {
         setSection(
             VoiceUiState(
@@ -718,6 +919,12 @@ class SpeakingSectionTest {
         assertEquals(listOf("mobileData(CoriHigh)"), calls)
     }
 
+    /** The sample button on a downloaded Piper card, found by the voice name it announces (#2173). */
+    private fun piperSampleNode(voice: SherpaPiperVoice) = composeTestRule.onNode(
+        hasContentDescription("Hear a sample of ${voice.displayName}") and hasAnyAncestor(hasTestTag(piperCardTag(voice))),
+        useUnmergedTree = true,
+    )
+
     private fun piperCardTag(voice: SherpaPiperVoice): String =
         speakingCardTestTag(SpeakingOption.PiperVoice(SherpaVoiceRowUiState(voice)))
 
@@ -729,6 +936,9 @@ class SpeakingSectionTest {
     private val kokoroCardTag = speakingCardTestTag(SpeakingOption.KokoroPack)
 
     private fun kokoroStates(state: DownloadState) = KokoroSetup.kernelModels().associateWith { state }
+
+    private fun cardClickable(tag: String) =
+        composeTestRule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(tag))).onFirst()
 
     private fun cardButton(tag: String, text: String) =
         composeTestRule.onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
@@ -750,12 +960,14 @@ class SpeakingSectionTest {
                         onDownloadSherpaVoice = { calls += "download(${it.name})" },
                         onCancelSherpaVoice = { calls += "cancel(${it.name})" },
                         onDeleteSherpaVoice = { calls += "delete(${it.name})" },
-                        onPlaySherpaSample = { calls += "sample(${it.name})" },
+                        onTogglePiperSample = { calls += "sample(${it.name})" },
+                        onToggleVoiceSample = { calls += "card(${it.name})" },
                         onUseMobileDataForVoice = { calls += "mobileData(${it.name})" },
                         onDownloadKokoroPack = { calls += "downloadKokoro" },
                         onCancelKokoroPack = { calls += "cancelKokoro" },
                         onDeleteKokoroPack = { calls += "deleteKokoro" },
                         onUseMobileDataForKokoro = { calls += "mobileDataKokoro" },
+                        onCheckKokoroSpeed = { calls += "checkKokoro" },
                         onDownloadInflectMicro = { calls += "downloadInflect" },
                         onCancelInflectMicro = { calls += "cancelInflect" },
                         onDeleteInflectMicro = { calls += "deleteInflect" },

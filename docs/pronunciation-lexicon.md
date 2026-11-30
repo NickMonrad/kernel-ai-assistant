@@ -1,25 +1,30 @@
 # Pronunciation lexicon (#1852)
 
-Whole-word respellings applied to text before the Sherpa voices (Piper, Kokoro) speak it.
+Whole-word respellings applied to text before the Piper and Kokoro voices speak it.
 
 ## Where it lives
 
 - Data: `core/voice/src/lexicon/assets/pronunciation_lexicon.json`. The module keeps the
   `#769` override that clears `src/main/assets`, and adds this directory as an extra asset source.
 - Code: `core/voice/src/main/java/com/kernel/ai/core/voice/PronunciationLexicon.kt`.
-  Applied in `SherpaSpeechText.prepare` after `SpeechCardText` and before number and date expansion, which Piper and Kokoro both call.
+  Applied in `SherpaSpeechText.prepare` (`Engine.PIPER`) and `KokoroTextFrontend.phonemizerInput` (`Engine.KOKORO`, with the accent of the voice locale), after `SpeechCardText` and before number and date expansion.
 - R8: `core/voice/consumer-rules.pro` keeps the Gson-read `RawFile` / `RawEntry` fields. Without
   it, release builds rename the fields and every entry parses as null.
 
 ## Format
 
 ```json
-{ "entries": [ { "word": "Petone", "say": "Pih-toe-nee", "verify": false } ] }
+{ "entries": [ { "word": "Petone", "say": "Pih-toe-nee", "verify": false, "engine": "piper" } ] }
 ```
 
 - `word`: the written form. Matched case-insensitively.
 - `say`: the respelling the voice reads. Must be non-blank.
 - `verify`: `true` marks an entry the owner has not listened to yet. It is still applied.
+- `engine`: `"piper"` or `"kokoro"`. Absent means both. Use it where the two voices need different spellings.
+- `accent`: `"gb"` or `"us"`. Absent means both. Matched against the Kokoro voice's locale: Emma and Daniel are `en-gb`, Heart is `en-us`. Piper has no accent, so an accent entry never applies to Piper. Rounds 5-6 use `us` for Heart only; no `gb` entry yet.
+- An unknown `engine` or `accent` value fails the whole file, as a missing `say` does: the lexicon is empty and speech falls back to the written words.
+- When entries for the same word and voice differ in specificity, the most specific wins: an entry with `accent` beats one with `engine`, which beats an untagged entry. Two entries of the same rank: the first in file order wins.
+- `"engine": "piper"` together with `"accent"` is rejected: accent is Kokoro-only. The file fails like an unknown value.
 
 ## Matching rules
 
@@ -37,30 +42,77 @@ Whole-word respellings applied to text before the Sherpa voices (Piper, Kokoro) 
 
 ## Status of seed entries
 
-All NZ place-name entries are owner picks (by ear, 2026-11-14) and `verify: false`. `Jandal` (#1942) is `verify: true` until the owner confirms it by ear.
+All NZ place-name entries are owner picks and `verify: false`. The 2026-11-14 set was picked by ear. The 2026-11-29 set (#2193) was picked by ear on the S23U with Kokoro Emma, one rendered sentence per name, and supersedes the candidate doc in #2200. Rounds 5-6 (#2193, same date) changed Hokitika, Aotearoa, Rotorua and Ruapehu for both voices, and added Heart (`us`) entries for Aotearoa, Invercargill, Kāpiti, Matamata, Ruapehu and Whakatāne. `Jandal` and `Jandals` (#1942) follow the 2026-11-29 pick, `Jandle` and `Jandles`.
 
 **Policy for future entries:** use common NZ English pronunciations, not attempted Māori
 pronunciations. Set `verify: true` only for an entry with no owner pick yet. Candidate clips are in `nz-names-audio/`, `round2/` and `round3/`.
 
 | Name | Say | verify | Basis |
 |---|---|---|---|
-| Petone | Pih-toe-nee | false | Owner pick |
-| Pūkekohe | Pook-ee-koh-ee | false | Owner pick |
-| Whakatāne | Fukka-tarn-ee | false | Owner pick |
-| Te Awamutu | Tee Ah-wa-moo-too | false | Owner pick |
-| Porirua | Pore-ee-roo-uh | false | Owner pick |
-| Matamata | Mah-tah-mah-tah | false | Owner pick |
-| Taupō | Toe-paw | false | Owner pick (many people say "Tau-poe") |
-| Whanganui, Wanganui | Wonga-noo-ee | false | Owner, by ear, 2026-11-14 |
-| Tauranga | Toe-rung-ah | false | Owner, by ear, 2026-11-14 |
-| Paraparaumu | Para-puh-ram | false | Owner, by ear, 2026-11-14 |
-| Taihape | Tie-happy | false | Owner, by ear, 2026-11-14 (replaces Tie-ha-peh) |
-| Waikato | Why-kat-o | false | Owner, by ear, 2026-11-14 |
-| Jandal, Jandals | Jandle, Jandles | true | #1942: owner heard Cori say "jun-DALL"; target JAN-dl, rhymes with handle. eSpeak (Cori's `espeak-ng-data`, voice `en`): `Jandal` alone is `dʒˈandəl`, but inside a longer token (`jandaltest`) the `-dal` becomes `dɒl`; `Jandle` is `dʒˈandəl` like `handle` (`hˈandəl`) |
-| Kia ora, Kiaora | Kee-ora | false | Owner, by ear, 2026-11-16 (#1936 Cori sample, candidate 4 of 4). The plain spelling sounded clipped ("kyora"): eSpeak gives `kˈiəɹ ˈɔːɹə` with a linking r; `Kee-ora` gives `kˈiːˈɔːɹə` |
-| mahi | ma-hee | false | Owner, by ear, 2026-11-22 (#1993). Cori said "ma-high"; the respelling is TTS only, so the reply text still reads "mahi". `mahimahi` is not matched (whole words only) |
+| Aotearoa | Ow-tee-a-ro-a (Heart: Ow-tee-a-ro-wa) | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Replaces Ow-tee-ah-row-ah |
+| Coromandel | Corra-mandul | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Hāwera | Hah-wer-a | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Hokitika | Hocky-ticka | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Untagged, so Piper says it too. Replaces Hoh-ki-ti-ka |
+| Invercargill | Invercargill (Heart: Inver car gill) | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Emma and Piper say it as written; the `us` entry is Heart only |
+| Jandal, Jandals | Jandle, Jandles | false | #1942: owner heard Cori say "jun-DALL". Owner pick, Kokoro Emma, 2026-11-29 (#2193). In eSpeak, `Jandle` is `dʒˈandəl`, like `handle` |
+| Kaikōura | Kye-kora | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Kaitaia | Kye-tie-a | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Kāpiti | Car-pity (Heart: Kah-pitty) | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Heart's `us` entry; Emma and Piper keep Car-pity |
+| Kerikeri | Kerry-kerry | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Kia ora, Kiaora | Kee-ora | false | Owner, by ear, 2026-11-16 (#1936; the plain spelling sounded clipped, like "kyora"). Same pick in #2193 |
+| mahi | ma-hee | false | Owner, by ear, 2026-11-22 (#1993); same pick in #2193. Cori said "ma-high". The respelling is TTS only, so the reply text still reads "mahi". `mahimahi` is not matched (whole words only) |
+| Manawatū | Manna-wa-too | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Mangawhai | Mong-a-wye | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Māori | Mao-ree | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Matamata | Mat-a-mat-a (Heart: Matta-matta) | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Replaces Mah-tah-mah-tah for Kokoro; Piper keeps it |
+| Mataura | Mah-tow-rah | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Mount Maunganui | Mount Mong-a-noo-ee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ngāruawāhia | Nah-roo-wah-hee-ah | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ōamaru | Oh-a-ma-roo | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ohakune | Oh-ah-koo-nee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ōhope | Oh-hoe-pee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ōpōtiki | Oh-puh-ticky | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ōtaki | Oh-tacky | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Ōtautahi | Oh-toe-ta-hee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Paekākāriki | Pie-ka-ka-ree-kee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Pāpāmoa | Papper-moa | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Paraparaumu | Para-puh-ram | false | Owner, by ear, 2026-11-14; same pick in #2193 |
+| Petone | Pit-oh-nee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Pih-toe-nee for Kokoro; Piper keeps it |
+| Porirua | Pory-roo-ah | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Pore-ee-roo-uh for Kokoro; Piper keeps it |
+| Pūkekohe | Pooky-co-hee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Pook-ee-koh-ee for Kokoro; Piper keeps it |
+| Rangiora | Rangee-ora | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Rangitīkei | Rangee-ticky | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Remutaka | Reh-moo-ta-ka | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Rotorua | Roe-tuh-rua | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Untagged, so Piper says it too. Replaces Roe-tuh-roo-ah |
+| Ruapehu | Rua-pay-hoo (Heart: Roo-a-pay-hoo) | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Untagged for Emma and Piper; Heart's `us` entry. Replaces Roo-ah-pay-hoo |
+| Taihape | Tie-happy | false | Owner, by ear, 2026-11-14; same pick in #2193 |
+| Tāmaki Makaurau | Tah-ma-kee mah-ka-row | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Taranaki | Tarra-nacky | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Taumarunui | Toe-mah-ruh-noo-ee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Taupō | Tau-po | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Toe-paw for Kokoro; Piper keeps it |
+| Tauranga | Tau-ronga | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Toe-rung-ah for Kokoro; Piper keeps it |
+| Te Awamutu | Tee Ah-wah-moo-too | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Tee Ah-wa-moo-too for Kokoro; Piper keeps it |
+| Te Papa | Tee Pah-pah | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Te Puke | Tee Pu-key | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Tokoroa | Toe-kah-row-ah | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Tongariro | Tong-a-ree-roe | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Tūrangi | Too-rangi | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Waiheke | Why-heh-kee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Waikato | Why-ka-toe | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Why-kat-o for Kokoro; Piper keeps it (owner, by ear, 2026-11-14) |
+| Waiouru | Why-oo-roo | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Waipukurau | Why-pook-a-rao | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Wairoa | Why-row-a | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Waitākere | Why-tak-a-ree | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Waitaki | Why-tacky | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Whakarewarewa | Fah-ka-ray-wah-ray-wah | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Whakatāne | Fukka-tarn-ay (Heart: Fukka-ta-nay) | false | Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6). Replaces Fukka-tarn-ee for Kokoro; Piper keeps it |
+| whānau | Far-noe | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Whanganui, Wanganui | Wonga-noo-ee | false | Owner, by ear, 2026-11-14; same pick in #2193 |
+| Whangārei | Fong-a-ray | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
 
-Not in the lexicon: Ōtaki, Waikanae, Hāwera, Rotorua (not clearly wrong, not listened to).
+Not in the lexicon: Waikanae (not listened to yet). Invercargill is spoken as written by Piper, Emma and Daniel; Heart has a `us` entry (see the table).
+
+The nine names above have two engine entries: `engine: "piper"` keeps the 2026-11-14 Cori spelling (Matamata, Petone, Porirua, Pūkekohe, Taupō, Tauranga, Te Awamutu, Waikato, Whakatāne), and `engine: "kokoro"` carries the table's say. Matamata and Whakatāne also have an `accent: "us"` entry for Heart, and Aotearoa, Kāpiti and Ruapehu have one beside their untagged entry. The table shows the Emma say, with Heart's say in brackets where it differs.
 
 ## Adding an entry
 

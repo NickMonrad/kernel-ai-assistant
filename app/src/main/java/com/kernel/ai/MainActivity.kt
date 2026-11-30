@@ -48,6 +48,12 @@ class MainActivity : ComponentActivity() {
         com.kernel.ai.core.voice.SpeechStopKeyTracker(speechStopCoordinator::requestStop)
     }
 
+    companion object {
+        /** True between onResume and onPause. ClockAlertService reads it to show the ringing screen while Jandal is open (#1797). */
+        @Volatile
+        internal var isVisibleToUser: Boolean = false
+    }
+
     /** Injected for ADB `--es profile_text` test support — triggers profile parse + logcat output. */
     @Inject lateinit var wakeWordPreferences: WakeWordPreferences
 
@@ -154,6 +160,7 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        isVisibleToUser = true
         lifecycleScope.launch {
             // Exact-alarm access can be revoked or granted in system settings while Jandal is
             // backgrounded. Re-evaluate and replace any OS-cancelled schedules on return.
@@ -162,6 +169,11 @@ class MainActivity : ComponentActivity() {
                 WakeWordService.start(this@MainActivity)
             }
         }
+    }
+
+    override fun onPause() {
+        isVisibleToUser = false
+        super.onPause()
     }
 
 

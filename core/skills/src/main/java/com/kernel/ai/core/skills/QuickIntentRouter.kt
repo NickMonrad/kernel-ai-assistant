@@ -67,6 +67,19 @@ class QuickIntentRouter(
         return reminderScheduleParams(timePhrase, day, eveningCue, clock())
     }
 
+    /**
+     * [alarmClockParams] for an alarm or reminder time: [parseAlarmTime] with the midnight shift (#2164). Reminder
+     * phrasing keeps this routing (#2142); set_alarm patterns use [alarmTimeParams] instead.
+     */
+    private fun alarmParams(raw: String): Map<String, String> = alarmClockParams(raw, clock())
+
+    /**
+     * [alarmParams] for a reminder-phrased time ("remind me at 7 tonight"): an evening cue reads as pm through
+     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142).
+     */
+    private fun remindAlarmParams(raw: String): Map<String, String> =
+        if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
+
     // ── Result types ──────────────────────────────────────────────────────────
 
     sealed class RouteResult {
@@ -211,6 +224,137 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
+    // Optional lead shared by the removal patterns: fillers ("um", "so", "okay"), "can you", "please".
+    private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"""
+    // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
+    private val REMOVAL_LEAD_RE = Regex("""${REMOVAL_LEAD}(?:remove|delete)\b""", RegexOption.IGNORE_CASE)
+    private val REMOVAL_BLOCKED_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
+    // #2205 — "remove it from my reminders" / "delete a from my reminders" name no reminder. Fall through
+    // before any pattern runs, the same way ANAPHORIC_LIST_FOLLOW_UP_RE sends "add it to …" to the LLM.
+    private val ANAPHORIC_REMINDER_REMOVAL_RE = Regex(
+        """${REMOVAL_LEAD}(?:remove|delete)\s+(?:it|that|this|them|these|those|[a-z])\s+(?:from|off)\s+(?:(?:my|the|our)\s+)?reminders\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TIMER_CANCEL_INTENTS = setOf("cancel_timer", "cancel_timer_named")
+    private val TIMER_CANCEL_VERB_RE = Regex(
+        """\b(?:cancel|stop|dismiss|delete|remove|clear|end|get\s+rid\s+of)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2155-style lead veto for timer cancels. A negation or question lead in the same clause, before the verb
+    // ("don't remove the timer", "how do I cancel my timer", "should I get rid of the egg timer"), means the user
+    // asks about cancelling, so the model answers. A verb elsewhere in the sentence still cancels.
+    private val TIMER_CANCEL_VETO_LEAD_RE = Regex(
+        """\b(?:no\b(?!-)|not|never|without|don'?t|doesn'?t|do\s+not|does\s+not|can'?t|cannot|won'?t|will\s+not|why|what|how\s+(?:do|can|should|would)\s+i|(?:should|can|could|would|do)\s+i)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2205 — a preposition followed by a determiner marks a timer name that is a different sentence: "batteries from
+    // the kitchen", "calendar for the", "reminder for the 5 minute". "and set/start/make/create" opens a second clause:
+    // "stop the music and set a timer" is not a cancel of "music and set a". "cup of tea", "time to go", "fish and chips"
+    // are names.
+    private val TIMER_NAME_UNSAFE_RE = Regex(
+        """\b(?:from|off|with|into|onto|for|to|of)\s+(?:the|my|our|your|a|an)\b|\band\s+(?:set|start|make|create)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2205 — the classifier drop only applies when the sentence names a timer. Without one, a cancel verb after
+    // "what" or "how do I" is not about a timer ("what time does the rain stop", "how do I end a call").
+    private val TIMER_MENTION_RE = Regex("""\b(?:timers?|countdowns?)\b""", RegexOption.IGNORE_CASE)
+
+    private fun timerCancelVetoed(text: String, verbStart: Int): Boolean {
+        val clauseBefore = text.substring(0, verbStart).takeLastWhile { it !in ".!?,;:" }
+        return TIMER_CANCEL_VETO_LEAD_RE.containsMatchIn(clauseBefore)
+    }
+
+    private fun timerCancelVetoed(text: String): Boolean {
+        val verb = TIMER_CANCEL_VERB_RE.find(text) ?: return false
+        return timerCancelVetoed(text, verb.range.first)
+    }
+
+    // #2217 — an alarm cancel names the alarm by its clock time: "cancel the alarm for 19:30", "delete the 7:30 alarm",
+    // "remove my 6 am alarm", "cancel the alarm at half past six". The handler matches the alarm at that time. A cancel
+    // with no time stays the next-alarm cancel.
+    private val ALARM_CANCEL_VERB = """(?:cancel|delete|remove|dismiss|clear|turn\s+off|stop|get\s+rid\s+of)"""
+    private val CLOCK_HOUR_WORD = """(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b"""
+    private val ALARM_CLOCK_TIME =
+        """(?:\d{1,2}\.\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s+\d{2}(?:\s*[ap]\.?m\b\.?)?|(?:$CLOCK_HOUR_WORD|\d{1,2})\s*o[’']?clock|\d{1,2}:\d{2}(?:\s*[ap]\.?m\b\.?)?|\d{1,2}\s*[ap]\.?m\b\.?|(?:half\s+past|quarter\s+(?:past|to))\s+(?:$CLOCK_HOUR_WORD|\d{1,2})(?:\s*[ap]\.?m\b\.?)?|$CLOCK_HOUR_WORD\s*[ap]\.?m\b\.?|(?:[01]\d|2[0-3])[0-5]\d|\d{1,2})"""
+    private val ALARM_CANCEL_CLAUSE_RE = Regex(
+        """\b$ALARM_CANCEL_VERB\b(?:(?!\b(?:set|create|make|add|wake|remind|start)\b)(?:[^.!?]|(?<=\d)\.(?=\d)))*?\balarms?\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ALARM_CANCEL_TIME_RE = Regex(
+        """${REMOVAL_LEAD}$ALARM_CANCEL_VERB\s+(?:(?:my|the|that|this|our|an?)\s+)?""" +
+            """(?:alarms?\s+(?:for|at|set\s+for)\s+($ALARM_CLOCK_TIME)|($ALARM_CLOCK_TIME)\s+alarms?)""" +
+            """[\s.!?]*(?:please[\s.!?]*)?$""",
+        RegexOption.IGNORE_CASE,
+    )
+    // A time cue with no matching time phrase ("cancel the alarm for tomorrow", "cancel my alarm at seven-ish")
+    // is not the next-alarm cancel either. It goes to the LLM rather than cancelling whichever alarm is next.
+    private val ALARM_TIME_CUE_RE = Regex(
+        """\b(?:for|at|by|set|tomorrow|tonight|today|morning|afternoon|evening|night|noon|midnight|half|quarter)\b|\b$CLOCK_HOUR_WORD|\d\s*:\s*\d|\d\s*[ap]\.?m\b|o[’']?clock|\d{1,2}\.\d{2}|\b\d{4}\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MERIDIEM_RE = Regex("""(?<![a-z])[ap]\.?m(?![a-z])""", RegexOption.IGNORE_CASE)
+    // #2217 — a past-tense cancel ("deleted the 5 minute timer", "cancelled the alarm for 19:30") asks nothing to be
+    // created or cancelled. Only a timer or alarm noun triggers it, so "I deleted milk from my list" is untouched.
+    private val PAST_CANCEL_RE = Regex(
+        """\b(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
+
+    private val DOTTED_MERIDIEM_RE = Regex("""\b([ap])\.m\b\.?""", RegexOption.IGNORE_CASE)
+
+    private val O_CLOCK_RE = Regex("""\s*o[’']?clock\b""", RegexOption.IGNORE_CASE)
+    private val COMPACT_CLOCK_RE = Regex("""\d{4}""")
+    private val SEPARATED_CLOCK_RE = Regex("""(\d{1,2})[.\s]+(\d{2})""")
+    private val CLOCK_HOUR_VALUES: Map<String, Int> = mapOf(
+        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
+        "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12,
+    )
+    // "remind me to stop the car alarm…" and "set an alarm … to turn off the alarm…" name a cancel verb only as the
+    // thing to do. The create keeps them, so a cancel verb after these leads is not an alarm cancel.
+    private val CREATE_LEAD_RE = Regex("""\bremind\s+(?:me|us)\s+to\b|\bset\b.*\bto\b""", RegexOption.IGNORE_CASE)
+    /**
+     * Routes an alarm cancel that names a clock time to cancel_alarm with that time. A bare hour from 1 to 12, with no
+     * am or pm and no leading zero ("7:30", not "07:30"), sets `time_ambiguous`: the handler then matches the am and the
+     * pm alarm, and asks which when both are set. A vetoed cancel ("don't cancel the alarm for 7") or a time cue with no
+     * time phrase falls through.
+     * Returns null when the text names no alarm cancel.
+     */
+    private fun alarmCancelByTime(text: String, routeInput: String): RouteResult? {
+        val clause = alarmCancelClause(text) ?: return null
+        if (timerCancelVetoed(text, clause.range.first)) return RouteResult.FallThrough(input = routeInput)
+        val match = ALARM_CANCEL_TIME_RE.find(text)
+            ?: return if (ALARM_TIME_CUE_RE.containsMatchIn(text)) RouteResult.FallThrough(input = routeInput) else null
+        val spoken = match.groupValues[1].ifEmpty { match.groupValues[2] }
+        val clock = parseClockTime(alarmClockForm(spoken)).params
+        val hours = clock["hours"]?.toIntOrNull() ?: return RouteResult.FallThrough(input = routeInput)
+        val minutes = clock["minutes"]?.toIntOrNull() ?: return RouteResult.FallThrough(input = routeInput)
+        if (hours !in 0..23 || minutes !in 0..59) return RouteResult.FallThrough(input = routeInput)
+        val time = "${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}"
+        // A 4-digit time is 24-hour ("1130" is 11:30, never the pm alarm), so only a 1-12 hour without a 0 or 4 digits is ambiguous.
+        val ambiguous = hours in 1..12 && !MERIDIEM_RE.containsMatchIn(spoken) && !spoken.startsWith("0") &&
+            !COMPACT_CLOCK_RE.matches(spoken)
+        val params = if (ambiguous) mapOf("time" to time, "time_ambiguous" to "true") else mapOf("time" to time)
+        return RouteResult.RegexMatch(MatchedIntent(intentName = "cancel_alarm", params = params, source = "regex"))
+    }
+
+    /** The alarm-cancel clause, unless its verb follows "remind me to" or "set … to" (a create names it as the task). */
+    private fun alarmCancelClause(text: String): MatchResult? {
+        val clause = ALARM_CANCEL_CLAUSE_RE.find(text) ?: return null
+        return clause.takeUnless { CREATE_LEAD_RE.containsMatchIn(text.substring(0, it.range.first)) }
+    }
+
+    /** The spoken time as parseClockTime reads it: "seven o'clock" → "7", "7.30" or "7 30" → "7:30", "0730" → "07:30". */
+    private fun alarmClockForm(spoken: String): String {
+        val oClock = O_CLOCK_RE.containsMatchIn(spoken)
+        val bare = spoken.replace(O_CLOCK_RE, "").trim()
+        val numeric = if (oClock) CLOCK_HOUR_VALUES[bare.lowercase()]?.toString() ?: bare else bare
+        return if (COMPACT_CLOCK_RE.matches(numeric)) {
+            "${numeric.take(2)}:${numeric.drop(2)}"
+        } else {
+            SEPARATED_CLOCK_RE.replace(numeric, "$1:$2")
+        }
+    }
     private val LIST_INTENTS = MUTATING_LIST_INTENTS + "get_list_items"
 
 
@@ -355,6 +499,11 @@ class QuickIntentRouter(
     private val unitConversionUnitPattern = UnitConversionEvaluator.supportedRouterRegexPattern()
     private val ingredientQualifiedMassUnitPattern = UnitConversionEvaluator.supportedMassRouterRegexPattern()
     private val ingredientQualifiedVolumeUnitPattern = UnitConversionEvaluator.supportedVolumeRouterRegexPattern()
+    // STT renders "ml" as "mills", "mils", "mls" or "mill litres" (#2176). These are accepted only by the
+    // convert_units patterns below; normalizeUnitConversionPhrase maps them to "ml".
+    private val millilitreAsrPattern = """mills?|mils?|mls?|mill\s+(?:litres?|liters?)"""
+    private val millilitreAsrRegex = Regex("""^(?:$millilitreAsrPattern)$""", RegexOption.IGNORE_CASE)
+    private val convertUnitPattern = "(?:$unitConversionUnitPattern|$millilitreAsrPattern)"
 
     private val mixedUnitConversionTargetPattern = UnitConversionEvaluator.supportedMixedUnitRouterRegexPattern()
     private val feetAndInchesInputPattern = "(-?\\d+(?:\\.\\d+)?)\\s*(?:ft|foot|feet)\\s+(-?\\d+(?:\\.\\d+)?)\\s*(?:in|inch|inches)"
@@ -388,6 +537,7 @@ class QuickIntentRouter(
     )
 
     private fun normalizeUnitConversionPhrase(raw: String): String = raw.trim()
+        .let { trimmed -> if (millilitreAsrRegex.matches(trimmed)) "ml" else trimmed }
         .replace(Regex("""\bkm\s+an\s+hour\b""", RegexOption.IGNORE_CASE), "kilometers per hour")
         .replace(Regex("""\bkm\s+a\s+hour\b""", RegexOption.IGNORE_CASE), "kilometers per hour")
         .replace(Regex("""\bkilometers?\s+an\s+hour\b""", RegexOption.IGNORE_CASE), "kilometers per hour")
@@ -516,6 +666,59 @@ class QuickIntentRouter(
         }
     }
 
+    // "N and <fraction> of a <unit>" is a mixed number only when a number directly precedes "and":
+    // "3 and three quarters of a cup" → "3.75 cup" (#2176). After a conversion lead ("how many ml and
+    // three quarters of a cup") the STT "and" means "in", so the phrase reads "in three quarters of a cup".
+    private val cookingFractionWordPattern =
+        """(?:(?:one|two|three|four|five|six|seven|eight|nine|an?)[\s-]+)?(?:halves|half|quarters|quarter|thirds|third|fourths|fourth|fifths|fifth|sixths|sixth|eighths|eighth)"""
+    private val cookingNumericFractionPattern = """\d+\s*/\s*\d+"""
+    private val mixedAndWrittenFractionRegex = Regex(
+        """\b(\d+)\s+and\s+(?:(one|two|three|four|five|six|seven|eight|nine|an?)[\s-]+)?""" +
+            """(halves|half|quarters|quarter|thirds|third|fourths|fourth|fifths|fifth|sixths|sixth|eighths|eighth)""" +
+            """\s+(?:of\s+)?(?:an?\s+)?(?=$cookingFractionUnitLookaheadPattern\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val mixedAndNumericFractionRegex = Regex(
+        """\b(\d+)\s+and\s+(\d+)\s*/\s*(\d+)\s+(?:of\s+)?(?:an?\s+)?(?=$cookingFractionUnitLookaheadPattern\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val andBeforeFractionRegex = Regex(
+        """(\D)\s+and\s+(?=(?:$cookingFractionWordPattern|$cookingNumericFractionPattern)\s+(?:of\s+)?(?:an?\s+)?$cookingFractionUnitLookaheadPattern\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val conversionLeadRegex = Regex("""^(?:how\s+many|convert|what(?:'s|\s+is))\b""", RegexOption.IGNORE_CASE)
+
+    private fun normalizeAndFractions(input: String): String {
+        val mixedNormalized = normalizeMixedAndFractions(input)
+        if (!conversionLeadRegex.containsMatchIn(input.trim())) return mixedNormalized
+        return andBeforeFractionRegex.replace(mixedNormalized) { match -> "${match.groupValues[1]} in " }
+    }
+
+    private fun normalizeMixedAndFractions(input: String): String {
+        val writtenNormalized = mixedAndWrittenFractionRegex.replace(input) { match ->
+            val whole = match.groupValues[1].toIntOrNull()
+            val numerator = match.groupValues[2].lowercase().let { word ->
+                if (word.isEmpty()) 1 else writtenFractionNumeratorWords[word]
+            }
+            val denominator = writtenFractionDenominatorWords[match.groupValues[3].lowercase()]
+            if (whole == null || numerator == null || denominator == null) {
+                match.value
+            } else {
+                fractionToDecimalString(numerator, denominator, whole)?.let { "$it " } ?: match.value
+            }
+        }
+        return mixedAndNumericFractionRegex.replace(writtenNormalized) { match ->
+            val whole = match.groupValues[1].toIntOrNull()
+            val numerator = match.groupValues[2].toIntOrNull()
+            val denominator = match.groupValues[3].toIntOrNull()
+            if (whole == null || numerator == null || denominator == null) {
+                match.value
+            } else {
+                fractionToDecimalString(numerator, denominator, whole)?.let { "$it " } ?: match.value
+            }
+        }
+    }
+
     private val currencyConversionValuePattern = "(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?"
     private val currencyConversionNounPattern = "(?:dollars?|euros?|pounds?|yen|yuan|francs?|rupees?|pesos?|rand(?:s)?|won|dirhams?|riyals?|ringgit|krona|krone|lira|shekels?|baht|forint|zloty|koruna|leu|lei|real|reais|taka)"
     private val currencyConversionTermPattern = "(?:[A-Za-z]{3}|$currencyConversionNounPattern|[A-Za-z][A-Za-z.'’-]*(?:\\s+[A-Za-z][A-Za-z.'’-]*){0,4}\\s+$currencyConversionNounPattern)"
@@ -566,6 +769,11 @@ class QuickIntentRouter(
          * daypart forecast the skill cannot represent.
          */
         val exemptFromDaypartVeto: Boolean = false,
+        /**
+         * #2233 — when this returns true for a match, the match is skipped and the next pattern is tried, as for a
+         * non-match. The "weather on <date>" pattern uses it so "on Christmas Day" never becomes a place.
+         */
+        val reject: (MatchResult) -> Boolean = { false },
     )
 
     private val patterns: List<IntentPattern> = listOf(
@@ -642,8 +850,9 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                parseAlarmTime("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmTimeParams("${match.groupValues[1]} ${match.groupValues[2]}", clock())
             },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -651,7 +860,8 @@ class QuickIntentRouter(
                 """(?:set|create|make)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -659,7 +869,8 @@ class QuickIntentRouter(
                 """(?:wake|get)\s+me\s+up\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // "wake me up <day> at <time>" — day-anchored wake alarm
         IntentPattern(
@@ -669,8 +880,9 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                parseAlarmTime("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmTimeParams("${match.groupValues[1]} ${match.groupValues[2]}", clock(), wake = true)
             },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -678,14 +890,15 @@ class QuickIntentRouter(
                 """alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // ── Reminder (task + date → list item with notification) ──
         // "remind me to <task> on <day> at <time>" or "remind me about <task> on <day> at <time>" — complete
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+(?:to|about)\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
@@ -717,15 +930,15 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """remind\s+me\s+(?:at|by)\s+(.+?)\s+(?:on\s+)?(today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\s+to\s+(.+)""",
+                """remind\s+me\s+(?:at|by)\s+(.+?)\s+(?:on\s+)?(today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+to\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
                 val dayToken = match.groupValues[2].trim().lowercase()
                 buildMap {
-                    put("item", match.groupValues[3].trim())
+                    put("item", match.groupValues[4].trim())
                     put("day", normalizeDayName(dayToken))
-                    putAll(reminderTimeParams(match.groupValues[1].trim(), dayToken, input))
+                    putAll(reminderTimeParams(timeWithDayPart(match.groupValues[1].trim(), match.groupValues[3]), dayToken, input))
                 }
             },
             requiredSlots = slotContract("add_reminder"),
@@ -746,11 +959,11 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_reminder",
             regex = Regex(
-                """^remind\s+me\s+(today|tomorrow|tonight|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+?)\s+to\s+(.+)""",
+                """^remind\s+me\s+(?:on\s+)?(today|tomorrow|tonight|this\s+evening|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))(?:\s+(morning|afternoon|evening|night))?\s+(?:at|by)\s+(.+?(?:\s+to\s+\d{1,2})?)\s+to\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input ->
-                val dayToken = match.groupValues[1].trim().lowercase()
+                val dayToken = match.groupValues[1].trim().lowercase().let { if (it.startsWith("this")) "tonight" else it }
                 buildMap {
                     put("item", normalizeReminderItem(match.groupValues[4].trim()))
                     put("day", normalizeDayName(dayToken))
@@ -791,6 +1004,24 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_reminder"),
         ),
+        // "remind me to <task> <day> <day part>": the time is asked next and the day part is kept for that question (#2164).
+        // "wake up" and "get up" stay out so they fall through to the model.
+        IntentPattern(
+            intentName = "add_reminder",
+            regex = Regex(
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remind\s+me\s+to\s+(?!(?:get|wake)\s+up\b)(.+?)\s+(?:on\s+)?(today|tomorrow|(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun))\s+(morning|afternoon|evening|night)\s*[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf(
+                    "item" to normalizeReminderItem(match.groupValues[1].replace(Regex("""\s+(?:for|on|at|by)$"""), "")),
+                    "day" to normalizeDayName(match.groupValues[2].trim().lowercase()),
+                    DAY_PART_PARAM to match.groupValues[3].lowercase(),
+                )
+            },
+            requiredSlots = slotContract("add_reminder"),
+        ),
+
         // "remind me to <task> <day>" (day without 'on') — dispatches directly
         IntentPattern(
             intentName = "add_reminder",
@@ -857,7 +1088,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                parseAlarmTime("${match.groupValues[1]} ${match.groupValues[2]}")
+                remindAlarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -867,7 +1098,7 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> remindAlarmParams(match.groupValues[1].trim()) },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(
@@ -876,7 +1107,8 @@ class QuickIntentRouter(
                 """wake\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // "alarm <time>" without preposition → set_alarm
         IntentPattern(
@@ -885,7 +1117,7 @@ class QuickIntentRouter(
                 """^alarm\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm))""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "<time> alarm" order → set_alarm
         IntentPattern(
@@ -894,7 +1126,7 @@ class QuickIntentRouter(
                 """^(\d{1,2}(?::\d{2})?\s*(?:am|pm))\s+alarm\b""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> parseAlarmTime(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
         ),
         // "set an alarm" / "create an alarm" (no time given) → ask for time
         IntentPattern(
@@ -947,7 +1179,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete)\s+the\s+(?!timer\b)(.+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+the\s+(?!timer\b)([^,.;:!?]+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -958,7 +1190,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer_named",
             regex = Regex(
-                """(?:cancel|stop|dismiss|delete)\s+(?:my\s+)?(?!(?:my|the|our|that)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
+                """(?:cancel|stop|dismiss|delete|remove|clear|get\s+rid\s+of)\s+(?:my\s+)?(?!(?:my|the|our|that)\s+timer\b)(\w[\w\s]+?)\s+timer\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -969,7 +1201,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "cancel_timer",
             regex = Regex(
-                """(?:cancel|stop|clear|delete|end|dismiss)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
+                """(?:cancel|stop|clear|delete|end|dismiss|remove|get\s+rid\s+of)\s+(?:(all|both|my|our|the|that|a)\s+)?(timers?|countdowns?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -1071,6 +1303,17 @@ class QuickIntentRouter(
             intentName = "set_timer",
             regex = Regex(
                 """(\d+)(?:\s*|-)(hours?|hrs?|minutes?|mins?|seconds?|secs?|h|m|s)\s+.*?timer""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, input -> parseTimerDuration(match, input) },
+        ),
+
+        // STT drops the "r" from "timer" ("set of 30 second time", #2176). Only a duration directly before
+        // "time" after set/start/create counts, so "set a time for 5pm" and "what time is it" stay out.
+        IntentPattern(
+            intentName = "set_timer",
+            regex = Regex(
+                """^(?:set|start|create)\s+(?:(?:a|an|of|the)\s+)?(\d+)(?:\s*|-)(hours?|hrs?|minutes?|mins?|seconds?|secs?|h|m|s)\s+time[\s.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, input -> parseTimerDuration(match, input) },
@@ -1917,7 +2160,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_weather",
             regex = Regex(
-                """(\d+)\s*[ -]?\s*day\s+(?:weather\s+)?forecast\s+(?:in|for|at)\s+([\w\s,]+?)[.!?]*$""",
+                """(\d+)\s*[ -]?\s*day\s+(?:weather\s+)?forecast\s+(?:in|for|at)\s+([\p{L}\p{M}\p{Nd}_\s,]+?)[.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -2274,13 +2517,21 @@ class QuickIntentRouter(
         ),
         // City-named weather: "weather in Auckland" / "what's the weather in London" /
         // "weather forecast for Paris" — captures city into `location` param.
+        // #2233: "on <place>" is its own pattern so a date ("on Christmas Day", "on Friday") can be rejected without
+        // touching "in"/"for"/"at". The "on" place drops a leading "the", so "on the West Coast" is "West Coast".
+        IntentPattern(
+            intentName = "get_weather",
+            regex = Regex(WEATHER_CITY_PREFIX + """(?:in|for|at)\s+""" + WEATHER_CITY_TAIL, RegexOption.IGNORE_CASE),
+            paramExtractor = { match, _ -> mapOf("location" to match.groupValues[1].trim()) },
+        ),
         IntentPattern(
             intentName = "get_weather",
             regex = Regex(
-                """(?:what(?:'s| is)\s+(?:the\s+)?weather(?:\s+(?:like|today|tonight|now))?\s+in\s+|how(?:'s|\s+is)\s+(?:the\s+)?weather\s+in\s+|weather(?:\s+forecast)?\s+(?:in|for|at)\s+)([\w\s,]+?)(?:\s+today|\s+tonight|\s+now|\s+forecast|\s+this\s+week)?[.!?]*$""",
+                WEATHER_CITY_PREFIX + """on\s++(?!(?:the\s+)?\d)(?:the\s+)?""" + WEATHER_CITY_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("location" to match.groupValues[1].trim()) },
+            reject = { match -> WEATHER_TIME_WORD_RE.containsMatchIn(match.groupValues[1]) },
         ),
         // GPS weather: current location queries with no city mentioned.
         IntentPattern(
@@ -3744,7 +3995,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "convert_units",
             regex = Regex(
-                """^(?:(?:convert|what(?:'s|\s+is))\s+)?($unitConversionValuePattern)\s*($unitConversionUnitPattern)\s+(?:to|in|into)\s+($unitConversionUnitPattern)$""",
+                """^(?:(?:convert|what(?:'s|\s+is))\s+)?($unitConversionValuePattern)\s*($convertUnitPattern)\s+(?:to|in|into)\s+($convertUnitPattern)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -3759,7 +4010,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "convert_units",
             regex = Regex(
-                """^how\s+many\s+($unitConversionUnitPattern)\s+(?:(?:is|are)(?:\s+in)?|in)\s+($unitConversionValuePattern)\s*($unitConversionUnitPattern)$""",
+                """^how\s+many\s+($convertUnitPattern)\s+(?:(?:is|are)(?:\s+in)?|in)\s+($unitConversionValuePattern)\s*($convertUnitPattern)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -3773,7 +4024,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "convert_units",
             regex = Regex(
-                """^(?:(?:convert|what(?:'s|\s+is))\s+)?($unitConversionValuePattern)\s*($unitConversionUnitPattern)\s+(?:to|in|into)\s+($mixedUnitConversionTargetPattern)$""",
+                """^(?:(?:convert|what(?:'s|\s+is))\s+)?($unitConversionValuePattern)\s*($convertUnitPattern)\s+(?:to|in|into)\s+($mixedUnitConversionTargetPattern)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -4372,6 +4623,20 @@ class QuickIntentRouter(
                 params
             },
         ),
+        // "remove walk the dog from my reminders" (#2205) — reminders are a list container without the word "list".
+        // Reminders made with "remind me to … at <time>" land in the to-do list, so that list is searched second.
+        IntentPattern(
+            intentName = "remove_from_list",
+            regex = Regex(
+                """${REMOVAL_LEAD}(?:remove|delete)\s+(.+?)\s+(?:from|off)\s+(?:(?:my|the|our)\s+)?(reminders)(?:\s+please)?[.!?]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf("item" to match.groupValues[1].trim()) +
+                    listNameWithDescriptor(match.groupValues[2], "list") +
+                    mapOf("fallback_list_name" to "to-do list")
+            },
+        ),
         // "display list called shopping" / "show list called groceries"
         IntentPattern(
             intentName = "get_list_items",
@@ -4816,12 +5081,22 @@ class QuickIntentRouter(
         }
     }
 
-    private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>): RouteResult? {
+    private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>, routeInput: String): RouteResult? {
         for (pattern in candidates) {
             val match = pattern.regex.find(trimmed) ?: continue
+            if (pattern.reject(match)) continue
             val extracted = pattern.paramExtractor(match, trimmed)
             // #2155 — a list_name that spans a sentence or carries a negation is a mis-capture; keep trying.
             if (pattern.intentName in LIST_INTENTS && extracted["list_name"]?.let { UNSAFE_LIST_NAME_RE.containsMatchIn(it) } == true) continue
+            // #2205 — a vetoed timer cancel ends the whole route. Skipping to the next pattern let the set_timer duration
+            // rule create a timer for "don't cancel the 5 minute timer". Lead veto: negation or question before the verb.
+            // Name veto: a preposition followed by a determiner inside the name.
+            if (pattern.intentName in TIMER_CANCEL_INTENTS &&
+                (timerCancelVetoed(trimmed, match.range.first) ||
+                    extracted["name"]?.let { TIMER_NAME_UNSAFE_RE.containsMatchIn(it) } == true)
+            ) {
+                return RouteResult.FallThrough(input = routeInput)
+            }
             // #1453 — weather parameter-semantic normalisation: every deterministic
             // get_weather match shares one conservative normaliser so forecast
             // horizons, "tomorrow", "this week", and named locations survive
@@ -5029,8 +5304,13 @@ class QuickIntentRouter(
 
     fun route(input: String): RouteResult {
         val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
+        // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
+        if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
+            return RouteResult.FallThrough(input = trimmed)
+        }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
-            INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed)
+            INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
+            ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed)
         ) {
             return RouteResult.FallThrough(input = trimmed)
         }
@@ -5081,7 +5361,7 @@ class QuickIntentRouter(
         // Numeric slash fractions ("2/3 of a cup", "1 1/2 cups") are handled too, since STT often
         // transcribes spoken fractions as glyphs.
         val fractionNormalized = normalizeNumericCookingFractions(
-            normalizeWrittenCookingFractions(listTailFixed),
+            normalizeWrittenCookingFractions(normalizeAndFractions(listTailFixed)),
         )
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
@@ -5096,17 +5376,30 @@ class QuickIntentRouter(
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
         val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(apostropheNormalized)
+        // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
+        // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
+        val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(apostropheNormalized)
+        // #2217 — an alarm cancel that names a time is matched by the handler, before any list or set pattern can claim it.
+        val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
+        alarmCancelByTime(alarmText, trimmed)?.let { return it }
+        // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
+        val alarmCancelWord = alarmCancelClause(alarmText) != null
+        val cancelRequest = removalRequest || alarmCancelWord
+        if (removalRequest && !negatedListMention) {
+            tryMatchPatterns(fractionNormalized, patterns.filter { it.intentName == "remove_from_list" }, trimmed)?.let { return it }
+        }
         val specificPatterns = patterns.filter {
             !it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
-                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
+                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
+                !(cancelRequest && it.intentName in REMOVAL_BLOCKED_INTENTS)
         }
         val fallbackPatterns = patterns.filter {
             it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
                 !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
         }
 
-        tryMatchPatterns(fractionNormalized, specificPatterns)?.let { return it }
-        tryMatchPatterns(fractionNormalized, fallbackPatterns)?.let { return it }
+        tryMatchPatterns(fractionNormalized, specificPatterns, trimmed)?.let { return it }
+        tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
 
 
         // Stage 2: BERT-tiny classifier (if available)
@@ -5124,9 +5417,21 @@ class QuickIntentRouter(
             ) {
                 return RouteResult.FallThrough(input = trimmed)
             }
+            // #2205, #2217 — a removal or alarm cancel never becomes a timer, alarm or reminder create, even when the
+            // classifier says so.
+            if (cancelRequest && result != null && result.intentName in REMOVAL_BLOCKED_INTENTS) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
+            // #2205 — a vetoed timer cancel in a sentence that names a timer ("don't cancel the 5 minute timer") sends the
+            // whole route to the LLM. The classifier's answer is dropped whatever it is: set_timer, set_alarm, add_reminder
+            // or a cancel. Without a timer mention the answer stands ("what time does the rain stop" → get_weather).
+            if (result != null && TIMER_MENTION_RE.containsMatchIn(apostropheNormalized) &&
+                timerCancelVetoed(apostropheNormalized)
+            ) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
             if (result != null && result.confidence >= similarityThreshold) {
                 val isFastPath = result.intentName in FAST_PATH_INTENTS
-                val fastPathOk = isFastPath && result.confidence >= FAST_PATH_THRESHOLD
                 return RouteResult.ClassifierMatch(
                     intent = MatchedIntent(
                         intentName = result.intentName,
@@ -5134,7 +5439,7 @@ class QuickIntentRouter(
                         source = "classifier",
                     ),
                     confidence = result.confidence,
-                    needsConfirmation = !fastPathOk && result.confidence < 0.90f,
+                    needsConfirmation = !isFastPath && result.confidence < 0.90f,
                 )
             }
             // Below threshold — report as fallthrough with best guess
@@ -5358,7 +5663,7 @@ class QuickIntentRouter(
 
         /**
          * Intent names that carry no user-supplied parameters and are safe to execute
-         * without confirmation once the classifier confidence is at or above [FAST_PATH_THRESHOLD].
+         * without confirmation once the classifier clears the 0.85 similarity gate (#2248).
          * These are the intents that RegexMatch handles with needsConfirmation = false —
          * the classifier path should behave the same way.
          *
@@ -5399,12 +5704,6 @@ class QuickIntentRouter(
             // Notes — query only (create_note requires content param)
             "list_notes",
         )
-        /**
-         * Minimum classifier confidence for fast-path execution. Intents in [FAST_PATH_INTENTS]
-         * with confidence in [FAST_PATH_THRESHOLD, 0.90) execute directly without LLM confirmation.
-         * Below this floor the intent falls through to E4B as normal.
-         */
-        const val FAST_PATH_THRESHOLD = 0.75f
 
         /**
          * Simple affirmations that confirm a pending intent without triggering a new QIR route
@@ -5423,6 +5722,22 @@ class QuickIntentRouter(
         val NEGATIONS = setOf(
             "no", "nope", "nah", "negative", "wrong", "incorrect", "not that",
             "no that's wrong", "no thats wrong",
+            "no thanks", "no thank you", "nah thanks", "yeah nah",
+        )
+
+        /** #2233: the start and place tail of the city-named weather pattern, shared by its "in" and "on" forms. */
+        private const val WEATHER_CITY_PREFIX =
+            """(?:what(?:'s| is)\s+(?:the\s+)?weather(?:\s+(?:like|today|tonight|now))?\s+|how(?:'s|\s+is)\s+(?:the\s+)?weather\s+|weather(?:\s+forecast)?\s+)"""
+        private const val WEATHER_CITY_TAIL =
+            """([\p{L}\p{M}\p{Nd}_\s,]+?)(?:\s+today|\s+tonight|\s+now|\s+forecast|\s+this\s+week)?[.!?]*$"""
+
+        /**
+         * #2233: a time word anywhere in a captured "on" place makes it a date, not a place ("Christmas Day", "the long
+         * weekend", "Friday in Taupō"). Whole words only, Unicode-aware, so "Mons" and "Dayton" are not matched.
+         */
+        private val WEATHER_TIME_WORD_RE = Regex(
+            """(?<![\p{L}\p{M}\p{Nd}])(?:days?|eve|weekends?|holidays?|birthday|christmas|xmas|boxing|easter|anzac|waitangi|matariki|labou?r|today|tonight|tomorrow|now|next|this|morning|afternoon|evening|nights?|weeks?|mon(?:days?)?|tues?(?:days?)?|wed(?:nesdays?)?|thu(?:rs?(?:days?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![\p{L}\p{M}\p{Nd}])""",
+            RegexOption.IGNORE_CASE,
         )
 
         /** Returns true if [input] is a simple affirmation (case-insensitive, trims whitespace). */
@@ -5463,11 +5778,14 @@ class QuickIntentRouter(
         private val TO_PHRASE = Regex("""\b(quarter|\d{1,2})\s+to\s+(\d{1,2})(?:\s*(a\.?m\.?|p\.?m\.?))?(?!\w)""")
         private val N_PAST_PHRASE = Regex("""\b(\d{1,2})\s+past\s+(\d{1,2})\b""")
         private val DOT_TIME_PHRASE = Regex("""(?<![\d.])(\d{1,2})\.(\d{2})(?!\d)""")
-        private val PM_DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?(?:in\s+the\s+(?:evening|afternoon)|evening|afternoon)\b""")
+        private val PM_DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:(?:on\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this)\s+)?(?:in\s+the\s+(?:evening|afternoon)|evening|afternoon)\b""")
         private val AT_NIGHT_AFTER_HOUR = Regex("""^\s*(?:(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+)?at\s+night\b""")
+        private val NIGHT_DAY_AFTER_HOUR = Regex("""^\s*(?:(?:on\s+|next\s+)?(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+|this\s+)night\b""")
         private val PM_DAY_PART_BEFORE_HOUR = Regex("""\b(?:evening|afternoon)\s+(?:at\s+)?$""")
         private val NIGHT_BEFORE_HOUR = Regex("""\bnight\s+(?:at\s+)?$""")
         private val EVENING_CUE_BEFORE_HOUR = Regex("""\b(?:tonight|this\s+evening)\s+(?:at\s+|by\s+)?$""")
+        private val DAY_PART_AFTER_HOUR = Regex("""^\s*(?:(?:(?:on\s+|next\s+)?(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this)\s+)?(?:at\s+|in\s+the\s+)?(morning|afternoon|evening|night)\b""")
+        private val DAY_PART_BEFORE_HOUR = Regex("""\b(morning|afternoon|evening|night)\s+(?:at\s+)?$""")
 
         /**
          * Spoken and dotted clock phrases to "H:MM" (#2146): "half past 7", "quarter past 7", "quarter to 8",
@@ -5512,7 +5830,23 @@ class QuickIntentRouter(
             return "$previous:$minute $flipped"
         }
 
-        fun parseAlarmTime(raw: String): Map<String, String> {
+        fun parseAlarmTime(raw: String): Map<String, String> = parseClockTime(raw).params
+
+        /**
+         * A parsed time. [midnightOfNight] is set only when a bare "12" became 00:xx because a night phrase is adjacent
+         * ("tomorrow night at 12", "12 at night"): that midnight ends the night, so its day is the day after (#2164).
+         * An am/pm time never sets it, so "12am tomorrow for night shift" keeps its named day.
+         * [nightNextToHour] is the same night adjacency with no am/pm, for any hour: the bare-hour question asks on it.
+         * [dayPartNextToHour] is the day part word (morning, afternoon, evening or night) next to the hour, or null.
+         */
+        internal data class ClockTime(
+            val params: Map<String, String>,
+            val midnightOfNight: Boolean,
+            val nightNextToHour: Boolean = false,
+            val dayPartNextToHour: String? = null,
+        )
+
+        internal fun parseClockTime(raw: String): ClockTime {
             val params = mutableMapOf<String, String>()
             val cleaned = normalizeCompactAlarmText(normalizeClockPhrases(normalizeSpokenClock(raw.lowercase().trim())))
                 .replace(Regex("""\s*(o'clock|oclock)"""), "")
@@ -5520,14 +5854,14 @@ class QuickIntentRouter(
 
             // Try patterns: "10pm", "10:30pm", "22:00", "9:05 am", "7"
             val timeRegex = Regex("""(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.?m\.?|p\.?m\.?)?""")
-            val match = timeRegex.find(cleaned) ?: return params
+            val match = timeRegex.find(cleaned) ?: return ClockTime(params, false)
 
-            val rawHours = match.groupValues[1].toIntOrNull() ?: return params
+            val rawHours = match.groupValues[1].toIntOrNull() ?: return ClockTime(params, false)
             val minutes = match.groupValues[2].toIntOrNull() ?: 0
             val meridiem = match.groupValues[3].replace(".", "").lowercase()
-            if (minutes !in 0..59) return params
-            if (meridiem.isNotBlank() && rawHours !in 1..12) return params
-            if (meridiem.isBlank() && rawHours !in 0..23) return params
+            if (minutes !in 0..59) return ClockTime(params, false)
+            if (meridiem.isNotBlank() && rawHours !in 1..12) return ClockTime(params, false)
+            if (meridiem.isBlank() && rawHours !in 0..23) return ClockTime(params, false)
 
             var hours = rawHours
 
@@ -5541,13 +5875,28 @@ class QuickIntentRouter(
             val beforeHour = cleaned.substring(0, match.range.first)
             if (meridiem.isBlank() && hours in 1..11 && (
                     PM_DAY_PART_AFTER_HOUR.containsMatchIn(afterHour) ||
-                        (hours in 5..11 && (AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) || NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour))) ||
+                        (hours in 5..11 && (AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) || NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour) || NIGHT_DAY_AFTER_HOUR.containsMatchIn(afterHour))) ||
                         (PM_DAY_PART_BEFORE_HOUR.containsMatchIn(beforeHour) &&
                             (hours in 5..11 || !EVENING_CUE_BEFORE_HOUR.containsMatchIn(beforeHour))))
             ) {
                 hours += 12
             }
-            if (hours !in 0..23) return params
+            if (hours !in 0..23) return ClockTime(params, false)
+            // A night phrase next to the hour, with no am/pm: "tomorrow night at 2", "2 tomorrow night", "2 at night".
+            // Night further along ("2 for the night shift") is the task or label, not the hour's day part.
+            val nightNextToHour = meridiem.isBlank() && (
+                    AT_NIGHT_AFTER_HOUR.containsMatchIn(afterHour) ||
+                        NIGHT_DAY_AFTER_HOUR.containsMatchIn(afterHour) ||
+                        NIGHT_BEFORE_HOUR.containsMatchIn(beforeHour)
+                    )
+            val dayPartNextToHour = DAY_PART_AFTER_HOUR.find(afterHour)?.groupValues?.get(1)
+                ?: DAY_PART_BEFORE_HOUR.find(beforeHour)?.groupValues?.get(1)
+            // "tomorrow night at 12" and "12 at night" are midnight, the end of that night (#2164).
+            var midnightOfNight = false
+            if (nightNextToHour && hours == 12) {
+                hours = 0
+                midnightOfNight = true
+            }
 
             params["hours"] = hours.toString()
             params["minutes"] = minutes.toString()
@@ -5608,7 +5957,7 @@ class QuickIntentRouter(
                 }
             }
 
-            return params
+            return ClockTime(params, midnightOfNight, nightNextToHour, dayPartNextToHour)
         }
 
         private fun normalizeCompactAlarmText(raw: String): String {

@@ -10,12 +10,22 @@ onnxruntime>=1.18.0
 # openWakeWord training pipeline
 # Install from source — PyPI release lags behind
 # pip install git+https://github.com/dscripka/openWakeWord.git
-openwakeword>=0.6.0
+openwakeword[full]>=0.6.0
 
 # Data generation
 piper-tts>=1.2.0
 soundfile>=0.12.1
 numpy>=1.26.0
+audiomentations==0.43.1
+scipy==1.14.1
+
+# V5 retrain pipeline (train_v5.py, #1669): versions used for the v6 ablation runs
+# ASR gate on every generated positive and negative (tiny.en)
+faster-whisper==1.2.1
+# Owner-clone positives (CPU; Qwen3-TTS-12Hz-0.6B-Base)
+qwen-tts==0.1.1
+# Kokoro-82M positives
+kokoro==0.9.4
 
 # Quantisation (optional, for post-training INT8 export)
 # Already included in onnxruntime

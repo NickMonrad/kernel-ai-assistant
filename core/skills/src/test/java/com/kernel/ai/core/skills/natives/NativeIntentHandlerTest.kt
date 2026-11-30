@@ -49,6 +49,8 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SettingsAction
 import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentation
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -78,9 +80,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class NativeIntentHandlerTest {
+    @BeforeEach
+    fun installJvmDatePatterns() = JvmDatePatterns.install()
+
+    @AfterEach
+    fun restoreAndroidDatePatterns() = JvmDatePatterns.restore()
+
     private val context = mockk<Context>(relaxed = true)
     private val contentResolver = mockk<ContentResolver>(relaxed = true)
     private val contactAliasRepository = mockk<ContactAliasRepository>(relaxed = true)
@@ -451,7 +458,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns tomorrow date when relative day date query is requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "relative_day" to "tomorrow"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().plusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().plusDays(1), DateTimeDisplaySettings.current())
         assertEquals("Tomorrow is $expectedDate", reply.content)
     }
 
@@ -467,7 +474,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns yesterday date when relative day date query is requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "relative_day" to "yesterday"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().minusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().minusDays(1), DateTimeDisplaySettings.current())
         assertEquals("Yesterday was $expectedDate", reply.content)
     }
 
@@ -475,7 +482,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns future offset date when offset days are requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "2"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().plusDays(2).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().plusDays(2), DateTimeDisplaySettings.current())
         assertEquals("In 2 days, it will be $expectedDate", reply.content)
     }
 
@@ -483,7 +490,7 @@ class NativeIntentHandlerTest {
     fun `get_time returns past offset date when offset days are requested`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "-2"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().minusDays(2).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().minusDays(2), DateTimeDisplaySettings.current())
         assertEquals("2 days ago was $expectedDate", reply.content)
     }
 
@@ -491,7 +498,7 @@ class NativeIntentHandlerTest {
     fun `get_time uses singular day wording for future offset one`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "1"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().plusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().plusDays(1), DateTimeDisplaySettings.current())
         assertEquals("In 1 day, it will be $expectedDate", reply.content)
     }
 
@@ -499,7 +506,7 @@ class NativeIntentHandlerTest {
     fun `get_time uses singular day wording for past offset one`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "offset_days" to "-1"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = LocalDate.now().minusDays(1).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(LocalDate.now().minusDays(1), DateTimeDisplaySettings.current())
         assertEquals("1 day ago was $expectedDate", reply.content)
     }
 
@@ -507,10 +514,13 @@ class NativeIntentHandlerTest {
     fun `get_time world clock future offset avoids duplicated in phrasing`() {
         val result = handleIntent("get_time", mapOf("query_type" to "date", "location" to "London", "offset_days" to "2"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        val expectedDate = java.time.Instant.ofEpochMilli(System.currentTimeMillis())
-            .atZone(java.time.ZoneId.of("Europe/London"))
-            .plusDays(2)
-            .format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+        val expectedDate = JandalDateTimeFormat.formatDateWithWeekday(
+            java.time.Instant.ofEpochMilli(System.currentTimeMillis())
+                .atZone(java.time.ZoneId.of("Europe/London"))
+                .plusDays(2)
+                .toLocalDate(),
+            DateTimeDisplaySettings.current(),
+        )
         assertEquals("In London, 2 days from now will be $expectedDate", reply.content)
     }
 
@@ -1909,6 +1919,23 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `remove_from_list cancels the removed item's reminder`() {
+        stubMixedCaseMealPlan()
+        val item = ListItemEntity(id = 8L, listId = 42L, text = "Dessert", createdAt = 0L, updatedAt = 0L)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(8L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+        coEvery { listItemDao.getByList(42L) } returnsMany listOf(listOf(item), emptyList())
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "dessert", "list_name" to "meal plan"),
+        )
+
+        verify(exactly = 1) { listNotificationScheduler.cancel(8L) }
+    }
+
+    @Test
     fun `remove_from_list targets existing mixed-case custom list`() {
         stubMixedCaseMealPlan()
         val item = ListItemEntity(id = 8L, listId = 42L, text = "Dessert", createdAt = 0L, updatedAt = 0L)
@@ -2295,6 +2322,144 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `remove_from_list falls back to the to-do list when the reminders list has no match`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
+        val reminder = ListItemEntity(id = 9L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L, notificationTime = 1_700_000_000_000L)
+        coEvery { listItemDao.getByList(1L) } returns emptyList()
+        coEvery { listItemDao.getByList(2L) } returnsMany listOf(listOf(reminder), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(9L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "walk the dog", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        assertEquals(
+            "Removed Walk the dog from your to-do list.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { mutations.deleteItem(9L) }
+    }
+
+    @Test
+    fun `remove_from_list prefers the reminders list over the to-do list for the same item`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
+        val reminderItem = ListItemEntity(id = 7L, listId = 1L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L)
+        val todoItem = ListItemEntity(id = 9L, listId = 2L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getByList(1L) } returnsMany listOf(listOf(reminderItem), emptyList())
+        coEvery { listItemDao.getByList(2L) } returns listOf(todoItem)
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(7L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "walk the dog", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        assertEquals(
+            "Removed Walk the dog from your reminders.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { mutations.deleteItem(7L) }
+        coVerify(exactly = 0) { mutations.deleteItem(9L) }
+    }
+
+    @Test
+    fun `remove_from_list never removes a to-do item that is not a reminder for it, a or dog`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
+        coEvery { listItemDao.getByList(1L) } returns emptyList()
+        coEvery { listItemDao.getByList(2L) } returns listOf(
+            ListItemEntity(id = 4L, listId = 2L, text = "Buy a dog", createdAt = 0L, updatedAt = 0L),
+            ListItemEntity(id = 5L, listId = 2L, text = "Visit the vet", createdAt = 0L, updatedAt = 0L),
+        )
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+
+        for (item in listOf("it", "a", "dog")) {
+            val result = handleIntent(
+                handlerWithListMutations(mutations),
+                "remove_from_list",
+                mapOf("item" to item, "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+            )
+            assertEquals(
+                "I couldn't find $item in your reminders.",
+                (result as SkillResult.DirectReply).content,
+            )
+        }
+        coVerify(exactly = 0) { mutations.deleteItem(any()) }
+    }
+
+    @Test
+    fun `remove_from_list takes an exact to-do reminder before a substring match in the reminders list`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todo = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todo)
+        val substringMatch = ListItemEntity(id = 7L, listId = 1L, text = "Walk the dog and feed the cat", createdAt = 0L, updatedAt = 0L)
+        val exactReminder = ListItemEntity(
+            id = 9L,
+            listId = 2L,
+            text = "Walk the dog",
+            createdAt = 0L,
+            updatedAt = 0L,
+            notificationTime = 1_700_000_000_000L,
+        )
+        coEvery { listItemDao.getByList(1L) } returns listOf(substringMatch)
+        coEvery { listItemDao.getByList(2L) } returnsMany listOf(listOf(exactReminder), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(9L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "walk the dog", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        assertEquals(
+            "Removed Walk the dog from your to-do list.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { mutations.deleteItem(9L) }
+        coVerify(exactly = 0) { mutations.deleteItem(7L) }
+    }
+
+    @Test
+    fun `remove_from_list does not resolve the fallback list when the reminders list has an exact match`() {
+        val reminders = com.kernel.ai.core.memory.entity.ListNameEntity(id = 1L, name = "reminders", createdAt = 0L, updatedAt = 0L)
+        val todoA = com.kernel.ai.core.memory.entity.ListNameEntity(id = 2L, name = "to-do list", createdAt = 0L, updatedAt = 0L)
+        val todoB = com.kernel.ai.core.memory.entity.ListNameEntity(id = 3L, name = "To-Do List", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName(any()) } returns null
+        coEvery { listNameDao.getAll() } returns listOf(reminders, todoA, todoB)
+        val reminderItem = ListItemEntity(id = 7L, listId = 1L, text = "Walk the dog", createdAt = 0L, updatedAt = 0L)
+        coEvery { listItemDao.getByList(1L) } returnsMany listOf(listOf(reminderItem), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(7L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "walk the dog", "list_name" to "reminders list", "fallback_list_name" to "to-do list"),
+        )
+
+        assertEquals(
+            "Removed Walk the dog from your reminders.",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { mutations.deleteItem(7L) }
+    }
+
+    @Test
     fun `reading a long list speaks a summary instead of every bullet`() {
         val hierarchy = com.kernel.ai.core.memory.entity.ListNameEntity(
             id = 73L,
@@ -2648,6 +2813,24 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `unexpected handler failure speaks a friendly reply and keeps the raw detail`() {
+        every { clockRepository.observeStopwatch() } returns kotlinx.coroutines.flow.flow<ClockStopwatch> {
+            throw IllegalStateException("clock store closed")
+        }
+
+        val result = handleIntent("get_stopwatch_status", emptyMap())
+
+        assertEquals(
+            SkillResult.Failure(
+                "run_intent",
+                "Sorry, that didn't work. Please try again.",
+                technicalDetail = "clock store closed",
+            ),
+            result,
+        )
+    }
+
+    @Test
     fun `lap_stopwatch fails truthfully when stopwatch is not running`() {
         every { clockRepository.observeStopwatch() } returns flowOf(
             ClockStopwatch(
@@ -2726,7 +2909,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `set_alarm keeps full-screen warning visible but excludes it from spoken summary`() {
+    fun `set_alarm omits the full-screen warning from model text and spoken summary`() {
         val alarm = ClockAlarm(
             id = "alarm-1",
             label = "Wake",
@@ -2749,7 +2932,7 @@ class NativeIntentHandlerTest {
         val success = result as SkillResult.Success
         val spoken = requireNotNull(success.spokenSummary) { "spokenSummary must be populated" }
         assertTrue(success.content.contains("Alarm set for"))
-        assertTrue(success.content.contains("high-priority notification"))
+        assertEquals(spoken, success.content)
         assertFalse(spoken.contains("notification"))
         assertTrue(success.content.startsWith(spoken))
     }
@@ -2786,7 +2969,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `set_alarm keeps multiple warnings visible but none are spoken`() {
+    fun `set_alarm keeps the boot-restore warning and omits the full-screen one`() {
         val alarm = ClockAlarm(
             id = "alarm-1",
             label = "Wake",
@@ -2809,7 +2992,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent("set_alarm", mapOf("time" to "07:00", "label" to "Wake"))
         val success = result as SkillResult.Success
         val spoken = requireNotNull(success.spokenSummary) { "spokenSummary must be populated" }
-        assertTrue(success.content.contains("high-priority notification"))
+        assertFalse(success.content.contains("notification"))
         assertTrue(success.content.contains("may not persist across device restarts"))
         assertFalse(spoken.contains("notification"))
         assertFalse(spoken.contains("may not persist across device restarts"))
@@ -2817,7 +3000,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `set_timer keeps full-screen warning visible but excludes it from spoken summary`() {
+    fun `set_timer omits the full-screen warning from model text and spoken summary`() {
         coEvery { clockRepository.scheduleTimer(90_000L, "Tea") } returns SchedulingResult.Success(
             com.kernel.ai.core.memory.clock.ClockTimer(
                 id = "timer-1",
@@ -2835,7 +3018,7 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.Success)
         val success = result as SkillResult.Success
         val spoken = requireNotNull(success.spokenSummary) { "spokenSummary must be populated" }
-        assertTrue(success.content.contains("high-priority notification"))
+        assertEquals("Timer set for 1 min 30 sec.", success.content)
         assertFalse(spoken.contains("notification"))
         assertEquals("Timer set for 1 min 30 sec.", spoken)
         assertTrue(success.content.startsWith(spoken))
@@ -2866,7 +3049,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `set_timer keeps multiple warnings visible but none are spoken`() {
+    fun `set_timer keeps the boot-restore warning and omits the full-screen one`() {
         coEvery { clockRepository.scheduleTimer(90_000L, "Tea") } returns SchedulingResult.Success(
             com.kernel.ai.core.memory.clock.ClockTimer(
                 id = "timer-1",
@@ -2887,7 +3070,7 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.Success)
         val success = result as SkillResult.Success
         val spoken = requireNotNull(success.spokenSummary) { "spokenSummary must be populated" }
-        assertTrue(success.content.contains("high-priority notification"))
+        assertFalse(success.content.contains("notification"))
         assertTrue(success.content.contains("may not persist across device restarts"))
         assertFalse(spoken.contains("notification"))
         assertFalse(spoken.contains("may not persist across device restarts"))
@@ -3118,6 +3301,157 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `cancel_alarm at a spoken time cancels the alarm set for that time`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30), cancelTestAlarm("alarm-wake", "Wake", 7, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "19:30"))
+
+        assertEquals(SkillResult.Success("Cancelled app alarm at 7:30 pm: Gym."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-gym") }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm at a spoken time reports when no alarm is set for it`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "18:00"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 6:00 pm found"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+        coVerify(exactly = 0) { clockRepository.cancelNextAlarm() }
+    }
+
+    @Test
+    fun `cancel_alarm ambiguous bare hour cancels the one alarm that is set`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-dinner", "Dinner", 18, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "06:00", "time_ambiguous" to "true"))
+
+        assertEquals(SkillResult.Success("Cancelled app alarm at 6:00 pm: Dinner."), result)
+        coVerify(exactly = 1) { clockRepository.cancelAlarm("alarm-dinner") }
+    }
+
+    @Test
+    fun `cancel_alarm ambiguous bare hour asks which when both am and pm alarms are set`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-am", null, 6, 0), cancelTestAlarm("alarm-pm", null, 18, 0)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "06:00", "time_ambiguous" to "true"))
+
+        assertTrue(result is SkillResult.DirectReply)
+        val content = (result as SkillResult.DirectReply).content
+        assertTrue(content.startsWith("Which alarm should I cancel?"))
+        assertTrue(content.contains("6:00 am") && content.contains("6:00 pm"))
+        assertTrue(content.contains("Say the complete time"))
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm at a time with two alarms that share it lists each day and points to the Alarms screen`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
+        val later = java.time.LocalDate.now(zone).plusDays(3)
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-tomorrow", null, 7, 0, triggerDate = tomorrow),
+                cancelTestAlarm("alarm-later", null, 7, 0, triggerDate = later),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "07:00"))
+
+        val laterLabel = JandalDateTimeFormat.formatWeekdayDayMonth(later, DateTimeDisplaySettings.current())
+        assertEquals(
+            SkillResult.DirectReply(
+                "Which alarm should I cancel? Matching alarms: 7:00 am tomorrow; 7:00 am on $laterLabel. " +
+                    "Both are set for the same time, so cancel the one you mean from the Alarms screen.",
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm ambiguous bare hour with no match names both the am and pm times`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-gym", "Gym", 19, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "07:00", "time_ambiguous" to "true"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 7:00 am or 7:00 pm found"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm at a time with three alarms that share it does not say both`() {
+        val zone = java.time.ZoneId.systemDefault()
+        val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
+        val later = java.time.LocalDate.now(zone).plusDays(3)
+        val latest = java.time.LocalDate.now(zone).plusDays(4)
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(
+                cancelTestAlarm("alarm-tomorrow", null, 7, 0, triggerDate = tomorrow),
+                cancelTestAlarm("alarm-later", null, 7, 0, triggerDate = later),
+                cancelTestAlarm("alarm-latest", null, 7, 0, triggerDate = latest),
+            ),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "07:00"))
+
+        val style = DateTimeDisplaySettings.current()
+        val laterLabel = "on ${JandalDateTimeFormat.formatWeekdayDayMonth(later, style)}"
+        val latestLabel = "on ${JandalDateTimeFormat.formatWeekdayDayMonth(latest, style)}"
+        assertEquals(
+            SkillResult.DirectReply(
+                "Which alarm should I cancel? Matching alarms: 7:00 am tomorrow; 7:00 am $laterLabel; 7:00 am $latestLabel. " +
+                    "They are all set for the same time, so cancel the one you mean from the Alarms screen.",
+            ),
+            result,
+        )
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    @Test
+    fun `cancel_alarm at a 24-hour time does not cancel the pm alarm with the same clock digits`() {
+        every { clockRepository.observeActiveAlarms() } returns kotlinx.coroutines.flow.flowOf(
+            listOf(cancelTestAlarm("alarm-late", "Late", 23, 30)),
+        )
+
+        val result = handleIntent("cancel_alarm", mapOf("time" to "11:30"))
+
+        assertEquals(SkillResult.Failure("cancel_alarm", "No app alarm at 11:30 am found"), result)
+        coVerify(exactly = 0) { clockRepository.cancelAlarm(any()) }
+    }
+
+    private fun cancelTestAlarm(
+        id: String,
+        label: String?,
+        hour: Int,
+        minute: Int,
+        triggerDate: java.time.LocalDate? = null,
+    ) = ClockAlarm(
+        id = id,
+        label = label,
+        createdAtMillis = 1_699_000_000_000L,
+        enabled = true,
+        hour = hour,
+        minute = minute,
+        repeatRule = com.kernel.ai.core.memory.clock.AlarmRepeatRule.OneOff(19_000L),
+        timeZoneId = java.time.ZoneId.systemDefault().id,
+        triggerAtMillis = triggerDate?.atTime(hour, minute)?.atZone(java.time.ZoneId.systemDefault())
+            ?.toInstant()?.toEpochMilli() ?: 1_700_000_000_000L,
+    )
+
+    @Test
     fun `isVoicemailTarget normalizes spaced voicemail phrase`() {
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "isVoicemailTarget",
@@ -3142,7 +3476,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember mum's birthday as 15 March.",
+            "I'll remember mum's birthday as ${dayMonth(3, 15)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("mum's birthday", 3, 15, null) }
@@ -3157,7 +3491,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember Emily's birthday as 19 November.",
+            "I'll remember Emily's birthday as ${dayMonth(11, 19)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("Emily's birthday", 11, 19, null) }
@@ -3172,7 +3506,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember Emily's birthday as 3 April.",
+            "I'll remember Emily's birthday as ${dayMonth(4, 3)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("Emily's birthday", 4, 3, null) }
@@ -3187,7 +3521,7 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.DirectReply)
         assertEquals(
-            "I'll remember Emily's birthday as 3 April.",
+            "I'll remember Emily's birthday as ${dayMonth(4, 3)}.",
             (result as SkillResult.DirectReply).content,
         )
         coVerify(exactly = 1) { importantDateRepository.save("Emily's birthday", 4, 3, null) }
@@ -3224,8 +3558,8 @@ class NativeIntentHandlerTest {
         }
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertEquals("I'll remember your birthday is 3 April.", reply.content)
-        assertEquals("I'll remember your birthday is 3 April.", reply.spokenSummary)
+        assertEquals("I'll remember your birthday is ${dayMonth(4, 3)}.", reply.content)
+        assertEquals("I'll remember your birthday is ${dayMonth(4, 3)}.", reply.spokenSummary)
         coVerify(exactly = 1) { importantDateRepository.save("Nick's birthday", 4, 3, null) }
     }
 
@@ -3246,7 +3580,7 @@ class NativeIntentHandlerTest {
 
             val result = handleIntent(namedHandler, "get_date_diff", mapOf("target_date" to query))
             val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-            assertTrue(reply.content.contains("3 April"), reply.content)
+            assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
 
             val listed = handleIntent(namedHandler, "list_important_dates", emptyMap())
             val listedContent = assertInstanceOf(SkillResult.DirectReply::class.java, listed).content
@@ -3264,7 +3598,7 @@ class NativeIntentHandlerTest {
         assertTrue(dates.containsKey(ImportantDateRepository.normalizeLabel("birthday")))
         val result = handleIntent(unnamedHandler, "get_date_diff", mapOf("target_date" to "my birthday"))
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(reply.content.contains("3 April"), reply.content)
+        assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
     }
 
     @Test
@@ -3303,7 +3637,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent("get_date_diff", mapOf("target_date" to "Sam's birthday"))
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(reply.content.contains("3 April"), reply.content)
+        assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
     }
 
     @Test
@@ -3320,7 +3654,7 @@ class NativeIntentHandlerTest {
         val result = handleIntent(namedHandler, "get_date_diff", mapOf("target_date" to "my birthday"))
 
         val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertTrue(reply.content.contains("3 April"), reply.content)
+        assertTrue(reply.content.contains(nextDateText(4, 3)), reply.content)
     }
 
     @Test
@@ -3391,8 +3725,8 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.DirectReply)
         val reply = (result as SkillResult.DirectReply).content
         assertTrue(reply.contains("Important dates:"))
-        assertTrue(reply.contains("mum's birthday — 15 March"))
-        assertTrue(reply.contains("our anniversary — 22 June 2018"))
+        assertTrue(reply.contains("mum's birthday — ${dayMonth(3, 15)}"))
+        assertTrue(reply.contains("our anniversary — ${JandalDateTimeFormat.formatDate(java.time.LocalDate.of(2018, 6, 22), DateTimeDisplaySettings.current())}"))
     }
 
     @Test
@@ -3632,7 +3966,7 @@ class NativeIntentHandlerTest {
         assertTrue(result is SkillResult.DirectReply, result.toString())
         val content = (result as SkillResult.DirectReply).content
         assertTrue(content.contains("ago"), content)
-        assertTrue(content.contains(expected.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH))), content)
+        assertTrue(content.contains(JandalDateTimeFormat.formatDateWithWeekday(expected, DateTimeDisplaySettings.current())), content)
     }
 
     @Test
@@ -3786,7 +4120,11 @@ class NativeIntentHandlerTest {
         val result = handleIntent("calculate_arithmetic", mapOf("expression" to "2 + )"))
 
         assertEquals(
-            SkillResult.Failure("calculate_arithmetic", "Unexpected token ')'"),
+            SkillResult.Failure(
+                "calculate_arithmetic",
+                "I didn't expect ')' in that calculation.",
+                technicalDetail = "Unexpected token ')'",
+            ),
             result,
         )
     }
@@ -3897,7 +4235,93 @@ class NativeIntentHandlerTest {
         val result = handleIntent("convert_units", mapOf("value" to "5", "from_unit" to "miles", "to_unit" to "parsecs"))
 
         assertEquals(
-            SkillResult.Failure("convert_units", "Unsupported unit 'parsecs'"),
+            SkillResult.Failure(
+                "convert_units",
+                "I don't know the unit 'parsecs'.",
+                technicalDetail = "Unsupported unit 'parsecs'",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `convert_units explains units that measure different things`() {
+        val result = handleIntent("convert_units", mapOf("value" to "5", "from_unit" to "kg", "to_unit" to "km"))
+
+        assertEquals(
+            SkillResult.Failure(
+                "convert_units",
+                "I can't convert kilograms to kilometers; they measure different things.",
+                technicalDetail = "Cannot convert kilograms to kilometers",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `convert_units explains temperatures below absolute zero`() {
+        val result = handleIntent(
+            "convert_units",
+            mapOf("value" to "-500", "from_unit" to "celsius", "to_unit" to "fahrenheit"),
+        )
+
+        assertEquals(
+            SkillResult.Failure(
+                "convert_units",
+                "That temperature is below absolute zero, the lowest possible temperature.",
+                technicalDetail = "Temperature cannot be below absolute zero",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `convert_units explains negative values`() {
+        val result = handleIntent("convert_units", mapOf("value" to "-5", "from_unit" to "miles", "to_unit" to "km"))
+
+        assertEquals(
+            SkillResult.Failure(
+                "convert_units",
+                "I can't convert a negative value.",
+                technicalDetail = "Conversion value must be non-negative",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `calculate_arithmetic explains division by zero`() {
+        val result = handleIntent("calculate_arithmetic", mapOf("expression" to "5 / 0"))
+
+        assertEquals(
+            SkillResult.Failure(
+                "calculate_arithmetic",
+                "I can't divide by zero.",
+                technicalDetail = "Division by zero is undefined",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `convert_units accepts from-to, source-target and unit_from-unit_to aliases`() {
+        val canonical = handleIntent("convert_units", mapOf("value" to "5", "from_unit" to "miles", "to_unit" to "km"))
+        for ((fromKey, toKey) in listOf("from" to "to", "source" to "target", "source_unit" to "target_unit", "unit_from" to "unit_to")) {
+            val result = handleIntent("convert_units", mapOf("value" to "5", fromKey to "miles", toKey to "km"))
+            assertEquals(canonical, result, "aliases $fromKey/$toKey")
+        }
+    }
+
+    @Test
+    fun `convert_units missing source unit gives a friendly reply and keeps the raw detail`() {
+        val result = handleIntent("convert_units", mapOf("value" to "3.75", "to_unit" to "ml"))
+
+        assertEquals(
+            SkillResult.Failure(
+                "convert_units",
+                "Sorry, I couldn't work out that conversion. Try 'convert 3/4 cup to ml'.",
+                technicalDetail = "No source unit provided",
+            ),
             result,
         )
     }
@@ -4166,15 +4590,27 @@ class NativeIntentHandlerTest {
     @Test
     fun `convert_cooking_measure validates required params`() {
         assertEquals(
-            SkillResult.Failure("convert_cooking_measure", "No cooking conversion amount provided"),
+            SkillResult.Failure(
+                "convert_cooking_measure",
+                FriendlyFailureReplies.COOKING_GENERIC,
+                technicalDetail = "No cooking conversion amount provided",
+            ),
             handleIntent("convert_cooking_measure", emptyMap()),
         )
         assertEquals(
-            SkillResult.Failure("convert_cooking_measure", "No cooking source unit provided"),
+            SkillResult.Failure(
+                "convert_cooking_measure",
+                FriendlyFailureReplies.COOKING_GENERIC,
+                technicalDetail = "No cooking source unit provided",
+            ),
             handleIntent("convert_cooking_measure", mapOf("amount" to "3", "ingredient" to "butter")),
         )
         assertEquals(
-            SkillResult.Failure("convert_cooking_measure", "No cooking ingredient provided"),
+            SkillResult.Failure(
+                "convert_cooking_measure",
+                FriendlyFailureReplies.COOKING_GENERIC,
+                technicalDetail = "No cooking ingredient provided",
+            ),
             handleIntent("convert_cooking_measure", mapOf("amount" to "3", "from_unit" to "tbsp")),
         )
     }
@@ -4191,7 +4627,11 @@ class NativeIntentHandlerTest {
         )
 
         assertEquals(
-            SkillResult.Failure("convert_cooking_measure", "Unsupported cooking ingredient 'unicorn dust'."),
+            SkillResult.Failure(
+                "convert_cooking_measure",
+                "I don't have a built-in cooking conversion for 'unicorn dust'.",
+                technicalDetail = "Unsupported cooking ingredient 'unicorn dust'.",
+            ),
             result,
         )
     }
@@ -4213,10 +4653,11 @@ class NativeIntentHandlerTest {
 
         val result = handleIntent("convert_currency", mapOf("amount" to "100", "from_currency" to "AUD", "to_currency" to "NZD"))
 
+        val rateDate = JandalDateTimeFormat.formatDate(LocalDate.of(2026, 5, 8), DateTimeDisplaySettings.current())
         assertEquals(
             SkillResult.DirectReply(
-                "100 AUD converts to approximately 121.38 NZD. 1 AUD = 1.2138 NZD. This uses the latest ECB reference rate via Frankfurter from 2026-05-08. Exchange rates are not real-time and may have moved since then.",
-                spokenSummary = "100 AUD converts to approximately 121.38 NZD at the 8 May 2026 ECB reference rate via Frankfurter.",
+                "100 AUD converts to approximately 121.38 NZD. 1 AUD = 1.2138 NZD. This uses the latest ECB reference rate via Frankfurter from $rateDate. Exchange rates are not real-time and may have moved since then.",
+                spokenSummary = "100 AUD converts to approximately 121.38 NZD at the $rateDate ECB reference rate via Frankfurter.",
             ),
             result,
         )
@@ -4233,7 +4674,8 @@ class NativeIntentHandlerTest {
         assertEquals(
             SkillResult.Failure(
                 "convert_currency",
-                "Latest available AUD to NZD rate is from 2026-05-01, which is too stale to use.",
+                "The latest AUD to NZD rate I can get is from 2026-05-01, which is too old to use.",
+                technicalDetail = "Latest available AUD to NZD rate is from 2026-05-01, which is too stale to use.",
             ),
             result,
         )
@@ -4254,6 +4696,25 @@ class NativeIntentHandlerTest {
             SkillResult.Failure(
                 "convert_currency",
                 "Currency rates are unavailable right now. I can't do a truthful conversion offline.",
+                technicalDetail = "socket timeout",
+            ),
+            result,
+        )
+    }
+
+    @Test
+    fun `convert_currency explains a rate it could not get for the pair`() {
+        coEvery {
+            currencyConversionService.convert("100", "AUD", "NZD", any())
+        } throws IllegalArgumentException("Could not find a AUD to NZD exchange rate.")
+
+        val result = handleIntent("convert_currency", mapOf("amount" to "100", "from_currency" to "AUD", "to_currency" to "NZD"))
+
+        assertEquals(
+            SkillResult.Failure(
+                "convert_currency",
+                "I couldn't get a AUD to NZD rate right now.",
+                technicalDetail = "Could not find a AUD to NZD exchange rate.",
             ),
             result,
         )
@@ -4278,15 +4739,27 @@ class NativeIntentHandlerTest {
     @Test
     fun `convert_currency validates required params`() {
         assertEquals(
-            SkillResult.Failure("convert_currency", "No currency amount provided"),
+            SkillResult.Failure(
+                "convert_currency",
+                FriendlyFailureReplies.CURRENCY_GENERIC,
+                technicalDetail = "No currency amount provided",
+            ),
             handleIntent("convert_currency", emptyMap()),
         )
         assertEquals(
-            SkillResult.Failure("convert_currency", "No source currency provided"),
+            SkillResult.Failure(
+                "convert_currency",
+                FriendlyFailureReplies.CURRENCY_GENERIC,
+                technicalDetail = "No source currency provided",
+            ),
             handleIntent("convert_currency", mapOf("amount" to "100", "to_currency" to "NZD")),
         )
         assertEquals(
-            SkillResult.Failure("convert_currency", "No target currency provided"),
+            SkillResult.Failure(
+                "convert_currency",
+                FriendlyFailureReplies.CURRENCY_GENERIC,
+                technicalDetail = "No target currency provided",
+            ),
             handleIntent("convert_currency", mapOf("amount" to "100", "from_currency" to "AUD")),
         )
     }
@@ -4727,7 +5200,46 @@ class NativeIntentHandlerTest {
             }
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "tomorrow", "time" to "9:00"))
             assertEquals(
-                "Reminder set: \"dentist\" tomorrow at 9:00 AM.",
+                "Added \"dentist\" to your to-do list, with a reminder tomorrow at 9:00 am.",
+                assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
+            )
+        }
+
+        @Test
+        fun `add_reminder card shows the reminder and its time, not a list preview`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val result = handleIntent("add_reminder", mapOf("item" to "call mum", "day" to "tomorrow", "time" to "19:00"))
+            val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            val card = assertInstanceOf(ToolPresentation.Status::class.java, reply.presentation)
+            assertEquals("call mum", card.title)
+            assertEquals("Tomorrow at 7:00 pm", card.subtitle)
+            assertEquals("To-do list", card.detail)
+        }
+
+        @Test
+        fun `add_reminder confirmation names the list it was added to`() {
+            val shoppingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+                id = 7L,
+                name = "shopping list",
+                createdAt = 0L,
+                updatedAt = 0L,
+            )
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listNameDao.getByName("shopping list") } returns shoppingList
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(7L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val result = handleIntent(
+                "add_reminder",
+                mapOf("item" to "milk", "list_name" to "shopping list", "day" to "tomorrow", "time" to "9:00"),
+            )
+            assertEquals(
+                "Added \"milk\" to your shopping list, with a reminder tomorrow at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -4741,7 +5253,7 @@ class NativeIntentHandlerTest {
             }
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "day" to "monday", "time" to "9:00"))
             assertEquals(
-                "Reminder set: \"dentist\" on Monday at 9:00 AM.",
+                "Added \"dentist\" to your to-do list, with a reminder on Monday at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -4756,7 +5268,7 @@ class NativeIntentHandlerTest {
             val result = handleIntent("add_reminder", mapOf("item" to "dentist", "time" to "9:00"))
             val expectedDay = if (defaultReminderDate(LocalTime.of(9, 0), LocalDateTime.now()) == LocalDate.now()) "today" else "tomorrow"
             assertEquals(
-                "Reminder set: \"dentist\" $expectedDay at 9:00 AM.",
+                "Added \"dentist\" to your to-do list, with a reminder $expectedDay at 9:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -4803,7 +5315,7 @@ class NativeIntentHandlerTest {
             assertEquals(
                 SkillResult.Failure(
                     "add_reminder",
-                    "11 PM tonight has passed. Say 'tomorrow at 11 pm' to set it for tomorrow.",
+                    "11:00 pm tonight has passed. Say 'tomorrow at 11:00 pm' to set it for tomorrow.",
                 ),
                 result,
             )
@@ -4819,7 +5331,7 @@ class NativeIntentHandlerTest {
             val now = LocalDateTime.of(2026, 11, 27, 14, 0)
             val result = handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "bins", "day" to "today", "time" to "19:00"))
             assertEquals(
-                "Reminder set: \"bins\" today at 7:00 PM.",
+                "Added \"bins\" to your to-do list, with a reminder today at 7:00 pm.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -4835,7 +5347,7 @@ class NativeIntentHandlerTest {
             // 01:30 AEDT on 2026-04-05; 02:30 that day is still ahead on the real timeline.
             val now = LocalDateTime.of(2026, 4, 5, 1, 30)
             val result = handleIntent(handlerAt(now, zone), "add_reminder", mapOf("item" to "bins", "day" to "today", "time" to "02:30"))
-            assertTrue(assertInstanceOf(SkillResult.DirectReply::class.java, result).content.startsWith("Reminder set"))
+            assertTrue(assertInstanceOf(SkillResult.DirectReply::class.java, result).content.startsWith("Added \"bins\""))
         }
 
         @Test
@@ -4848,7 +5360,7 @@ class NativeIntentHandlerTest {
             val now = LocalDateTime.of(2026, 11, 27, 19, 0)
             val result = handleIntent(handlerAt(now), "add_reminder", mapOf("item" to "bins", "time" to "06:00"))
             assertEquals(
-                "Reminder set: \"bins\" tomorrow at 6:00 AM.",
+                "Added \"bins\" to your to-do list, with a reminder tomorrow at 6:00 am.",
                 assertInstanceOf(SkillResult.DirectReply::class.java, result).content,
             )
         }
@@ -5155,4 +5667,16 @@ class NativeIntentHandlerTest {
             }
         }
     }
+}
+
+/** Year-less date text from the same formatter the app uses, so expectations follow the device locale. */
+private fun dayMonth(month: Int, day: Int): String =
+    JandalDateTimeFormat.formatDayMonth(java.time.LocalDate.of(2000, month, day), DateTimeDisplaySettings.current())
+
+/** The date-diff reply formats the next occurrence with the weekday and year, so expectations follow the same rule. */
+private fun nextDateText(month: Int, day: Int): String {
+    val today = java.time.LocalDate.now()
+    val thisYear = java.time.LocalDate.of(today.year, month, day)
+    val next = if (thisYear.isBefore(today)) thisYear.plusYears(1) else thisYear
+    return JandalDateTimeFormat.formatDateWithWeekday(next, DateTimeDisplaySettings.current())
 }

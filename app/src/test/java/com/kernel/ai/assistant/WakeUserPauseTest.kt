@@ -23,23 +23,35 @@ class WakeUserPauseTest {
     fun `the user's pause is the most specific notification text`() {
         assertEquals(
             NOTIFICATION_TEXT_USER_PAUSED,
-            wakeNotificationText(userPaused = true, cameraSuspended = true, otherAppRecording = true),
+            wakeNotificationText(userPaused = true, cameraSuspended = true, contention = MicContention.PHONE_CALL),
         )
     }
 
     @Test
-    fun `camera beats another app, and another app beats listening`() {
+    fun `camera beats the contention, and each contention names its own cause`() {
         assertEquals(
             NOTIFICATION_TEXT_CAMERA_PAUSED,
-            wakeNotificationText(userPaused = false, cameraSuspended = true, otherAppRecording = true),
+            wakeNotificationText(userPaused = false, cameraSuspended = true, contention = MicContention.RECORDER_FOREGROUND),
+        )
+        assertEquals(
+            NOTIFICATION_TEXT_PHONE_CALL,
+            wakeNotificationText(userPaused = false, cameraSuspended = false, contention = MicContention.PHONE_CALL),
+        )
+        assertEquals(
+            NOTIFICATION_TEXT_RECORDER_OPEN,
+            wakeNotificationText(userPaused = false, cameraSuspended = false, contention = MicContention.RECORDER_FOREGROUND),
         )
         assertEquals(
             NOTIFICATION_TEXT_OTHER_APP_RECORDING,
-            wakeNotificationText(userPaused = false, cameraSuspended = false, otherAppRecording = true),
+            wakeNotificationText(userPaused = false, cameraSuspended = false, contention = MicContention.OTHER_APP),
+        )
+        assertEquals(
+            NOTIFICATION_TEXT_OTHER_APP_RECORDING,
+            wakeNotificationText(userPaused = false, cameraSuspended = false, contention = MicContention.SILENCED),
         )
         assertEquals(
             NOTIFICATION_TEXT_LISTENING,
-            wakeNotificationText(userPaused = false, cameraSuspended = false, otherAppRecording = false),
+            wakeNotificationText(userPaused = false, cameraSuspended = false, contention = null),
         )
     }
 
@@ -52,7 +64,7 @@ class WakeUserPauseTest {
             WakeWordService.ACTION_RESUME,
             setUp = true,
             cameraSuspended = false,
-            otherAppRecording = false,
+            contention = null,
             promote = { postedText = it },
             onRejected = {},
         )
@@ -70,7 +82,7 @@ class WakeUserPauseTest {
             WakeWordService.ACTION_PAUSE,
             setUp = true,
             cameraSuspended = false,
-            otherAppRecording = false,
+            contention = null,
             promote = { postedText = it },
             onRejected = {},
         )
@@ -88,7 +100,7 @@ class WakeUserPauseTest {
             WakeWordService.ACTION_RESUME,
             setUp = true,
             cameraSuspended = false,
-            otherAppRecording = false,
+            contention = null,
             promote = { pausedWhenPromoted = pause.paused },
             onRejected = {},
         )
@@ -104,7 +116,7 @@ class WakeUserPauseTest {
             WakeWordService.ACTION_RESUME,
             setUp = false,
             cameraSuspended = false,
-            otherAppRecording = false,
+            contention = null,
             promote = { postedText = it },
             onRejected = {},
         )
@@ -122,7 +134,7 @@ class WakeUserPauseTest {
             WakeWordService.ACTION_RESUME,
             setUp = true,
             cameraSuspended = false,
-            otherAppRecording = false,
+            contention = null,
             promote = { throw SecurityException("microphone FGS not allowed") },
             onRejected = { rejection = it },
         )
@@ -139,7 +151,7 @@ class WakeUserPauseTest {
             WakeWordService.ACTION_PAUSE,
             setUp = true,
             cameraSuspended = false,
-            otherAppRecording = false,
+            contention = null,
             promote = { throw SecurityException("microphone FGS not allowed") },
             onRejected = {},
         )

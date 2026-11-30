@@ -1,6 +1,6 @@
 # Jandal AI Assistant — Agent Context
 
-Android-native, local-first AI assistant. All inference on-device via LiteRT. Kotlin host; Wasm guest-only. **Repo:** `NickMonrad/kernel-ai-assistant` | **Min SDK:** 35 (Android 15)
+Android-native, local-first AI assistant. All inference on-device (LiteRT-LM for Gemma, LiteRT/TFLite for embeddings and the intent classifier, ExecuTorch, ONNX Runtime). Kotlin host; any future Wasm is guest-only. **Repo:** `NickMonrad/kernel-ai-assistant` | **Min SDK:** 35 (Android 15)
 
 ## Architecture
 
@@ -35,7 +35,7 @@ Batch fallback: NPU → GPU (Adreno 740) → CPU. E-4B and E-2B support thinking
 | `:core:inference` | LiteRT-LM engine, model manager, HW tier detection |
 | `:core:voice` | STT, TTS, voice mode, push-to-talk |
 | `:core:memory` | Room-canonical memory, sqlite-vec cosine indexes, Arctic Embed M v1.5 RAG pipeline |
-| `:core:wasm` | Chicory Wasm host, bridge functions, resource limits |
+| `:core:wasm` | Placeholder: Wasm deferred (ADR-0018); capability rule in ADR-0006 |
 | `:core:model-availability` | ModelAvailabilityState, StateBadge, ModelCard, GatedModelStatusRepo |
 | `:core:ui` | Shared Compose components, Material 3 theme |
 | `:core:skills` | SkillInterface, SkillRegistry, JSON schema gen |
@@ -73,7 +73,7 @@ The active agent owns issue interpretation, scope, architecture and design decis
 | **test-writer** | Focused JUnit 5 + MockK and Compose UI test work |
 | **spec-writer** | README, specification, agent docs, and skill schemas |
 | **code-reviewer** | Security, correctness, memory safety, and LiteRT anti-pattern review |
-| **wasm-skill-author** | Rust → Wasm skills, Chicory bridge, Skill Store |
+| **wasm-skill-author** | Rust → Wasm skills, Chicory bridge, Skill Store (Wasm deferred, ADR-0018; no runtime yet) |
 
 Delegate only when the user explicitly requests it, or when at least two genuinely independent workstreams can progress without first resolving a shared decision. Otherwise do the work directly.
 
@@ -204,7 +204,7 @@ Load these only when relevant:
 
 - `docs/agents/save-memory-routing.md` — memory routing table, normaliseSaveContent()
 - `docs/agents/thinking-mode.md` — channel registration, CHANNEL_WRAPPER_RE, generateOnce()
-- `docs/agents/skill-reference.md` — native and Wasm skill listings, Chicory bridge contract
+- `docs/agents/skill-reference.md` — native skill listings and the Wasm contract (Chicory bridge, deferred per ADR-0018)
 - `docs/agents/issue-hygiene.md` — issue normalisation checklist
 - `.docs/agents/debugging.md` — ADB commands, log filtering, common issues
 - `.docs/agents/validation.md` — per-scope validation table, CI constraints (updated with risk tiers)

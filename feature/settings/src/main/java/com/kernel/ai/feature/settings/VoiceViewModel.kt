@@ -2,6 +2,7 @@ package com.kernel.ai.feature.settings
 
 import androidx.lifecycle.ViewModel
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.voice.AndroidNativeRecognitionSupport
 import com.kernel.ai.core.voice.AndroidNativeRecognitionAvailability
@@ -9,11 +10,17 @@ import com.kernel.ai.core.voice.isLocaleReadyForWarning
 import com.kernel.ai.core.voice.VoiceCapabilities
 import com.kernel.ai.core.voice.readVoiceCapabilities
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedCheckCache
+import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
+import com.kernel.ai.core.memory.usecase.ChatModelLoader
 import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import com.kernel.ai.core.voice.kokoro.KOKORO_SELECT_MAX_MEDIAN_RTF
+import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
 import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
@@ -21,6 +28,8 @@ import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.PiperVoiceSetup
 import com.kernel.ai.core.voice.SherpaOnnxVoiceOutputController
+import com.kernel.ai.core.voice.AndroidTextToSpeechController
+import com.kernel.ai.core.voice.InflectMicroVoiceOutputController
 import com.kernel.ai.core.voice.SherpaVoicePackDownloadManager
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
@@ -56,6 +65,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -104,8 +115,12 @@ data class VoiceUiState(
     val selectedOutputEngine: VoiceOutputEngine = VoiceOutputEngine.AndroidTts,
     val availableOutputEngines: List<VoiceOutputEngine> = VoiceOutputEngine.entries,
     val selectedSherpaVoice: SherpaPiperVoice = SherpaPiperVoice.JennyDioco,
-    /** Why the last Play sample did not speak; null when it spoke or was never played. */
-    val sherpaSampleError: String? = null,
+    /** Why the last sample did not speak; null when it spoke or was never played. */
+    val voiceSampleError: String? = null,
+    /** The card whose sample is playing. Only one plays at a time; null when none is (#2174). */
+    val activeVoiceSample: VoiceSampleCard? = null,
+    /** The Piper voice the playing sample speaks with; a Piper sample does not change the saved voice (#2173). */
+    val activeSampleVoice: SherpaPiperVoice? = null,
     val sherpaSpeed: Float = 0.85f,
     val sherpaPitch: Float = 1.0f,
     val sherpaGain: Float = 1.5f,
@@ -129,6 +144,8 @@ data class VoiceUiState(
     val kokoroWaitingForWifi: Boolean = false,
     val selectedKokoroVoice: KokoroVoice = KokoroVoice.DEFAULT,
     val kokoroSpeed: KokoroSpeedUiState = KokoroSpeedUiState.Idle,
+    /** Set when the Kokoro sample could not play after a pass; cleared on the next check. */
+    val kokoroSampleError: String? = null,
     // ── Hey Jandal / Default Assistant ───────────────────────────────────────
     /** True when Jandal is the system's Default Digital Assistant (RoleManager.ROLE_ASSISTANT). */
     val isDefaultAssistant: Boolean = false,
@@ -313,6 +330,9 @@ internal fun sherpaSttDownloadState(
     )
 }
 
+/** The voice cards that can play a sample in Settings › Voice (#2174). */
+enum class VoiceSampleCard { PIPER, INFLECT, KOKORO, PHONE }
+
 private data class SttSnapshot(
     val states: Map<KernelModel, DownloadState>,
     val waiting: Set<KernelModel>,
@@ -337,7 +357,17 @@ class VoiceViewModel @Inject constructor(
     private val asr4allSizeSwitcher: Asr4allSizeSwitcher,
     private val termsAcceptancePreferences: TermsAcceptancePreferences,
     private val kokoroVoiceOutputController: KokoroVoiceOutputController,
+    private val chatModelLoader: ChatModelLoader,
+    private val inflectMicroVoiceOutputController: InflectMicroVoiceOutputController,
+    private val androidTextToSpeechController: AndroidTextToSpeechController,
+    private val kokoroSpeedCheckCache: KokoroSpeedCheckCache,
+    private val kokoroAutoCheck: KokoroAutoCheck,
 ) : ViewModel() {
+    /** Set once a Kokoro download is seen in progress, so only a finished download (not opening the screen) runs the check. */
+    private var kokoroDownloadSeen = false
+    /** Set while the Kokoro check the setup pick started is shown here, so its end clears the checking card (#2173). */
+    private var autoKokoroCheckShown = false
+    private var sampleJob: Job? = null
     private val isReleaseBuild: Boolean =
         (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private val inflectReleaseEligible: Boolean =
@@ -365,6 +395,18 @@ class VoiceViewModel @Inject constructor(
         viewModelScope.launch {
             termsAcceptancePreferences.record.collect { record ->
                 _uiState.update { it.copy(termsAccepted = record.isAccepted()) }
+            }
+        }
+        viewModelScope.launch {
+            // A check the setup pick started shows here too, so Delete and the samples wait for it (#2173).
+            kokoroAutoCheck.progress.collect { progress ->
+                if (progress == null && !autoKokoroCheckShown) return@collect
+                autoKokoroCheckShown = progress != null
+                _uiState.update {
+                    it.copy(
+                        kokoroSpeed = progress?.let { p -> KokoroSpeedUiState.Checking(p.run, p.runs) } ?: KokoroSpeedUiState.Idle,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -597,6 +639,12 @@ class VoiceViewModel @Inject constructor(
                         sherpaSttStates = perFamilyStates,
                     )
                 }
+                val kokoroReady = kokoroStates.values.all { it is DownloadState.Downloaded }
+                if (kokoroStates.values.any { it is DownloadState.Downloading }) kokoroDownloadSeen = true
+                if (kokoroReady && kokoroDownloadSeen) {
+                    kokoroDownloadSeen = false
+                    checkKokoroSpeed()
+                }
             }
         }
     }
@@ -742,16 +790,16 @@ class VoiceViewModel @Inject constructor(
         ) return
         val previous = _uiState.value.selectedOutputEngine
         if (engine == VoiceOutputEngine.KokoroExperimental && engine != previous) {
-            // Kokoro is chosen only through the speed gate, never straight from a tap (#2117). Without the pack, the tap
-            // only starts the download; choosing Kokoro again after the download runs the gate.
-            if (kokoroPackReady() && _uiState.value.kokoroSpeed != KokoroSpeedUiState.Running) {
-                selectKokoroIfItKeepsUp(previous)
-            }
+            // Kokoro is chosen only through the speed check, never straight from a tap (#2117). Without the pack, the tap
+            // only starts the download; with the pack on disk, the tap runs the check.
+            checkKokoroSpeed()
             return
         }
         _uiState.update { it.copy(selectedOutputEngine = engine).withInflectAvailability() }
         viewModelScope.launch {
             voiceOutputPreferences.setSelectedEngine(engine)
+            // A plain choice here replaces a setup Kokoro pick still waiting for its check (#2173).
+            voiceOutputPreferences.setPendingKokoroCheck(false)
             // Re-tapping the selected engine must not re-run the Piper start logic.
             if (engine != previous) piperVoiceSetup.onEngineChosen(engine)
         }
@@ -765,16 +813,43 @@ class VoiceViewModel @Inject constructor(
     }
 
 
-    /** Settings "Test voice speed" button (#2117): measures without changing the selected engine. */
-    fun testKokoroSpeed() {
-        if (_uiState.value.kokoroSpeed == KokoroSpeedUiState.Running) return
-        _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Running) }
+    /**
+     * Kokoro card check (#2170): loads what the check needs, including the chat model, measures, then selects Kokoro and
+     * plays a sample, or says why it could not. Runs when a download finishes or a downloaded pack is picked. A pass
+     * already taken on this build, pack and threshold selects Kokoro straight away with no measurement (#2174).
+     */
+    fun checkKokoroSpeed() = runKokoroCheck(force = false)
+
+    /** Check again (#2174): measures even when a pass is cached. */
+    fun checkKokoroSpeedAgain() = runKokoroCheck(force = true)
+
+    private fun runKokoroCheck(force: Boolean) {
+        if (_uiState.value.kokoroSpeed is KokoroSpeedUiState.Checking || !kokoroPackReady()) return
+        val previous = _uiState.value.selectedOutputEngine
+        _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Checking(), kokoroSampleError = null) }
         viewModelScope.launch {
+            // A Settings check takes over a setup pick still waiting for its automatic check (#2173).
+            voiceOutputPreferences.setPendingKokoroCheck(false)
+            if (!force && kokoroSpeedCheckCache.hasValidPass()) {
+                _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Idle) }
+                // Only select when the user has not picked another engine while the cache was read.
+                if (_uiState.value.selectedOutputEngine == previous) selectKokoroEngine()
+                return@launch
+            }
             try {
-                val result = kokoroVoiceOutputController.measureSpeed()
-                _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Done(result.summaryLines())) }
+                val result = when (val loadResult = chatModelLoader.ensureLoaded()) {
+                    ChatModelLoadResult.Loaded -> kokoroVoiceOutputController.measureSpeed { run, runs ->
+                        _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Checking(run, runs)) }
+                    }
+                    ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(KOKORO_NO_CHAT_MODEL_MESSAGE)
+                    is ChatModelLoadResult.Failed -> {
+                        Log.w(KOKORO_CHECK_LOG_TAG, "Kokoro check: chat model failed to load", loadResult.cause)
+                        KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
+                    }
+                }
+                applyKokoroCheckResult(result, previous)
             } finally {
-                // Also runs when leaving Settings cancels the test, so a loaded engine is not kept in memory.
+                // Also runs when leaving Settings cancels the check, so a loaded engine is not kept in memory.
                 releaseKokoroUnlessSelected()
             }
         }
@@ -785,52 +860,49 @@ class VoiceViewModel @Inject constructor(
         return states.isNotEmpty() && states.all { it is DownloadState.Downloaded }
     }
 
-    /**
-     * Selecting Kokoro with the pack on disk runs the speed test first. Kokoro is chosen only when the phone keeps up;
-     * otherwise the previous engine stays selected and the card says why (#2117).
-     */
-    private fun selectKokoroIfItKeepsUp(previous: VoiceOutputEngine) {
-        _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Running) }
-        viewModelScope.launch {
-            try {
-                val result = kokoroVoiceOutputController.measureSpeed()
-                val lines = result.summaryLines()
-                // The user may pick another engine while the gate runs. Their choice stands, so a pass is not applied.
-                val selectionUnchanged = _uiState.value.selectedOutputEngine == previous
-                if (selectionUnchanged && result is KokoroSpeedResult.Measured && result.allowsKokoro) {
-                    _uiState.update {
-                        it.copy(
-                            selectedOutputEngine = VoiceOutputEngine.KokoroExperimental,
-                            kokoroSpeed = KokoroSpeedUiState.Done(lines),
-                        ).withInflectAvailability()
-                    }
-                    voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental)
-                    piperVoiceSetup.onEngineChosen(VoiceOutputEngine.KokoroExperimental)
-                } else {
-                    val reason = when {
-                        !selectionUnchanged -> ": you chose another voice during the test"
-                        result is KokoroSpeedResult.Measured -> ": speech would stutter on this phone " +
-                            "(median RTF %.2f; threshold %.2f)".format(
-                                Locale.US,
-                                result.medianRealTimeFactor,
-                                com.kernel.ai.core.voice.kokoro.KOKORO_SELECT_MAX_MEDIAN_RTF,
-                            )
-                        // Unavailable: its message is already the first line of the panel.
-                        else -> ""
-                    }
-                    val current = _uiState.value.selectedOutputEngine
-                    _uiState.update {
-                        it.copy(
-                            kokoroSpeed = KokoroSpeedUiState.Done(
-                                lines + "Kokoro not selected$reason. Staying on ${VoiceOutputCopy.title(current)}.",
-                            ),
-                        )
-                    }
+    private suspend fun applyKokoroCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
+        // The measurement is a fact even if the user changed the engine meanwhile, so it is cached either way (#2174).
+        if (result is KokoroSpeedResult.Measured && result.allowsKokoro) {
+            kokoroSpeedCheckCache.recordPass()
+        } else {
+            kokoroSpeedCheckCache.recordNotPassed()
+        }
+        val current = _uiState.value.selectedOutputEngine
+        when {
+            result is KokoroSpeedResult.Unavailable && result.memoryShort ->
+                _uiState.update {
+                    it.copy(kokoroSpeed = KokoroSpeedUiState.Failed(stayingOn = VoiceOutputCopy.title(current), memoryShort = true, details = result.details))
                 }
-            } finally {
-                releaseKokoroUnlessSelected()
+            result is KokoroSpeedResult.Unavailable ->
+                _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.CannotRun(result.message, result.details)) }
+            // The user picked another engine during the check; their choice stands, so a pass is not applied.
+            current != previous -> _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.Idle) }
+            result is KokoroSpeedResult.Measured && result.allowsKokoro -> {
+                selectKokoroEngine()
+                val sample = kokoroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
+                _uiState.update {
+                    it.copy(kokoroSampleError = if (sample is VoiceOutputResult.Unavailable) VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE else null)
+                }
+            }
+            else -> _uiState.update {
+                it.copy(
+                    kokoroSpeed = KokoroSpeedUiState.Failed(
+                        stayingOn = VoiceOutputCopy.title(current),
+                        details = (result as? KokoroSpeedResult.Measured)?.let(::speedCheckDetails),
+                    ),
+                )
             }
         }
+    }
+
+    /** Selects Kokoro after a pass, from the check or the cache. */
+    private suspend fun selectKokoroEngine() {
+        _uiState.update {
+            it.copy(selectedOutputEngine = VoiceOutputEngine.KokoroExperimental, kokoroSpeed = KokoroSpeedUiState.Idle)
+                .withInflectAvailability()
+        }
+        voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental)
+        piperVoiceSetup.onEngineChosen(VoiceOutputEngine.KokoroExperimental)
     }
 
     /** Frees the engine a speed test or gate loaded, unless Kokoro is the selected engine. Safe during cancellation. */
@@ -840,24 +912,96 @@ class VoiceViewModel @Inject constructor(
         }
     }
 
+    /** The numbers behind a speed fail: the memory the check read, and the median real-time factor it measured. */
+    private fun speedCheckDetails(result: KokoroSpeedResult.Measured): String = listOfNotNull(
+        result.memoryDetails,
+        "Speed: ${"%.2f".format(Locale.ROOT, result.realTimeFactor)}x real time; needs ${"%.2f".format(Locale.ROOT, KOKORO_SELECT_MAX_MEDIAN_RTF)} or less.",
+    ).joinToString("\n")
+
     /** Lets this voice pack download over mobile data. Other downloads keep the global network choice (#1868). */
     fun useMobileDataForVoice(voice: SherpaPiperVoice) {
         sherpaVoicePackDownloadManager.startDownload(voice, restartRunning = true, allowMobileData = true)
     }
 
-    /** Speaks a fixed sample through the selected output engine. Only for a downloaded voice; never automatic. */
-    fun playSherpaSample(voice: SherpaPiperVoice) {
-        val row = _uiState.value.sherpaVoices.firstOrNull { it.voice == voice }
-        if (row?.downloadState !is VoicePackDownloadState.Downloaded) return
-        viewModelScope.launch {
-            val result = sherpaVoiceOutputController.speak(VoiceSpeakRequest(text = SHERPA_SAMPLE_TEXT))
-            _uiState.update {
-                it.copy(
-                    sherpaSampleError = if (result is VoiceOutputResult.Unavailable) SAMPLE_FAILED_MESSAGE else null,
+    /**
+     * Hear a sample on a downloaded voice card (#2174). It plays through that card's own engine, not the selected one.
+     * One sample plays at a time: a tap on another card switches to it, and a tap on the playing card stops it.
+     */
+    fun toggleVoiceSample(card: VoiceSampleCard) {
+        val wasPlaying = _uiState.value.activeVoiceSample
+        stopVoiceSample()
+        if (wasPlaying == card || !isCardReady(card)) return
+        startSample(card)
+    }
+
+    /**
+     * A downloaded Piper row's sample (#2174). It plays through that row's voice without changing the saved one (#2173):
+     * a sample previews a voice, so tapping one does not select it.
+     */
+    fun togglePiperSample(voice: SherpaPiperVoice) {
+        val wasPlaying = _uiState.value.activeVoiceSample == VoiceSampleCard.PIPER && _uiState.value.activeSampleVoice == voice
+        stopVoiceSample()
+        val downloaded = _uiState.value.sherpaVoices.firstOrNull { it.voice == voice }?.downloadState is
+            VoicePackDownloadState.Downloaded
+        if (wasPlaying || !downloaded || samplesBlocked()) return
+        startSample(VoiceSampleCard.PIPER, sherpaVoice = voice)
+    }
+
+    private fun startSample(card: VoiceSampleCard, sherpaVoice: SherpaPiperVoice? = null) {
+        _uiState.update { it.copy(activeVoiceSample = card, activeSampleVoice = sherpaVoice, voiceSampleError = null) }
+        sampleJob = viewModelScope.launch {
+            val result = when (card) {
+                VoiceSampleCard.PIPER -> sherpaVoiceOutputController.speak(
+                    VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, sherpaVoice = sherpaVoice),
                 )
+                VoiceSampleCard.INFLECT -> inflectMicroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
+                VoiceSampleCard.KOKORO -> kokoroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
+                VoiceSampleCard.PHONE -> androidTextToSpeechController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
+            }
+            // A cancelled sample ends silently: its tap already cleared the state, and a newer sample must not be cleared.
+            if (!isActive) return@launch
+            _uiState.update {
+                if (it.activeVoiceSample != card) {
+                    it
+                } else {
+                    it.copy(
+                        activeVoiceSample = null,
+                        activeSampleVoice = null,
+                        voiceSampleError = if (result is VoiceOutputResult.Unavailable) SAMPLE_FAILED_MESSAGE else null,
+                    )
+                }
             }
         }
     }
+
+    /** Stops the sample that is playing, if any (#2174). */
+    fun stopVoiceSample() {
+        val playing = _uiState.value.activeVoiceSample ?: return
+        sampleJob?.cancel()
+        sampleJob = null
+        when (playing) {
+            VoiceSampleCard.PIPER -> sherpaVoiceOutputController.stop()
+            VoiceSampleCard.INFLECT -> inflectMicroVoiceOutputController.stop()
+            VoiceSampleCard.KOKORO -> kokoroVoiceOutputController.stop()
+            VoiceSampleCard.PHONE -> androidTextToSpeechController.stop()
+        }
+        _uiState.update { it.copy(activeVoiceSample = null, activeSampleVoice = null) }
+    }
+
+    override fun onCleared() {
+        stopVoiceSample()
+        super.onCleared()
+    }
+
+    private fun isCardReady(card: VoiceSampleCard): Boolean = !samplesBlocked() && when (card) {
+        VoiceSampleCard.PIPER -> _uiState.value.hasDownloadedSherpaVoice
+        VoiceSampleCard.INFLECT -> _uiState.value.isInflectMicroReady
+        VoiceSampleCard.KOKORO -> kokoroPackReady()
+        VoiceSampleCard.PHONE -> true
+    }
+
+    /** Samples wait while a Kokoro check runs: the check times the phone, and a sample would play over it (#2173). */
+    private fun samplesBlocked(): Boolean = _uiState.value.kokoroSpeed is KokoroSpeedUiState.Checking
 
     fun setSherpaVoice(voice: SherpaPiperVoice) {
         if (isReleaseBuild && !voice.releaseVisible) {
@@ -1024,29 +1168,19 @@ class VoiceViewModel @Inject constructor(
     }
 }
 
-private const val SHERPA_SAMPLE_TEXT = "Hi, this is Jandal. This is how this voice sounds."
-
 internal const val SAMPLE_FAILED_MESSAGE =
     "Couldn't play the sample. Delete the voice and download it again, then retry."
 
-/** Settings "Test voice speed" state (#2117). */
+/** Kokoro card check state (#2170). A pass selects Kokoro and returns to Idle. */
 sealed interface KokoroSpeedUiState {
     data object Idle : KokoroSpeedUiState
-    data object Running : KokoroSpeedUiState
-    data class Done(val lines: List<String>) : KokoroSpeedUiState
+    data class Checking(val run: Int = 0, val runs: Int = KOKORO_SPEED_TEST_RUNS) : KokoroSpeedUiState
+    /** Too slow, or not enough free memory ([memoryShort]); [stayingOn] is the title of the engine that stays selected. */
+    data class Failed(val stayingOn: String, val memoryShort: Boolean = false, val details: String? = null) : KokoroSpeedUiState
+    /** The check could not run; [reason] is one plain sentence, [details] the numbers behind it. */
+    data class CannotRun(val reason: String, val details: String? = null) : KokoroSpeedUiState
 }
 
-/** Human-readable result for the speed panel. Kept here, next to the state that holds it. */
-internal fun KokoroSpeedResult.summaryLines(): List<String> = when (this) {
-    is KokoroSpeedResult.Measured -> listOfNotNull(
-        "Median RTF: %.2f (Honor target: <= 0.5; selection limit: <= %.2f)."
-            .format(Locale.US, medianRealTimeFactor, com.kernel.ai.core.voice.kokoro.KOKORO_SELECT_MAX_MEDIAN_RTF),
-        "Median time to first chunk ready: %.1f s (engine already loaded, no audio track; not a first-sound figure)."
-            .format(Locale.US, medianFirstChunkSeconds),
-        "Per-run RTF: ${runs.joinToString { "%.2f".format(Locale.US, it.realTimeFactor) }}.",
-        peakMemoryMb?.let { "Peak memory: $it MB." } ?: "Peak memory: not reported.",
-        if (stoppedEarly) "Stopped after ${runs.size} runs: two runs were over the selection limit." else null,
-        if (allowsKokoro) "Verdict: keeps up with playback." else "Verdict: speech would stutter on this phone.",
-    )
-    is KokoroSpeedResult.Unavailable -> listOf(message)
-}
+internal const val KOKORO_NO_CHAT_MODEL_MESSAGE = "Kokoro can't be checked until a chat model is downloaded."
+internal const val KOKORO_CHECK_UNAVAILABLE_MESSAGE = "Couldn't prepare the check on this phone."
+private const val KOKORO_CHECK_LOG_TAG = "KernelAI"

@@ -60,14 +60,14 @@ internal const val AUTO_STT_UNAVAILABLE_MESSAGE =
     "Voice input is still getting ready. The offline speech model is downloading, so try again in a minute."
 
 /** Notice when Android native could not start or never became ready, and the offline model took the request. */
-internal const val ASR4ALL_START_NOTICE =
+const val ASR4ALL_START_NOTICE =
     "Android speech isn't available on this phone right now. Using the offline speech model for this request."
 
 /**
  * Notice when Android native stopped responding before any speech progress and the offline model took over. The
  * user may have spoken and not been heard, and the cue is not replayed, so ask them to repeat.
  */
-internal const val ASR4ALL_STALL_NOTICE =
+const val ASR4ALL_STALL_NOTICE =
     "Android speech stopped responding, so the offline speech model is listening now. Please say that again."
 
 /** Which recognizer [VoiceInputEngine.Auto] uses for one capture session. */
@@ -636,10 +636,12 @@ class SelectableVoiceInputController @Inject constructor(
         // Correct only because the terminal route and this wedge wait both run on Main and outbound is
         // UNLIMITED (tryEmit never suspends), so the terminal's emit-then-retire cannot interleave with
         // this retire-then-emit. Revisit if either assumption changes.
-        retireAdmission(ownerSessionId) ?: return
-        val stopped = VoiceInputEvent.ListeningStopped(capture.mode, ownerSessionId, cancelled = true)
-        outbound.tryEmit(stopped)
-        micLifecycle.tryEmit(stopped)
+        val retired = retireAdmission(ownerSessionId) ?: return
+        outbound.tryEmit(VoiceInputEvent.ListeningStopped(capture.mode, ownerSessionId, cancelled = true))
+        // Mic arbitration keys lifecycle events by the backend id that started them (see route()). A hand-off
+        // re-keys the admission to the new backend id, so the owner id never matches the wake gate's owner and
+        // the wake detector stays released until Pause/Resume (#2178).
+        micLifecycle.tryEmit(VoiceInputEvent.ListeningStopped(retired.mode, retired.backendSessionId, cancelled = true))
     }
 
     private suspend fun startListeningInternal(

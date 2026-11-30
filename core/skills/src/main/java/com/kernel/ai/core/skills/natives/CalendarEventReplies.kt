@@ -5,11 +5,13 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import com.kernel.ai.core.skills.SpeechPause
 import com.kernel.ai.core.skills.ToolPresentation
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.DateTimeStyle
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 
 /** Windows the calendar read skill understands. Keeps model/router vocabulary in one place. */
 enum class CalendarRange(val wireName: String, val phrase: String) {
@@ -53,14 +55,8 @@ object CalendarEventReplies {
     /** Keyword searches without a range look this far ahead for the next match. */
     const val KEYWORD_LOOKAHEAD_DAYS = 365L
 
-    private val TIME_FORMAT = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
-    private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
     /** Reply text and speech name at most this many events; the card lists the rest. */
     private const val MAX_LISTED_EVENTS = 8
-
-    /** Spoken and displayed times never use dotted "a.m."; a full stop inside a time would split the sentence for TTS. */
-    private val CLOCK_TIME = DateTimeFormatter.ofPattern("h:mm", Locale.ENGLISH)
-    private val MERIDIEM = DateTimeFormatter.ofPattern("a", Locale.ENGLISH)
 
     /**
      * Window for a read. "Upcoming" and keyword searches start at [now], so events that already
@@ -171,6 +167,7 @@ object CalendarEventReplies {
         keyword: String?,
         events: List<CalendarEventRecord>,
         zone: ZoneId,
+        style: DateTimeStyle = DateTimeDisplaySettings.current(),
     ): String {
         val cleanKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanKeyword != null) {
@@ -182,7 +179,7 @@ object CalendarEventReplies {
             val next = matches.first()
             val laterCount = matches.size - 1
             val tail = if (laterCount > 0) " There ${if (laterCount == 1) "is 1 more" else "are $laterCount more"} after that." else ""
-            return "Your next match for '$cleanKeyword' is ${describe(next, zone, withDay = true)}.$tail"
+            return "Your next match for '$cleanKeyword' is ${describe(next, zone, withDay = true, style)}.$tail"
         }
 
         val windowPhrase = (range ?: CalendarRange.TODAY).phrase
@@ -191,7 +188,7 @@ object CalendarEventReplies {
         }
         val withDay = range != CalendarRange.TODAY && range != CalendarRange.TOMORROW && range != null
         val header = "You have ${if (events.size == 1) "1 event" else "${events.size} events"} $windowPhrase."
-        val listed = events.take(MAX_LISTED_EVENTS).joinToString(" ") { describe(it, zone, withDay) + "." }
+        val listed = events.take(MAX_LISTED_EVENTS).joinToString(" ") { describe(it, zone, withDay, style) + "." }
         val more = events.size - MAX_LISTED_EVENTS
         val moreSentence = if (more > 0) " And $more more." else ""
         return "$header $listed$moreSentence"
@@ -207,6 +204,7 @@ object CalendarEventReplies {
         keyword: String?,
         events: List<CalendarEventRecord>,
         zone: ZoneId,
+        style: DateTimeStyle = DateTimeDisplaySettings.current(),
     ): String {
         val cleanKeyword = keyword?.trim()?.takeIf { it.isNotEmpty() }
         if (cleanKeyword != null) {
@@ -220,13 +218,13 @@ object CalendarEventReplies {
                 1 -> " There is 1 more after that."
                 else -> " There are $laterCount more after that."
             }
-            return "Your next match is ${spokenSentence(next, zone, withDay = true)}$tail"
+            return "Your next match is ${spokenSentence(next, zone, withDay = true, style)}$tail"
         }
         val windowPhrase = (range ?: CalendarRange.TODAY).phrase
         if (events.isEmpty()) return "Nothing on your calendar $windowPhrase."
         val withDay = range != null && range != CalendarRange.TODAY && range != CalendarRange.TOMORROW
         val header = "You have ${if (events.size == 1) "1 event" else "${events.size} events"} $windowPhrase."
-        val spoken = events.take(MAX_LISTED_EVENTS).joinToString(" ") { spokenSentence(it, zone, withDay) }
+        val spoken = events.take(MAX_LISTED_EVENTS).joinToString(" ") { spokenSentence(it, zone, withDay, style) }
         val more = events.size - MAX_LISTED_EVENTS
         val moreSentence = if (more > 0) " And $more more on your screen." else ""
         return "$header${SpeechPause.MARKER}$spoken$moreSentence"
@@ -240,6 +238,7 @@ object CalendarEventReplies {
         range: CalendarRange?,
         events: List<CalendarEventRecord>,
         zone: ZoneId,
+        style: DateTimeStyle = DateTimeDisplaySettings.current(),
     ): ToolPresentation.CalendarAgenda {
         val effective = range ?: CalendarRange.TODAY
         val title = effective.phrase.replaceFirstChar { it.uppercaseChar() }
@@ -250,12 +249,12 @@ object CalendarEventReplies {
         val days = if (grouped) {
             rows.groupBy { it.second }.toSortedMap().map { (day, dayRows) ->
                 ToolPresentation.CalendarAgendaDay(
-                    label = day.format(DAY_FORMAT),
-                    rows = dayRows.map { (event, _) -> agendaRow(event, zone) },
+                    label = JandalDateTimeFormat.formatDateWithWeekday(day, style),
+                    rows = dayRows.map { (event, _) -> agendaRow(event, zone, style) },
                 )
             }
         } else {
-            listOf(ToolPresentation.CalendarAgendaDay(label = null, rows = rows.map { agendaRow(it.first, zone) }))
+            listOf(ToolPresentation.CalendarAgendaDay(label = null, rows = rows.map { agendaRow(it.first, zone, style) }))
         }
         return ToolPresentation.CalendarAgenda(
             title = title,
@@ -272,20 +271,21 @@ object CalendarEventReplies {
         allDay: Boolean,
         calendarName: String?,
         zone: ZoneId,
+        style: DateTimeStyle = DateTimeDisplaySettings.current(),
     ): String {
         val calendarPart = spokenCalendarName(calendarName)?.let { " to $it" } ?: ""
         return if (allDay) {
             val day = Instant.ofEpochMilli(beginMillis).atZone(ZoneOffset.UTC).toLocalDate()
-            "Added '$title'$calendarPart for ${day.format(DAY_FORMAT)}, all day."
+            "Added '$title'$calendarPart for ${JandalDateTimeFormat.formatDateWithWeekday(day, style)}, all day."
         } else {
             val start = Instant.ofEpochMilli(beginMillis).atZone(zone)
             val end = Instant.ofEpochMilli(endMillis).atZone(zone)
             val endPart = if (end.toLocalDate() == start.toLocalDate()) {
-                "until ${end.format(TIME_FORMAT)}"
+                "until ${JandalDateTimeFormat.formatTime(end.toLocalTime(), style)}"
             } else {
-                "until ${end.format(DAY_FORMAT)} ${end.format(TIME_FORMAT)}"
+                "until ${JandalDateTimeFormat.formatWeekdayDateAtTime(end.toLocalDateTime(), style)}"
             }
-            "Added '$title'$calendarPart on ${start.format(DAY_FORMAT)} at ${start.format(TIME_FORMAT)}, $endPart."
+            "Added '$title'$calendarPart on ${JandalDateTimeFormat.formatWeekdayDateAtTime(start.toLocalDateTime(), style)}, $endPart."
         }
     }
 
@@ -297,13 +297,13 @@ object CalendarEventReplies {
             Instant.ofEpochMilli(event.beginMillis).atZone(zone).toLocalDate()
         }
 
-    private fun agendaRow(event: CalendarEventRecord, zone: ZoneId): ToolPresentation.CalendarAgendaRow {
+    private fun agendaRow(event: CalendarEventRecord, zone: ZoneId, style: DateTimeStyle): ToolPresentation.CalendarAgendaRow {
         val timeText = if (event.allDay) {
             "All day"
         } else {
             val start = Instant.ofEpochMilli(event.beginMillis).atZone(zone)
             val end = Instant.ofEpochMilli(event.endMillis).atZone(zone)
-            timeRange(start, end, separator = "\u2013")
+            timeRange(start, end, separator = "\u2013", style)
         }
         val calendars = (listOf(event.calendarName) + event.mergedCalendarNames)
             .mapNotNull { spokenCalendarName(it) }
@@ -322,41 +322,49 @@ object CalendarEventReplies {
     }
 
     /**
-     * "7:30 to 7:35 AM" (meridiem once when both ends share it), or "11:30 AM to 12:15 PM".
+     * "7:30 to 7:35 am" (meridiem once when both ends share it), or "11:30 am to 12:15 pm".
      * [separator] is "to" for speech and an en dash for the card.
      */
-    private fun timeRange(start: java.time.ZonedDateTime, end: java.time.ZonedDateTime, separator: String): String {
-        val sameMeridiem = start.format(MERIDIEM) == end.format(MERIDIEM)
-        val startText = if (sameMeridiem) start.format(CLOCK_TIME) else "${start.format(CLOCK_TIME)} ${start.format(MERIDIEM)}"
-        return "$startText $separator ${end.format(CLOCK_TIME)} ${end.format(MERIDIEM)}"
+    private fun timeRange(
+        start: java.time.ZonedDateTime,
+        end: java.time.ZonedDateTime,
+        separator: String,
+        style: DateTimeStyle,
+    ): String {
+        val startText = JandalDateTimeFormat.formatTime(start.toLocalTime(), style)
+        val endText = JandalDateTimeFormat.formatTime(end.toLocalTime(), style)
+        if (style.twentyFourHour) return "$startText $separator $endText"
+        val sameMeridiem = (start.hour < 12) == (end.hour < 12)
+        val shownStart = if (sameMeridiem) startText.substringBeforeLast(' ') else startText
+        return "$shownStart $separator $endText"
     }
 
     /** Spoken sentence for one event: "<times>, <title>." or "all day, <title>.", with the day first for multi-day reads. */
-    private fun spokenSentence(event: CalendarEventRecord, zone: ZoneId, withDay: Boolean): String {
+    private fun spokenSentence(event: CalendarEventRecord, zone: ZoneId, withDay: Boolean, style: DateTimeStyle): String {
         val title = event.title.ifBlank { "Untitled event" }
-        val dayPart = if (withDay) "On ${dayOf(event, zone).format(DAY_FORMAT)}, " else ""
+        val dayPart = if (withDay) "On ${JandalDateTimeFormat.formatDateWithWeekday(dayOf(event, zone), style)}, " else ""
         val whenPart = if (event.allDay) {
             "all day"
         } else {
             val start = Instant.ofEpochMilli(event.beginMillis).atZone(zone)
             val end = Instant.ofEpochMilli(event.endMillis).atZone(zone)
-            timeRange(start, end, separator = "to")
+            timeRange(start, end, separator = "to", style)
         }
         return "$dayPart$whenPart, $title."
     }
 
-    private fun describe(event: CalendarEventRecord, zone: ZoneId, withDay: Boolean): String {
+    private fun describe(event: CalendarEventRecord, zone: ZoneId, withDay: Boolean, style: DateTimeStyle): String {
         val title = event.title.ifBlank { "Untitled event" }
         val calendarPart = spokenCalendarName(event.calendarName)?.let { ", on $it" } ?: ""
         val locationPart = event.location?.let { ", at $it" } ?: ""
         val whenPart = if (event.allDay) {
             val day = Instant.ofEpochMilli(event.beginMillis).atZone(ZoneOffset.UTC).toLocalDate()
-            if (withDay) "${day.format(DAY_FORMAT)}, all day" else "all day"
+            if (withDay) "${JandalDateTimeFormat.formatDateWithWeekday(day, style)}, all day" else "all day"
         } else {
             val start = Instant.ofEpochMilli(event.beginMillis).atZone(zone)
             val end = Instant.ofEpochMilli(event.endMillis).atZone(zone)
-            val times = "${start.format(TIME_FORMAT)} to ${end.format(TIME_FORMAT)}"
-            if (withDay) "${start.format(DAY_FORMAT)}, $times" else times
+            val times = "${JandalDateTimeFormat.formatTime(start.toLocalTime(), style)} to ${JandalDateTimeFormat.formatTime(end.toLocalTime(), style)}"
+            if (withDay) "${JandalDateTimeFormat.formatDateWithWeekday(start.toLocalDate(), style)}, $times" else times
         }
         return "$whenPart: $title$calendarPart$locationPart".replaceFirstChar { it.uppercaseChar() }
     }

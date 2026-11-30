@@ -27,6 +27,7 @@ import com.kernel.ai.core.memory.ContactAliasRepository
 import com.kernel.ai.core.memory.ImportantDateRepository
 import com.kernel.ai.core.memory.clock.AlarmDraft
 import com.kernel.ai.core.memory.clock.AlarmRepeatRule
+import com.kernel.ai.core.memory.clock.ClockAlarm
 import com.kernel.ai.core.memory.clock.WorldClockCatalog
 import com.kernel.ai.core.memory.clock.WorldClockResolution
 import com.kernel.ai.core.memory.clock.ClockTimer
@@ -55,6 +56,8 @@ import com.kernel.ai.core.skills.ImportantDateRecovery
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.datetime.JandalDateTimeFormat
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.Instant
@@ -65,6 +68,7 @@ import java.time.LocalTime
 import java.time.MonthDay
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
@@ -128,7 +132,7 @@ interface ClockAlertController {
  *   bulk_add_to_list        — Insert multiple items at once (params: items (CSV or JSON array), list_name?) — returns DirectReply
  *   create_list             — Create a named list (params: list_name)
  *   get_list_items          — Retrieve unchecked items from a list (params: list_name?)
- *   remove_from_list        — Remove an item from a list (params: item, list_name?)
+ *   remove_from_list        — Remove an item from a list (params: item, list_name?, fallback_list_name?)
  *   add_reminder            — Creates a reminder notification (params: item, day, time)
  *   smart_home_on/off       — Stub pending HA/Google Home (#311/#312) (params: device)
  *   cancel_alarm            — App-owned alarm cancellation (params: label?)
@@ -271,11 +275,18 @@ class NativeIntentHandler @Inject constructor(
             SkillResult.Failure(normalizedName, e.message ?: "This Nextcloud list is read-only.")
         } catch (e: Exception) {
             Log.e(TAG, "NativeIntentHandler.handle(${UnknownIntentReplies.loggableName(normalizedName)}) failed", e)
-            SkillResult.Failure("run_intent", e.message ?: "Unknown error")
+            SkillResult.Failure(
+                skillName = "run_intent",
+                error = GENERIC_INTENT_FAILURE_REPLY,
+                technicalDetail = e.message ?: "Unknown error",
+            )
         }
         recordIntentOutcome(normalizedName, route, result)
         return result
     }
+
+    // Unexpected failures are logged above with the raw exception; the user hears only this sentence (#2176).
+    private val GENERIC_INTENT_FAILURE_REPLY = "Sorry, that didn't work. Please try again."
 
     /** Outcome only: registered intent names, never params or result text (#1870). */
     private fun recordIntentOutcome(normalizedName: String, route: IntentRoute, result: SkillResult) {
@@ -536,19 +547,19 @@ class NativeIntentHandler @Inject constructor(
         return when (result) {
             is SchedulingResult.Success -> {
                 val scheduled = result.data
-                val formatter = DateTimeFormatter.ofPattern("EEE d MMM 'at' h:mma")
-                    .withZone(ZoneId.systemDefault())
-                val formattedTime = formatter.format(Instant.ofEpochMilli(scheduled.triggerAtMillis))
-                val warningText = result.warnings.joinToString(" ") { warning ->
+                val formattedTime = JandalDateTimeFormat.formatWeekdayDateAtTime(
+                    Instant.ofEpochMilli(scheduled.triggerAtMillis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+                    DateTimeDisplaySettings.current(),
+                )
+                val warningText = result.warnings.mapNotNull { warning ->
                     when (warning) {
                         SchedulingWarning.EXACT_ALARM_UNAVAILABLE ->
                             "Exact-alarm access is off. This event is scheduled inexactly and may ring later; enable Alarms & reminders in Settings for more precise timing."
-                        SchedulingWarning.FULL_SCREEN_INTENT_UNAVAILABLE ->
-                            "Full-screen alerts are unavailable for this alarm; the alert will appear as a high-priority notification."
+                        SchedulingWarning.FULL_SCREEN_INTENT_UNAVAILABLE -> null // full-screen access is off; never shown to the model
                         SchedulingWarning.BOOT_RESTORE_LIMITED ->
                             "The alarm may not persist across device restarts."
                     }
-                }
+                }.joinToString(" ")
                 val confirmation = "Alarm set for $formattedTime${if (label != null) " — $label" else ""}."
                 val message = buildString {
                     append(confirmation)
@@ -585,16 +596,15 @@ class NativeIntentHandler @Inject constructor(
                     mins > 0 -> "$mins minute${if (mins != 1L) "s" else ""}"
                     else -> "${scheduled.durationMs / 1000} seconds"
                 }
-                val warningText = result.warnings.joinToString(" ") { warning ->
+                val warningText = result.warnings.mapNotNull { warning ->
                     when (warning) {
                         SchedulingWarning.EXACT_ALARM_UNAVAILABLE ->
                             "Exact-alarm access is off. This timer is scheduled inexactly and may ring later; enable Alarms & reminders in Settings for more precise timing."
-                        SchedulingWarning.FULL_SCREEN_INTENT_UNAVAILABLE ->
-                            "Full-screen alerts are unavailable for this timer; the alert will appear as a high-priority notification."
+                        SchedulingWarning.FULL_SCREEN_INTENT_UNAVAILABLE -> null // full-screen access is off; never shown to the model
                         SchedulingWarning.BOOT_RESTORE_LIMITED ->
                             "The timer may not persist across device restarts."
                     }
-                }
+                }.joinToString(" ")
                 val confirmation = "Timer set for $durationStr."
                 val message = buildString {
                     append(confirmation)
@@ -962,11 +972,9 @@ class NativeIntentHandler @Inject constructor(
         }
         val zone = ZoneId.systemDefault()
 
-        var resolvedTimeLabel: String? = null
         val (beginMillis, endMillis) = if (timeStr != null) {
             val time = resolveTime(timeStr)
                 ?: return SkillResult.Failure("run_intent", "Invalid time format '$timeStr' — expected HH:MM (24h).")
-            resolvedTimeLabel = time.format(DateTimeFormatter.ofPattern("HH:mm"))
             val begin = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
             val end = begin + durationMinutes * 60_000L
             begin to end
@@ -1048,6 +1056,7 @@ class NativeIntentHandler @Inject constructor(
         }
 
     private fun getTime(params: Map<String, String> = emptyMap()): SkillResult {
+        val style = DateTimeDisplaySettings.current()
         val relativeDay = params["relative_day"]?.trim()?.lowercase()
         val offsetDays = params["offset_days"]?.trim()?.toLongOrNull()
         val dayOffset = offsetDays ?: when (relativeDay) {
@@ -1078,13 +1087,13 @@ class NativeIntentHandler @Inject constructor(
                     val targetZoned = zonedNow.plusDays(dayOffset)
                     when (params["query_type"]) {
                         "date" -> SkillResult.DirectReply(
-                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetZoned.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy")), embedded = true)}",
+                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, JandalDateTimeFormat.formatDateWithWeekday(targetZoned.toLocalDate(), style), embedded = true)}",
                         )
                         "day_of_week" -> SkillResult.DirectReply(
-                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetZoned.format(DateTimeFormatter.ofPattern("EEEE")), embedded = true)}",
+                            "In ${resolution.candidate.displayName}, ${formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetZoned.dayOfWeek.getDisplayName(TextStyle.FULL, style.locale), embedded = true)}",
                         )
                         else -> SkillResult.DirectReply(
-                            "In ${resolution.candidate.displayName}, it's ${zonedNow.format(DateTimeFormatter.ofPattern("h:mm a"))} on ${zonedNow.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))}",
+                            "In ${resolution.candidate.displayName}, it's ${JandalDateTimeFormat.formatTime(zonedNow.toLocalTime(), style)} on ${JandalDateTimeFormat.formatDateWithWeekday(zonedNow.toLocalDate(), style)}",
                         )
                     }
                 }
@@ -1107,25 +1116,25 @@ class NativeIntentHandler @Inject constructor(
         // (e.g. "3:47 PM" → "nearly four o'clock") and adds no value for a simple query.
         return when (params["query_type"]) {
             "time" -> SkillResult.DirectReply(
-                "It's ${now.format(DateTimeFormatter.ofPattern("h:mm a"))}",
+                "It's ${JandalDateTimeFormat.formatTime(now.toLocalTime(), style)}",
             )
             "date" -> SkillResult.DirectReply(
-                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetDateTime.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))),
+                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, JandalDateTimeFormat.formatDateWithWeekday(targetDateTime.toLocalDate(), style)),
             )
             "day_of_week" -> SkillResult.DirectReply(
-                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetDateTime.format(DateTimeFormatter.ofPattern("EEEE"))),
+                formatRelativeDateReply(relativeDayLabel, relativeDayCopula, targetDateTime.dayOfWeek.getDisplayName(TextStyle.FULL, style.locale)),
             )
             "year" -> SkillResult.DirectReply("It's ${now.year}")
             "month" -> SkillResult.DirectReply(
-                "It's ${now.format(DateTimeFormatter.ofPattern("MMMM"))}",
+                "It's ${now.month.getDisplayName(TextStyle.FULL, style.locale)}",
             )
             "week" -> {
                 val week = now.get(WeekFields.ISO.weekOfWeekBasedYear())
                 SkillResult.DirectReply("It's week $week of ${now.year}")
             }
             else -> {
-                val time = now.format(DateTimeFormatter.ofPattern("h:mm a"))
-                val date = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+                val time = JandalDateTimeFormat.formatTime(now.toLocalTime(), style)
+                val date = JandalDateTimeFormat.formatDateWithWeekday(now.toLocalDate(), style)
                 SkillResult.DirectReply("It's $time on $date")
             }
         }
@@ -2471,25 +2480,44 @@ class NativeIntentHandler @Inject constructor(
     private fun removeFromList(params: Map<String, String>): SkillResult {
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
-        val resolution = runBlocking { resolveActiveList(raw) }
-        if (resolution.isAmbiguous) return ambiguousListReply()
-        val list = resolution.match
-        val requestedName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
-        val listName = list?.name ?: requestedName
-        val listId = list?.id
-        val all = list?.let { runBlocking { listItemDao.getByList(it.id) } } ?: emptyList()
-        val match = all.firstOrNull { it.text.equals(item, ignoreCase = true) }
-            ?: all.firstOrNull { it.text.contains(item, ignoreCase = true) }
-            ?: return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
+        val primary = runBlocking { resolveActiveList(raw) }
+        if (primary.isAmbiguous) return ambiguousListReply()
+        val list = primary.match
+        val listItems = list?.let { runBlocking { listItemDao.getByList(it.id) } }.orEmpty()
+        // 1. Exact match in the requested list.
+        if (list != null) {
+            listItems.firstOrNull { it.text.equals(item, ignoreCase = true) }
+                ?.let { return removeListItem(list, it) }
+        }
+        // 2. Exact match among reminders in the fallback list (to-do items made by "remind me to …").
+        //    The fallback is resolved only here, so its ambiguity matters only when the search reaches it.
+        //    Only items with a notification time are reminders; other to-do items are never removed by this path.
+        val fallback = params["fallback_list_name"]?.let { runBlocking { resolveActiveList(it) } }
+        if (fallback?.isAmbiguous == true) return ambiguousListReply()
+        fallback?.match?.let { fallbackList ->
+            runBlocking { listItemDao.getByList(fallbackList.id) }
+                .firstOrNull { it.notificationTime != null && it.text.equals(item, ignoreCase = true) }
+                ?.let { return removeListItem(fallbackList, it) }
+        }
+        // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
+        if (list != null) {
+            listItems.firstOrNull { it.text.contains(item, ignoreCase = true) }
+                ?.let { return removeListItem(list, it) }
+        }
+        val listName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
+        return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
+    }
+
+    private fun removeListItem(list: ListNameEntity, match: ListItemEntity): SkillResult {
         val remaining = runBlocking {
-            if (listId == null) return@runBlocking emptyList()
             listMutations?.deleteItem(match.id) ?: listItemDao.deleteItem(match.id)
-            listItemDao.getByList(listId)
+            listNotificationScheduler.cancel(match.id)
+            listItemDao.getByList(list.id)
         }
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            ListConfirmationText.removed(match.text, listName),
-            presentation = buildListPreview(listName, remaining, "No items left."),
+            ListConfirmationText.removed(match.text, list.name),
+            presentation = buildListPreview(list.name, remaining, "No items left."),
         )
     }
 
@@ -2516,12 +2544,67 @@ class NativeIntentHandler @Inject constructor(
                 else -> SkillResult.Failure("cancel_alarm", "No app alarm named $label found")
             }
         }
+        val time = params["time"]?.trim()?.takeIf { it.isNotBlank() }
+        if (time != null) return cancelAlarmAtTime(time, ambiguous = params["time_ambiguous"] == "true")
         val nextAlarm = runBlocking { clockRepository.cancelNextAlarm() }
             ?: return SkillResult.Failure("cancel_alarm", "No app alarms to cancel")
         return SkillResult.Success(
             "Cancelled next app alarm${nextAlarm.label?.let { value -> ": $value" } ?: ""}.",
         )
     }
+
+    /**
+     * #2217 — cancels the app alarm set for [time] (HH:mm). An [ambiguous] bare hour also matches the am and the pm
+     * alarm. Several matches ask which one, rather than cancelling a guess.
+     */
+    private fun cancelAlarmAtTime(time: String, ambiguous: Boolean): SkillResult {
+        val target = runCatching { LocalTime.parse(time) }.getOrNull()
+            ?: return SkillResult.Failure("cancel_alarm", "Unrecognised alarm time $time")
+        val hour12 = target.hour % 12
+        val hours = if (ambiguous) setOf(hour12, hour12 + 12) else setOf(target.hour)
+        val alarms = runBlocking { clockRepository.observeActiveAlarms().first() }
+        val matches = alarms.filter { it.hour in hours && it.minute == target.minute }
+        val style = DateTimeDisplaySettings.current()
+        return when (matches.size) {
+            0 -> {
+                val spokenTimes = hours.sorted().joinToString(" or ") { JandalDateTimeFormat.formatTime(LocalTime.of(it, target.minute), style) }
+                SkillResult.Failure("cancel_alarm", "No app alarm at $spokenTimes found")
+            }
+            1 -> {
+                val alarm = matches.single()
+                runBlocking { clockRepository.cancelAlarm(alarm.id) }
+                val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
+                SkillResult.Success("Cancelled app alarm at $alarmTime${alarm.label?.let { ": $it" } ?: ""}.")
+            }
+            else -> {
+                val choices = matches.joinToString("; ") { alarm -> describeAlarm(alarm) }
+                val sameTime = matches.map { it.hour to it.minute }.distinct().size == 1
+                val hint = when {
+                    !sameTime -> "Say the complete time, such as \"cancel the ${JandalDateTimeFormat.formatTime(LocalTime.of(matches[0].hour, matches[0].minute), style)} alarm\"."
+                    matches.size == 2 -> "Both are set for the same time, so cancel the one you mean from the Alarms screen."
+                    else -> "They are all set for the same time, so cancel the one you mean from the Alarms screen."
+                }
+                SkillResult.DirectReply("Which alarm should I cancel? Matching alarms: $choices. $hint")
+            }
+        }
+    }
+
+    /** "7 pm today", "7 am tomorrow", "7 am on Mon 1 Dec", with the alarm's label in brackets when it has one. */
+    private fun describeAlarm(alarm: ClockAlarm): String {
+        val zone = runCatching { ZoneId.of(alarm.timeZoneId) }.getOrDefault(ZoneId.systemDefault())
+        val today = LocalDate.now(clock.withZone(zone))
+        val date = Instant.ofEpochMilli(alarm.triggerAtMillis).atZone(zone).toLocalDate()
+        val style = DateTimeDisplaySettings.current()
+        val day = when (date) {
+            today -> "today"
+            today.plusDays(1) -> "tomorrow"
+            else -> "on ${JandalDateTimeFormat.formatWeekdayDayMonth(date, style)}"
+        }
+        val alarmTime = JandalDateTimeFormat.formatTime(LocalTime.of(alarm.hour, alarm.minute), style)
+        val label = alarm.label?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+        return "$alarmTime $day$label"
+    }
+
     private fun addReminder(params: Map<String, String>): SkillResult {
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_reminder", "No task specified for reminder")
@@ -2584,12 +2667,11 @@ class NativeIntentHandler @Inject constructor(
                 insertedItem = persistedItem,
                 listId = listId,
                 listName = listName,
-                allItems = listItemDao.getByList(listId),
                 createdList = createdList,
             )
         } ?: return SkillResult.Failure("add_reminder", "Could not create reminder list")
 
-        val (insertedItem, listId, persistedListName, allItems, createdList) = result
+        val (insertedItem, listId, persistedListName, createdList) = result
         var scheduleOk = false
         try {
             if (insertedItem != null) {
@@ -2624,11 +2706,17 @@ class NativeIntentHandler @Inject constructor(
         } else {
             "on ${dayRaw.replaceFirstChar { it.uppercase() }}"
         }
-        val timeDisplay = targetTime.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+        val timeDisplay = JandalDateTimeFormat.formatTime(targetTime, DateTimeDisplaySettings.current())
+        val listPhrase = if (persistedListName.endsWith("list", ignoreCase = true)) persistedListName else "$persistedListName list"
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            "Reminder set: \"$item\" $dayPhrase at $timeDisplay.",
-            presentation = buildListPreview(persistedListName, allItems),
+            "Added \"$item\" to your $listPhrase, with a reminder $dayPhrase at $timeDisplay.",
+            presentation = ToolPresentation.Status(
+                icon = "⏰",
+                title = item,
+                subtitle = "${dayPhrase.replaceFirstChar { it.uppercase() }} at $timeDisplay",
+                detail = persistedListName.replaceFirstChar { it.uppercase() },
+            ),
         )
     }
 
@@ -2636,7 +2724,6 @@ class NativeIntentHandler @Inject constructor(
         val insertedItem: ListItemEntity?,
         val listId: Long,
         val listName: String,
-        val allItems: List<ListItemEntity>,
         val createdList: Boolean,
     )
 
@@ -2769,13 +2856,10 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Date Diff ─────────────────────────────────────────────────────────────
 
-    /** "11 PM tonight has passed" with the tomorrow suggestion (#2132). */
+    /** "11:00 pm tonight has passed" with the tomorrow suggestion (#2132). */
     private fun passedTonightMessage(time: LocalTime): String {
-        val hour12 = if (time.hour % 12 == 0) 12 else time.hour % 12
-        val minutes = if (time.minute == 0) "" else ":%02d".format(time.minute)
-        val meridiem = if (time.hour < 12) "am" else "pm"
-        return "$hour12$minutes ${meridiem.uppercase()} tonight has passed. " +
-            "Say 'tomorrow at $hour12$minutes $meridiem' to set it for tomorrow."
+        val formatted = JandalDateTimeFormat.formatTime(time, DateTimeDisplaySettings.current())
+        return "$formatted tonight has passed. Say 'tomorrow at $formatted' to set it for tomorrow."
     }
 
     private fun getDateDiff(params: Map<String, String>): SkillResult {
@@ -2821,9 +2905,7 @@ class NativeIntentHandler @Inject constructor(
         val absDays = Math.abs(days)
         val weeks = absDays / 7
         val remainderDays = absDays % 7
-        val targetFormatted = targetDate.format(
-            DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)
-        )
+        val targetFormatted = JandalDateTimeFormat.formatDateWithWeekday(targetDate, DateTimeDisplaySettings.current())
 
         val reply = when {
             days == 0L -> "That's today — $targetFormatted."
@@ -2876,7 +2958,7 @@ class NativeIntentHandler @Inject constructor(
 
     private fun calculateArithmetic(params: Map<String, String>): SkillResult {
         val expression = params["expression"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("calculate_arithmetic", "No expression provided")
+            ?: return friendlyFailure("calculate_arithmetic", "No expression provided", FriendlyFailureReplies::arithmetic)
 
         return try {
             val result = ArithmeticExpressionEvaluator.evaluate(expression)
@@ -2893,17 +2975,40 @@ class NativeIntentHandler @Inject constructor(
             }
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: IllegalArgumentException) {
-            SkillResult.Failure("calculate_arithmetic", e.message ?: "Could not evaluate expression")
+            friendlyFailure("calculate_arithmetic", e.message ?: "Could not evaluate expression", FriendlyFailureReplies::arithmetic)
         }
     }
 
+    // The model sends from_unit/to_unit as the tool describes, but has also sent from/to and
+    // source/target keys (#2176). The first non-blank alias wins.
+    private val CONVERT_UNITS_FROM_KEYS = listOf("from_unit", "from", "source_unit", "source", "unit_from")
+    private val CONVERT_UNITS_TO_KEYS = listOf("to_unit", "to", "target_unit", "target", "unit_to")
+
+    private fun firstNonBlankParam(params: Map<String, String>, keys: List<String>): String? =
+        keys.firstNotNullOfOrNull { key -> params[key]?.trim()?.takeIf { it.isNotBlank() } }
+
+    // The spoken reply is the friendly sentence from FriendlyFailureReplies. The raw message goes to the tool
+    // chip and logs (SkillResult.Failure contract, #2176).
+    private fun friendlyFailure(
+        skillName: String,
+        technicalDetail: String,
+        friendly: (String) -> String,
+    ): SkillResult.Failure = SkillResult.Failure(
+        skillName = skillName,
+        error = friendly(technicalDetail),
+        technicalDetail = technicalDetail,
+    )
+
+    private fun convertUnitsFailure(technicalDetail: String): SkillResult.Failure =
+        friendlyFailure("convert_units", technicalDetail, FriendlyFailureReplies::unitConversion)
+
     private fun convertUnits(params: Map<String, String>): SkillResult {
         val value = params["value"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_units", "No conversion value provided")
-        val fromUnit = params["from_unit"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_units", "No source unit provided")
-        val toUnit = params["to_unit"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_units", "No target unit provided")
+            ?: return convertUnitsFailure("No conversion value provided")
+        val fromUnit = firstNonBlankParam(params, CONVERT_UNITS_FROM_KEYS)
+            ?: return convertUnitsFailure("No source unit provided")
+        val toUnit = firstNonBlankParam(params, CONVERT_UNITS_TO_KEYS)
+            ?: return convertUnitsFailure("No target unit provided")
 
         return try {
             val result = UnitConversionEvaluator.convert(value, fromUnit, toUnit)
@@ -2936,17 +3041,17 @@ class NativeIntentHandler @Inject constructor(
             }
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: IllegalArgumentException) {
-            SkillResult.Failure("convert_units", e.message ?: "Could not convert units")
+            convertUnitsFailure(e.message ?: "Could not convert units")
         }
     }
 
     private fun convertCookingMeasure(params: Map<String, String>): SkillResult {
         val amount = params["amount"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_cooking_measure", "No cooking conversion amount provided")
+            ?: return friendlyFailure("convert_cooking_measure", "No cooking conversion amount provided", FriendlyFailureReplies::cookingConversion)
         val fromUnit = params["from_unit"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_cooking_measure", "No cooking source unit provided")
+            ?: return friendlyFailure("convert_cooking_measure", "No cooking source unit provided", FriendlyFailureReplies::cookingConversion)
         val ingredient = params["ingredient"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_cooking_measure", "No cooking ingredient provided")
+            ?: return friendlyFailure("convert_cooking_measure", "No cooking ingredient provided", FriendlyFailureReplies::cookingConversion)
         val toUnit = params["to_unit"]?.trim()?.takeIf { it.isNotBlank() } ?: "g"
 
         return try {
@@ -3010,17 +3115,17 @@ class NativeIntentHandler @Inject constructor(
             }
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: IllegalArgumentException) {
-            SkillResult.Failure("convert_cooking_measure", e.message ?: "Could not convert cooking measure")
+            friendlyFailure("convert_cooking_measure", e.message ?: "Could not convert cooking measure", FriendlyFailureReplies::cookingConversion)
         }
     }
 
     private suspend fun convertCurrency(params: Map<String, String>): SkillResult {
         val amount = params["amount"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_currency", "No currency amount provided")
+            ?: return friendlyFailure("convert_currency", "No currency amount provided", FriendlyFailureReplies::currencyConversion)
         val fromCurrency = params["from_currency"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_currency", "No source currency provided")
+            ?: return friendlyFailure("convert_currency", "No source currency provided", FriendlyFailureReplies::currencyConversion)
         val toCurrency = params["to_currency"]?.trim()?.takeIf { it.isNotBlank() }
-            ?: return SkillResult.Failure("convert_currency", "No target currency provided")
+            ?: return friendlyFailure("convert_currency", "No target currency provided", FriendlyFailureReplies::currencyConversion)
 
         return try {
             val result = currencyConversionService.convert(
@@ -3036,18 +3141,17 @@ class NativeIntentHandler @Inject constructor(
 
             val roundedAmount = result.outputAmount.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
             val roundedRate = result.rate.setScale(4, RoundingMode.HALF_UP).stripTrailingZeros()
-            val spokenDate = result.rateDate.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
-            val content = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code}. 1 ${result.fromCurrency.code} = ${roundedRate.toPlainString()} ${result.toCurrency.code}. This uses the latest ${result.sourceLabel} from ${result.rateDate}. Exchange rates are not real-time and may have moved since then."
-            val spokenSummary = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code} at the $spokenDate ${result.sourceLabel}."
+            val rateDate = JandalDateTimeFormat.formatDate(result.rateDate, DateTimeDisplaySettings.current())
+            val content = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code}. 1 ${result.fromCurrency.code} = ${roundedRate.toPlainString()} ${result.toCurrency.code}. This uses the latest ${result.sourceLabel} from $rateDate. Exchange rates are not real-time and may have moved since then."
+            val spokenSummary = "${result.inputAmount.toPlainString()} ${result.fromCurrency.code} converts to approximately ${roundedAmount.toPlainString()} ${result.toCurrency.code} at the $rateDate ${result.sourceLabel}."
             SkillResult.DirectReply(content, spokenSummary = spokenSummary)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalArgumentException) {
+            friendlyFailure("convert_currency", e.message ?: "Could not convert currency", FriendlyFailureReplies::currencyConversion)
         } catch (e: Exception) {
-            val errorMessage = when (e) {
-                is IllegalArgumentException -> e.message
-                else -> "Currency rates are unavailable right now. I can't do a truthful conversion offline."
-            }
-            SkillResult.Failure("convert_currency", errorMessage ?: "Could not convert currency")
+            // Non-IAE failures are network or IO errors, so the rates really are unavailable.
+            friendlyFailure("convert_currency", e.message ?: "Could not convert currency") { FriendlyFailureReplies.CURRENCY_UNAVAILABLE }
         }
     }
     private fun buildListPreview(
@@ -3071,9 +3175,9 @@ class NativeIntentHandler @Inject constructor(
     }
 
     private fun formatImportantDate(month: Int, day: Int, year: Int?): String {
-        val date = LocalDate.of(year ?: 2000, month, day)
-        val pattern = if (year != null) "d MMMM yyyy" else "d MMMM"
-        return date.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
+        if (year != null) return JandalDateTimeFormat.formatDate(LocalDate.of(year, month, day), DateTimeDisplaySettings.current())
+        // Without a year, the day and month alone.
+        return JandalDateTimeFormat.formatDayMonth(LocalDate.of(2000, month, day), DateTimeDisplaySettings.current())
     }
 
     /**

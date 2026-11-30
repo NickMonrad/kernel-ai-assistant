@@ -387,12 +387,13 @@ class QuickIntentRouterTest {
         @MethodSource("com.kernel.ai.core.skills.QuickIntentRouterTest#alarmPhrasesWithLabels")
         fun `should preserve named and purpose alarm labels`(input: String, expectedLabel: String) {
             val result = regexOnlyRouter.route(input)
-            assertRegexMatch(result, "set_alarm", input)
-            assertEquals(
-                expectedLabel,
-                (result as QuickIntentRouter.RouteResult.RegexMatch).intent.params["label"],
-                "label for '$input'",
-            )
+            val intent = when (result) {
+                is QuickIntentRouter.RouteResult.RegexMatch -> result.intent
+                is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent
+                else -> error("Expected set_alarm for '$input', got $result")
+            }
+            assertEquals("set_alarm", intent.intentName)
+            assertEquals(expectedLabel, intent.params["label"], "label for '$input'")
         }
 
         @ParameterizedTest(name = "Weekday in purpose is not a date: \"{0}\"")
@@ -420,24 +421,18 @@ class QuickIntentRouterTest {
         @Test
         fun `should recover flattened oclock alarm times`() {
             val result = regexOnlyRouter.route("set an alarm for 80'clock")
-            assertRegexMatch(result, "set_alarm", "set an alarm for 80'clock")
-
-            val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
-            assertEquals("8", intent.params["hours"])
-            assertEquals("0", intent.params["minutes"])
-            assertEquals("8:00", intent.params["time"])
+            val needs = result as QuickIntentRouter.RouteResult.NeedsSlot
+            assertEquals("set_alarm", needs.intent.intentName)
+            assertEquals("08:00", needs.intent.params["bare_time"])
         }
 
         @Test
         fun `should parse named alarm with recovered to 30 time`() {
             val result = regexOnlyRouter.route("set an alarm for to 30 called dentist")
-            assertRegexMatch(result, "set_alarm", "set an alarm for to 30 called dentist")
-
-            val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
-            assertEquals("2", intent.params["hours"])
-            assertEquals("30", intent.params["minutes"])
-            assertEquals("2:30", intent.params["time"])
-            assertEquals("dentist", intent.params["label"])
+            val needs = result as QuickIntentRouter.RouteResult.NeedsSlot
+            assertEquals("set_alarm", needs.intent.intentName)
+            assertEquals("02:30", needs.intent.params["bare_time"])
+            assertEquals("dentist", needs.intent.params["label"])
         }
     }
 
@@ -501,7 +496,7 @@ class QuickIntentRouterTest {
         @ValueSource(strings = [
             "set a time for 5pm", "set a time to meet", "set the time on the oven",
             "set the time", "set time", "see the time", "see the timer", "start time", "Start time.",
-            "create a time", "See Tim.", "can you set the time",
+            "create a time", "See Tim.", "can you set the time", "what time is it",
         ])
         fun `whole-utterance timer rule does not claim non-timer phrases`(input: String) {
             val result = regexOnlyRouter.route(input)
@@ -3185,6 +3180,9 @@ class QuickIntentRouterTest {
             Arguments.of("set a twenty minute timer", "1200"),
             Arguments.of("set a forty five minute timer", "2700"),
             Arguments.of("set a forty-five minute timer", "2700"),
+            Arguments.of("set of 30 second time", "30"),
+            Arguments.of("set a 30 second time", "30"),
+            Arguments.of("set a 5 minute time", "300"),
         )
 
         @JvmStatic
@@ -4479,6 +4477,13 @@ class QuickIntentRouterTest {
             Arguments.of("convert 189 cm to feet and inches", "189", "cm", "inches"),
             Arguments.of("convert 6 feet 2 inches to cm", "74", "inches", "cm"),
             Arguments.of("convert 100 km an hour to metres a second", "100", "kilometers per hour", "metres per second"),
+            Arguments.of("How many mills and three quarters of a cup", "0.75", "cup", "ml"),
+            Arguments.of("how many mls in 3/4 of a cup", "0.75", "cup", "ml"),
+            Arguments.of("how many mill litres are in 2 cups", "2", "cups", "ml"),
+            Arguments.of("convert 250 mils to cups", "250", "ml", "cups"),
+            Arguments.of("3 and three quarters of a cup to ml", "3.75", "cup", "ml"),
+            Arguments.of("2 and 3/4 of a cup to ml", "2.75", "cup", "ml"),
+            Arguments.of("how many ml and 3/4 of a cup", "0.75", "cup", "ml"),
         )
 
         @JvmStatic

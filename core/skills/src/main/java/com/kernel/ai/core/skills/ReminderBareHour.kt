@@ -1,8 +1,11 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.skills.slot.SlotSpec
+import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
 /*
  * Bare-hour rule for reminder times (#2132, #2146).
@@ -26,6 +29,9 @@ internal const val TIME_OF_DAY_SLOT = "time_of_day"
 
 /** Param set to "tonight" when the reminder's day was said as tonight; the past-time message uses it. */
 internal const val DAY_CUE_PARAM = "day_cue"
+
+/** Param holding the day part ("morning", "night") said with a day and no time, for the later time question. */
+internal const val DAY_PART_PARAM = "day_part"
 
 /**
  * A bare reading. [hour] and [minute] are the clock time before am/pm. [spokenHour] is the hour the user
@@ -80,12 +86,14 @@ internal fun eveningCueBeforeTime(utterance: String, timePhrase: String): Boolea
 internal fun bareHourIn(timePhrase: String, evening: Boolean = hasEveningCue(timePhrase)): BareHour? {
     val cleaned = normalizeSpokenClock(timePhrase.trim().lowercase())
     if (cleaned.isEmpty() || AM_PM.containsMatchIn(cleaned)) return null
+    // "06:00", "0600" and "oh six hundred" are explicit clocks, not bare hours (#2234).
+    if (LEADING_ZERO_TIME.containsMatchIn(cleaned)) return null
     val parsed = QuickIntentRouter.parseAlarmTime(cleaned)
     // "tonight" and "this evening" are the evening cue, not a day part: "this evening at 7" is a bare 7.
     // "at night" is a day part, except that "tonight at 2 at night" is asked which, like "tonight at 2".
-    val dayParts = DAY_PART.findAll(EVENING_CUE.replace(cleaned, " ")).map { it.value }.toList()
-    if (dayParts.isNotEmpty()) {
-        val asked = dayParts.all { it == "night" } && evening && parsed["hours"]?.toInt() in 1..4
+    val dayPart = QuickIntentRouter.parseClockTime(EVENING_CUE.replace(cleaned, " ")).dayPartNextToHour
+    if (dayPart != null) {
+        val asked = dayPart == "night" && evening && parsed["hours"]?.toInt() in 1..4
         if (!asked) return null
     }
 
@@ -146,55 +154,111 @@ private fun nextOccurrence(hour: Int, minute: Int, now: LocalDateTime): Pair<Loc
     return if (now.toLocalDate().atTime(time).isAfter(now)) time to "today" else time to "tomorrow"
 }
 
-internal fun clockText(hour: Int, minute: Int): String = "%02d:%02d".format(hour, minute)
+internal fun clockText(hour: Int, minute: Int): String = String.format(Locale.ROOT, "%02d:%02d", hour, minute)
+
+/** The day after [day], a day word as the router normalises it ("tomorrow", "friday", "this friday"), as an ISO date, or null. */
+internal fun dayAfterIso(day: String, now: LocalDateTime): String? {
+    val today = now.toLocalDate()
+    val word = day.lowercase()
+    val date = when {
+        word == "today" -> today
+        word == "tomorrow" -> today.plusDays(1)
+        else -> {
+            val dayName = word.removePrefix("next ").removePrefix("this ")
+            val target = DayOfWeek.entries.firstOrNull { it.name.lowercase() == dayName } ?: return null
+            if (word.startsWith("this ") && today.dayOfWeek == target) today
+            else today.with(TemporalAdjusters.next(target))
+        }
+    }
+    return date.plusDays(1).toString()
+}
 
 /**
  * A time with the day part said after its day ("tomorrow evening at 7"), rewritten from the hour so trailing text
  * cannot hide the day part: "7." or "7 please" still read as pm. Afternoon and evening add 12 to hours 1 to 11, as
- * [QuickIntentRouter.parseAlarmTime] does; morning keeps hours 1 to 11 as am. "night" adds 12 to hours 5 to 11, and
- * hours 1 to 4 keep "at night" so [bareHourIn] still asks. A time with am/pm, or an hour that cannot change, is
- * returned unchanged.
+ * [QuickIntentRouter.parseAlarmTime] does; morning keeps hours 1 to 11 as am. "night" adds 12 to hours 5 to 11;
+ * hours 1 to 4 and 12 keep "at night", so [bareHourIn] still asks about 1 to 4, and 12 at night is midnight.
+ * A spoken hour with no digits ("seven") is read as its hour. A time with am/pm, or an hour that cannot change,
+ * is returned unchanged.
  */
 internal fun timeWithDayPart(time: String, dayPart: String?): String {
     if (dayPart == null || AM_PM.containsMatchIn(time)) return time
     val parsed = QuickIntentRouter.parseAlarmTime(time)
-    val hours = parsed["hours"]?.toInt() ?: return time
-    val minutes = parsed.getValue("minutes").toInt()
+    val hours = parsed["hours"]?.toInt() ?: spokenHour(time) ?: return time
+    val minutes = parsed["minutes"]?.toInt() ?: 0
     return when (dayPart.lowercase()) {
-        "morning" -> if (hours in 1..11) "%d:%02d am".format(hours, minutes) else time
-        "afternoon", "evening" -> if (hours in 1..11) "%d:%02d pm".format(hours, minutes) else time
+        "morning" -> if (hours in 1..11) "${plainClock(hours, minutes)} am" else time
+        "afternoon", "evening" -> if (hours in 1..11) "${plainClock(hours, minutes)} pm" else time
         "night" -> when (hours) {
-            in 5..11 -> "%d:%02d pm".format(hours, minutes)
-            in 1..4 -> "%d:%02d at night".format(hours, minutes)
+            in 5..11 -> "${plainClock(hours, minutes)} pm"
+            in 1..4, 12 -> "${plainClock(hours, minutes)} at night"
             else -> time
         }
         else -> time
     }
 }
 
+private fun plainClock(hour: Int, minute: Int): String = String.format(Locale.ROOT, "%d:%02d", hour, minute)
+
+/** The hour a spoken time names with no digits ("seven", "at seven o'clock"), or null. */
+private fun spokenHour(time: String): Int? {
+    val words = time.trim().lowercase().replace(Regex("""^(?:at|by)\s+"""), "").replace(Regex("""\s*o'?clock$"""), "")
+    return writtenQuantity(words) ?: spokenHourWord(words)
+}
+
 /**
- * Schedule params for a reminder time phrase (#2132, #2146).
+ * Schedule params for a reminder time phrase (#2132, #2146, #2164).
  *
  * [QuickIntentRouter.parseAlarmTime] runs first, so its day, label and compact times are kept.
  * [dayWord] is the day the utterance or reply gave, normalised, or null. [eveningCue] is a "tonight" or
- * "this evening" cue in the utterance. "tonight" as a day counts as the same cue.
+ * "this evening" cue in the utterance. "tonight" as a day counts as the same cue. [dayPart] is a day part kept
+ * from an earlier turn ("tomorrow morning"); it reads a bare hour as am, pm or night.
+ *
+ * "<day> night at 12" is midnight at the end of that night, so its day is the day after. A day part said with
+ * a day and no time is kept as [DAY_PART_PARAM] for the time question.
  */
 internal fun reminderScheduleParams(
     timePhrase: String,
     dayWord: String?,
     eveningCue: Boolean,
     now: LocalDateTime,
+    dayPart: String? = null,
 ): Map<String, String> {
-    val parsed = QuickIntentRouter.parseAlarmTime(timePhrase)
+    val phrase = timeWithDayPart(timePhrase, dayPart)
+    val clock = QuickIntentRouter.parseClockTime(phrase)
+    val parsed = clock.params
     val day = dayWord ?: parsed["day"]
     val evening = eveningCue || day == "tonight"
     val sameDay = day == null || day == "today" || day == "tonight"
-    val bare = bareHourIn(timePhrase, evening)
+    val schedule = scheduleFromPhrase(timePhrase, phrase, parsed, clock.nightNextToHour, day, evening, sameDay, now)
+    // "<day> night at 12:xx" is 00:xx at the end of that night, so the day after (#2164). Only the 12-to-0 night
+    // conversion moves the day: an am/pm time, or a night word in the label or task, does not.
+    val nextDay = day?.takeIf { clock.midnightOfNight && schedule["hours"] == "0" && it != "tonight" }
+        ?.let { dayAfterIso(it, now) }
+    return if (nextDay != null) schedule + ("day" to nextDay) else schedule
+}
+
+private fun scheduleFromPhrase(
+    timePhrase: String,
+    phrase: String,
+    parsed: Map<String, String>,
+    nightNextToHour: Boolean,
+    day: String?,
+    evening: Boolean,
+    sameDay: Boolean,
+    now: LocalDateTime,
+): Map<String, String> {
+    val hours = parsed["hours"]?.toInt()
+    val minutes = parsed["minutes"]?.toInt() ?: 0
+    // "tomorrow night at 2" is 2 am or 2 at night on that day: ask which, as "tonight at 2" does.
+    if (day != null && !sameDay && hours != null && hours in 1..4 && nightNextToHour) {
+        return mapOf(BARE_TIME_PARAM to clockText(hours, minutes), "day" to day, DAY_PART_PARAM to "night")
+    }
+    val bare = bareHourIn(phrase, evening)
     if (bare == null) {
-        val hours = parsed["hours"]?.toInt()
         // "tonight at 6 in the morning" / "tonight at 7am": the next time that clock reads, not tonight.
         if (evening && hours != null && hours in 1..11) {
-            val (time, dayFor) = nextOccurrence(hours, parsed.getValue("minutes").toInt(), now)
+            val (time, dayFor) = nextOccurrence(hours, minutes, now)
             return parsed.filterKeys { it != "time" && it != "hours" && it != "minutes" && it != "day" } +
                 mapOf("time" to clockText(time.hour, time.minute), "day" to dayFor)
         }
@@ -205,6 +269,8 @@ internal fun reminderScheduleParams(
                 put("day", "today")
                 put(DAY_CUE_PARAM, "tonight")
             }
+            // A day part said with a day and no time ("tomorrow morning"): kept for the time question.
+            if (hours == null) DAY_PART.find(timePhrase)?.let { put(DAY_PART_PARAM, it.value.lowercase()) }
         }
     }
     return parsed.filterKeys { it != "time" && it != "hours" && it != "minutes" } +
@@ -255,22 +321,109 @@ private fun bareHourParams(
     }
 }
 
+/** A leading zero or a 24-hour clock in digits ("0700", "07:00"): an explicit clock, not a bare hour. */
+private val LEADING_ZERO_TIME = Regex("""(?<![\d:.])0\d(?::?\d{2})?(?!\d)""")
+
+/** The clock keys [QuickIntentRouter.parseClockTime] sets; [alarmTimeParams] rebuilds them from the time it reads. */
+private val ALARM_CLOCK_KEYS = setOf("time", "hours", "minutes", "day")
+
+/**
+ * The set_alarm params for a clock phrase as the router has always read it: [QuickIntentRouter.parseClockTime] with the
+ * midnight shift ("tomorrow night at 12" is midnight at the end of that night, #2164). Reminder phrasing ("remind me at 7")
+ * keeps this routing with no question (#2142).
+ */
+internal fun alarmClockParams(raw: String, now: LocalDateTime): Map<String, String> {
+    val parsed = QuickIntentRouter.parseClockTime(raw)
+    val day = parsed.params["day"]
+    val nextDay = day
+        ?.takeIf { parsed.midnightOfNight && it != "tonight" }
+        ?.let { dayAfterIso(it, now) }
+    return if (nextDay != null) parsed.params + ("day" to nextDay) else parsed.params
+}
+
+/**
+ * The set_alarm params for a time phrase (#2229). A bare hour with no day part or evening cue is asked ("Morning or evening?").
+ * Am/pm, a leading zero, a 24-hour hour, or a day part sets the clock directly, as [alarmClockParams] reads it. An evening
+ * cue sets pm. A wake phrase ([wake]) reads a plain bare hour 1 to 11 as morning: "wake me at 7" is 07:00.
+ */
+internal fun alarmTimeParams(raw: String, now: LocalDateTime, wake: Boolean = false): Map<String, String> {
+    val cleaned = normalizeSpokenClock(raw.trim().lowercase())
+    if (AM_PM.containsMatchIn(cleaned) || LEADING_ZERO_TIME.containsMatchIn(cleaned)) return alarmClockParams(raw, now)
+    val parsed = QuickIntentRouter.parseClockTime(raw)
+    val hours = parsed.params["hours"]?.toInt()
+    if (hours != null && hours > 12) return alarmClockParams(raw, now)
+    // A day part said apart from the hour: "for the morning" sets am directly; "tomorrow night" and "at night" read as evening.
+    // "night" followed by another word is a label ("night shift"), so it is not a day part.
+    val dayPart = Regex("""\b(?:morning|afternoon|evening)\b|\bnight\b(?!\s+(?!at\b)[a-z])""").find(cleaned)?.value
+    if (dayPart == "morning") return alarmClockParams(raw, now)
+    val evening = hasEveningCue(cleaned) || dayPart != null
+    val bare = (if (hours == 12) twelveBare(raw, evening) else bareHourIn(raw, evening))
+        ?: return alarmClockParams(raw, now)
+    val day = parsed.params["day"]
+    val alarm = when {
+        evening -> bareHourParams(
+            bare,
+            day,
+            evening = true,
+            sameDay = day == null || day == "today" || day == "tonight",
+            now = now,
+        )
+        wake && bare.spoken == null && bare.hour in 1..11 -> buildMap {
+            put("time", plainClock(bare.hour, bare.minute))
+            if (day != null) put("day", day)
+        }
+        else -> buildMap {
+            put(BARE_TIME_PARAM, clockText(bare.hour, bare.minute))
+            if (day != null) put("day", day)
+            bare.spoken?.let { put(BARE_SPOKEN_PARAM, it) }
+        }
+    }
+    val label = parsed.params.filterKeys { it !in ALARM_CLOCK_KEYS }
+    val clock = alarm["time"]?.split(":")?.map { it.toInt() } ?: return label + alarm
+    return label + alarm + mapOf(
+        "time" to plainClock(clock[0], clock[1]),
+        "hours" to clock[0].toString(),
+        "minutes" to clock[1].toString(),
+    )
+}
+
+/** Hour 12 with no evening cue or day part: a bare 12, asked midday or midnight (#2234). Null when the clock is explicit. */
+private fun twelveBare(raw: String, evening: Boolean): BareHour? {
+    if (evening) return null
+    val clock = QuickIntentRouter.parseClockTime(raw)
+    if (clock.dayPartNextToHour != null) return null
+    // Hour 12 is stored as hour 0, its am/pm base, with spoken hour 12; "12" marks it for the midday question.
+    return BareHour(0, clock.params.getValue("minutes").toInt(), spokenHour = 12, spoken = "12")
+}
+
 /**
  * The answer to a pending [BARE_TIME_PARAM] question, as the time and day it gives. Null when the reply is
- * not an answer. With [day] "tonight" the question is "1 in the morning?" and yes/no answer it; otherwise
- * the reply is morning/evening, am/pm, or a time that names its own day part ("6 pm", "7 in the evening").
+ * not an answer. With [day] "tonight" the question is "1 in the morning?" and yes/no answer it. With [dayPart]
+ * "night" the reply is morning or night: night is that hour at night, which is on the day after. Otherwise the
+ * reply is morning/evening, am/pm, or a time that names its own day part ("6 pm", "7 in the evening").
  */
 internal fun timeOfDayParams(
     bareTime: String?,
     day: String?,
     reply: String,
     now: LocalDateTime,
+    dayPart: String? = null,
+    spoken: String? = null,
 ): Map<String, String>? {
     if (bareTime.isNullOrBlank()) return null
+    val (hour, minute) = bareTime.split(":").map { it.toInt() }
+    if (spoken == "12") return middayParams(reply, minute, day, now)
     explicitTimeOfDay(reply, day, now)?.let { return it }
     val tonight = day.equals("tonight", ignoreCase = true)
+    if (dayPart == "night" && !tonight) {
+        val pm = pmAnswer(reply, tonight = false) ?: return null
+        val answerDay = if (pm && day != null) dayAfterIso(day, now) ?: day else day
+        return buildMap {
+            put("time", clockText(hour, minute))
+            if (answerDay != null) put("day", answerDay)
+        }
+    }
     val pm = pmAnswer(reply, tonight) ?: return null
-    val (hour, minute) = bareTime.split(":").map { it.toInt() }
     return when {
         tonight && pm -> mapOf("time" to clockText(hour + 12, minute), "day" to "today", DAY_CUE_PARAM to "tonight")
         tonight -> nextOccurrence(hour, minute, now).let { (time, dayWord) ->
@@ -290,6 +443,35 @@ private fun explicitTimeOfDay(reply: String, day: String?, now: LocalDateTime): 
     val schedule = reminderScheduleParams(text, day, hasEveningCue(text), now)
     if (!schedule.containsKey("time")) return null
     return schedule.filterKeys { it == "time" || it == "day" || it == DAY_CUE_PARAM }
+}
+
+/** The midday and midnight words for a bare 12 (#2234). */
+private val MIDDAY_WORDS = setOf("midday", "noon", "afternoon", "pm")
+private val MIDNIGHT_WORDS = setOf("midnight", "night", "tonight", "am")
+
+/**
+ * The answer to "Midday or midnight?" (#2234): midday words give 12:mm, midnight words give 00:mm, and the day is kept.
+ * A reply with digits or its own day part ("6 pm") is read as a time. Any other reply is not an answer.
+ */
+private fun middayParams(reply: String, minute: Int, day: String?, now: LocalDateTime): Map<String, String>? {
+    val noon = middayAnswer(reply) ?: return explicitTimeOfDay(reply, day, now)
+    return buildMap {
+        put("time", clockText(if (noon) 12 else 0, minute))
+        if (day != null) put("day", day)
+    }
+}
+
+/** true = midday, false = midnight, null = not a midday or midnight answer. */
+private fun middayAnswer(reply: String): Boolean? {
+    if (reply.any { it.isDigit() }) return null
+    val words = reply.lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }
+    val noon = words.any { it in MIDDAY_WORDS }
+    val midnight = words.any { it in MIDNIGHT_WORDS }
+    return when {
+        noon && !midnight -> true
+        midnight && !noon -> false
+        else -> null
+    }
 }
 
 /**
@@ -312,19 +494,23 @@ private fun pmAnswer(reply: String, tonight: Boolean): Boolean? {
 
 /**
  * The am/pm question for a pending [BARE_TIME_PARAM], or null when none is pending. The question is
- * asked in place of "time" once the other required slots are filled.
+ * asked in place of "time" once the other required slots are filled. A night question asks "Morning or night?",
+ * because its answer decides the day as well as the hour.
  */
 internal fun pendingTimeOfDaySlot(params: Map<String, String>): SlotSpec? {
     val bareTime = params[BARE_TIME_PARAM]?.takeIf { it.isNotBlank() } ?: return null
     if (!params["time"].isNullOrBlank()) return null
-    val prompt = if (params["day"].equals("tonight", ignoreCase = true)) {
-        val spoken = params[BARE_SPOKEN_PARAM]?.takeIf { it.isNotBlank() } ?: run {
-            val (hour, minute) = bareTime.split(":").map { it.toInt() }
-            if (minute == 0) "$hour" else "$hour:%02d".format(minute)
+    val prompt = when {
+        params["day"].equals("tonight", ignoreCase = true) -> {
+            val spoken = params[BARE_SPOKEN_PARAM]?.takeIf { it.isNotBlank() } ?: run {
+                val (hour, minute) = bareTime.split(":").map { it.toInt() }
+                if (minute == 0) "$hour" else plainClock(hour, minute)
+            }
+            "Do you mean $spoken in the morning? Yes or no."
         }
-        "Do you mean $spoken in the morning? Yes or no."
-    } else {
-        "Morning or evening?"
+        params[BARE_SPOKEN_PARAM] == "12" -> "Midday or midnight?"
+        params[DAY_PART_PARAM] == "night" -> "Morning or night?"
+        else -> "Morning or evening?"
     }
     return SlotSpec(name = TIME_OF_DAY_SLOT, promptTemplate = prompt)
 }

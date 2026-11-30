@@ -27,6 +27,7 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
@@ -53,6 +55,19 @@ private const val ASR4ALL_TIER = "stream_c16r4"
 private const val CAPTURE_JOIN_TIMEOUT_MS = 3_000L
 /** Pause after a zero-length read, so a reader that gets no samples does not spin the CPU. */
 private const val ZERO_READ_PAUSE_MS = 10L
+/** Longest a start waits to join an engine load that another start began; past it that start fails (#2218). */
+internal const val LOAD_JOIN_WAIT_MS = 5_000L
+private const val LOAD_STILL_RUNNING_MESSAGE = "Offline speech model is still loading. Try again in a moment."
+private const val LOAD_HUNG_MESSAGE = "Offline speech model did not finish loading. Restart the app."
+
+/** How a start's wait on the engine load ended (#2218). */
+private sealed interface LoadOutcome {
+    class Loaded(val engine: Asr4AllEngine?) : LoadOutcome
+    /** The watchdog released this capture: the load outlived the wall limit. */
+    object Released : LoadOutcome
+    /** A joined load outlived [loadJoinWaitMs]. */
+    object Late : LoadOutcome
+}
 
 /** Audio focus held by one capture. [request] is null before API 26. */
 private class FocusHold(val request: AudioFocusRequest?)
@@ -83,6 +98,8 @@ private class Capture(
     @Volatile var consumerStarted = false
     /** Completed when the consumer job ends, whatever the outcome. */
     val consumerDone = CompletableDeferred<Unit>()
+    /** Completed by the watchdog when it releases a start that waits on this capture's load past the wall limit. */
+    val released = CompletableDeferred<Unit>()
     /** Guards the one ListeningStopped for this capture; the consumer and a stalled-decode release both try. */
     val stopEmitted = AtomicBoolean(false)
     /** Guards the one SpeechEnded for this capture; the reader (endpoint) and the consumer both try. */
@@ -155,6 +172,8 @@ class Asr4allVoiceInputController internal constructor(
     private val cueGuardMs: Long,
     /** Whether the Terms of Use are accepted for the shipped version (#1998). Without it the weights are not used. */
     private val termsAccepted: suspend () -> Boolean,
+    /** Longest a start waits to join an engine load another start began; see [LOAD_JOIN_WAIT_MS]. Tests shorten it. */
+    private val loadJoinWaitMs: Long = LOAD_JOIN_WAIT_MS,
 ) : VoiceInputController {
 
     @Inject
@@ -185,6 +204,10 @@ class Asr4allVoiceInputController internal constructor(
     private var engine: Asr4AllEngine? = null // guarded by startLock
     private var engineKey: EngineKey? = null // guarded by startLock
     private var sileroVad: SileroVad? = null // guarded by startLock; loaded once, kept for the controller's life
+    /** The engine load in flight, if any (guarded by startLock). A load that never returns stays here, and no second load starts beside it. */
+    private var pendingLoad: Deferred<Asr4AllEngine?>? = null
+    /** When the active load began, from [System.nanoTime] (guarded by startLock). Used to tell a hung load from a slow one. */
+    private var pendingLoadStartedNanos = 0L
     /** Guards the stop count and the mic-open decision, like Sherpa's captureLock. */
     private val captureLock = Any()
     private var stopCount = 0 // guarded by captureLock
@@ -284,6 +307,11 @@ class Asr4allVoiceInputController internal constructor(
                     "Voice detection could not start. Restart the app; if it keeps failing, reinstall it.",
                 )
             }
+            // A load past the wall limit is hung, not slow: no session is announced and the mic stays closed (#2218).
+            if (activeLoadOutlivedWallLimit(mode)) {
+                JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+                return@withLock VoiceInputStartResult.Unavailable(LOAD_HUNG_MESSAGE)
+            }
             val sessionId = VoiceCaptureSessionIds.allocate()
             val stop = AtomicBoolean(false)
             val discard = AtomicBoolean(false)
@@ -319,22 +347,48 @@ class Asr4allVoiceInputController internal constructor(
             // Bounds the capture from mic open, whatever the reader or the decode is doing (see [watchdog]).
             scope.launch { watchdog(capture, mode, sessionId, discard) }
 
-            // The load runs on the controller scope, so a cancelled caller leaves the await at
-            // once and ends the mic before the blocking native open returns. The load is still
-            // awaited, non-cancellably, so the start lock is not released while it runs.
-            val loading = scope.async(Dispatchers.IO) { ensureEngine() }
-            val eng = try {
-                loading.await()
+            // The load runs on the controller scope, so it holds neither the mic nor the start lock by itself. A start that
+            // begins the load waits for it until the watchdog releases this capture. A start that joins a load another start
+            // began waits [loadJoinWaitMs] only: a hung load must not hold the next tap on "Getting ready" (#2218). The load stays
+            // [pendingLoad] until it returns, so no second load starts beside it.
+            val joined = activeLoad()
+            val loading = joined ?: startLoad()
+            val outcome = try {
+                if (joined == null) {
+                    select<LoadOutcome> {
+                        loading.onAwait { LoadOutcome.Loaded(it) }
+                        capture.released.onAwait { LoadOutcome.Released }
+                    }
+                } else {
+                    withTimeoutOrNull(loadJoinWaitMs) { loading.await() }?.let { LoadOutcome.Loaded(it) } ?: LoadOutcome.Late
+                }
             } catch (e: Throwable) {
                 halt(capture, CaptureEnd.CANCEL)
                 joinReader(capture)
                 clearActive(capture)
                 capture.consumerDone.complete(Unit)
-                _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId, cancelled = true))
-                withContext(NonCancellable) {
-                    loading.join()
-                }
+                emitStoppedOnce(capture, mode, sessionId, cancelled = true)
                 throw e
+            }
+            val eng = when (outcome) {
+                is LoadOutcome.Loaded -> outcome.engine
+                LoadOutcome.Released -> {
+                    // The watchdog has already emitted the deadline error and the one stop; only the reader is left to join.
+                    joinReader(capture)
+                    clearActive(capture)
+                    capture.consumerDone.complete(Unit)
+                    return@withLock VoiceInputStartResult.Unavailable("Voice input took too long. Try again.")
+                }
+                LoadOutcome.Late -> {
+                    Log.w(TAG, "asr4all load still running after the join bound; this start fails and the load stays pending")
+                    JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+                    halt(capture, CaptureEnd.LOAD_FAILED)
+                    joinReader(capture)
+                    clearActive(capture)
+                    capture.consumerDone.complete(Unit)
+                    emitStoppedOnce(capture, mode, sessionId, cancelled = true)
+                    return@withLock VoiceInputStartResult.Unavailable(LOAD_STILL_RUNNING_MESSAGE)
+                }
             }
             if (eng == null) {
                 halt(capture, CaptureEnd.LOAD_FAILED)
@@ -342,7 +396,7 @@ class Asr4allVoiceInputController internal constructor(
                 joinReader(capture)
                 clearActive(capture)
                 capture.consumerDone.complete(Unit)
-                _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId, cancelled = true))
+                emitStoppedOnce(capture, mode, sessionId, cancelled = true)
                 return@withLock VoiceInputStartResult.Unavailable(
                     "Offline speech model could not be loaded. Re-download it in Settings → Voice.",
                 )
@@ -350,17 +404,26 @@ class Asr4allVoiceInputController internal constructor(
 
             // A stop that lands while the model loads ends the capture without a final, matching
             // the Sherpa cold-load contract. Only a capture already attached to a ready engine is
-            // finalized by an explicit stop; a supersede discards in every case.
-            if (discard.get() || stop.get()) {
+            // finalized by an explicit stop; a supersede discards in every case. The attach check and
+            // the watchdog's claim share captureLock, so a deadline that already ended the session
+            // stops a late load from attaching a consumer behind it.
+            val attached = synchronized(captureLock) {
+                if (discard.get() || stop.get()) {
+                    false
+                } else {
+                    capture.consumerStarted = true
+                    true
+                }
+            }
+            if (!attached) {
                 halt(capture, CaptureEnd.STOP)
                 beforeCancelledStopJoinForTest?.invoke()
                 joinReader(capture)
                 clearActive(capture)
                 capture.consumerDone.complete(Unit)
-                _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId, cancelled = true))
+                emitStoppedOnce(capture, mode, sessionId, cancelled = true)
                 return@withLock VoiceInputStartResult.Cancelled(sessionId)
             }
-            capture.consumerStarted = true
             activeJob = scope.launch {
                 try {
                     eng.reset()
@@ -391,24 +454,37 @@ class Asr4allVoiceInputController internal constructor(
     }
 
     /**
-     * Wall-clock bound on one capture, from mic open. At [captureWallLimitMs] the capture is halted with
-     * [CaptureEnd.WATCHDOG], which ends a stalled mic read. If a consumer has started and still has not ended
-     * [captureJoinTimeoutMs] later, its decode is wedged inside the engine. A native call cannot be interrupted, so
-     * the caller is released now: the late result is discarded and the session ends with an error.
+     * Wall-clock bound on one capture, from mic open, whether it is loading the model, reading the mic or decoding
+     * (#2078). At [captureWallLimitMs] the capture is halted with [CaptureEnd.WATCHDOG], which ends a stalled mic read.
+     * If it still has not ended [captureJoinTimeoutMs] later, the caller is released now: a load or decode wedged inside
+     * the engine cannot be interrupted. The session ends with one deadline error and one stop; a late load or decode is
+     * discarded.
      */
     private suspend fun watchdog(c: Capture, mode: VoiceCaptureMode, sessionId: Long, discard: AtomicBoolean) {
         if (withTimeoutOrNull(captureWallLimitMs ?: captureLimitsFor(mode).wallLimitMs) { c.consumerDone.await() } != null) return
         halt(c, CaptureEnd.WATCHDOG)
         if (withTimeoutOrNull(captureJoinTimeoutMs) { c.consumerDone.await() } != null) return
-        // A cold load that is still running is left to the start, which ends the capture when the load returns.
-        if (!c.consumerStarted) return
-        discard.set(true)
-        JandalEvents.record("voice", "stt_error", "category" to SttFailure.DECODE_STALLED)
-        Log.e(TAG, "asr4all decode stalled past the wall limit; releasing the caller")
+        // Setting discard under captureLock stops a load that finishes from now on from attaching a consumer.
+        val attached = synchronized(captureLock) { c.consumerStarted.also { discard.set(true) } }
+        val failure = if (attached) SttFailure.DECODE_STALLED else SttFailure.CAPTURE_TIMEOUT
+        JandalEvents.record("voice", "stt_error", "category" to failure)
+        Log.e(
+            TAG,
+            if (attached) "asr4all decode stalled past the wall limit; releasing the caller"
+            else "asr4all load outlived the wall limit; releasing the caller",
+        )
         if (c.stopEmitted.compareAndSet(false, true)) {
-            _events.tryEmit(VoiceInputEvent.Error(mode, "Voice input took too long. Try again.", sessionId))
+            _events.tryEmit(
+                VoiceInputEvent.Error(
+                    mode = mode,
+                    message = "Voice input took too long. Try again.",
+                    captureSessionId = sessionId,
+                    category = CAPTURE_DEADLINE_CATEGORY,
+                ),
+            )
             _events.tryEmit(VoiceInputEvent.ListeningStopped(mode, sessionId, cancelled = true))
         }
+        c.released.complete(Unit)
     }
 
     /** Waits for [c]'s reader to exit, giving up after [captureJoinTimeoutMs]; a wedged reader is left running. */
@@ -425,6 +501,28 @@ class Asr4allVoiceInputController internal constructor(
             reader?.join()
             true
         } ?: false
+    }
+
+    /** The load a start began that has not returned yet, else null. Callers hold [startLock]. */
+    private fun activeLoad(): Deferred<Asr4AllEngine?>? = pendingLoad?.takeIf { it.isActive }
+
+    /** Starts the engine load on the controller scope as [pendingLoad]. Callers hold [startLock] and have seen no [activeLoad]. */
+    private fun startLoad(): Deferred<Asr4AllEngine?> {
+        pendingLoadStartedNanos = System.nanoTime()
+        return scope.async(Dispatchers.IO) { ensureEngine() }.also { pendingLoad = it }
+    }
+
+    /** Waits up to [captureJoinTimeoutMs] for the active load. False if it is still running. Callers hold [startLock]. */
+    private suspend fun awaitLoadSettled(): Boolean {
+        val load = activeLoad() ?: return true
+        return withTimeoutOrNull(captureJoinTimeoutMs) { load.join() } != null
+    }
+
+    /** True when the active load has run past the capture wall limit: it is hung, not slow. Callers hold [startLock]. */
+    private fun activeLoadOutlivedWallLimit(mode: VoiceCaptureMode): Boolean {
+        if (activeLoad() == null) return false
+        val limitMs = captureWallLimitMs ?: captureLimitsFor(mode).wallLimitMs
+        return System.nanoTime() - pendingLoadStartedNanos > limitMs * 1_000_000L
     }
 
     /**
@@ -722,13 +820,15 @@ class Asr4allVoiceInputController internal constructor(
             }
             if (text.isNotEmpty() && text != partial) {
                 partial = text
-                if (!discard.get()) _events.tryEmit(VoiceInputEvent.PartialTranscript(mode, text, sessionId))
+                // US→NZ spelling only; the full normalise() runs on the final transcript (#2177).
+                val shown = TranscriptNormaliser.normaliseSpelling(text)
+                if (!discard.get()) _events.tryEmit(VoiceInputEvent.PartialTranscript(mode, shown, sessionId))
             }
         }
         // Superseded: no finish, no error, no transcript.
         if (discard.get()) return
         if (textHeard) emitSpeechEndedOnce(c)
-        val text = TranscriptNormaliser.stripTrailingSentencePunctuation(eng.finish().trim())
+        val text = TranscriptNormaliser.normalise(eng.finish().trim())
         if (c.endedAtNanos != 0L) {
             val end = c.end
             JandalEvents.record(
@@ -770,13 +870,17 @@ class Asr4allVoiceInputController internal constructor(
                     )
                 }
                 // The wall-clock limit ended the capture before any text: a timeout, not a recognition failure.
-                CaptureEnd.WATCHDOG -> _events.tryEmit(
-                    VoiceInputEvent.Error(
-                        mode = mode,
-                        message = "Voice input took too long. Try again.",
-                        captureSessionId = sessionId,
-                    ),
-                )
+                CaptureEnd.WATCHDOG -> {
+                    JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+                    _events.tryEmit(
+                        VoiceInputEvent.Error(
+                            mode = mode,
+                            message = "Voice input took too long. Try again.",
+                            captureSessionId = sessionId,
+                            category = CAPTURE_DEADLINE_CATEGORY,
+                        ),
+                    )
+                }
                 // Only the no-speech window ends a capture with no decoded text. Silence is not a recognizer
                 // failure. The category feeds WakeWordService's wake no-retry gate (#2051); Command retries once (#2070).
                 CaptureEnd.NO_SPEECH -> if (!textHeard) {
@@ -848,7 +952,9 @@ class Asr4allVoiceInputController internal constructor(
         return startLock.withLock {
             if (!isCurrent()) return@withLock false
             if (hasActiveCapture() || !awaitCaptureEnded()) return@withLock false
-            withContext(Dispatchers.IO) { ensureEngine() }
+            // Waits a bounded time, as a start does: a hung load must not hold the start lock (#2218).
+            val loading = activeLoad() ?: startLoad()
+            withTimeoutOrNull(loadJoinWaitMs) { loading.await() }
             true
         }
     }
@@ -889,7 +995,7 @@ class Asr4allVoiceInputController internal constructor(
      * during the deletion.
      *
      * Returns null without running [block] if the capture is still running after
-     * [captureJoinTimeoutMs]; the engine stays open in that case.
+     * [captureJoinTimeoutMs], or an engine load still running after it; the engine stays open in that case.
      */
     suspend fun <T> withEngineReleased(block: suspend () -> T): T? {
         supersedeCapture()
@@ -897,6 +1003,8 @@ class Asr4allVoiceInputController internal constructor(
         return startLock.withLock {
             supersedeCapture()
             if (!awaitCaptureEnded()) return@withLock null
+            // A load still running may open an engine after this release, so it gets a bounded wait first.
+            if (!awaitLoadSettled()) return@withLock null
             withContext(Dispatchers.IO) {
                 if (engine != null) Log.i(TAG, "asr4all engine released")
                 engine?.close()
@@ -913,12 +1021,12 @@ class Asr4allVoiceInputController internal constructor(
 
     /**
      * Like [withEngineReleased], but never supersedes a capture: returns null without running [block]
-     * while a capture is live or still ending past [captureJoinTimeoutMs]. The check runs under
+     * while a capture is live, still ending past [captureJoinTimeoutMs], or an engine load still running after it. The check runs under
      * [startLock], and every capture starts under it, so no capture can begin between the check and
      * [block].
      */
     internal suspend fun <T> withEngineReleasedIfIdle(block: suspend () -> T): T? = startLock.withLock {
-        if (hasActiveCapture() || !awaitCaptureEnded()) return@withLock null
+        if (hasActiveCapture() || !awaitCaptureEnded() || !awaitLoadSettled()) return@withLock null
         withContext(Dispatchers.IO) {
             engine?.close()
             engine = null

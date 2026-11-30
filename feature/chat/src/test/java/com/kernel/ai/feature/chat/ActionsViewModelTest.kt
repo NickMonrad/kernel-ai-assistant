@@ -1130,6 +1130,97 @@ class ActionsViewModelTest {
         assertEquals("19:30", runIntentSkill.calls.single().arguments["time"])
     }
 
+    @Test
+    fun `evening reply on the actions screen sets the pm time`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("set an alarm for 7")
+        advanceUntilIdle()
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+
+        viewModel.onSlotReply("evening")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("19:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `morning reply on the actions screen sets the am time`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("set an alarm for 7")
+        advanceUntilIdle()
+        viewModel.onSlotReply("morning")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("07:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `unclear morning or evening reply re-asks once without stacking the apology`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("set an alarm for 7")
+        advanceUntilIdle()
+        viewModel.onSlotReply("banana")
+        advanceUntilIdle()
+        assertEquals(
+            "Sorry, I didn't catch that. Morning or evening?",
+            viewModel.pendingSlot.value?.request?.promptMessage,
+        )
+        viewModel.onSlotReply("hmm")
+        advanceUntilIdle()
+        assertEquals(
+            "Sorry, I didn't catch that. Morning or evening?",
+            viewModel.pendingSlot.value?.request?.promptMessage,
+        )
+        assertEquals(0, runIntentSkill.calls.size)
+
+        viewModel.onSlotReply("evening")
+        advanceUntilIdle()
+        assertEquals("19:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `bare time reply on the actions screen asks morning or evening then sets the pm time`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("set an alarm")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("7")
+        advanceUntilIdle()
+        assertEquals("time_of_day", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+
+        viewModel.onSlotReply("evening")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("19:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
+    @Test
+    fun `bare 12 on the actions screen asks midday or midnight and midnight sets 00 00`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("set an alarm for 12")
+        advanceUntilIdle()
+        assertEquals("Midday or midnight?", viewModel.pendingSlot.value?.request?.promptMessage)
+
+        viewModel.onSlotReply("midnight")
+        advanceUntilIdle()
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("00:00", runIntentSkill.calls.single().arguments["time"])
+    }
+
     private fun stubRunIntent(skill: CapturingRunIntentSkill) {
         every { skillRegistry.get(any()) } answers {
             when (firstArg<String>()) {

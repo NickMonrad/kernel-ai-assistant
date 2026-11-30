@@ -1,112 +1,81 @@
 {
   "entries": [
-    {
-      "word": "Petone",
-      "say": "Pih-toe-nee",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Pūkekohe",
-      "say": "Pook-ee-koh-ee",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Whakatāne",
-      "say": "Fukka-tarn-ee",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Te Awamutu",
-      "say": "Tee Ah-wa-moo-too",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Porirua",
-      "say": "Pore-ee-roo-uh",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Matamata",
-      "say": "Mah-tah-mah-tah",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Taupō",
-      "say": "Toe-paw",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Whanganui",
-      "say": "Wonga-noo-ee",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Wanganui",
-      "say": "Wonga-noo-ee",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Tauranga",
-      "say": "Toe-rung-ah",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Paraparaumu",
-      "say": "Para-puh-ram",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Taihape",
-      "say": "Tie-happy",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Waikato",
-      "say": "Why-kat-o",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-14"
-    },
-    {
-      "word": "Jandal",
-      "say": "Jandle",
-      "verify": true,
-      "source": "#1942: owner heard Cori say jun-DALL; JAN-dl, rhymes with handle. eSpeak: Jandle /dʒˈandəl/ in every context"
-    },
-    {
-      "word": "Jandals",
-      "say": "Jandles",
-      "verify": true,
-      "source": "#1942: plural of Jandal"
-    },
-    {
-      "word": "Kia ora",
-      "say": "Kee-ora",
-      "verify": false,
-      "source": "#1936: owner pick by ear, 2026-11-16 (Cori sample candidate 4; the plain spelling sounded clipped, like kyora). eSpeak: Kee-ora /kˈiːˈɔːɹə/"
-    },
-    {
-      "word": "Kiaora",
-      "say": "Kee-ora",
-      "verify": false,
-      "source": "#1936: one-word spelling of Kia ora, same owner pick"
-    },
-    {
-      "word": "mahi",
-      "say": "ma-hee",
-      "verify": false,
-      "source": "owner, by ear, 2026-11-22 (#1993)"
-    }
+    { "word": "Aotearoa", "say": "Ow-tee-a-ro-a", "verify": false, "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Aotearoa", "say": "Ow-tee-a-ro-wa", "verify": false, "accent": "us", "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Coromandel", "say": "Corra-mandul", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Hāwera", "say": "Hah-wer-a", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Hokitika", "say": "Hocky-ticka", "verify": false, "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Invercargill", "say": "Inver car gill", "verify": false, "accent": "us", "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Jandal", "say": "Jandle", "verify": false, "source": "#1942: owner heard Cori say jun-DALL; #2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Jandals", "say": "Jandles", "verify": false, "source": "#1942: plural of Jandal; #2193: follows the Jandal pick" },
+    { "word": "Kaikōura", "say": "Kye-kora", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Kaitaia", "say": "Kye-tie-a", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Kāpiti", "say": "Car-pity", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Kāpiti", "say": "Kah-pitty", "verify": false, "accent": "us", "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Kerikeri", "say": "Kerry-kerry", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Kia ora", "say": "Kee-ora", "verify": false, "source": "#1936: owner pick by ear, 2026-11-16; #2193: same pick, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Kiaora", "say": "Kee-ora", "verify": false, "source": "#1936: one-word spelling of Kia ora, same owner pick" },
+    { "word": "mahi", "say": "ma-hee", "verify": false, "source": "owner, by ear, 2026-11-22 (#1993); #2193: same pick, 2026-11-29" },
+    { "word": "Manawatū", "say": "Manna-wa-too", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Mangawhai", "say": "Mong-a-wye", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Māori", "say": "Mao-ree", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Matamata", "say": "Mah-tah-mah-tah", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Matamata", "say": "Mat-a-mat-a", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Mah-tah-mah-tah" },
+    { "word": "Matamata", "say": "Matta-matta", "verify": false, "accent": "us", "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Mataura", "say": "Mah-tow-rah", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Mount Maunganui", "say": "Mount Mong-a-noo-ee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ngāruawāhia", "say": "Nah-roo-wah-hee-ah", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ōamaru", "say": "Oh-a-ma-roo", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ohakune", "say": "Oh-ah-koo-nee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ōhope", "say": "Oh-hoe-pee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ōpōtiki", "say": "Oh-puh-ticky", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ōtaki", "say": "Oh-tacky", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Ōtautahi", "say": "Oh-toe-ta-hee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Paekākāriki", "say": "Pie-ka-ka-ree-kee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Pāpāmoa", "say": "Papper-moa", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Paraparaumu", "say": "Para-puh-ram", "verify": false, "source": "owner, by ear, 2026-11-14; #2193: same pick, 2026-11-29" },
+    { "word": "Petone", "say": "Pih-toe-nee", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Petone", "say": "Pit-oh-nee", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Pih-toe-nee" },
+    { "word": "Porirua", "say": "Pore-ee-roo-uh", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Porirua", "say": "Pory-roo-ah", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Pore-ee-roo-uh" },
+    { "word": "Pūkekohe", "say": "Pook-ee-koh-ee", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Pūkekohe", "say": "Pooky-co-hee", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Pook-ee-koh-ee" },
+    { "word": "Rangiora", "say": "Rangee-ora", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Rangitīkei", "say": "Rangee-ticky", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Remutaka", "say": "Reh-moo-ta-ka", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Rotorua", "say": "Roe-tuh-rua", "verify": false, "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Ruapehu", "say": "Rua-pay-hoo", "verify": false, "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Ruapehu", "say": "Roo-a-pay-hoo", "verify": false, "accent": "us", "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "Taihape", "say": "Tie-happy", "verify": false, "source": "owner, by ear, 2026-11-14; #2193: same pick, 2026-11-29" },
+    { "word": "Tāmaki Makaurau", "say": "Tah-ma-kee mah-ka-row", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Taranaki", "say": "Tarra-nacky", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Taumarunui", "say": "Toe-mah-ruh-noo-ee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Taupō", "say": "Toe-paw", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Taupō", "say": "Tau-po", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Toe-paw" },
+    { "word": "Tauranga", "say": "Toe-rung-ah", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Tauranga", "say": "Tau-ronga", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Toe-rung-ah" },
+    { "word": "Te Awamutu", "say": "Tee Ah-wa-moo-too", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Te Awamutu", "say": "Tee Ah-wah-moo-too", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Tee Ah-wa-moo-too" },
+    { "word": "Te Papa", "say": "Tee Pah-pah", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Te Puke", "say": "Tee Pu-key", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Tokoroa", "say": "Toe-kah-row-ah", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Tongariro", "say": "Tong-a-ree-roe", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Tūrangi", "say": "Too-rangi", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Waiheke", "say": "Why-heh-kee", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Waikato", "say": "Why-kat-o", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Waikato", "say": "Why-ka-toe", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Why-kat-o" },
+    { "word": "Waiouru", "say": "Why-oo-roo", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Waipukurau", "say": "Why-pook-a-rao", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Wairoa", "say": "Why-row-a", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Waitākere", "say": "Why-tak-a-ree", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Waitaki", "say": "Why-tacky", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Whakarewarewa", "say": "Fah-ka-ray-wah-ray-wah", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Whakatāne", "say": "Fukka-tarn-ee", "verify": false, "engine": "piper", "source": "owner, by ear, 2026-11-14 (Cori; kept for Piper)" },
+    { "word": "Whakatāne", "say": "Fukka-tarn-ay", "verify": false, "engine": "kokoro", "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma); replaces Fukka-tarn-ee" },
+    { "word": "Whakatāne", "say": "Fukka-ta-nay", "verify": false, "accent": "us", "source": "Owner pick, Kokoro Emma/Heart, 2026-11-29 (#2193 rounds 5-6)" },
+    { "word": "whānau", "say": "Far-noe", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" },
+    { "word": "Whanganui", "say": "Wonga-noo-ee", "verify": false, "source": "owner, by ear, 2026-11-14; #2193: same pick, 2026-11-29" },
+    { "word": "Wanganui", "say": "Wonga-noo-ee", "verify": false, "source": "owner, by ear, 2026-11-14; spelling of Whanganui" },
+    { "word": "Whangārei", "say": "Fong-a-ray", "verify": false, "source": "#2193: owner pick by ear, 2026-11-29 (Kokoro Emma)" }
   ]
 }

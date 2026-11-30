@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
 import com.kernel.ai.feature.settings.ClockSettingsScreen
+import com.kernel.ai.feature.settings.DateTimeSettingsScreen
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -129,6 +130,7 @@ internal const val ROUTE_CONTACT_ALIASES = "settings/contact_aliases"
 private const val ROUTE_SCHEDULED_ALARMS = "settings/scheduled_alarms"
 internal const val ROUTE_SIDE_PANEL = "settings/side_panel"
 internal const val ROUTE_CLOCK_SETTINGS = "settings/clock_settings"
+internal const val ROUTE_DATE_TIME_SETTINGS = "settings/date_time"
 internal const val ROUTE_NEXTCLOUD_SETTINGS = "settings/nextcloud"
 private const val ARG_PENDING_LIST_ID = "pendingListId"
 private const val ARG_PENDING_LIST_NAME = "pendingListName"
@@ -855,6 +857,11 @@ fun KernelNavHost(
                                 launchSingleTop = true
                             }
                         },
+                        onNavigateToDateTimeSettings = {
+                            navController.navigate(ROUTE_DATE_TIME_SETTINGS) {
+                                launchSingleTop = true
+                            }
+                        },
                     )
                 }
                 composable(
@@ -1124,6 +1131,12 @@ fun KernelNavHost(
 
                 composable(ROUTE_CLOCK_SETTINGS) {
                     ClockSettingsScreen(
+                        onBack = { navController.popBackOrNavigateHome() },
+                    )
+                }
+
+                composable(ROUTE_DATE_TIME_SETTINGS) {
+                    DateTimeSettingsScreen(
                         onBack = { navController.popBackOrNavigateHome() },
                     )
                 }

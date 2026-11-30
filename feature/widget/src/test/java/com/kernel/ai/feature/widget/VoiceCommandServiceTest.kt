@@ -9,6 +9,9 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.voice.VoiceOutputController
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
+import com.kernel.ai.core.skills.intent.PlaceSuggestion
+import com.kernel.ai.core.skills.intent.lookupMissQuestion
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -20,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 
 class VoiceCommandServiceTest {
@@ -31,6 +35,7 @@ class VoiceCommandServiceTest {
     private lateinit var navigator: WidgetNavigator
     private lateinit var context: Context
     private lateinit var handler: VoiceCommandHandler
+    private lateinit var placeQuestionOffers: PlaceQuestionOffers
 
     @BeforeEach
     fun setup() {
@@ -40,7 +45,9 @@ class VoiceCommandServiceTest {
         quickActionDao = mockk(relaxed = true)
         navigator = mockk(relaxed = true)
         context = mockk(relaxed = true)
-        handler = VoiceCommandHandler(quickIntentRouter, skillRegistry, voiceOutputController, quickActionDao, navigator)
+        placeQuestionOffers = PlaceQuestionOffers()
+        handler = VoiceCommandHandler(quickIntentRouter, skillRegistry, voiceOutputController, quickActionDao, navigator, placeQuestionOffers)
+        every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
     }
 
     @Test
@@ -105,6 +112,45 @@ class VoiceCommandServiceTest {
         handler.handle(transcript, context)
 
         verify { navigator.navigateToActions(context, transcript) }
+    }
+
+    @Test
+    fun `a place miss offer hands the question to the Actions screen with the transcript`() = runTest {
+        val transcript = "weather in Rupeo"
+        val matchedIntent = QuickIntentRouter.MatchedIntent("get_weather", mapOf("location" to "Rupeo"))
+        every { quickIntentRouter.route(transcript) } returns QuickIntentRouter.RouteResult.RegexMatch(matchedIntent)
+
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "get_weather"
+        every { skillRegistry.get("get_weather") } returns skill
+        coEvery { skill.execute(any()) } answers {
+            placeQuestionOffers.offer(lookupMissQuestion("Rupeo", PlaceSuggestion("Ruapehu", 0..4)))
+            SkillResult.DirectReply("Did you mean Ruapehu?", spokenSummary = "Did you mean Ruapehu?")
+        }
+
+        handler.handle(transcript, context)
+
+        verify { navigator.navigateToActions(context, transcript) }
+        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+        assertNull(placeQuestionOffers.take())
+    }
+
+    @Test
+    fun `a place offer left by an earlier turn does not prompt an unrelated command`() = runTest {
+        val transcript = "turn on flashlight"
+        val matchedIntent = QuickIntentRouter.MatchedIntent("toggle_flashlight", mapOf("state" to "on"))
+        every { quickIntentRouter.route(transcript) } returns QuickIntentRouter.RouteResult.RegexMatch(matchedIntent)
+        placeQuestionOffers.offer(lookupMissQuestion("Rupeo", PlaceSuggestion("Ruapehu", 0..4)))
+
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "toggle_flashlight"
+        every { skillRegistry.get("toggle_flashlight") } returns skill
+        coEvery { skill.execute(any()) } returns SkillResult.DirectReply("Flashlight on.", spokenSummary = "Flashlight on.")
+
+        handler.handle(transcript, context)
+
+        verify(exactly = 0) { navigator.navigateToActions(any(), any()) }
+        coVerify { voiceOutputController.speak(VoiceSpeakRequest("Flashlight on.")) }
     }
 
     @Test

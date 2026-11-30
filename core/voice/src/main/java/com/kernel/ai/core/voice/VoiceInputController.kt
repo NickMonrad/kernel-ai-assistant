@@ -42,6 +42,12 @@ internal object VoiceCaptureSessionIds {
     fun allocate(): Long = nextId.incrementAndGet()
 }
 
+/**
+ * [VoiceInputEvent.Error.category] for a capture the wall-clock deadline ended before a result: a stalled read, a
+ * stalled decode, or a model load that outlived the deadline. A timeout is not silence, so it is never re-prompted.
+ */
+const val CAPTURE_DEADLINE_CATEGORY = "capture_deadline"
+
 sealed interface VoiceInputEvent {
     val mode: VoiceCaptureMode
     val captureSessionId: Long

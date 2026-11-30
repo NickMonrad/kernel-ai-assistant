@@ -17,13 +17,19 @@ import com.kernel.ai.core.voice.AndroidNativeRecognitionSupport
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedCheckCache
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
+import com.kernel.ai.core.memory.usecase.ChatModelLoader
 import com.kernel.ai.core.voice.PiperVoiceSetup
 import com.kernel.ai.core.voice.Asr4allSizeSwitcher
 import com.kernel.ai.core.voice.Asr4allSwitchFailure
 import com.kernel.ai.core.voice.Asr4allSwitchState
 import com.kernel.ai.core.voice.SherpaOnnxVoiceOutputController
+import com.kernel.ai.core.voice.AndroidTextToSpeechController
+import com.kernel.ai.core.voice.InflectMicroVoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.SherpaVoicePackDownloadManager
@@ -56,6 +62,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -115,6 +122,15 @@ class VoiceViewModelTest {
     private val termsRecord = MutableStateFlow(TermsAcceptanceRecord())
     private val termsAcceptancePreferences: TermsAcceptancePreferences = mockk(relaxed = true)
     private val kokoroVoiceOutputController: KokoroVoiceOutputController = mockk(relaxed = true)
+    private val chatModelLoader: ChatModelLoader = mockk<ChatModelLoader> {
+        coEvery { ensureLoaded() } returns ChatModelLoadResult.Loaded
+    }
+    private val inflectMicroVoiceOutputController: InflectMicroVoiceOutputController = mockk(relaxed = true)
+    private val androidTextToSpeechController: AndroidTextToSpeechController = mockk(relaxed = true)
+    private val kokoroSpeedCheckCache: KokoroSpeedCheckCache = mockk(relaxed = true)
+    private val kokoroAutoCheck: KokoroAutoCheck = mockk(relaxed = true) {
+        every { progress } returns MutableStateFlow(null)
+    }
     private val asr4allSizeSwitcher: Asr4allSizeSwitcher = mockk(relaxed = true) {
         every { state } returns asr4allSwitchState
     }
@@ -128,13 +144,29 @@ class VoiceViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        viewModel.playSherpaSample(SherpaPiperVoice.JennyDioco)
+        viewModel.togglePiperSample(SherpaPiperVoice.JennyDioco)
         testDispatcher.scheduler.advanceUntilIdle()
         coVerify(exactly = 1) { sherpaVoiceOutputController.speak(any()) }
 
-        viewModel.playSherpaSample(SherpaPiperVoice.NorthernEnglishMale)
+        viewModel.togglePiperSample(SherpaPiperVoice.NorthernEnglishMale)
         testDispatcher.scheduler.advanceUntilIdle()
         coVerify(exactly = 1) { sherpaVoiceOutputController.speak(any()) }
+    }
+
+    @Test
+    fun `a Piper sample speaks that voice without changing the saved one`() = runTest {
+        sherpaDownloadStates.value = mapOf(
+            SherpaPiperVoice.JennyDioco to VoicePackDownloadState.Downloaded("/voices/jenny"),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.togglePiperSample(SherpaPiperVoice.JennyDioco)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            sherpaVoiceOutputController.speak(match { it.sherpaVoice == SherpaPiperVoice.JennyDioco })
+        }
+        coVerify(exactly = 0) { voiceOutputPreferences.setSelectedSherpaVoice(any()) }
     }
 
     @Test
@@ -146,10 +178,98 @@ class VoiceViewModelTest {
             VoiceOutputResult.Unavailable("Sherpa generate failed: test")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        viewModel.playSherpaSample(SherpaPiperVoice.JennyDioco)
+        viewModel.togglePiperSample(SherpaPiperVoice.JennyDioco)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(SAMPLE_FAILED_MESSAGE, viewModel.uiState.value.sherpaSampleError)
+        assertEquals(SAMPLE_FAILED_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a cached Kokoro pass selects Kokoro with no measurement and no chat model load`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroSpeedCheckCache.hasValidPass() } returns true
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.checkKokoroSpeed()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputEngine.KokoroExperimental, viewModel.uiState.value.selectedOutputEngine)
+        coVerify(exactly = 0) { kokoroVoiceOutputController.measureSpeed(any()) }
+        coVerify(exactly = 0) { chatModelLoader.ensureLoaded() }
+    }
+
+    @Test
+    fun `check again measures even when a pass is cached`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroSpeedCheckCache.hasValidPass() } returns true
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.checkKokoroSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { kokoroVoiceOutputController.measureSpeed(any()) }
+    }
+
+    @Test
+    fun `a passed check records the pass`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.checkKokoroSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { kokoroSpeedCheckCache.recordPass() }
+        coVerify(exactly = 0) { kokoroSpeedCheckCache.recordNotPassed() }
+    }
+
+    @Test
+    fun `a failed check clears the cached pass`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns slowKokoro()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.checkKokoroSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { kokoroSpeedCheckCache.recordNotPassed() }
+        coVerify(exactly = 0) { kokoroSpeedCheckCache.recordPass() }
+    }
+
+    @Test
+    fun `starting a sample stops the one already playing`() = runTest {
+        sherpaDownloadStates.value = mapOf(
+            SherpaPiperVoice.JennyDioco to VoicePackDownloadState.Downloaded("/voices/jenny"),
+        )
+        coEvery { sherpaVoiceOutputController.speak(any()) } coAnswers { awaitCancellation() }
+        coEvery { androidTextToSpeechController.speak(any()) } coAnswers { awaitCancellation() }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.togglePiperSample(SherpaPiperVoice.JennyDioco)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(VoiceSampleCard.PIPER, viewModel.uiState.value.activeVoiceSample)
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.PHONE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceSampleCard.PHONE, viewModel.uiState.value.activeVoiceSample)
+        coVerify(exactly = 1) { sherpaVoiceOutputController.stop() }
+        coVerify(exactly = 1) { androidTextToSpeechController.speak(any()) }
+    }
+
+    @Test
+    fun `tapping the playing sample again stops it`() = runTest {
+        coEvery { androidTextToSpeechController.speak(any()) } coAnswers { awaitCancellation() }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.PHONE)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.toggleVoiceSample(VoiceSampleCard.PHONE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(null, viewModel.uiState.value.activeVoiceSample)
+        coVerify(exactly = 1) { androidTextToSpeechController.stop() }
     }
 
     private fun newViewModel() = VoiceViewModel(
@@ -167,6 +287,11 @@ class VoiceViewModelTest {
         asr4allSizeSwitcher,
         termsAcceptancePreferences,
         kokoroVoiceOutputController,
+        chatModelLoader,
+        inflectMicroVoiceOutputController,
+        androidTextToSpeechController,
+        kokoroSpeedCheckCache,
+        kokoroAutoCheck,
     )
 
     @BeforeEach
@@ -201,6 +326,7 @@ class VoiceViewModelTest {
         every { voiceOutputPreferences.selectedKokoroVoice } returns selectedKokoroVoice
         coEvery { voiceOutputPreferences.setSpokenResponsesEnabled(any()) } just Runs
         coEvery { voiceOutputPreferences.setSelectedEngine(any()) } just Runs
+        coEvery { voiceOutputPreferences.setPendingKokoroCheck(any()) } just Runs
         coEvery { voiceOutputPreferences.setSelectedSherpaVoice(any()) } just Runs
         coEvery { voiceOutputPreferences.setSherpaSpeed(any()) } just Runs
         coEvery { voiceOutputPreferences.setVoicePitch(any()) } just Runs
@@ -322,6 +448,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -357,6 +488,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -392,6 +528,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -500,6 +641,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -536,6 +682,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -545,63 +696,98 @@ class VoiceViewModelTest {
         )
     }
 
-    @Test
-    fun `kokoro stays on the previous engine and reports median stutter performance`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } returns KokoroSpeedResult.Measured(
-            audioSeconds = 4.0,
-            synthesisSeconds = 4.4,
-            firstChunkSeconds = 1.2,
-            peakMemoryMb = 1_300L,
-        )
-        testDispatcher.scheduler.advanceUntilIdle()
-        val previous = viewModel.uiState.value.selectedOutputEngine
+    private fun kokoroDownloaded() = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
 
-        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
-        testDispatcher.scheduler.advanceUntilIdle()
+    private fun fastKokoro() = KokoroSpeedResult.Measured(audioSeconds = 4.0, synthesisSeconds = 2.0, firstChunkSeconds = 0.8, peakMemoryMb = 1_300L)
 
-        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
-        val done = viewModel.uiState.value.kokoroSpeed as KokoroSpeedUiState.Done
-        assertTrue(done.lines.last().contains("speech would stutter on this phone"))
-        assertTrue(done.lines.last().contains("median RTF 1.10"))
-    }
+    private fun slowKokoro() = KokoroSpeedResult.Measured(
+        audioSeconds = 4.0,
+        synthesisSeconds = 4.4,
+        firstChunkSeconds = 1.2,
+        peakMemoryMb = 1_300L,
+        memoryDetails = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false",
+    )
 
     @Test
-    fun `kokoro is not selected when chat model is unavailable`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } returns
-            KokoroSpeedResult.Unavailable("Load the chat model first, then test the voice.")
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        val previous = viewModel.uiState.value.selectedOutputEngine
-        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
-        assertTrue((viewModel.uiState.value.kokoroSpeed as KokoroSpeedUiState.Done).lines.first()
-            .contains("Load the chat model first"))
-    }
-
-    @Test
-    fun `kokoro is selected once the phone keeps up with playback`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } returns KokoroSpeedResult.Measured(
-            audioSeconds = 4.0,
-            synthesisSeconds = 2.0,
-            firstChunkSeconds = 0.8,
-            peakMemoryMb = 1_300L,
-        )
+    fun `kokoro check that passes loads the chat model, selects kokoro and plays the sample`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
+        coVerify(exactly = 1) { chatModelLoader.ensureLoaded() }
         assertEquals(VoiceOutputEngine.KokoroExperimental, viewModel.uiState.value.selectedOutputEngine)
+        assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
+        coVerify(exactly = 1) { kokoroVoiceOutputController.speak(any()) }
         verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine() }
     }
 
     @Test
-    fun `a tap on kokoro without the pack only waits for the download and never skips the speed gate`() = runTest {
+    fun `a check that is too slow keeps the engine and names it on the card`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns slowKokoro()
+        testDispatcher.scheduler.advanceUntilIdle()
+        val previous = viewModel.uiState.value.selectedOutputEngine
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
+        assertEquals(
+            KokoroSpeedUiState.Failed(
+                stayingOn = com.kernel.ai.core.voice.VoiceOutputCopy.title(previous),
+                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.70 or less.",
+            ),
+            viewModel.uiState.value.kokoroSpeed,
+        )
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+    }
+
+    @Test
+    fun `a memory-short check shows the memory figures and keeps the current voice`() = runTest {
+        val details = "MemAvailable=900 MiB availMem=950 MiB threshold=1280 MiB lowMemory=false"
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = "This phone doesn't have enough free memory for Kokoro right now.",
+            details = details,
+            memoryShort = true,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        val previous = viewModel.uiState.value.selectedOutputEngine
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
+        assertEquals(
+            KokoroSpeedUiState.Failed(
+                stayingOn = com.kernel.ai.core.voice.VoiceOutputCopy.title(previous),
+                memoryShort = true,
+                details = details,
+            ),
+            viewModel.uiState.value.kokoroSpeed,
+        )
+    }
+
+    @Test
+    fun `without a chat model the check cannot run and measures nothing`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { chatModelLoader.ensureLoaded() } returns ChatModelLoadResult.NoModelDownloaded
+        testDispatcher.scheduler.advanceUntilIdle()
+        val previous = viewModel.uiState.value.selectedOutputEngine
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
+        assertEquals(KokoroSpeedUiState.CannotRun(KOKORO_NO_CHAT_MODEL_MESSAGE), viewModel.uiState.value.kokoroSpeed)
+        coVerify(exactly = 0) { kokoroVoiceOutputController.measureSpeed(any()) }
+    }
+
+    @Test
+    fun `a tap on kokoro without the pack only waits for the download and never measures`() = runTest {
         modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.NotDownloaded }
         testDispatcher.scheduler.advanceUntilIdle()
         val previous = viewModel.uiState.value.selectedOutputEngine
@@ -610,101 +796,93 @@ class VoiceViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
-        coVerify(exactly = 0) { kokoroVoiceOutputController.measureSpeed() }
+        coVerify(exactly = 0) { kokoroVoiceOutputController.measureSpeed(any()) }
         coVerify(exactly = 0) { voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
     }
 
     @Test
-    fun `a failed speed gate unloads kokoro and keeps the previous engine`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } returns KokoroSpeedResult.Measured(
-            audioSeconds = 4.0,
-            synthesisSeconds = 4.4,
-            firstChunkSeconds = 1.2,
-            peakMemoryMb = 1_300L,
-        )
+    fun `a finished download runs the check once, and a screen open with the pack present does not`() = runTest {
+        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.NotDownloaded }
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
         testDispatcher.scheduler.advanceUntilIdle()
-        val previous = viewModel.uiState.value.selectedOutputEngine
+
+        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloading(progress = 0.5f) }
+        testDispatcher.scheduler.advanceUntilIdle()
+        modelDownloadStates.value = kokoroDownloaded()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { kokoroVoiceOutputController.measureSpeed(any()) }
+        assertEquals(VoiceOutputEngine.KokoroExperimental, viewModel.uiState.value.selectedOutputEngine)
+    }
+
+    @Test
+    fun `opening the screen with the pack already downloaded does not run the check`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { kokoroVoiceOutputController.measureSpeed(any()) }
+        coVerify(exactly = 0) { chatModelLoader.ensureLoaded() }
+        assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
+    }
+
+    @Test
+    fun `a tap on kokoro with the pack downloaded starts the check`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        coVerify(exactly = 1) { kokoroVoiceOutputController.measureSpeed(any()) }
     }
 
     @Test
-    fun `testing voice speed without selecting kokoro unloads the engine it loaded`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } returns KokoroSpeedResult.Measured(
-            audioSeconds = 4.0,
-            synthesisSeconds = 2.0,
-            firstChunkSeconds = 0.8,
-            peakMemoryMb = 1_300L,
-        )
+    fun `check again after a failed check runs the check again`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns slowKokoro()
         testDispatcher.scheduler.advanceUntilIdle()
-        val previous = viewModel.uiState.value.selectedOutputEngine
-
-        viewModel.testKokoroSpeed()
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(previous, viewModel.uiState.value.selectedOutputEngine)
-        assertTrue(viewModel.uiState.value.kokoroSpeed is KokoroSpeedUiState.Done)
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        viewModel.checkKokoroSpeed()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 2) { kokoroVoiceOutputController.measureSpeed(any()) }
     }
 
     @Test
-    fun `cancelling the voice speed test still unloads kokoro`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } throws
+    fun `leaving the screen mid-check still unloads kokoro`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } throws
             kotlinx.coroutines.CancellationException("left settings")
         testDispatcher.scheduler.advanceUntilIdle()
 
-        viewModel.testKokoroSpeed()
+        viewModel.checkKokoroSpeed()
         testDispatcher.scheduler.advanceUntilIdle()
 
         verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
     }
 
     @Test
-    fun `a pick of another engine during the speed gate wins over a kokoro pass`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
+    fun `a pick of another engine during the check wins over a kokoro pass`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
         testDispatcher.scheduler.advanceUntilIdle()
         val previous = viewModel.uiState.value.selectedOutputEngine
         val other = viewModel.uiState.value.availableOutputEngines.first {
             it != previous && it != VoiceOutputEngine.KokoroExperimental
         }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } coAnswers {
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } coAnswers {
             viewModel.setVoiceOutputEngine(other)
-            KokoroSpeedResult.Measured(audioSeconds = 4.0, synthesisSeconds = 2.0, firstChunkSeconds = 0.8, peakMemoryMb = 1_300L)
+            fastKokoro()
         }
 
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(other, viewModel.uiState.value.selectedOutputEngine)
+        assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
         verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
-    }
-
-    @Test
-    fun `a failed gate keeps the engine picked during the test and says so`() = runTest {
-        modelDownloadStates.value = KokoroSetup.kernelModels().associateWith { DownloadState.Downloaded("/models/kokoro") }
-        testDispatcher.scheduler.advanceUntilIdle()
-        val previous = viewModel.uiState.value.selectedOutputEngine
-        val other = viewModel.uiState.value.availableOutputEngines.first {
-            it != previous && it != VoiceOutputEngine.KokoroExperimental
-        }
-        coEvery { kokoroVoiceOutputController.measureSpeed() } coAnswers {
-            viewModel.setVoiceOutputEngine(other)
-            KokoroSpeedResult.Measured(audioSeconds = 4.0, synthesisSeconds = 4.4, firstChunkSeconds = 1.2, peakMemoryMb = 1_300L)
-        }
-
-        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
-        testDispatcher.scheduler.advanceUntilIdle()
-
-        val lines = (viewModel.uiState.value.kokoroSpeed as KokoroSpeedUiState.Done).lines
-        assertTrue(lines.last().startsWith("Kokoro not selected"))
-        assertTrue(lines.last().endsWith("Staying on ${com.kernel.ai.core.voice.VoiceOutputCopy.title(other)}."))
     }
 
     @Test
@@ -726,6 +904,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1086,6 +1269,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1138,6 +1326,11 @@ class VoiceViewModelTest {
             asr4allSizeSwitcher,
             termsAcceptancePreferences,
             kokoroVoiceOutputController,
+            chatModelLoader,
+            inflectMicroVoiceOutputController,
+            androidTextToSpeechController,
+            kokoroSpeedCheckCache,
+            kokoroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1258,27 +1451,27 @@ class VoiceViewModelTest {
     @Test
     fun `threshold persistence completes after view model cancellation`() = runTest {
 
-        viewModel.setWakeWordThreshold(0.75f)
+        viewModel.setWakeWordThreshold(0.85f)
         viewModel.viewModelScope.cancel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(0.75f, wakeWordThreshold.value, 0.0001f)
+        assertEquals(0.85f, wakeWordThreshold.value, 0.0001f)
     }
 
     @Test
     fun `persisted threshold is observed by a fresh voice consumer`() = runTest {
-        viewModel.setWakeWordThreshold(0.75f)
+        viewModel.setWakeWordThreshold(0.85f)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(0.75f, wakeWordThreshold.value, 0.0001f)
+        assertEquals(0.85f, wakeWordThreshold.value, 0.0001f)
         val recreatedViewModel = newViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(0.75f, recreatedViewModel.uiState.value.wakeWordThreshold, 0.0001f)
+        assertEquals(0.85f, recreatedViewModel.uiState.value.wakeWordThreshold, 0.0001f)
     }
 
     @Test
-    fun `missing persisted threshold keeps 65 percent default`() = runTest {
+    fun `missing persisted threshold keeps 75 percent default`() = runTest {
         wakeWordThreshold.value = WAKE_WORD_DEFAULT_THRESHOLD
         testDispatcher.scheduler.advanceUntilIdle()
 

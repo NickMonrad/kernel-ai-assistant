@@ -9,6 +9,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.SpeechPause
 import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.toSpokenSummary
@@ -24,6 +25,7 @@ class VoiceCommandHandler @Inject constructor(
     private val voiceOutputController: VoiceOutputController,
     private val quickActionDao: QuickActionDao,
     private val navigator: WidgetNavigator,
+    private val placeQuestionOffers: PlaceQuestionOffers,
 ) {
     suspend fun handle(transcript: String, context: Context) {
         Log.d(TAG, "VoiceCommandHandler: routing transcript=\"$transcript\"")
@@ -86,8 +88,16 @@ class VoiceCommandHandler @Inject constructor(
             voiceOutputController.speak(VoiceSpeakRequest("Action not yet implemented."))
             return
         }
+        // #2233: a place offer left by an earlier turn must not prompt this command.
+        placeQuestionOffers.take()
 
         val skillResult = SkillOutcomeEvents.execute(skill, callParams, route)
+        // #2233: a geocoder-miss "Did you mean …?" needs the Actions slot sheet's mic (#2082); the widget opens no mic.
+        if (placeQuestionOffers.take() != null) {
+            Log.d(TAG, "VoiceCommandHandler: '$intentName' offered a place question → opening ActionsScreen")
+            navigator.navigateToActions(context, transcript)
+            return
+        }
         if (skillResult is SkillResult.Failure && skillResult.fallThroughToModel) {
             Log.d(TAG, "VoiceCommandHandler: '$intentName' missed with model fallthrough → opening chat")
             navigator.navigateToChat(context, transcript)

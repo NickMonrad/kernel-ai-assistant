@@ -17,19 +17,29 @@ import com.kernel.ai.core.inference.setup.SetupWizardPreferences
 import com.kernel.ai.core.inference.terms.TermsAcceptancePreferences
 import com.kernel.ai.core.inference.terms.TermsAcceptanceSource
 import com.kernel.ai.core.voice.Asr4AllInstall
+import com.kernel.ai.core.voice.asr4all.Asr4AllSize
+import com.kernel.ai.core.voice.kokoro.KokoroSetup
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedCheckCache
+import com.kernel.ai.core.voice.kokoro.KokoroVoice
+import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.voice.PiperVoiceSetup
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.SherpaVoicePackDownloadManager
 import com.kernel.ai.core.voice.VoiceInputEngine
 import com.kernel.ai.core.voice.VoiceInputPreferences
+import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoicePackDownloadState
+import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.WakeWordPreferences
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +52,7 @@ private const val KEY_SELECTED_OUTPUT = "selected_speech_output"
 private const val KEY_SELECTED_WAKE_WORD = "selected_wake_word"
 private const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
 private const val KEY_ONLINE_SPEECH = "allow_online_speech"
+private const val KEY_KOKORO_VOICE = "selected_kokoro_voice"
 
 /** One screen of the setup wizard. [loaded] is false until persisted progress is read. */
 data class SetupWizardUiState(
@@ -91,6 +102,28 @@ data class SetupWizardUiState(
     val isRerun: Boolean = false,
     /** True once the Terms of Use are accepted for the current version. Every step after Welcome needs it (#1998). */
     val termsAccepted: Boolean = false,
+    /** Size the asr4all card names: the stored choice when this tier offers it, else the default (#2173). */
+    val asr4allSize: Asr4AllSize = Asr4AllInstall.defaultSize,
+    /** Bytes the asr4all card still has to download; the card says "about N MB" (#2173). */
+    val asr4allBytes: Long = 0L,
+    /** True when every file of [asr4allSize] is on disk: the card shows Downloaded instead of Not downloaded (#2173). */
+    val asr4allDownloaded: Boolean = false,
+    /** The stored speech input when setup does not list it: it gets its own "Current: …" card. Null when listed (#2173). */
+    val extraInputEngine: VoiceInputEngine? = null,
+    /** The stored speech output when setup does not list it: it gets its own "Current: …" card. Null when listed (#2173). */
+    val extraOutputEngine: VoiceOutputEngine? = null,
+    /** The output first-run setup chooses on this phone. A Kokoro pick falls back to it until the check passes (#2173). */
+    val defaultOutput: VoiceOutputEngine = VoiceOutputEngine.SherpaExperimental,
+    /** The Kokoro pack is on disk, so the Kokoro card shows its voice sample and, when Kokoro is picked, its picker (#2191). */
+    val kokoroReady: Boolean = false,
+    /** The Kokoro voice the picker shows: the stored one, or the one picked in this run. Saved by Finish or Skip. */
+    val kokoroVoice: KokoroVoice = KokoroVoice.DEFAULT,
+    /** A speed check passed on this build, so the Kokoro card does not say the current voice stays until one does. */
+    val kokoroCheckPassed: Boolean = false,
+    /** True while the Kokoro sample plays on the speech step. */
+    val kokoroSamplePlaying: Boolean = false,
+    /** Shown under the Kokoro sample when it could not play; null otherwise. */
+    val kokoroSampleError: String? = null,
 )
 
 /**
@@ -120,6 +153,8 @@ class SetupWizardViewModel @Inject constructor(
     private val voiceDefaultsProvisioner: VoiceDefaultsProvisioner,
     private val wakeWordPreferences: WakeWordPreferences,
     private val platformReader: MakeYoursPlatformReader,
+    private val kokoroSpeedCheckCache: KokoroSpeedCheckCache,
+    private val kokoroVoiceOutputController: KokoroVoiceOutputController,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -138,6 +173,9 @@ class SetupWizardViewModel @Inject constructor(
 
     /** Every first-run model before the asr4all filter applied by the speech input choice. */
     private var allPlannedModels: List<KernelModel> = emptyList()
+
+    /** The Kokoro sample in progress; cancelled by [stopKokoroSample]. */
+    private var kokoroSampleJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -177,6 +215,7 @@ class SetupWizardViewModel @Inject constructor(
             }
             storedInput = currentInput
             storedOutput = currentOutput
+            val storedKokoroVoice = voiceOutputPreferences.selectedKokoroVoice.first()
 
             val savedInput = savedStateHandle.get<String>(KEY_SELECTED_INPUT)
                 ?.let { VoiceInputEngine.fromStorage(it) }
@@ -203,6 +242,7 @@ class SetupWizardViewModel @Inject constructor(
             voiceStates = voicePackDownloadManager.downloadStates.value
             // The stored size when this tier offers it: the plan counts the same files the provisioner queues.
             val asr4allSize = Asr4AllInstall.effectiveSize(voiceInputPreferences.asr4allSize.first(), tier)
+            val asr4allModels = Asr4AllInstall.models(asr4allSize)
             allPlannedModels = downloadManager.plannedFirstRunModels() +
                 Asr4AllInstall.models(asr4allSize).filterNot { isModelDownloaded(it) }
             val input = effectiveInput(inputEngine)
@@ -238,6 +278,16 @@ class SetupWizardViewModel @Inject constructor(
                 heyJandalExtraBytes = heyJandalExtraBytes(plannedModels),
                 welcomeTotalBytes = welcomeTotal,
                 isRerun = progress.completed,
+                asr4allSize = asr4allSize,
+                asr4allBytes = asr4allModels.sumOf { it.approxSizeBytes },
+                asr4allDownloaded = asr4allModels.all { isModelDownloaded(it) },
+                extraInputEngine = SetupSpeechOptions.extraCurrent(inputOptions, currentInput),
+                extraOutputEngine = SetupSpeechOptions.extraCurrent(outputOptions, currentOutput),
+                defaultOutput = defaultOutput,
+                kokoroReady = KokoroSetup.kernelModels().all { isModelDownloaded(it) },
+                kokoroVoice = savedStateHandle.get<String>(KEY_KOKORO_VOICE)?.let { KokoroVoice.fromStorage(it) }
+                    ?: storedKokoroVoice,
+                kokoroCheckPassed = kokoroSpeedCheckCache.hasValidPass(),
             )
         }
     }
@@ -270,14 +320,22 @@ class SetupWizardViewModel @Inject constructor(
         } else {
             emptyList()
         }
-        return speech + inflect.filterNot { it in speech }
+        // Kokoro's pack joins the plan when Kokoro is the output, so the step-3 rows and totals include it (#2173).
+        val kokoro = if (output == VoiceOutputEngine.KokoroExperimental) {
+            KokoroSetup.kernelModels().filterNot { isModelDownloaded(it) }
+        } else {
+            emptyList()
+        }
+        val extra = inflect + kokoro
+        return speech + extra.filterNot { it in speech }
     }
     private fun isModelDownloaded(model: KernelModel): Boolean =
         downloadManager.downloadStates.value[model] is DownloadState.Downloaded
 
     /**
      * Bytes each speech output still has to download. Cori: its pack, or 0 when on disk. Inflect: its missing
-     * graph files plus Cori when Cori is not on disk, or 0 when all are on disk (#1931). Android TTS has no entry.
+     * graph files plus Cori when Cori is not on disk, or 0 when all are on disk (#1931). Kokoro: its missing pack
+     * files, or 0 when on disk (#2173). Android TTS has no entry.
      */
     private fun outputSizes(): Map<VoiceOutputEngine, Long> {
         val cori = if (isDownloaded(SherpaPiperVoice.CoriHigh)) 0L else SherpaPiperVoice.CoriHigh.approxDownloadBytes
@@ -285,6 +343,7 @@ class SetupWizardViewModel @Inject constructor(
         return mapOf(
             VoiceOutputEngine.SherpaExperimental to cori,
             VoiceOutputEngine.InflectMicroExperimental to inflectFiles + cori,
+            VoiceOutputEngine.KokoroExperimental to KokoroSetup.kernelModels().filterNot { isModelDownloaded(it) }.sumOf { it.approxSizeBytes },
         )
     }
 
@@ -336,6 +395,50 @@ class SetupWizardViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(choice = choice)
     }
 
+    /** Picks the Kokoro voice for the picker and the sample. Saved only by Finish or Skip (#2191). */
+    fun onKokoroVoiceSelected(voice: KokoroVoice) {
+        stopKokoroSample()
+        savedStateHandle[KEY_KOKORO_VOICE] = voice.name
+        _uiState.value = _uiState.value.copy(kokoroVoice = voice)
+    }
+
+    /** Plays the Kokoro sample with the picked voice, or stops it while it plays (#2191). */
+    fun toggleKokoroSample() {
+        if (_uiState.value.kokoroSamplePlaying) {
+            stopKokoroSample()
+            return
+        }
+        _uiState.value = _uiState.value.copy(kokoroSamplePlaying = true, kokoroSampleError = null)
+        kokoroSampleJob = viewModelScope.launch {
+            val result = kokoroVoiceOutputController.speak(
+                VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.kokoroVoice),
+            )
+            ensureActive()
+            _uiState.value = _uiState.value.copy(
+                kokoroSamplePlaying = false,
+                kokoroSampleError = if (result is VoiceOutputResult.Unavailable) {
+                    VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    override fun onCleared() {
+        stopKokoroSample()
+        super.onCleared()
+    }
+
+    /** Stops a playing Kokoro sample: when the step is left, when a voice is picked, and when the sample is tapped again. */
+    private fun stopKokoroSample() {
+        if (!_uiState.value.kokoroSamplePlaying) return
+        kokoroSampleJob?.cancel()
+        kokoroSampleJob = null
+        kokoroVoiceOutputController.stop()
+        _uiState.value = _uiState.value.copy(kokoroSamplePlaying = false)
+    }
+
     /** Re-reads the phone's state for the Make Jandal yours rows. Reads only; never writes or requests. */
     fun refreshPlatform() {
         viewModelScope.launch {
@@ -367,6 +470,7 @@ class SetupWizardViewModel @Inject constructor(
      * On the last step, finishes the wizard, then [onDone].
      */
     fun onContinue(onDone: () -> Unit) {
+        stopKokoroSample()
         val state = _uiState.value
         // Every step needs the Terms of Use accepted first; the UI disables Continue too (#1998).
         if (!state.termsAccepted) return
@@ -383,6 +487,7 @@ class SetupWizardViewModel @Inject constructor(
 
     /** Goes back one step. On the first step, leaves the wizard via [onExit] without completing it. */
     fun onBack(onExit: () -> Unit) {
+        stopKokoroSample()
         val previous = SetupWizardFlow.previous(_uiState.value.step)
         if (previous == null) {
             onExit()
@@ -396,6 +501,7 @@ class SetupWizardViewModel @Inject constructor(
         val state = _uiState.value
         viewModelScope.launch {
             val output = saveSpeechChoices(state)
+            saveKokoroVoice(state)
             saveNetworkChoice(state.choice)
             startChosenInput(effectiveInput(state.inputEngine))
             startChosenVoice(output)
@@ -412,14 +518,18 @@ class SetupWizardViewModel @Inject constructor(
      * Skip never applies the Make Jandal yours choices.
      */
     fun onSkip(onDone: (DownloadNetworkChoice) -> Unit) {
+        stopKokoroSample()
         val state = _uiState.value
         if (!state.termsAccepted) return
         viewModelScope.launch {
             val effective = storedChoice ?: DownloadNetworkChoice.WIFI_ONLY
             val output = saveSpeechChoices(state)
+            saveKokoroVoice(state)
             if (storedChoice == null) downloadNetworkPreferences.setChoice(effective)
             // Inflect queues on Skip too; Cori alone never does (#1936). Queued after the network choice (consent).
             if (output == VoiceOutputEngine.InflectMicroExperimental) queueInflectMicro()
+            // Kokoro's pack queues on Skip too; the speed check runs once it is on disk (#2173).
+            if (output == VoiceOutputEngine.KokoroExperimental) KokoroSetup.queue(downloadManager)
             setupWizardPreferences.markCompleted()
             onDone(effective)
         }
@@ -437,20 +547,39 @@ class SetupWizardViewModel @Inject constructor(
 
     /**
      * Saves the speech choices before the network choice, so VoiceDefaultsProvisioner reads them after
-     * consent. Returns the output written in this run, or null when the stored output was kept.
+     * consent. Returns the output the user chose in this run, or null when the stored output was kept.
      */
     private suspend fun saveSpeechChoices(state: SetupWizardUiState): VoiceOutputEngine? {
         inputToSave(state)?.let { voiceInputPreferences.setSelectedEngine(it) }
         // Written only when changed in this run, so a stored value stands otherwise (#1936).
         if (touched(KEY_ONLINE_SPEECH)) voiceInputPreferences.setAllowOnlineSpeechFallback(state.allowOnlineSpeech)
         val output = outputToSave(state)
-        output?.let { voiceOutputPreferences.setSelectedEngine(it) }
+        when (output) {
+            null -> Unit
+            // Kokoro is selected only by its speed check (#2173). Until it passes, the output keeps its stored value,
+            // or the tier default when none is stored.
+            VoiceOutputEngine.KokoroExperimental -> {
+                voiceOutputPreferences.setPendingKokoroCheck(true)
+                if (storedOutput == null) voiceOutputPreferences.setSelectedEngine(state.defaultOutput)
+            }
+            else -> {
+                voiceOutputPreferences.setPendingKokoroCheck(false)
+                voiceOutputPreferences.setSelectedEngine(output)
+            }
+        }
         return output
     }
 
     /** Writes the network choice only when it differs from the stored one, so a kept choice is untouched. */
     private suspend fun saveNetworkChoice(choice: DownloadNetworkChoice) {
         if (choice != storedChoice) downloadNetworkPreferences.setChoice(choice)
+    }
+
+    /** Saves the Kokoro voice picked in this run, only while Kokoro is the output (#2191). */
+    private suspend fun saveKokoroVoice(state: SetupWizardUiState) {
+        if (touched(KEY_KOKORO_VOICE) && state.outputEngine == VoiceOutputEngine.KokoroExperimental) {
+            voiceOutputPreferences.setSelectedKokoroVoice(state.kokoroVoice)
+        }
     }
 
     /**
@@ -469,6 +598,7 @@ class SetupWizardViewModel @Inject constructor(
         when (output) {
             VoiceOutputEngine.SherpaExperimental -> piperVoiceSetup.onEngineChosen(output)
             VoiceOutputEngine.InflectMicroExperimental -> queueInflectMicro()
+            VoiceOutputEngine.KokoroExperimental -> KokoroSetup.queue(downloadManager)
             else -> Unit
         }
     }

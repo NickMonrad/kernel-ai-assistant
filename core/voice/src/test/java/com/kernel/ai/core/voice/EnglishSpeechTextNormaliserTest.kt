@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -8,8 +9,8 @@ import org.junit.jupiter.api.Test
  * output for the same phrasings is pinned in [InflectMicroTextFrontendTest].
  */
 class EnglishSpeechTextNormaliserTest {
-    private fun kokoroText(input: String): String =
-        EnglishSpeechTextNormaliser.normalize(SpeechCardText.speakable(input))
+    private fun kokoroText(input: String, twentyFourHour: Boolean = false): String =
+        EnglishSpeechTextNormaliser.normalize(SpeechCardText.speakable(input), twentyFourHour)
 
     @Test
     fun years_after_a_year_cue_read_as_year_pairs() {
@@ -59,6 +60,82 @@ class EnglishSpeechTextNormaliserTest {
         assertEquals("minus five degrees", kokoroText("−5 degrees"))
         assertEquals("Low of minus three degrees overnight.", kokoroText("Low of -3°C overnight."))
         assertEquals("minus five dollars", kokoroText("-\$5"))
+    }
+
+    @Test
+    fun miles_after_a_number_read_as_miles_not_my() {
+        assertEquals("Walk fourteen miles north.", kokoroText("Walk 14 mi north."))
+        assertEquals("one mile", kokoroText("1 mi"))
+        assertEquals("twenty three miles.", kokoroText("23mi."))
+        assertEquals("Walk five miles.", kokoroText("Walk 5 mi."))
+        assertEquals("Mi amigo is here.", kokoroText("Mi amigo is here."))
+    }
+
+    @Test
+    fun imperial_units_read_as_words_after_a_number() {
+        assertEquals("three feet", kokoroText("3 ft"))
+        assertEquals("one foot", kokoroText("1 ft"))
+        assertEquals("two pounds", kokoroText("2 lb"))
+        assertEquals("eight ounces", kokoroText("8 oz"))
+        assertEquals("one hundred yards", kokoroText("100 yd"))
+        assertEquals("sixty miles per hour", kokoroText("60 mph"))
+    }
+
+    @Test
+    fun inches_read_as_words_unless_glued() {
+        assertEquals("twelve inches", kokoroText("12in"))
+        assertEquals("They let four in.", kokoroText("They let 4 in."))
+        assertEquals("The team won three in.", kokoroText("The team won 3 in."))
+        assertEquals("Score: three in, two out.", kokoroText("Score: 3 in, 2 out."))
+        assertEquals("Born in nineteen ninety in Auckland", kokoroText("Born in 1990 in Auckland"))
+        assertEquals("Pick three in a row", kokoroText("Pick 3 in a row"))
+        assertEquals("one in three chance", kokoroText("1 in 3 chance"))
+    }
+
+    @Test
+    fun feet_and_inches_read_as_one_height() {
+        assertEquals("five feet ten inches tall", kokoroText("5 ft 10 in tall"))
+        assertEquals("five feet ten inches tall", kokoroText("5 feet 10 inches tall"))
+        assertEquals("one foot one inch", kokoroText("1 ft 1 in"))
+    }
+
+    @Test
+    fun bare_in_after_spelled_feet_is_a_word_not_inches() {
+        assertEquals("She was five feet four in nineteen ninety.", kokoroText("She was 5 feet 4 in 1990."))
+        assertEquals("He was six feet two in the photo.", kokoroText("He was 6 feet 2 in the photo."))
+        assertEquals("five feet ten in tall", kokoroText("5 feet 10 in tall"))
+    }
+
+    @Test
+    fun bare_in_after_ft_is_inches() {
+        assertEquals("five feet four inches", kokoroText("5 ft 4 in"))
+    }
+
+    @Test
+    fun fractions_of_imperial_units_spell_the_unit() {
+        assertEquals("half a mile", kokoroText("1/2 mi"))
+        assertEquals("three quarters of a mile", kokoroText("3/4 mi"))
+        assertEquals("one and a half miles", kokoroText("1 1/2 mi"))
+        assertEquals("half a pound", kokoroText("1/2 lb"))
+    }
+
+    @Test
+    fun plural_measure_words_after_a_fraction_take_the_singular() {
+        assertEquals("three quarters of a foot", kokoroText("3/4 feet"))
+        assertEquals("half a yard", kokoroText("1/2 yards"))
+        assertEquals("half an ounce", kokoroText("1/2 ounces"))
+        assertEquals("half a mile", kokoroText("1/2 miles"))
+        assertEquals("three quarters of a mile", kokoroText("3/4 miles"))
+        assertEquals("half a cup", kokoroText("1/2 cups"))
+        assertEquals("half an hour", kokoroText("1/2 hours"))
+        assertEquals("one and a half yards", kokoroText("1 1/2 yards"))
+    }
+
+    @Test
+    fun bracketed_conversion_speaks_only_the_first_unit() {
+        assertEquals("twenty three kilometres northeast of Ohakune.", kokoroText("23 km (14 mi) northeast of Ohakune."))
+        assertEquals("six feet tall", kokoroText("6 ft (1.8 m) tall"))
+        assertEquals("five kilometres", kokoroText("5 km (3.1 mi)"))
     }
 
     @Test
@@ -139,12 +216,58 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun times_and_timer_phrasings() {
-        assertEquals("Sunrise seven oh five a m.", kokoroText("Sunrise 7:05 am."))
+        assertEquals("Sunrise seven oh five AM.", kokoroText("Sunrise 7:05 am."))
         assertEquals("Timer set for two minutes thirty seconds.", kokoroText("Timer set for 2 minutes 30 seconds."))
         assertEquals("Meet at eight o clock.", kokoroText("Meet at 8:00."))
-        assertEquals("Ready at six forty five p m.", kokoroText("Ready at 6:45 pm."))
-        assertEquals("Meeting at three p m.", kokoroText("Meeting at 15:00."))
+        assertEquals("Ready at six forty five pm.", kokoroText("Ready at 6:45 pm."))
+        assertEquals("Meeting at three pm.", kokoroText("Meeting at 15:00."))
         assertEquals("Opens at midnight.", kokoroText("Opens at 00:00."))
+    }
+
+    @Test
+    fun clock_times_read_24_hour_words_when_the_setting_is_24_hour() {
+        assertEquals("nineteen thirty", kokoroText("19:30", twentyFourHour = true))
+        assertEquals("nineteen hundred", kokoroText("19:00", twentyFourHour = true))
+        assertEquals("oh seven oh five", kokoroText("07:05", twentyFourHour = true))
+        assertEquals("midnight", kokoroText("00:00", twentyFourHour = true))
+        assertEquals("twelve hundred", kokoroText("12:00", twentyFourHour = true))
+    }
+
+    @Test
+    fun clock_times_read_12_hour_words_when_the_setting_is_12_hour() {
+        assertEquals("seven thirty pm", kokoroText("19:30", twentyFourHour = false))
+        assertEquals("three pm", kokoroText("15:00", twentyFourHour = false))
+        assertEquals("eight o clock", kokoroText("8:00", twentyFourHour = false))
+        assertEquals("midnight", kokoroText("00:00", twentyFourHour = false))
+    }
+
+    @Test
+    fun explicit_am_or_pm_stays_12_hour_in_both_settings() {
+        assertEquals("seven oh five AM", kokoroText("7:05 am", twentyFourHour = true))
+        assertEquals("seven oh five AM", kokoroText("7:05 am", twentyFourHour = false))
+        assertEquals("nine AM", kokoroText("9am", twentyFourHour = true))
+        assertEquals("nine AM", kokoroText("9am", twentyFourHour = false))
+    }
+
+    @Test
+    fun am_is_upper_case_so_both_voices_spell_it_and_pm_stays_lower_case() {
+        assertEquals("seven AM", kokoroText("7am", twentyFourHour = false))
+        assertEquals("seven pm", kokoroText("7pm", twentyFourHour = false))
+    }
+
+    @Test
+    fun oh_only_when_the_hour_has_a_written_leading_zero() {
+        assertEquals("seven thirty", kokoroText("7:30", twentyFourHour = true))
+        assertEquals("oh seven thirty", kokoroText("07:30", twentyFourHour = true))
+        assertEquals("seven oh five", kokoroText("7:05", twentyFourHour = true))
+    }
+
+    @Test
+    fun weekday_before_zero_padded_or_iso_date_is_expanded_to_its_full_name() {
+        val slash = kokoroText("Alarm set for Thu 03/12/2026 at 7:30 pm.")
+        val iso = kokoroText("Alarm set for Thu 2026-12-03 at 7:30 pm.")
+        assertTrue(slash.startsWith("Alarm set for Thursday the third of December"), slash)
+        assertTrue(iso.startsWith("Alarm set for Thursday the third of December"), iso)
     }
 
     @Test
@@ -267,8 +390,46 @@ class EnglishSpeechTextNormaliserTest {
     fun durations_time_ranges_and_spaced_ranges() {
         assertEquals("one hour, thirty minutes and forty five seconds", kokoroText("1:30:45"))
         assertEquals("ten thirty to eleven thirty", kokoroText("10:30–11:30"))
-        assertEquals("nine a m to five p m", kokoroText("9am-5pm"))
+        assertEquals("nine AM to five pm", kokoroText("9am-5pm"))
         assertEquals("eighteen to twenty two degrees", kokoroText("18 – 22°C"))
+    }
+
+    @Test
+    fun clock_ranges_read_with_the_single_time_rules_for_each_setting() {
+        assertEquals("nineteen hundred to twenty one hundred", kokoroText("19:00-21:00", twentyFourHour = true))
+        assertEquals("nineteen thirty to twenty one fifteen", kokoroText("19:30-21:15", twentyFourHour = true))
+        assertEquals("oh seven hundred to oh nine hundred", kokoroText("07:00-09:00", twentyFourHour = true))
+        assertEquals("seven pm to nine pm", kokoroText("19:00-21:00", twentyFourHour = false))
+        assertEquals("seven thirty pm to nine fifteen pm", kokoroText("19:30-21:15", twentyFourHour = false))
+        assertEquals("nine AM to five pm", kokoroText("9:00-17:00", twentyFourHour = false))
+        assertEquals("eleven AM to one pm", kokoroText("11:00-13:00", twentyFourHour = false))
+    }
+
+    @Test
+    fun colonless_right_end_is_not_a_24_hour_cue_in_12_hour_mode() {
+        assertEquals("John three sixteen to eighteen", kokoroText("John 3:16-18", twentyFourHour = false))
+        assertEquals("eight thirty to fourteen", kokoroText("8:30-14", twentyFourHour = false))
+        assertEquals("won three thirty to twenty one final", kokoroText("won 3:30-21 final", twentyFourHour = false))
+    }
+
+    @Test
+    fun clock_ranges_with_am_or_pm_stay_12_hour_in_both_settings() {
+        assertEquals("nine AM to five pm", kokoroText("9am-5pm", twentyFourHour = true))
+        assertEquals("nine thirty AM to five fifteen pm", kokoroText("9:30am-5:15pm", twentyFourHour = true))
+        assertEquals("nine thirty AM to five fifteen pm", kokoroText("9:30am-5:15pm", twentyFourHour = false))
+    }
+
+    @Test
+    fun number_ranges_without_a_time_cue_are_not_read_as_times_in_either_setting() {
+        assertEquals("five to ten kilometres", kokoroText("5-10 km", twentyFourHour = true))
+        assertEquals("nineteen to twenty one people", kokoroText("19-21 people", twentyFourHour = true))
+        assertEquals("nineteen to twenty one people", kokoroText("19-21 people", twentyFourHour = false))
+        assertEquals("three to four a month", kokoroText("3-4 a month", twentyFourHour = true))
+        assertEquals("three to four a month", kokoroText("3-4 a month", twentyFourHour = false))
+        assertEquals("one to two a meal", kokoroText("1-2 a meal", twentyFourHour = true))
+        assertEquals("one to two a meal", kokoroText("1-2 a meal", twentyFourHour = false))
+        assertEquals("five to ten a minute", kokoroText("5-10 a minute", twentyFourHour = true))
+        assertEquals("five to ten a minute", kokoroText("5-10 a minute", twentyFourHour = false))
     }
 
     @Test
@@ -398,7 +559,7 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun clock_times_with_seconds_after_at_read_as_clock_times() {
-        assertEquals("Starts at two thirty p m", kokoroText("Starts at 14:30:00"))
+        assertEquals("Starts at two thirty pm", kokoroText("Starts at 14:30:00"))
         assertEquals("Run time one hour and thirty minutes", kokoroText("Run time 1:30:00"))
     }
 

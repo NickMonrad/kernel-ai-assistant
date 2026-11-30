@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
@@ -44,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -71,15 +74,24 @@ fun SettingsScreen(
     onNavigateToAppPermissions: () -> Unit = {},
     onNavigateToNextcloud: () -> Unit = {},
     onNavigateToClockSettings: () -> Unit = {},
+    onNavigateToDateTimeSettings: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
+    dateTimeViewModel: DateTimeSettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val useSystemColors by viewModel.useSystemColors.collectAsStateWithLifecycle()
+    val dateTimeState by dateTimeViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         viewModel.saveError.collect { message ->
             snackbarHostState.showSnackbar(message)
+        }
+    }
+    LaunchedEffect(Unit) {
+        HomeWidgetPinEvents.confirmed.collect { item ->
+            snackbarHostState.showSnackbar(HomeWidgetPinning.addedMessage(item))
         }
     }
 
@@ -260,6 +272,12 @@ fun SettingsScreen(
             HorizontalDivider()
 
 
+            // ── Home screen ───────────────────────────────────────────────────
+            Spacer(modifier = Modifier.height(4.dp))
+            HomeScreenSection(
+                onRequestPin = { item -> HomeWidgetPinning.request(context, item) },
+                onMessage = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
+            )
             // ── App ───────────────────────────────────────────────────────────
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -275,6 +293,16 @@ fun SettingsScreen(
                 headlineContent = { Text("Clock Preferences") },
                 supportingContent = { Text("Timer/alarm duration, snooze behaviour, and sounds") },
                 leadingContent = { Icon(Icons.Default.Alarm, contentDescription = null) },
+                trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
+            )
+            HorizontalDivider()
+            ListItem(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigateToDateTimeSettings() },
+                headlineContent = { Text("Date & time") },
+                supportingContent = { Text(dateTimeSettingsSummary(dateTimeState)) },
+                leadingContent = { Icon(Icons.Default.DateRange, contentDescription = null) },
                 trailingContent = { Icon(Icons.Default.ChevronRight, contentDescription = null) },
             )
             HorizontalDivider()

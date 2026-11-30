@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -41,11 +40,9 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,7 +65,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -97,16 +93,18 @@ import com.kernel.ai.core.ui.SectionLabel
 import com.kernel.ai.core.ui.SwitchSubSetting
 import com.kernel.ai.core.ui.findActivity
 import com.kernel.ai.core.ui.rememberDownloadNotificationGate
-import com.kernel.ai.core.ui.theme.JandalTheme
 import com.kernel.ai.core.ui.terms.TermsAcceptRow
 import com.kernel.ai.core.ui.terms.TermsOfUseLink
 import com.kernel.ai.core.ui.terms.TermsSheet
 import com.kernel.ai.core.ui.terms.rememberBundledTerms
+import com.kernel.ai.core.ui.voice.KokoroVoicePicker
+import com.kernel.ai.core.ui.voice.VoiceSampleButton
 import com.kernel.ai.core.voice.HonorCameraCoexistence
 import com.kernel.ai.core.voice.OnlineSpeechCopy
 import com.kernel.ai.core.voice.VoiceInputEngine
 import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.voice.VoiceOutputEngine
+import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.onlineSpeechToggleVisible
 import com.kernel.ai.feature.chat.R
 import com.kernel.ai.feature.chat.formatBytesShort
@@ -263,6 +261,8 @@ fun SetupWizardScreen(
                 requestWizardAction(SKIP_ID)
             }
         },
+        onKokoroVoiceSelected = viewModel::onKokoroVoiceSelected,
+        onKokoroSampleToggled = viewModel::toggleKokoroSample,
     )
 }
 
@@ -308,10 +308,13 @@ internal fun SetupWizardContent(
     onOnlineSpeechChanged: (Boolean) -> Unit = {},
     termsText: String? = null,
     onTermsAcceptedChanged: (Boolean) -> Unit = {},
+    onKokoroVoiceSelected: (KokoroVoice) -> Unit = {},
+    onKokoroSampleToggled: () -> Unit = {},
 ) {
     val stepNumber = state.step.ordinal + 1
     val primaryLabel = if (state.step == SetupStep.entries.last()) "Finish" else "Continue"
     val skipLabel = if (state.step == SetupStep.MAKE_JANDAL_YOURS) "Skip these" else "Skip setup"
+    val backLabel = if (state.step == SetupStep.HOW_IT_WORKS) "Exit" else "Back"
     var termsOpen by rememberSaveable { mutableStateOf(false) }
     val openTerms: () -> Unit = { termsOpen = true }
     val scrollState = rememberSaveable(state.step, saver = ScrollState.Saver) { ScrollState(0) }
@@ -334,8 +337,12 @@ internal fun SetupWizardContent(
                 StepContent(
                     state, onInputSelected, onOutputSelected, onChoiceSelected, onOnlineSpeechChanged, makeYours,
                     onOpenTerms = openTerms, onTermsAcceptedChanged = onTermsAcceptedChanged,
+                    onKokoroVoiceSelected = onKokoroVoiceSelected, onKokoroSampleToggled = onKokoroSampleToggled,
                 )
-                SetupFooterButtons(primaryLabel, skipLabel, onPrimary, onBack, onSkip, actionsEnabled = state.termsAccepted)
+                SetupFooterButtons(
+                    primaryLabel, skipLabel, onPrimary, onBack, onSkip,
+                    backLabel = backLabel, actionsEnabled = state.termsAccepted,
+                )
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -356,6 +363,7 @@ internal fun SetupWizardContent(
                     StepContent(
                         state, onInputSelected, onOutputSelected, onChoiceSelected, onOnlineSpeechChanged, makeYours,
                         onOpenTerms = openTerms, onTermsAcceptedChanged = onTermsAcceptedChanged,
+                        onKokoroVoiceSelected = onKokoroVoiceSelected, onKokoroSampleToggled = onKokoroSampleToggled,
                     )
                 }
                 SetupFooter(
@@ -364,6 +372,7 @@ internal fun SetupWizardContent(
                     onPrimary = onPrimary,
                     onBack = onBack,
                     onSkip = onSkip,
+                    backLabel = backLabel,
                     actionsEnabled = state.termsAccepted,
                 )
             }
@@ -384,6 +393,8 @@ private fun StepContent(
     makeYours: MakeYoursActions,
     onOpenTerms: () -> Unit,
     onTermsAcceptedChanged: (Boolean) -> Unit,
+    onKokoroVoiceSelected: (KokoroVoice) -> Unit,
+    onKokoroSampleToggled: () -> Unit,
 ) {
     when (state.step) {
         SetupStep.HOW_IT_WORKS -> WelcomeStep(
@@ -397,6 +408,8 @@ private fun StepContent(
             onInputSelected = onInputSelected,
             onOutputSelected = onOutputSelected,
             onOnlineSpeechChanged = onOnlineSpeechChanged,
+            onKokoroVoiceSelected = onKokoroVoiceSelected,
+            onKokoroSampleToggled = onKokoroSampleToggled,
         )
         SetupStep.DOWNLOAD -> DownloadStep(state = state, onChoiceSelected = onChoiceSelected, onOpenTerms = onOpenTerms)
         SetupStep.MAKE_JANDAL_YOURS -> MakeYoursStep(state, makeYours)
@@ -545,6 +558,8 @@ private fun VoiceStep(
     onInputSelected: (VoiceInputEngine) -> Unit,
     onOutputSelected: (VoiceOutputEngine) -> Unit,
     onOnlineSpeechChanged: (Boolean) -> Unit,
+    onKokoroVoiceSelected: (KokoroVoice) -> Unit,
+    onKokoroSampleToggled: () -> Unit,
 ) {
     val inputEngine = state.inputEngine
     val outputEngine = state.outputEngine
@@ -561,24 +576,20 @@ private fun VoiceStep(
     state.inputReason?.let { reason ->
         Text(text = reason, style = MaterialTheme.typography.bodySmall)
     }
-    if (inputEngine == null) {
-        Text(
-            text = "Your current speech input stays as it is.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-    ChoiceGroup(count = state.inputOptions.size) {
-        state.inputOptions.forEachIndexed { index, engine ->
+    val inputCards = state.inputOptions + listOfNotNull(state.extraInputEngine)
+    val selectedInput = inputEngine ?: state.extraInputEngine
+    ChoiceGroup(count = inputCards.size) {
+        inputCards.forEachIndexed { index, engine ->
             ChoiceCard(
-                title = inputTitle(engine),
-                description = inputBody(engine),
-                selected = inputEngine == engine,
+                title = if (engine == state.extraInputEngine) "Current: ${inputTitle(engine)}" else inputTitle(engine),
+                description = inputBody(engine, state),
+                selected = selectedInput == engine,
                 onSelect = { onInputSelected(engine) },
                 index = index,
-                tag = if (engine == VoiceInputEngine.Auto) {
-                    { InfoTag(text = "Recommended", style = InfoTagStyle.Success) }
-                } else {
-                    null
+                tag = when (engine) {
+                    VoiceInputEngine.Auto -> recommendedTag()
+                    VoiceInputEngine.Asr4all -> asr4allStatusTag(state.asr4allDownloaded)
+                    else -> null
                 },
                 subContent = if (inputEngine != null && onlineSpeechToggleVisible(inputEngine, engine)) {
                     {
@@ -595,27 +606,47 @@ private fun VoiceStep(
     }
 
     SectionLabel(text = "Speaking", icon = Icons.AutoMirrored.Outlined.VolumeUp)
-    ChoiceGroup(count = state.outputOptions.size) {
-        state.outputOptions.forEachIndexed { index, engine ->
+    val outputCards = state.outputOptions + listOfNotNull(state.extraOutputEngine)
+    val selectedOutput = outputEngine ?: state.extraOutputEngine
+    ChoiceGroup(count = outputCards.size) {
+        outputCards.forEachIndexed { index, engine ->
             val clip = sampleClipFor(engine)
+            val kokoroCard = engine == VoiceOutputEngine.KokoroExperimental && state.kokoroReady
             ChoiceCard(
-                title = VoiceOutputCopy.title(engine),
-                description = VoiceOutputCopy.body(engine),
-                selected = outputEngine == engine,
+                title = if (engine == state.extraOutputEngine) "Current: ${VoiceOutputCopy.title(engine)}" else VoiceOutputCopy.title(engine),
+                description = outputBody(engine, state),
+                selected = selectedOutput == engine,
                 onSelect = { onOutputSelected(engine) },
                 index = index,
                 tag = outputTag(state.outputSizes[engine]),
-                subContent = clip?.let { res ->
-                    { SampleButton(playing = player.playing == res, onClick = { player.toggle(res) }) }
+                subContent = if (kokoroCard) {
+                    {
+                        KokoroDetails(
+                            state = state,
+                            showPicker = selectedOutput == engine,
+                            onVoiceSelected = onKokoroVoiceSelected,
+                            onSampleToggled = {
+                                player.release()
+                                onKokoroSampleToggled()
+                            },
+                        )
+                    }
+                } else {
+                    clip?.let { res ->
+                        {
+                            VoiceSampleButton(
+                                voiceName = VoiceOutputCopy.title(engine),
+                                playing = player.playing == res,
+                                onClick = {
+                                    if (state.kokoroSamplePlaying) onKokoroSampleToggled()
+                                    player.toggle(res)
+                                },
+                            )
+                        }
+                    }
                 },
             )
         }
-    }
-    if (outputEngine == null) {
-        Text(
-            text = "Your current speech output stays as it is.",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 }
 
@@ -625,25 +656,6 @@ private fun sampleClipFor(engine: VoiceOutputEngine): Int? = when (engine) {
     VoiceOutputEngine.SherpaExperimental -> R.raw.sample_cori
     VoiceOutputEngine.InflectMicroExperimental -> R.raw.sample_inflect
     else -> null
-}
-
-/** "Hear a sample", or "Stop sample" while this voice's clip plays. A second tap stops it. */
-@Composable
-private fun SampleButton(playing: Boolean, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .semantics { stateDescription = if (playing) "Playing" else "" },
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = JandalTheme.colors.accent),
-    ) {
-        Icon(
-            imageVector = if (playing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(text = if (playing) "Stop sample" else "Hear a sample", modifier = Modifier.padding(start = 8.dp))
-    }
 }
 
 /** Online speech switch inside the selected listening card (#1936). Saved on Finish or Skip. */
@@ -681,12 +693,63 @@ private fun outputTag(bytes: Long?): (@Composable () -> Unit)? {
 
 private fun inputTitle(engine: VoiceInputEngine): String = when (engine) {
     VoiceInputEngine.AndroidNative -> "Android's own listener"
-    else -> "Automatic"
+    VoiceInputEngine.Asr4all -> VoiceInputEngine.Asr4all.displayName
+    VoiceInputEngine.Auto -> "Automatic"
+    else -> engine.displayName
 }
 
-private fun inputBody(engine: VoiceInputEngine): String = when (engine) {
+private fun inputBody(engine: VoiceInputEngine, state: SetupWizardUiState): String = when (engine) {
     VoiceInputEngine.AndroidNative -> "Your phone's built-in speech recognition."
-    else -> VoiceInputEngine.AUTOMATIC_SUMMARY
+    VoiceInputEngine.Asr4all ->
+        "Offline. Shows words as you speak. Size ${state.asr4allSize.name}, about ${formatBytesShort(state.asr4allBytes)}."
+    VoiceInputEngine.Auto -> VoiceInputEngine.AUTOMATIC_SUMMARY
+    else -> engine.description
+}
+
+private fun outputBody(engine: VoiceOutputEngine, state: SetupWizardUiState): String = when (engine) {
+    VoiceOutputEngine.KokoroExperimental -> {
+        val base = "${VoiceOutputCopy.body(engine)} British and American voices."
+        // The stays sentence is about the current voice, so it shows only while Kokoro is the chosen output with no pass.
+        if (state.outputEngine == VoiceOutputEngine.KokoroExperimental && !state.kokoroCheckPassed) {
+            "$base Your current voice stays until the check passes."
+        } else {
+            base
+        }
+    }
+    else -> VoiceOutputCopy.body(engine)
+}
+
+/** Kokoro's sample, and its voice picker while Kokoro is the selected speaking voice (#2191). */
+@Composable
+private fun KokoroDetails(
+    state: SetupWizardUiState,
+    showPicker: Boolean,
+    onVoiceSelected: (KokoroVoice) -> Unit,
+    onSampleToggled: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (showPicker) {
+            KokoroVoicePicker(selected = state.kokoroVoice, onSelected = onVoiceSelected)
+        }
+        VoiceSampleButton(
+            voiceName = VoiceOutputCopy.title(VoiceOutputEngine.KokoroExperimental),
+            playing = state.kokoroSamplePlaying,
+            onClick = onSampleToggled,
+        )
+        state.kokoroSampleError?.let { message ->
+            Text(text = message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+private fun recommendedTag(): (@Composable () -> Unit) = { InfoTag(text = "Recommended", style = InfoTagStyle.Success) }
+
+private fun asr4allStatusTag(downloaded: Boolean): (@Composable () -> Unit) = {
+    if (downloaded) {
+        InfoTag(text = "Downloaded", style = InfoTagStyle.Success)
+    } else {
+        InfoTag(text = "Not downloaded", style = InfoTagStyle.Neutral)
+    }
 }
 
 @Composable

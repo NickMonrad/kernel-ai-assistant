@@ -3,6 +3,7 @@ package com.kernel.ai.feature.settings
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -31,18 +32,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kernel.ai.core.memory.clock.ClockAlertConfig
 import com.kernel.ai.core.memory.clock.ClockSoundConfig
+import com.kernel.ai.core.permissions.fullScreenIntentSettingsIntents
+import com.kernel.ai.core.permissions.launchFirstAvailable
 
 internal val TIMER_DURATION_OPTIONS = listOf(
     15_000L to "15 seconds",
@@ -98,8 +106,27 @@ fun ClockSettingsScreen(
         viewModel.setTimerSoundUri(normalizePickedClockSoundUri(pickedUri))
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var fullScreenAlertsOff by remember { mutableStateOf(!viewModel.canUseFullScreenIntent()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            // Re-read on resume: the user may have just changed the setting in system Settings.
+            if (event == Lifecycle.Event.ON_RESUME) fullScreenAlertsOff = !viewModel.canUseFullScreenIntent()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val openFullScreenSettings = {
+        val opened = launchFirstAvailable(fullScreenIntentSettingsIntents(context.packageName)) { context.startActivity(it) }
+        if (!opened) {
+            Toast.makeText(context, "Couldn't open full-screen alert settings on this device.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     ClockSettingsScaffold(
         onBack = onBack,
+        fullScreenAlertsOff = fullScreenAlertsOff,
+        onFullScreenSettingsClick = openFullScreenSettings,
         config = config,
         soundConfig = soundConfig,
         onTimerDurationChange = viewModel::setTimerAutoStopDurationMs,
@@ -131,6 +158,8 @@ fun ClockSettingsScaffold(
     onAlarmSoundChange: (String?) -> Unit,
     onTimerSoundClick: () -> Unit,
     onTimerSoundChange: (String?) -> Unit,
+    fullScreenAlertsOff: Boolean,
+    onFullScreenSettingsClick: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -151,6 +180,8 @@ fun ClockSettingsScaffold(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
+            fullScreenAlertsOff = fullScreenAlertsOff,
+            onFullScreenSettingsClick = onFullScreenSettingsClick,
             config = config,
             soundConfig = soundConfig,
             onTimerDurationChange = onTimerDurationChange,
@@ -183,8 +214,24 @@ fun ClockSettingsContent(
     onAlarmSoundChange: (String?) -> Unit = {},
     onTimerSoundClick: () -> Unit = {},
     onTimerSoundChange: (String?) -> Unit = {},
+    fullScreenAlertsOff: Boolean = false,
+    onFullScreenSettingsClick: () -> Unit = {},
 ) {
     Column(modifier = modifier) {
+        if (fullScreenAlertsOff) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Full-screen alerts are off, so alarms and timers may only show as a notification.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onFullScreenSettingsClick) { Text("Turn on") }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
         // ── Section: Alert behaviour ─────────────────────────
         Text(
             text = "Alert behaviour",

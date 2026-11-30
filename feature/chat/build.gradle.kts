@@ -37,6 +37,7 @@ android {
 
 dependencies {
     implementation(project(":core:ui"))
+    implementation(project(":core:datetime"))
     implementation(project(":core:inference"))
     implementation(project(":core:memory"))
     implementation(project(":core:voice"))

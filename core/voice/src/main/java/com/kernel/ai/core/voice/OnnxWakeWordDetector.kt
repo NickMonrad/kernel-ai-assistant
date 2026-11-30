@@ -961,9 +961,9 @@ class OnnxWakeWordDetector @Inject constructor(
                 gateExitDiag?.onStage3Evaluation(confidence, chunkCount)
 
 
-                when {
+                when (decideWakeFrame(confidence, highThreshold, lowThreshold, verifyWindow != null)) {
                     // High-confidence fast path — activate immediately.
-                    confidence >= highThreshold -> {
+                    WakeFrameDecision.FAST_ACCEPT -> {
                         Log.i(TAG, "WakeWordDetector: detected (high confidence=$confidence)")
                         AcousticJournalBridge.record(
                             type = AcousticEventType.ACTIVATION_CANDIDATE,
@@ -983,8 +983,8 @@ class OnnxWakeWordDetector @Inject constructor(
                         }
                     }
 
-                    // Secondary band — run STT verification if a verifier is wired.
-                    verifyWindow != null && confidence >= lowThreshold -> {
+                    // Secondary band — STT verification of the PCM ring (routed by decideWakeFrame, #2018).
+                    WakeFrameDecision.VERIFY -> {
                         Log.d(TAG, "WakeWordDetector: low-threshold crossing (confidence=$confidence) — verifying")
                         AcousticJournalBridge.record(
                             type = AcousticEventType.ACTIVATION_CANDIDATE,
@@ -994,7 +994,7 @@ class OnnxWakeWordDetector @Inject constructor(
                             },
                         )
                         val snapshot = extractPcmSnapshot(pcmRing, pcmRingHead, pcmFilled)
-                        val verified = verifyWindow(snapshot)
+                        val verified = checkNotNull(verifyWindow) { "VERIFY decision requires a verifier" }(snapshot)
                         diagnostics?.recordVerifierResult(verified)
                         gateExitDiag?.onLowVerify(verified)
                         if (verified) {
@@ -1013,7 +1013,7 @@ class OnnxWakeWordDetector @Inject constructor(
                         }
                     }
 
-                    else -> Unit
+                    WakeFrameDecision.IGNORE -> Unit
                 }
             }
         } catch (e: InterruptedException) {
