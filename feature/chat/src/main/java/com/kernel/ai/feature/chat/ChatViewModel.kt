@@ -1379,7 +1379,14 @@ class ChatViewModel @Inject constructor(
         // A voice handoff keeps the service promoted with the screen off, so init may run without foreground.
         if (!inferenceEngine.isReady.value && !InferenceGenerationService.isVoiceHandoffPending()) {
             Log.i(TAG, "Eager inference initialization waiting for app foreground")
-            awaitAppForeground()
+            try {
+                awaitAppForeground()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportModelInitializationFailure("initEngineWhenReady", e)
+                return
+            }
             Log.i(
                 TAG,
                 "Eager inference initialization permitted at lifecycle state=" +
