@@ -45,7 +45,7 @@ Because the Play Store manages the final signing key, the upload key is only use
 
 ### Local builds
 
-For this first signed release, Nick creates a new upload keystore on a trusted local host. Do not create or store release keys in the repository or ordinary CI; the only CI copy is the `play-release` environment secrets described in [Publish from GitHub](#publish-from-github). Keep the keystore outside the checkout and on an encrypted, owner-controlled volume.
+For this first signed release, Nick creates a new upload keystore on a trusted local host. Do not create or store release keys in the repository or ordinary CI; the only CI copies are the `play-release` and `play-internal` environment secrets described in [Publish from GitHub](#publish-from-github). Keep the keystore outside the checkout and on an encrypted, owner-controlled volume.
 
 Generate the key interactively with the JDK `keytool`; it prompts for passwords, which must not be passed as command-line arguments:
 
@@ -121,11 +121,11 @@ The AAB is written to `app/build/outputs/bundle/release/app-release.aab`.
 
 ### CI builds
 
-Ordinary CI (`ci.yml`) still does not receive or use release signing or Play credentials; only the manual, approval-gated [Play release workflow](#publish-from-github) does. CI's release APK/AAB outputs remain unsigned and are used only for build/packaging checks. CI's explicit `-PversionCode=${{ github.run_number }}` is preserved for unsigned builds; GPP's `AUTO` resolution runs only for a publish task and selects the next Play versionCode when uploading.
+Ordinary CI (`ci.yml`) still does not receive or use release signing or Play credentials; only the manual, environment-gated [Play release workflow](#publish-from-github) does. CI's release APK/AAB outputs remain unsigned and are used only for build/packaging checks. CI's explicit `-PversionCode=${{ github.run_number }}` is preserved for unsigned builds; GPP's `AUTO` resolution runs only for a publish task and selects the next Play versionCode when uploading.
 
 ## One-command internal Play upload
 
-GPP publishing runs either locally by the owner or from the manual, approval-gated [Play release workflow](#publish-from-github). Credential checks are gated to publish-bundle invocations, so missing Play credentials do not affect builds, tests, lint, or CI. The first app registration/upload must be completed manually in Play Console; subsequent signed releases can use GPP. The app applies the official `com.github.triplet.play` plugin, Gradle Play Publisher 4.1.1, the current stable release compatible with AGP 9.
+GPP publishing runs either locally by the owner or from the manual, environment-gated [Play release workflow](#publish-from-github). Credential checks are gated to publish-bundle invocations, so missing Play credentials do not affect builds, tests, lint, or CI. The first app registration/upload must be completed manually in Play Console; subsequent signed releases can use GPP. The app applies the official `com.github.triplet.play` plugin, Gradle Play Publisher 4.1.1, the current stable release compatible with AGP 9.
 
 ### One-time owner setup
 
@@ -154,7 +154,7 @@ The local command above remains the alternative to publishing from GitHub.
 
 ### Publish from GitHub
 
-`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from secrets scoped to the `play-release` environment, so every run waits for the owner's approval before any secret is exposed. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option.
+`.github/workflows/play-release.yml` runs the same `:app:publishReleaseBundle` task on a GitHub runner. It is `workflow_dispatch` only, refuses any ref other than `main`, and reads its credentials from environment-scoped secrets. Alpha runs use the `play-release` environment and wait for the owner's approval; internal runs (including `bundle_only`) use `play-internal`, which has a 5-minute wait timer and no reviewer. No secret reaches the job before its environment's protection rules pass. It offers only the `internal` and `alpha` (closed testing) tracks; there is no production option.
 
 #### One-time setup
 
@@ -186,6 +186,25 @@ gh secret set PLAY_SERVICE_ACCOUNT_JSON --env play-release < ~/.local/share/jand
 
 Type the three short secrets in **Settings › Environments › play-release › Environment secrets › Add environment secret**. To rotate a value, repeat the same command or form; nothing else changes. The service account holds testing-track release permissions only (see [One-time owner setup](#one-time-owner-setup)), and the app's first upload must already have been made manually in Play Console, because `AUTO` version resolution reads the existing Play version codes.
 
+#### Internal-track environment (`play-internal`)
+
+Internal-track runs use a second environment, `play-internal`, so internal builds (which reach only the owner's internal testers) don't need a manual approval. Alpha (closed testing) runs still use `play-release` and its required reviewer. The job picks the environment from the track input: `internal` → `play-internal`, `alpha` → `play-release`.
+
+Configure **Settings › Environments › New environment › `play-internal`**:
+
+| Setting | Value |
+|---|---|
+| Required reviewers | None |
+| Wait timer | 5 minutes, so a run started by mistake can be cancelled before it gets the secrets |
+| Allow administrators to bypass configured protection rules | Off |
+| Deployment branches and tags | **Selected branches and tags**, `main` only |
+
+Environment secrets can't be shared between environments, so add the same five secrets to `play-internal`, using the same commands as above with `--env play-internal`, and the three short ones in **Settings › Environments › play-internal › Environment secrets**. Until they exist, internal runs stop at **Check required secrets** without uploading anything.
+
+Trade-off: internal runs (including `bundle_only` runs, whose track defaults to `internal`) need no approval. `main` requires a pull request but no approving review, so anyone with write access can merge a change, start an internal run and, after the 5-minute wait timer, run that code with the upload keystore and Play service-account secrets. That is enough to publish an internal build, create a public GitHub pre-release, build a signed `bundle_only` AAB, or copy the credentials. The service account can release to every testing track, so the `play-release` reviewer protects alpha only while the workflow on `main` is unchanged. The workflow has no `pull_request` trigger and refuses refs other than `main`.
+
+Write access is currently limited to the owner's two accounts; review this if a collaborator is added.
+
 #### Release steps
 
 Every build goes to **internal testing** first. The owner smoke tests it there, then promotes the same build to **closed testing** (`alpha`), which is where the testers' Google Group is.
@@ -197,7 +216,7 @@ Every build goes to **internal testing** first. The owner smoke tests it there, 
 
 1. Update `app/src/main/play/release-notes/en-AU/default.txt` and merge it to `main`. The run builds the `main` commit current when it is started, so the notes must be merged first.
 2. **Actions › Play release › Run workflow**: leave **Use workflow from** on `main`, keep the track on `internal`, tick **github_release**, then **Run workflow**. Any other branch fails in the `Require main` job without requesting approval.
-3. Open the run. `Publish to Play` waits for review; choose **Review deployments**, tick `play-release`, then **Approve and deploy**. The job receives the secrets only after this approval.
+3. Open the run. For **alpha**, `Publish to Play` waits for review; choose **Review deployments**, tick `play-release`, then **Approve and deploy**. The job receives the secrets only after this approval. For **internal**, the job waits for the `play-internal` wait timer instead (cancel the run within it to stop the upload).
 4. The job builds and signs the AAB, rejects it if unsigned (`verifyReleaseBundleForPlayUpload`), uploads it to internal testing with the next Play `versionCode`, and removes the credentials. With **github_release** ticked, the same Gradle run also builds the signed release APK (`:app:assembleRelease`, ordered before the upload) and publishes it as a GitHub **pre-release** (see below), which Obtainium and the Latest badge ignore. If the APK build fails, nothing is uploaded to Play.
 5. **Smoke test:** the owner updates from the Play internal-testing link and checks the build on a real phone. The GitHub pre-release is public and downloadable, but Obtainium doesn't offer it, so non-Play testers don't get it unless someone points them at it.
 6. **Promote:** in Play Console, open **Test and release › Testing › Internal testing**, choose **Promote release › Closed testing**, check the release notes, select **Next**, then **Save** and **Send for review** (on **Publishing overview** if managed publishing is on). Testers get the exact build that was smoke tested, with the same `versionCode`, so it matches the GitHub APK. It then waits for Google's review.
@@ -257,7 +276,7 @@ Obtainium cannot install over a Play-installed copy (different signature), so us
 - Keep the locally generated upload keystore outside the checkout; retain encrypted backups, including one offline, and store passwords separately in a password manager.
 - Never pass passwords in command-line arguments or Gradle `-P`/`-D` properties. Gradle reads them only from a signing properties file: the ignored local `keystore.properties` (owner read/write only), or the owner-only temporary file the Play release workflow writes and deletes.
 - Play Console credentials and service-account keys remain outside the repository.
-- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, gated by the `play-release` environment's required reviewer and `main` branch restriction, receives signing and Play credentials.
+- Ordinary CI gets no release signing material and continues producing unsigned release outputs. Only the manual Play release workflow, from `main` only, receives signing and Play credentials: through `play-release` (required reviewer) for alpha and `play-internal` (5-minute wait timer, no reviewer) for internal.
 
 ## Versioning Convention
 
