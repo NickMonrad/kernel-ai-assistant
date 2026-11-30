@@ -213,6 +213,15 @@ class ChatViewModelVoiceTest {
             VoiceInputStartResult.Started(1L)
         every { voiceInputController.stopListening() } just runs
         every { voiceOutputController.events } returns voiceOutputEvents
+        // #2241: a re-prompt reports its own start and stop, so the mic reopens only after it has played.
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            }
+            VoiceOutputResult.Spoken
+        }
         coEvery { voiceOutputController.warmUp() } returns VoiceOutputResult.Spoken
         streamedChunks.clear()
         every { kernelAIToolSet.terminalToolName() } returns null

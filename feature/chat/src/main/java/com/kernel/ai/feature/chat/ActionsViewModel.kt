@@ -38,6 +38,8 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.CAPTURE_DEADLINE_CATEGORY
 import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
 import com.kernel.ai.core.voice.ASR4ALL_STALL_NOTICE
+import com.kernel.ai.core.voice.RETRY_PROMPT_PLAYBACK_SAFETY_MS
+import com.kernel.ai.core.voice.RETRY_PROMPT_START_TIMEOUT_MS
 import com.kernel.ai.core.skills.intent.PLACE_MISS_ENDED_REPLY
 import com.kernel.ai.core.skills.intent.PendingPlaceDidYouMean
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanAnswer
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -403,6 +406,8 @@ class ActionsViewModel @Inject constructor(
     private var commandRetryPlaybackEnd: CompletableDeferred<Unit>? = null
     /** #2241: the command retry prompt has reported SpeakingStarted, so its next SpeakingStopped ends it. */
     private var commandRetryPromptStarted = false
+    /** #2241: completed by the command retry prompt's SpeakingStarted; a prompt that never starts keeps the mic closed. */
+    private var commandRetryPlaybackStart: CompletableDeferred<Unit>? = null
     private var captureDeadlineJob: Job? = null
     private var chunkedVoiceSpeechJob: Job? = null
     /** Set by [cancelPendingVoiceSpeech]; cleared when the next reply starts speaking. */
@@ -615,9 +620,11 @@ class ActionsViewModel @Inject constructor(
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
                                     // The mic reopens only after the re-prompt has played (#2241): speak() may return as
-                                    // soon as the engine queues it, so the prompt's own SpeakingStopped gates the mic.
-                                    // Spoken responses off or a prompt that does not play leave the mic closed and the
-                                    // error visible (#2078).
+                                    // soon as the engine queues it, so the prompt must start and then stop before the
+                                    // mic reopens. A prompt that never starts, or spoken responses off, leaves the mic
+                                    // closed and the error visible (#2078, #2241).
+                                    val playbackStart = CompletableDeferred<Unit>()
+                                    commandRetryPlaybackStart = playbackStart
                                     val playbackEnd = CompletableDeferred<Unit>()
                                     commandRetryPlaybackEnd = playbackEnd
                                     commandRetryPromptStarted = false
@@ -628,14 +635,19 @@ class ActionsViewModel @Inject constructor(
                                             voiceOutputController.speak(
                                                 VoiceSpeakRequest(COMMAND_RETRY_PROMPT),
                                             ) is VoiceOutputResult.Spoken
-                                        if (spoken) playbackEnd.await()
+                                        // Started but never stopped: open anyway. startVoiceCapture(interruptPlayback) cuts the stuck playback.
+                                        val played = spoken &&
+                                            withTimeoutOrNull(RETRY_PROMPT_START_TIMEOUT_MS) { playbackStart.await() } != null
+                                        if (played) withTimeoutOrNull(RETRY_PROMPT_PLAYBACK_SAFETY_MS) { playbackEnd.await() }
                                         // The retry is no longer pending once it reopens the mic; clear it first so
                                         // the mic's own speech cancel does not journal a skipped re-prompt.
                                         pendingVoiceRetryJob = null
+                                        commandRetryPlaybackStart = null
                                         commandRetryPlaybackEnd = null
-                                        if (spoken) {
+                                        if (played) {
                                             startVoiceCapture(VoiceCaptureMode.Command, userInitiated = false)
                                         } else {
+                                            JandalEvents.record("voice", "reprompt_skip", "reason" to RepromptSkipReason.NOT_SPOKEN)
                                             _error.value = event.message
                                         }
                                     }.also { pendingVoiceRetryJob = it }
@@ -706,6 +718,7 @@ class ActionsViewModel @Inject constructor(
                         // #2241: only the retry prompt's own start arms the stop that reopens its mic.
                         if (commandRetryPlaybackEnd?.isActive == true && isCommandRetryPromptStart(event.text)) {
                             commandRetryPromptStarted = true
+                            commandRetryPlaybackStart?.complete(Unit)
                         }
                         // Re-arm job only. A start whose text is the question counts as heard. A rephrased start counts
                         // only while the question's speech job runs: any other start belongs to a stale reply (#2078).
@@ -2825,6 +2838,7 @@ class ActionsViewModel @Inject constructor(
         pendingVoiceRetryJob = null
         commandRetryPlaybackEnd = null
         commandRetryPromptStarted = false
+        commandRetryPlaybackStart = null
         pendingVoiceSpeechJob?.cancel()
         pendingVoiceSpeechJob = null
         voiceSpeechCancelled = true

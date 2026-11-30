@@ -88,6 +88,7 @@ import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.PermissionDenialClassifier
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.SpeechStopReason
 import com.kernel.ai.core.voice.stopFor
@@ -895,11 +896,12 @@ class ChatViewModel @Inject constructor(
                                 _error.value = null
                                 // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
                                 // A pending slot re-asks its question so the reply stays on the slot path.
-                                if (spokenResponsesEnabled) {
-                                    val retry = slotPrompt?.let { "Sorry, I didn't catch that. $it" }
-                                        ?: "Sorry, I didn't catch that. Please try again."
-                                    voiceOutputController.speak(VoiceSpeakRequest(retry))
-                                }
+                                // #2241: the mic reopens only after the re-prompt has started and stopped. A re-prompt
+                                // that never plays keeps the mic closed and surfaces the error.
+                                if (!spokenResponsesEnabled) return@launchChatVoiceAttempt null
+                                val retry = slotPrompt?.let { "Sorry, I didn't catch that. $it" }
+                                    ?: "Sorry, I didn't catch that. Please try again."
+                                if (voiceOutputController.speakRetryPrompt(retry)) null else event.message
                             }
                         } else if (pendingPlaceDidYouMean != null) {
                             // #2079: silence past the budget drops the question. Nothing is acted on without a yes.
@@ -1875,11 +1877,21 @@ class ChatViewModel @Inject constructor(
 
     private fun launchChatVoiceAttempt(
         attemptId: Long,
-        beforeStart: suspend () -> Unit = {},
+        beforeStart: suspend () -> String? = { null },
     ) {
         chatVoiceStartJob = viewModelScope.launch {
-            beforeStart()
+            // A non-null refusal is the error to show: the attempt ends and the mic stays closed (#2241).
+            val refusal = beforeStart()
             if (attemptId != chatVoiceAttemptId) return@launch
+            if (refusal != null) {
+                chatVoiceStartJob = null
+                awaitingVoicePlaybackCompletion = false
+                _voiceMode.value = null
+                pendingVoiceReply = false
+                _voiceCaptureState.value = VoiceCaptureState.Idle
+                _error.value = refusal
+                return@launch
+            }
             when (
                 val result = voiceInputController.startListening(chatCaptureMode()) { sessionId ->
                     bindChatVoiceSession(sessionId, attemptId)
@@ -1926,6 +1938,7 @@ class ChatViewModel @Inject constructor(
                 stopChatSpeech()
             }
             _error.value = null
+            null
         }
     }
 
@@ -1941,7 +1954,10 @@ class ChatViewModel @Inject constructor(
         chatCommandVoiceRetryCount = 0
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
-        launchChatVoiceAttempt(attemptId) { _error.value = null }
+        launchChatVoiceAttempt(attemptId) {
+            _error.value = null
+            null
+        }
     }
 
     fun onMicrophonePermissionDenied(shouldShowRationale: Boolean = false, requestedAction: String? = null) {

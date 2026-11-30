@@ -57,7 +57,7 @@ import com.kernel.ai.core.voice.MicHintPolicy
 import com.kernel.ai.core.voice.VoiceInputPreferences
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
-import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import androidx.core.content.ContextCompat
@@ -599,8 +599,13 @@ class VoiceCommandActivity : ComponentActivity() {
                                 val retryAttempt = attemptId
                                 lifecycleScope.launch {
                                     // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
-                                    if (voiceOutputPreferences.spokenResponsesEnabled.first()) {
-                                        voiceOutputController.speak(VoiceSpeakRequest("Sorry, I didn't catch that. Please try again."))
+                                    // #2241: the mic reopens only after the re-prompt has started and stopped; a prompt
+                                    // that never plays leaves the mic closed and the error on screen.
+                                    val promptPlayed = !voiceOutputPreferences.spokenResponsesEnabled.first() ||
+                                        voiceOutputController.speakRetryPrompt("Sorry, I didn't catch that. Please try again.")
+                                    if (!promptPlayed) {
+                                        if (retryAttempt == voiceStartAttemptId) showUnavailableAndFinish(event.message)
+                                        return@launch
                                     }
                                     if (retryAttempt != voiceStartAttemptId) return@launch
                                     when (val result = voiceInputController.startListening(VoiceCaptureMode.AlertCommand) {

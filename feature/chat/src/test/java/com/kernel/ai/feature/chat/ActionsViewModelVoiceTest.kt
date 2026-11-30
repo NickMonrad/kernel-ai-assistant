@@ -1026,7 +1026,7 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
         runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
@@ -1034,6 +1034,43 @@ class ActionsViewModelVoiceTest {
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         assertTrue(journalLinesAfter(mark).none { "reprompt_skip" in it })
     }
+
+    @Test
+    fun `a command retry whose prompt never starts keeps the mic closed and shows the error`() = runTest(dispatcher) {
+        val mark = startJournalMark()
+        coEvery { voiceInputPreferences.recordMicUseStarted() } returns 1
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+        // The re-prompt is queued but never reports SpeakingStarted: the start timeout closes the gate.
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals("Didn't hear anything.", viewModel.error.value)
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        assertTrue(journalLinesAfter(mark).any { "reprompt_skip" in it && "NOT_SPOKEN" in it })
+    }
+
+    @Test
+    fun `a command retry whose prompt starts but never stops reopens the mic after the playback safety timeout`() =
+        runTest(dispatcher) {
+            coEvery { voiceInputPreferences.recordMicUseStarted() } returns 1
+            coEvery {
+                voiceInputController.startListening(VoiceCaptureMode.Command)
+            } returns VoiceInputStartResult.Started(1L)
+            viewModel.startVoiceCommand()
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+            runCurrent()
+            voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+            // No SpeakingStopped: the playback safety timeout releases the mic.
+            advanceUntilIdle()
+            coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        }
 
     @Test
     fun `stopping a command retry that is still waiting journals a skipped re-prompt`() = runTest(dispatcher) {
@@ -1092,7 +1129,7 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
         runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
@@ -3490,7 +3527,7 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(
             VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L),
         )
-        advanceUntilIdle()
+        runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
         runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
@@ -3534,7 +3571,7 @@ class ActionsViewModelVoiceTest {
                 category = NO_SPEECH_WINDOW_EXHAUSTED,
             ),
         )
-        advanceUntilIdle()
+        runCurrent()
 
         coVerify(exactly = 1) {
             voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. Please try again." })
@@ -3580,7 +3617,7 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
-        advanceUntilIdle()
+        runCurrent()
 
         coVerify(exactly = 1) {
             voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. Please try again." })
@@ -3589,7 +3626,7 @@ class ActionsViewModelVoiceTest {
 
         // A stop from earlier speech is not the re-prompt's end: the mic still waits for the re-prompt's own start.
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
-        advanceUntilIdle()
+        runCurrent()
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
 
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
@@ -3787,6 +3824,10 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 1", captureSessionId = 1L))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
@@ -3800,6 +3841,10 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 3", captureSessionId = 1L))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
 
         // Retry should have kicked in (no error shown yet after the fresh press).
