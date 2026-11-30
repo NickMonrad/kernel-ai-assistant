@@ -1,5 +1,5 @@
 {
-  "description": "Second held-out paraphrase probe for #2256, written after the first probe had been used for diagnosis and before any measurement of the candidate corpus. Never used to choose phrases. Scored against the full corpus with no exclusion.",
+  "description": "Second paraphrase probe for #2256, written after the first probe had been used for diagnosis. Used as a regression check, not held out. Scored against the full corpus with no exclusion.",
   "items": [
     {"text": "enable focus mode", "label": "toggle_dnd_on"},
     {"text": "turn on do not disturb please", "label": "toggle_dnd_on"},

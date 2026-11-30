@@ -1817,7 +1817,10 @@ class ActionsViewModel @Inject constructor(
                         }
                     }
                     is QuickIntentRouter.RouteResult.ClassifierMatch -> {
-                        if (routeResult.intent.intentName == "start_meal_planner") {
+                        if (routeResult.needsConfirmation) {
+                            // Classifier matches that need confirmation go to chat, which asks first (#2279 review).
+                            handoffToChatForModel(normalizedQuery, inputMode)
+                        } else if (routeResult.intent.intentName == "start_meal_planner") {
                             handoffMealPlannerToChat(normalizedQuery, inputMode)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             executeRoutedIntent(normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_CLASSIFIER)

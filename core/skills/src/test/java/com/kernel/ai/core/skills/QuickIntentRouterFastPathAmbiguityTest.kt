@@ -112,6 +112,38 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
+    fun `verbless quiet mode off is off by regex even when the classifier says on`() {
+        listOf("quiet mode off please", "quiet mode off now", "quiet mode off thanks", "quiet mode off for now").forEach {
+            assertRegexMatch("toggle_dnd_off", route(it, "toggle_dnd_on", 0.876f))
+        }
+    }
+
+    @Test
+    fun `verbless quiet mode on and silent mode off are DND by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("quiet mode on", "toggle_dnd_off", 0.90f))
+        assertRegexMatch("toggle_dnd_off", route("silent mode off", "toggle_dnd_on", 0.90f))
+    }
+
+    @Test
+    fun `quiet and silent mode off with words before off stay off by regex`() {
+        listOf(
+            "turn quiet mode completely off",
+            "turn quiet mode right off",
+            "turn silent mode back off",
+            "turn dnd fully off",
+            "switch silent mode to off",
+            "switch do not disturb to off",
+        ).forEach { assertRegexMatch("toggle_dnd_off", route(it, "toggle_dnd_on", 0.90f)) }
+    }
+
+    @Test
+    fun `unmute phone call and unmute my phone mic do not turn DND on or off`() {
+        listOf("unmute phone call", "unmute my phone mic").forEach {
+            assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, null))
+        }
+    }
+
+    @Test
     fun `classifier quiet mode on at the gate still runs without confirmation`() {
         assertClassifierMatch("toggle_dnd_on", needsConfirmation = false, route("zebra quux frobnicate", "toggle_dnd_on", 0.95f))
     }

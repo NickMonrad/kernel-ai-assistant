@@ -40,7 +40,10 @@ class VoiceCommandHandler @Inject constructor(
             }
             is QuickIntentRouter.RouteResult.ClassifierMatch -> {
                 Log.d(TAG, "VoiceCommandHandler: ClassifierMatch → ${result.intent.intentName} (${result.confidence})")
-                if (result.intent.intentName == "start_meal_planner") {
+                if (result.needsConfirmation) {
+                    // Matches that need confirmation go to chat, which asks first; the widget runs nothing in place (#2279 review).
+                    navigator.navigateToChat(context, transcript)
+                } else if (result.intent.intentName == "start_meal_planner") {
                     navigator.navigateToChat(context, transcript)
                 } else {
                     executeIntentInPlace(transcript, result.intent.intentName, result.intent.params, context, IntentRoute.QUICK_CLASSIFIER)

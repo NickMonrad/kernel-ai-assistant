@@ -10,8 +10,8 @@ Reported sets:
          A hit is wrong when the phrase's own label differs from the top-1 intent.
 - band:  the same fast-path top-1 with 0.75 <= confidence < 0.85, kept for reference (#2253).
 - probe: tools/minilm-phrase-eval/probe_fast_path*.json and probe_fast_path_review.json, each text scored against the full
-         corpus with no exclusion. Probe 1 was used for diagnosis, probe 2 as a regression check, probe 3 and probe 4 are held
-         out, and the review set was seen by the reviewer during the #2256 review, so it is not held out.
+         corpus with no exclusion. No probe is held out: probe 1 was used for diagnosis, probes 2 to 4 were measured during
+         tuning, and the review set was seen by the reviewer during the #2256 review.
 - non-calendar corpus: unlabelled, so only hit and band counts are reported; hand review is required.
 
 Usage (from the repository root):

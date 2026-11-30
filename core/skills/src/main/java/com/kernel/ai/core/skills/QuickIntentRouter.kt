@@ -1568,11 +1568,29 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
         ),
+        // Verbless "quiet mode off" / "silent mode on" (#2279 review). The verb rules below need turn/switch/enable/put,
+        // so these wordings fell through or matched the ON rule. Anchored so they cannot match inside a longer utterance.
+        IntentPattern(
+            intentName = "toggle_dnd_off",
+            regex = Regex(
+                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+off\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
+        IntentPattern(
+            intentName = "toggle_dnd_on",
+            regex = Regex(
+                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+on\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
         // ── Do Not Disturb ──
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?(?!\s+off\b)""",
+                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?(?!(?:\s+\w+){0,2}\s+off\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1582,7 +1600,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """\bun(?:mute|silence)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)""",
+                """\bun(?:mute|silence)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)\b(?!\s+(?:call|mic|microphone)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1591,7 +1609,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:silence|mute|hush)\s+(?:my\s+)?(?:phone|notifications?)""",
+                """\b(?:silence|mute|hush)\s+(?:my\s+)?(?:phone|notifications?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1599,7 +1617,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:silence|quieten?|mute)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)""",
+                """\b(?:silence|quieten?|mute)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -2919,7 +2937,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "set_volume",
             regex = Regex(
-                """(?:mute|unmute)\s+(?:the\s+)?(?:phone|device|sound|volume)""",
+                """(?:mute|unmute)\s+(?:the\s+)?(?:phone|device|sound|volume)(?!\s+(?:call|mic|microphone)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, input ->

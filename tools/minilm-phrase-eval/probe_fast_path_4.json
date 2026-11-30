@@ -1,5 +1,5 @@
 {
-  "description": "Fourth held-out paraphrase probe for #2256. Written after the review of PR 2279 and before any further phrase or router change. Covers skip forward/ahead, backwards/back, quiet mode off, and play the next track, as the review asked. Scored against the full corpus with no exclusion. Labels are the intended intent.",
+  "description": "Fourth paraphrase probe for #2256, written after the review of PR 2279. Covers skip forward/ahead, backwards/back, quiet mode off, and play the next track, as the review asked. Not held out: its track, quiet-off and flashlight items were measured against baseline route output before those changes. Scored against the full corpus with no exclusion. Labels are the intended intent.",
   "items": [
     {"text": "skip forward a track", "label": "next_track"},
     {"text": "skip ahead to the next song", "label": "next_track"},
