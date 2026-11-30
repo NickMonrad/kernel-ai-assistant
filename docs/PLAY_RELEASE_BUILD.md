@@ -39,7 +39,7 @@ Because the Play Store manages the final signing key, the upload key is only use
 | `targetSdk` | `36` |
 | `minSdk` | `35` |
 | AAB path | `app/build/outputs/bundle/release/app-release.aab` |
-| AAB size | ~227 MB (includes native libs for 4 ABIs) |
+| AAB size | ~129 MB (unsigned release AAB at `7c769f288`, `arm64-v8a` and `x86_64` only) |
 
 ## Signing Setup
 

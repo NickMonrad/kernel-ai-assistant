@@ -133,9 +133,7 @@ The shared native file is `libc++_shared.so`; see packaging.
   - `pickFirsts` for `lib/{arm64-v8a,x86_64}/libc++_shared.so`: fbjni 0.7.0 and `:core:memory`'s
     `libkernelvec` (NDK r28c) both ship it. The kept copy is the `:core:memory` one (r28c, verified
     by hash; libc++ is backward compatible with older-NDK binaries).
-  - `excludes` for fbjni's `armeabi-v7a`/`x86` `libfbjni.so` and `libc++_shared.so`: no 32-bit
-    library uses them, and there is no 32-bit `libexecutorch.so`. On a 32-bit-only device
-    `ExecuTorchModel.load` throws `ExecuTorchException` (runtime unavailable).
+  - No `excludes` for 32-bit ABIs. The app-wide `abiFilters` (#2259) keeps `armeabi-v7a` and `x86` out of the package, so fbjni's 32-bit copies are never packaged, and there is no 32-bit `libexecutorch.so`. A device with no 64-bit ABI cannot install the app.
   - `libfbjni.so` has no other provider today, so it needs no pick rule.
 - 16 KB pages: `libexecutorch.so`, `libfbjni.so` and `libc++_shared.so` use 16 KB `PT_LOAD`
   alignment and pass `scripts/check_android_16kb_artifacts.py` (debug, release, androidTest APKs
@@ -159,14 +157,14 @@ release AAB, MAX column):
 | --- | --- | --- |
 | arm64-v8a | +9,234,072 B (`libexecutorch.so` 9,057,072 + `libfbjni.so` 177,000) | 48,239,102 → 51,620,741 B (+3.38 MB) |
 | x86_64 | +12,227,424 B (`libexecutorch.so` 12,054,472 + `libfbjni.so` 172,952) | 52,153,502 → 56,454,329 B (+4.30 MB) |
-| armeabi-v7a, x86 | none (fbjni's 32-bit copies are excluded) | +43 KB (dex only) |
+| armeabi-v7a, x86 | none (not packaged since #2259) | n/a (no install) |
 
 `libc++_shared.so` is unchanged (the packaged copy is byte-identical to the baseline). Release dex
 grows by 104,624 B compressed. A universal APK (the tester APK, debug and PR-preview APKs) carries
 both 64-bit ABIs: the release universal APK grows from 234,147,970 to 255,726,222 B
 (+21.58 MB), of which x86_64 is 12.2 MB.
 
-### x86_64 options (owner decision; no `abiFilters` change yet)
+### x86_64 options (owner decision; x86_64 kept, 32-bit dropped by #2259)
 
 x86_64 matters only for emulators and x86 Chromebooks; Play's per-ABI splits already keep it off
 phones. The cost lands on universal APKs.
@@ -179,5 +177,5 @@ phones. The cost lands on universal APKs.
    back. The instrumented smoke test would need an arm64 device.
 3. **Per-ABI split APKs for sideloaded builds** (`splits.abi`). Keeps every ABI working and
    removes the cost from arm64 sideloads; changes the tester/preview publishing (several APKs).
-4. **`abiFilters "arm64-v8a"` for the tester/preview APKs only.** Largest saving (all x86_64,
-   x86 and armeabi-v7a libraries, not just ExecuTorch); drops emulator support for those APKs.
+4. **`abiFilters "arm64-v8a"` for the tester/preview APKs only.** Largest saving (all x86_64 libraries,
+   not just ExecuTorch); drops emulator support for those APKs.

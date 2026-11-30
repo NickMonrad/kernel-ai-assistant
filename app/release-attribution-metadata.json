@@ -80,7 +80,7 @@
     },
     {
       "name": "libsherpa-onnx-jni.so",
-      "source_component": "Jandal custom Sherpa-ONNX v1.13.0 Inflect AAR jni/<abi>/libsherpa-onnx-jni.so (arm64-v8a, armeabi-v7a, x86, x86_64); eSpeak-ng GPL-3.0-or-later statically linked; c-api and cxx-api libraries are excluded from the bundle",
+      "source_component": "Jandal custom Sherpa-ONNX v1.13.0 Inflect AAR jni/<abi>/libsherpa-onnx-jni.so (arm64-v8a, x86_64; 32-bit copies in the AAR are not packaged since #2259); eSpeak-ng GPL-3.0-or-later statically linked; c-api and cxx-api libraries are excluded from the bundle",
       "license_expression": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later AND MIT AND MPL-2.0 AND Unicode-DFS-2016 AND Unlicense",
       "license_status": "reviewed"
     },
