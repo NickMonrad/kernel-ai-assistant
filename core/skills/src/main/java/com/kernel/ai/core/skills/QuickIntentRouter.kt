@@ -1572,7 +1572,17 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?""",
+                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?(?!\s+off\b)""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
+        // "unmute/unsilence my phone/notifications" → toggle_dnd_off. Must come before the ON rules below, which match
+        // the "mute"/"silence" substring of these phrases (#2279 review).
+        IntentPattern(
+            intentName = "toggle_dnd_off",
+            regex = Regex(
+                """\bun(?:mute|silence)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1597,7 +1607,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """(?:turn|switch|disable|put)\s+(?:off\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+off)?""",
+                """(?:turn|switch|disable|deactivate|put)\s+(?:off\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+off)?""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -3547,7 +3557,16 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "previous_track",
             regex = Regex(
-                """\b(?:previous|last|back)\s+(?:song|track|one)\b""",
+                """\b(?:previous|last|back)\s+(?:a\s+)?(?:song|track|one)\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
+        // "skip back", "skip backwards", "skip back one" (#2279 review). Anchored: a bare "skip" means next track.
+        IntentPattern(
+            intentName = "previous_track",
+            regex = Regex(
+                """^skip\s+back(?:wards?)?$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -5439,7 +5458,9 @@ class QuickIntentRouter(
                         source = "classifier",
                     ),
                     confidence = result.confidence,
-                    needsConfirmation = !isFastPath && result.confidence < 0.90f,
+                    needsConfirmation = result.intentName in DIRECTIONAL_CLASSIFIER_INTENTS ||
+                        (result.intentName in FLASHLIGHT_INTENTS && !FLASHLIGHT_WORD_RE.containsMatchIn(apostropheNormalized)) ||
+                        (!isFastPath && result.confidence < 0.90f),
                 )
             }
             // Below threshold — report as fallthrough with best guess
@@ -5660,6 +5681,20 @@ class QuickIntentRouter(
                 .trim()
             return temporalCandidate.isEmpty() || ALARM_LABEL_TEMPORAL_ONLY_REGEX.matches(temporalCandidate)
         }
+
+        /**
+         * Track direction is a classifier guess: "skip a track", "skip forward a track" and "skip back" sit close together
+         * in MiniLM space, so a classifier match for either track intent always confirms. The unambiguous phrasings
+         * ("previous track", "skip back", "play the next song") are caught by regexes and run without confirmation.
+         */
+        private val DIRECTIONAL_CLASSIFIER_INTENTS = setOf("next_track", "previous_track")
+
+        /**
+         * "light" alone is ambiguous between a flashlight and smart home lights. A classifier flashlight match that does
+         * not name a torch or flashlight confirms before it runs.
+         */
+        private val FLASHLIGHT_INTENTS = setOf("toggle_flashlight_on", "toggle_flashlight_off")
+        private val FLASHLIGHT_WORD_RE = Regex("""\b(?:torch|flash\s*light|flashlight|flash)\b""", RegexOption.IGNORE_CASE)
 
         /**
          * Intent names that carry no user-supplied parameters and are safe to execute

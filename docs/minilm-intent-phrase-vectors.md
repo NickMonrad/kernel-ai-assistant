@@ -15,7 +15,7 @@ The version-1 file uses big-endian integers and float32 values. Its 152-byte hea
 
 ## Regenerate on an Android device
 
-The opt-in instrumentation generator calls the production `MiniLMPhraseVectorizer`, computes all 541 vectors, then compares the output with the committed asset. Float vectors and scores can vary slightly across supported Interpreter runtime versions, so the generator uses bounded component/cosine/score checks (`0.014`, `0.9975`, `0.0025`, and `0.0085`). It requires exact top-one intent, confidence-threshold and ambiguity-margin decisions, classification intent, and router outcome; at most one second-ranked intent difference is allowed because the legacy TFLite 2.17 runtime already differed from the committed asset once in the measured 515-phrase corpus. The numeric bounds are rounded just above the observed TFLite 2.17 to LiteRT 2.1 deltas on API 35 x86_64. The generator is opt-in and not a CI gate; the host freshness test still enforces exact source hashes, asset shape, and payload integrity. It writes the generated artifact only to the target app's external files directory.
+The opt-in instrumentation generator calls the production `MiniLMPhraseVectorizer`, computes all 538 vectors, then compares the output with the committed asset. Float vectors and scores can vary slightly across supported Interpreter runtime versions, so the generator uses bounded component/cosine/score checks (`0.014`, `0.9975`, `0.0025`, and `0.0085`). It requires exact top-one intent, confidence-threshold and ambiguity-margin decisions, classification intent, and router outcome; at most one second-ranked intent difference is allowed because the legacy TFLite 2.17 runtime already differed from the committed asset once in the measured 515-phrase corpus. The numeric bounds are rounded just above the observed TFLite 2.17 to LiteRT 2.1 deltas on API 35 x86_64. The generator is opt-in and not a CI gate; the host freshness test still enforces exact source hashes, asset shape, and payload integrity. It writes the generated artifact only to the target app's external files directory.
 
 Build and install both debug APKs with a version code above the installed app. Use the approved device serial and direct instrumentation; do not run a Gradle `connected*` task, which can remove the target app after testing.
 
@@ -50,13 +50,15 @@ sha256sum app/src/main/assets/minilm-l6-v2-int8.tflite \
 
 ## Fast-path label measurement (#2256)
 
-`tools/minilm-phrase-eval/` reproduces the leave-one-out (LOO) measurement from #2253 on the host with the shipped int8 model, without a device. The 0.85 router gate is unchanged. Phrase changes for the on/off pairs, flashlight, smart-home off, skip/previous, and silent/quiet mode take the phrase corpus from 515 to 541 phrases.
+`tools/minilm-phrase-eval/` reproduces the leave-one-out (LOO) measurement from #2253 on the host with the shipped int8 model, without a device. The 0.85 router gate is unchanged. The phrase corpus goes from 515 to 538 phrases: on/off, flashlight, smart-home off, and silent/quiet mode siblings are added; `skip back one`, `skip backwards`, and `skip back a track` are removed because the router regex handles skip-back; `stop the music` moves to `stop_media`.
 
-| Measure | origin/main (515) | This change (541) |
+These numbers are classifier-only, with no router. Route-level results come from `QuickIntentRouter.route()` with a fixed classifier output (`QuickIntentRouterFastPathAmbiguityTest`, plus a host route harness that is not committed).
+
+| Measure | origin/main (515) | This change (538) |
 |---|---|---|
-| LOO fast-path hits ≥ 0.85 / wrong label | 68 / 15 | 67 / 0 |
-| Probe 1 + 2 fast-path hits ≥ 0.85 / wrong label | 33 / 4 | 33 / 2 |
-| Probe 3 (held out, written before tuning) fast-path hits / wrong label | 10 / 0 | 12 / 0 |
-| Non-calendar corpus fast-path hits ≥ 0.85 | 25 | 26 |
+| LOO fast-path hits ≥ 0.85 / wrong label | 68 / 15 | 68 / 1 (`skip back`, router regex takes it first) |
+| LOO band [0.75, 0.85): hits / wrong | 57 / 9 | 55 / 6 |
+| All five probe sets (241 items) hits ≥ 0.85 / wrong label | not measured as one set | 66 / 6 (all six handled at route level, see the PR body) |
+| Non-calendar corpus hits ≥ 0.85 | 25 | 26 |
 
-Two wrong-label probe-2 items remain and are known: `deactivate quiet mode` → `toggle_dnd_on` (0.913) and `play the next song` → `previous_track` (0.866). Both were already wrong on origin/main. Re-measure with `measure.py` after any phrase change.
+Route-level residuals that predate this change and are not fixed here (router code is unchanged in these regex stages): `get_date` rows route to `get_time` (same handler in `NativeIntentHandler`, label mismatch only), light-wording regexes send `turn on/off the light(s)` to flashlight, and focus-mode / quiet-mode-on phrasings are caught by smart-home regexes. The PR body lists them with counts.
