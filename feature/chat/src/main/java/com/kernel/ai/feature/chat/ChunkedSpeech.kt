@@ -50,8 +50,9 @@ suspend fun speakForDebugSpeechProbe(controller: VoiceOutputController, text: St
  * so it is folded into the previous chunk. A [SpeechPause.MARKER] always ends a chunk and becomes
  * [SpeechPause.DURATION_MS] of silence.
  *
- * [presynthesised] is a first chunk already synthesised from the streamed reply (#1923). It is played only when it is
- * exactly this reply's first chunk and its session releases; otherwise it is cancelled and the reply is spoken as usual.
+ * [presynthesised] holds this reply's chunks that were queued from the stream before it was confirmed (#1923, #2265).
+ * Each one the confirmed reply starts with is skipped rather than queued again. A chunk that differs cannot be recalled
+ * once queued, so it is logged and the confirmed reply's remaining chunks follow it.
  */
 internal suspend fun speakInSentenceChunks(
     controller: VoiceOutputController,
@@ -60,25 +61,38 @@ internal suspend fun speakInSentenceChunks(
 ): VoiceOutputResult {
     val segments = text.split(SpeechPause.MARKER).map(::normalizeChatTextForSpeech).filter { it.isNotBlank() }
     val spokenText = segments.joinToString(" ")
-    var held = presynthesised
-    var session: VoiceOutputStreamingSession? = null
+    var session: VoiceOutputStreamingSession? = presynthesised?.session
+    var streamedIndex = 0
     var chunksAppended = 0
 
+    /**
+     * Appends one planned chunk. The streamed chunks are matched in order and not queued again: an equal chunk is
+     * skipped, and a chunk that extends one (a short final sentence was folded in) queues only its remainder.
+     */
     suspend fun appendChunk(chunk: String, isFinal: Boolean): VoiceOutputResult {
         chunksAppended++
-        val pending = held
-        held = null
-        if (pending != null) {
-            if (chunk == pending.firstChunk && pending.session.release(VoiceSpeakRequest(text = spokenText))) {
-                session = pending.session
-                return if (isFinal) pending.session.append("", isFinal = true) else VoiceOutputResult.Spoken
+        var pending = chunk
+        val streamed = presynthesised
+        if (streamed != null && streamedIndex < streamed.streamedChunks.size) {
+            val streamedChunk = streamed.streamedChunks[streamedIndex++]
+            if (pending.startsWith(streamedChunk)) {
+                pending = pending.substring(streamedChunk.length).trim()
+            } else {
+                Log.w(
+                    VOICE_TIMING_TAG,
+                    "streamed mismatch chunk=$chunksAppended streamed=${streamedChunk.length} planned=${pending.length}",
+                )
+                streamedIndex = streamed.streamedChunks.size
             }
-            pending.session.cancel()
         }
         val current = session ?: controller
             .openStreamingSession(VoiceSpeakRequest(text = spokenText))
             .also { session = it }
-        return current.append(chunk, isFinal)
+        return when {
+            pending.isNotEmpty() -> current.append(pending, isFinal)
+            isFinal -> current.append("", isFinal = true)
+            else -> VoiceOutputResult.Spoken
+        }
     }
 
     try {
@@ -139,7 +153,6 @@ internal suspend fun speakInSentenceChunks(
         // Close the streaming session so the controller doesn't wait forever for a final
         // chunk (stuck Speaking state / unclosed chunk channel).
         withContext(NonCancellable) {
-            runCatching { held?.session?.cancel() }
             runCatching { session?.cancel() }
         }
         throw e
@@ -149,25 +162,33 @@ internal suspend fun speakInSentenceChunks(
 }
 
 /**
- * A first chunk synthesised from a streamed reply before it was confirmed (#1923). [session] holds [firstChunk]
- * unplayed until it is released.
+ * Chunks of a streamed reply already queued in [session] before the reply was confirmed (#1923, #2265). They are the
+ * reply's first chunks, in order, so [speakInSentenceChunks] skips them when the confirmed reply starts with them.
  */
 internal class PresynthesisedSpeech(
     val session: VoiceOutputStreamingSession,
-    val firstChunk: String,
+    val streamedChunks: List<String>,
 )
 
 /**
- * The first chunk [speakInSentenceChunks] would cut from the streamed [prefix] of a reply, or null while the prefix is
- * too short to decide it (#1923). It uses the confirmed reply's rules, but a prefix can end before a sentence does, so
- * the caller must still check the chunk matches the confirmed reply's first chunk before playing it.
+ * The sentence chunks [speakInSentenceChunks] cuts from the streamed [prefix] of a reply, in order (#2265). A chunk
+ * is returned only when it ends inside the prefix. A sentence end at the very end of the prefix can still change once
+ * more text arrives ("3." may become "3.14"), so it waits. Text after a [SpeechPause.MARKER] is left to the confirmed
+ * reply. The confirmed reply can still differ from the prefix, so the caller checks each chunk when it is confirmed.
  */
-internal fun firstStreamedSpeechChunk(prefix: String): String? {
-    if (prefix.contains(SpeechPause.MARKER)) return null
-    return popNextStreamingSpeechChunk(
-        buffer = StringBuilder(normalizeChatTextForSpeech(prefix)),
-        minChunkLength = VOICE_FIRST_CHUNK_MIN_LENGTH,
-        preferredChunkLength = Int.MAX_VALUE,
-        force = false,
-    )
+internal fun streamedSpeechChunks(prefix: String): List<String> {
+    val buffer = StringBuilder(normalizeChatTextForSpeech(prefix.substringBefore(SpeechPause.MARKER)))
+    val chunks = mutableListOf<String>()
+    while (true) {
+        val minLength = if (chunks.isEmpty()) VOICE_FIRST_CHUNK_MIN_LENGTH else VOICE_MIN_CHUNK_LENGTH
+        val chunk = popNextStreamingSpeechChunk(
+            buffer = buffer,
+            minChunkLength = minLength,
+            preferredChunkLength = Int.MAX_VALUE,
+            force = false,
+        ) ?: break
+        if (buffer.isEmpty()) break
+        chunks += chunk
+    }
+    return chunks
 }
