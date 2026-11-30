@@ -3962,6 +3962,7 @@ class ActionsViewModelVoiceTest {
         val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
         assertEquals("lights off please", nav.query)
         assertEquals(true, nav.speakResponse)
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -137,15 +138,41 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
-    fun `unmute phone call and unmute my phone mic do not turn DND on or off`() {
-        listOf("unmute phone call", "unmute my phone mic").forEach {
+    fun `unmute call wordings do not turn DND off, even when the classifier says so`() {
+        listOf("unmute phone call", "unmute phone call please", "unmute phone call now").forEach {
+            assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, "toggle_dnd_off", 0.879f))
+        }
+        listOf("unmute my phone mic", "unmute my phone on this call", "unmute my phone's microphone").forEach {
             assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, null))
         }
     }
 
     @Test
-    fun `classifier quiet mode on at the gate still runs without confirmation`() {
-        assertClassifierMatch("toggle_dnd_on", needsConfirmation = false, route("zebra quux frobnicate", "toggle_dnd_on", 0.95f))
+    fun `scheduled and question DND wordings are not DND by regex`() {
+        listOf("do not disturb on weekends", "silent mode off at 7am", "quiet mode on or off").forEach {
+            val result = route(it, null)
+            assertTrue(
+                result !is QuickIntentRouter.RouteResult.RegexMatch ||
+                    result.intent.intentName !in setOf("toggle_dnd_on", "toggle_dnd_off"),
+                it,
+            )
+        }
+    }
+
+    @Test
+    fun `turn silent mode all the way off is DND off by regex`() {
+        assertRegexMatch("toggle_dnd_off", route("turn silent mode all the way off", "toggle_dnd_on", 0.90f))
+    }
+
+    @Test
+    fun `turn on quiet mode until I turn it off is DND on by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on quiet mode until I turn it off", "toggle_dnd_off", 0.90f))
+    }
+
+    @Test
+    fun `classifier DND match asks for confirmation because its direction is a guess`() {
+        assertClassifierMatch("toggle_dnd_on", needsConfirmation = true, route("get rid of quiet mode", "toggle_dnd_on", 0.899f))
+        assertClassifierMatch("toggle_dnd_off", needsConfirmation = true, route("zebra quux frobnicate", "toggle_dnd_off", 0.95f))
     }
 
     // ── Flashlight: "light" alone is ambiguous with smart-home lights, so a classifier match must confirm. ──
