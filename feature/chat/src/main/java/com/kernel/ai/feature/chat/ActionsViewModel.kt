@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.RepromptSkipReason
@@ -1785,6 +1786,7 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
+                if (routeResult !is QuickIntentRouter.RouteResult.FallThrough) InferenceGenerationService.endVoiceHandoff()
                 if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
                     val question = placeDidYouMeanQuestionFor(routeResult, normalizedQuery)
                     if (question != null) {

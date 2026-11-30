@@ -30,6 +30,7 @@ class ReplyLingerGateTest {
     private val delays = FakeDelays()
     private val gate = ReplyLingerGate(
         lingerMs = LINGER_MS,
+        handoffMs = HANDOFF_MS,
         maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
         isScreenOffOrLocked = { screenOff },
         schedule = delays::schedule,
@@ -266,8 +267,54 @@ class ReplyLingerGateTest {
         assertEquals(1, stops)
     }
 
+    @Test
+    fun `voice handoff holds the service until a reply starts`() {
+        gate.onHandoffStart()
+        assertEquals(0, stops)
+
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `voice handoff cap stops the service when no reply starts`() {
+        gate.onHandoffStart()
+
+        delays.fireLive(HANDOFF_MS)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `speech hold does not cancel a pending voice handoff`() {
+        gate.onHandoffStart()
+        gate.onSpeechHeld(true)
+        gate.onSpeechHeld(false)
+        assertEquals(0, stops)
+
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `ending a voice handoff without a reply stops the service`() {
+        gate.onHandoffStart()
+        gate.onHandoffEnd()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `ending a voice handoff while a reply runs keeps the service up`() {
+        gate.onHandoffStart()
+        gate.onReplyStart()
+        gate.onHandoffEnd()
+        assertEquals(0, stops)
+    }
+
     private companion object {
         const val LINGER_MS = 30_000L
         const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
+        const val HANDOFF_MS = 60_000L
     }
 }

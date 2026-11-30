@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.BORING_MINIMAL_SYSTEM_PROMPT
@@ -1374,6 +1375,18 @@ class ChatViewModel @Inject constructor(
             .filter { states -> downloadManager.areRequiredModelsDownloaded() }
             .first()
 
+        // Waits outside Gemma4InitLock: a parked eager init must not block a reply's initGemma4 (#2264).
+        // A voice handoff keeps the service promoted with the screen off, so init may run without foreground.
+        if (!inferenceEngine.isReady.value && !InferenceGenerationService.isVoiceHandoffPending()) {
+            Log.i(TAG, "Eager inference initialization waiting for app foreground")
+            awaitAppForeground()
+            Log.i(
+                TAG,
+                "Eager inference initialization permitted at lifecycle state=" +
+                    ProcessLifecycleOwner.get().lifecycle.currentState,
+            )
+        }
+
         var watchdogAttempt: Long? = null
         try {
             Gemma4InitLock.mutex.withLock {
@@ -1392,13 +1405,6 @@ class ChatViewModel @Inject constructor(
                         installFullSystemPrompt()
                         return
                     }
-                    Log.i(TAG, "Eager inference initialization waiting for app foreground")
-                    awaitAppForeground()
-                    Log.i(
-                        TAG,
-                        "Eager inference initialization permitted at lifecycle state=" +
-                            ProcessLifecycleOwner.get().lifecycle.currentState,
-                    )
 
                     // Re-check after the lifecycle gate. A concurrent manual path may have warmed
                     // the process-scoped singleton while this coroutine was waiting.
