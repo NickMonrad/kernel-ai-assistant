@@ -1,11 +1,13 @@
 package com.kernel.ai.alarm
 
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Process
 import androidx.core.app.NotificationManagerCompat
 import com.kernel.ai.core.memory.clock.ClockEventType
 import com.kernel.ai.core.memory.clock.ClockPlatformState
@@ -29,6 +31,12 @@ internal enum class AlarmDelivery { EXACT_WAKEUP, INEXACT_WAKEUP }
 internal fun alarmDeliveryFor(canScheduleExactAlarms: Boolean): AlarmDelivery =
     if (canScheduleExactAlarms) AlarmDelivery.EXACT_WAKEUP else AlarmDelivery.INEXACT_WAKEUP
 
+/**
+ * The USE_FULL_SCREEN_INTENT appop (AOSP `AppOpsManager.OPSTR_USE_FULL_SCREEN_INTENT`). It is hidden from the public
+ * SDK, so the name is spelled out here.
+ */
+private const val USE_FULL_SCREEN_INTENT_OP = "android:use_full_screen_intent"
+
 @Singleton
 class AlarmManagerClockScheduler @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -39,14 +47,28 @@ class AlarmManagerClockScheduler @Inject constructor(
     private val notificationManager: NotificationManager
         get() = context.getSystemService(NotificationManager::class.java)
 
+    private val appOps: AppOpsManager
+        get() = context.getSystemService(AppOpsManager::class.java)
+
     override fun getPlatformState(): ClockPlatformState {
         val canScheduleExact = alarmManager.canScheduleExactAlarms()
         return ClockPlatformState(
             canScheduleExactAlarms = canScheduleExact,
             notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled(),
-            canUseFullScreenIntent = notificationManager.canUseFullScreenIntent(),
+            canUseFullScreenIntent = canUseFullScreenIntent(),
             bootRestoreLimited = !canScheduleExact,
         )
+    }
+
+    /**
+     * #2269: `NotificationManager.canUseFullScreenIntent()` still returns true while the appop is MODE_DEFAULT, and the
+     * platform then rejects full-screen launches. Only an explicit MODE_ALLOWED counts, which is what a granted
+     * permission shows. The API answer is kept so an explicit API denial is never overridden.
+     */
+    private fun canUseFullScreenIntent(): Boolean {
+        if (!notificationManager.canUseFullScreenIntent()) return false
+        val mode = appOps.unsafeCheckOpNoThrow(USE_FULL_SCREEN_INTENT_OP, Process.myUid(), context.packageName)
+        return mode == AppOpsManager.MODE_ALLOWED
     }
 
     override fun schedule(event: ClockScheduledEvent): SchedulingResult<Unit> {
