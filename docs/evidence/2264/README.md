@@ -1,6 +1,6 @@
 # #2264 device evidence (review-2272 round)
 
-Filtered raw logcat from the debug build `ai.jandal.assistant.debug`, versionCode 5023 (built from `fix/2264-screen-off-generation-non-assistant`). Only marker lines are kept. Generated text, RAG content, and the harness token are not in these files.
+Filtered raw logcat from the debug build `ai.jandal.assistant.debug`, versionCode 5023, built from commit `6fa0fa92c` (code at that commit, before the review-round fixes in `c99b7a06f`; the merge with `origin/main` is `54df27649`). Only marker lines are kept. Generated text, RAG content, and the harness token are not in these files.
 
 Device: Samsung S23 Ultra (`SM-S918B`), Android 15, screen on and unlocked for both runs.
 
@@ -19,5 +19,6 @@ Device: Samsung S23 Ultra (`SM-S918B`), Android 15, screen on and unlocked for b
 
 - Screen-off runs (the `Background started FGS` line with `reasonCode` and `uidState`) need the S21 (`R5CR605B71K`). It was held by the #2262 agent's lock (`/tmp/jandal-s21.lock`) during this round and was not taken. Not run.
 - Cap expiry (`voice handoff hold released at cap`) and screen-off meal planner were not run.
+- S23U screen-off GPU init during a pending handoff is skipped: the S23U must never sleep.
 - No speech markers (`SpeakingStarted`, `speech hold`) appear in run 1 on this screen-on device. Speech is not part of the handoff claim here.
-- Unit tests and the PR-build APK (`versionCode` 5021) are covered in the PR body, not here.
+- Unit test results and the earlier S21 builds (versionCode 5021) are in the PR body, not here.
