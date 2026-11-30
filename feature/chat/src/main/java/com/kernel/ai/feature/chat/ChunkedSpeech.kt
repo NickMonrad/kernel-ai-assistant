@@ -62,8 +62,10 @@ internal suspend fun speakInSentenceChunks(
     val spokenText = segments.joinToString(" ")
     var held = presynthesised
     var session: VoiceOutputStreamingSession? = null
+    var chunksAppended = 0
 
     suspend fun appendChunk(chunk: String, isFinal: Boolean): VoiceOutputResult {
+        chunksAppended++
         val pending = held
         held = null
         if (pending != null) {
@@ -141,6 +143,8 @@ internal suspend fun speakInSentenceChunks(
             runCatching { session?.cancel() }
         }
         throw e
+    } finally {
+        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$chunksAppended")
     }
 }
 
