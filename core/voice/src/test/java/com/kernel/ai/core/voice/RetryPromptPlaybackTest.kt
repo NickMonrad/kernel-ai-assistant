@@ -2,7 +2,10 @@ package com.kernel.ai.core.voice
 
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,6 +20,7 @@ class RetryPromptPlaybackTest {
 
     init {
         every { controller.events } returns outputEvents
+        every { controller.stop() } just runs
     }
 
     @Test
@@ -75,5 +79,16 @@ class RetryPromptPlaybackTest {
 
         assertTrue(controller.speakRetryPrompt(prompt))
         assertEquals(RETRY_PROMPT_PLAYBACK_SAFETY_MS, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `a started prompt that never stops is cut before the mic reopens`() = runTest {
+        coEvery { controller.speak(any()) } coAnswers {
+            outputEvents.emit(VoiceOutputEvent.SpeakingStarted(prompt))
+            VoiceOutputResult.Spoken
+        }
+
+        assertTrue(controller.speakRetryPrompt(prompt))
+        verify(exactly = 1) { controller.stop() }
     }
 }

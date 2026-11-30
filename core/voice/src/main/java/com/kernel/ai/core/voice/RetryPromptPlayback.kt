@@ -21,7 +21,8 @@ const val RETRY_PROMPT_PLAYBACK_SAFETY_MS = 15_000L
  * speak does not return [VoiceOutputResult.Spoken] or the prompt does not start within
  * [RETRY_PROMPT_START_TIMEOUT_MS]. A SpeakingStopped before the prompt's own start is ignored.
  *
- * Subscribes to [VoiceOutputController.events] before speaking, so a fast start is not missed.
+ * Relies on [VoiceOutputController.events] being hot: a cold flow would not deliver a start emitted before
+ * the listener attaches. The listener is attached before speak, so a start emitted during speak is kept.
  */
 suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = coroutineScope {
     val started = CompletableDeferred<Unit>()
@@ -38,7 +39,7 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
     try {
         if (speak(VoiceSpeakRequest(prompt)) !is VoiceOutputResult.Spoken) return@coroutineScope false
         if (withTimeoutOrNull(RETRY_PROMPT_START_TIMEOUT_MS) { started.await() } == null) return@coroutineScope false
-        withTimeoutOrNull(RETRY_PROMPT_PLAYBACK_SAFETY_MS) { stopped.await() }
+        if (withTimeoutOrNull(RETRY_PROMPT_PLAYBACK_SAFETY_MS) { stopped.await() } == null) stop()
         true
     } finally {
         listener.cancel()

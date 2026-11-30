@@ -95,6 +95,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -2161,6 +2162,79 @@ class ChatViewModelVoiceTest {
         coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         coVerify(exactly = 2) { voiceOutputController.speak(match { it.text == reask }) }
         assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+    }
+
+    @Test
+    fun `a silence re-ask that never starts keeps the mic closed and shows the silence error`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        // The re-ask is accepted but never reports SpeakingStarted, so the mic must not reopen (#2241).
+        coEvery { voiceOutputController.speak(any()) } returns VoiceOutputResult.Spoken
+        val silence = VoiceInputEvent.Error(
+            mode = VoiceCaptureMode.Command,
+            message = "No speech heard. Try again.",
+            captureSessionId = 1L,
+            category = NO_SPEECH_WINDOW_EXHAUSTED,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        // Subscribe before the silence so the state flow emits the error that follows it.
+        val errorState = async {
+            viewModel.uiState.first { state ->
+                state is ChatUiState.Ready && state.error?.startsWith("No speech heard. Try again.") == true
+            }
+        }
+        voiceInputEvents.emit(silence)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        errorState.await()
+    }
+
+    @Test
+    fun `a silence re-ask keeps the mic closed until its delayed stop arrives`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+            }
+            VoiceOutputResult.Spoken
+        }
+        val silence = VoiceInputEvent.Error(
+            mode = VoiceCaptureMode.Command,
+            message = "No speech heard. Try again.",
+            captureSessionId = 1L,
+            category = NO_SPEECH_WINDOW_EXHAUSTED,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(silence)
+        runCurrent()
+        advanceTimeBy(5_000)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
     }
 
     @Test
