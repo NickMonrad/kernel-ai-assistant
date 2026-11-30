@@ -216,6 +216,11 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = baseVersionName
+        // 64-bit native libraries only (ADR-0016, #2259). The module-level ndk filters in core:memory and core:voice stay for their own native builds.
+        // Removing them makes CMake emit 32-bit libc++_shared.so and `mergeDebugNativeLibs` fails on the duplicate with fbjni.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
         buildConfigField("String", "DEBUG_APPLICATION_ID", "\"$baseApplicationId.debug\"")
         buildConfigField("String", "PROBE_APPLICATION_ID", "\"$baseApplicationId.debug.inflectprobe\"")
 
@@ -297,8 +302,6 @@ android {
         jniLibs {
             pickFirsts += setOf(
                 "lib/arm64-v8a/libonnxruntime.so",
-                "lib/armeabi-v7a/libonnxruntime.so",
-                "lib/x86/libonnxruntime.so",
                 "lib/x86_64/libonnxruntime.so",
                 // ExecuTorch's fbjni 0.7.0 and :core:memory (NDK r28c) both ship
                 // libc++_shared.so. Merge order puts project modules first, so the newer r28c
@@ -308,19 +311,9 @@ android {
             )
             excludes += setOf(
                 "lib/arm64-v8a/libsherpa-onnx-c-api.so",
-                "lib/armeabi-v7a/libsherpa-onnx-c-api.so",
-                "lib/x86/libsherpa-onnx-c-api.so",
                 "lib/x86_64/libsherpa-onnx-c-api.so",
                 "lib/arm64-v8a/libsherpa-onnx-cxx-api.so",
-                "lib/armeabi-v7a/libsherpa-onnx-cxx-api.so",
-                "lib/x86/libsherpa-onnx-cxx-api.so",
                 "lib/x86_64/libsherpa-onnx-cxx-api.so",
-                // ExecuTorch ships only arm64-v8a and x86_64; fbjni's 32-bit copies would be
-                // unreachable (no 32-bit library needs libfbjni or libc++_shared).
-                "lib/armeabi-v7a/libfbjni.so",
-                "lib/x86/libfbjni.so",
-                "lib/armeabi-v7a/libc++_shared.so",
-                "lib/x86/libc++_shared.so",
             )
         }
     }
