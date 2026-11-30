@@ -896,14 +896,18 @@ private val DIRECT_NZ_MEANING_QUERY = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-// (?U) makes \s Unicode-aware, so a non-breaking space in typed or dictated input still splits the phrase.
+// Explicit NZ_SPACE instead of an inline (?U) flag: Android's ICU regex rejects (?U) when the class
+// initialises, which crashed the chat file on the first send (#2271 device run). The regular string
+// puts a real NBSP into the class, so JVM and ICU match the same characters.
+private const val NZ_SPACE = "[\\s\u00A0]"
+
 private val PRONUNCIATION_QUERY = Regex(
-    """(?U)^\s*(?:how\s+do\s+you\s+(?:pronounce|say)|pronunciation\s+of)\s+(?:the\s+(?:word|name)\s+)?(.+?)\s*[?.!]*\s*$""",
+    """^$NZ_SPACE*(?:how$NZ_SPACE+do$NZ_SPACE+you$NZ_SPACE+(?:pronounce|say)|pronunciation$NZ_SPACE+of)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
 
 // "how do you say goodbye in Japanese" is not a te reo question; the model answers it.
-private val OTHER_LANGUAGE_PHRASE = Regex("""(?U)\s+in\s+""", RegexOption.IGNORE_CASE)
+private val OTHER_LANGUAGE_PHRASE = Regex("""$NZ_SPACE+in$NZ_SPACE+""", RegexOption.IGNORE_CASE)
 
 private const val MAORI_CATEGORY = "maori"
 
