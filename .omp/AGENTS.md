@@ -79,5 +79,5 @@ Paths are under `.docs/agents/` unless shown. Read one when its trigger applies:
 - Several valid approaches: `decision-heuristics.md`; finding files: `repo-map.md`
 - New screen or UI pattern: `docs/UX_PATTERNS.md`; model-facing screens: `docs/model-availability-ux-patterns.md`
 - Skills: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
-- Filing issues: `docs/agents/issue-hygiene.md`
+- Filing issues: `docs/agents/issue-hygiene.md`; domain terms: `GLOSSARY.md` (use these names in issues and docs)
 - Specs, ADRs, roadmap: `docs/SPEC_INDEX.md`, `docs/adr/`, `docs/ROADMAP.md`

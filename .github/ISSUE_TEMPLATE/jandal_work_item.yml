@@ -7,6 +7,8 @@ body:
       value: |
         Use this template for backlog items that may be handed to an agent or linked from a parent epic.
 
+        Headings match the issue standard in docs/agents/issue-hygiene.md.
+
         After the issue is created, apply the matching GitHub labels and milestone selected below.
 
   - type: dropdown
@@ -81,41 +83,44 @@ body:
       required: true
 
   - type: textarea
-    id: parent_context
+    id: problem
     attributes:
-      label: Parent epic / workstream
-      description: Link the parent epic, launch plan, or state that this is standalone.
-      placeholder: "Parent epic: #123"
+      label: Problem
+      description: What is wrong or missing, and for whom? One paragraph.
+      placeholder: "Describe the problem in a few sentences."
     validations:
       required: true
 
   - type: textarea
-    id: summary
+    id: evidence
     attributes:
-      label: Summary
-      description: What should change, and why is it valuable?
-      placeholder: "Describe the desired outcome in a few sentences."
-    validations:
-      required: true
+      label: Evidence
+      description: Logs, repro steps, device and build, links. No personal data. Leave blank only if there is genuinely no evidence yet.
 
   - type: textarea
-    id: scope
+    id: proposal
     attributes:
-      label: Scope
-      description: Include in-scope and not-in-scope notes so agents stay focused.
+      label: Proposal
+      description: The intended solution, or "To investigate:" followed by open questions.
+
+  - type: textarea
+    id: decisions
+    attributes:
+      label: Decisions
+      description: Settled choices with their source: owner decision (date), ADR, or PR.
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: What this issue does not do, so agents stay focused.
       value: |
-        ## In scope
         - 
-
-        ## Not in scope
-        - 
-    validations:
-      required: true
 
   - type: textarea
-    id: acceptance_criteria
+    id: done_when
     attributes:
-      label: Acceptance criteria
+      label: Done when
       description: Use a checklist with observable outcomes.
       value: |
         - [ ] 
@@ -126,12 +131,21 @@ body:
   - type: textarea
     id: testing
     attributes:
-      label: Testing / device validation expectations
+      label: Testing
       description: State unit, instrumentation, manual testing, and whether S21/S23U validation is required.
       value: |
         - [ ] Unit tests: 
         - [ ] Instrumentation/UIAutomator tests: 
         - [ ] Device validation: S23U default; S21 only when more test capacity is needed (parallel runs or second-SoC comparison — see `.docs/agents/risk-based-evidence-policy.md`).
         - [ ] Evidence to attach: 
+    validations:
+      required: true
+
+  - type: textarea
+    id: refs
+    attributes:
+      label: Refs
+      description: Parent epic (#N), related issues, PRs and ADRs, or state that this is standalone.
+      placeholder: "Parent epic: #123"
     validations:
       required: true
