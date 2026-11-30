@@ -896,6 +896,20 @@ private val DIRECT_NZ_MEANING_QUERY = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+// (?U) makes \s Unicode-aware, so a non-breaking space in typed or dictated input still splits the phrase.
+private val PRONUNCIATION_QUERY = Regex(
+    """(?U)^\s*(?:how\s+do\s+you\s+(?:pronounce|say)|pronunciation\s+of)\s+(?:the\s+(?:word|name)\s+)?(.+?)\s*[?.!]*\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// "how do you say goodbye in Japanese" is not a te reo question; the model answers it.
+private val OTHER_LANGUAGE_PHRASE = Regex("""(?U)\s+in\s+""", RegexOption.IGNORE_CASE)
+
+private const val MAORI_CATEGORY = "maori"
+
+internal const val TE_AKA_PRONUNCIATION_POINTER =
+    "For the te reo Māori pronunciation, the Te Aka Māori Dictionary has recordings."
+
 private val COMBINING_MARKS = Regex("""\p{Mn}+""")
 private val NON_LOOKUP_CHARS = Regex("""[^\p{L}\p{Nd}]+""")
 private val WORD_TOKEN = Regex("""\p{L}+""")
@@ -1000,6 +1014,37 @@ internal fun detectKnownNzTerm(
     val fallbackTerm = LEADING_NZ_DEFINITION_ARTICLE.replaceFirst(requestedTerm, "").trim()
     if (fallbackTerm == requestedTerm) return null
     return lookupNzTerm(fallbackTerm, nzTruths)
+}
+
+/**
+ * Deterministic reply for "how do you pronounce / say <word>" and "pronunciation of <word>".
+ * It never prints a respelling. A curated te reo word gets "Here's how I say it: <word>." and the TTS
+ * lexicon (PronunciationLexicon) supplies the sound. Any other word gets the Te Aka pointer only.
+ * Returns null when the text is not a pronunciation question or names another language.
+ */
+internal fun pronunciationReply(
+    text: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+): String? {
+    val match = PRONUNCIATION_QUERY.matchEntire(text.trim()) ?: return null
+    val subject = match.groupValues[1].trim()
+    if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
+    val curated = lookupNzTerm(subject, nzTruths)?.takeIf { it.category == MAORI_CATEGORY }
+    return if (curated != null) {
+        "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
+    } else {
+        TE_AKA_PRONUNCIATION_POINTER
+    }
+}
+
+/** Local answer for a typed turn: a pronunciation reply first, then a known NZ term definition. */
+internal fun deterministicNzReply(
+    text: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+): String? {
+    pronunciationReply(text, nzTruths)?.let { return it }
+    val entry = detectKnownNzTerm(text, nzTruths) ?: return null
+    return buildKnownNzContextReply(entry, text)
 }
 
 /**

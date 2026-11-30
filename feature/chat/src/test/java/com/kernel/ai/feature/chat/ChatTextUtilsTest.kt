@@ -1701,10 +1701,11 @@ class ChatTextUtilsTest {
             term: String,
             definition: String,
             aliases: List<String> = emptyList(),
+            category: String = "maori",
         ) = JandalPersona.NzTruthEntry(
             id = id,
             term = term,
-            category = "maori",
+            category = category,
             definition = definition,
             triggerContext = "test",
             vibeLevel = 1,
@@ -1721,6 +1722,7 @@ class ChatTextUtilsTest {
                 "Jandals",
                 "Jandal is the New Zealand word for a flip-flop: a rubber sandal held on by a strap that runs between the big toe and the next toe. Common summer footwear across New Zealand. The name combines 'Japanese' and 'sandal'. Who introduced the footwear and coined the name is disputed. The Jandal name was trademarked in New Zealand in 1957.",
                 aliases = listOf("Jandal"),
+                category = "clothing",
             ),
             entry("nz_154", "Ka kite anō", "I'll see you again.", aliases = listOf("Ka kite", "Kakite")),
         )
@@ -1785,6 +1787,56 @@ class ChatTextUtilsTest {
         fun `uncurated te reo word gets no deterministic answer and no mention block`() {
             assertNull(detectKnownNzTerm("what does tangihanga mean", teReoEntries))
             assertEquals("", buildNzTermMentionBlock("what does tangihanga mean", teReoEntries, ""))
+        }
+
+        @Test
+        fun `curated te reo word gets the fixed template, with and without macrons`() {
+            val expected = "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("how do you pronounce whānau?", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do you pronounce whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do you pronounce the word whanau?", teReoEntries))
+        }
+
+        @Test
+        fun `how do you say and pronunciation of route curated te reo words`() {
+            val expected = "Here's how I say it: Tēnā koe. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("how do you say tena koe", teReoEntries))
+            assertEquals(expected, pronunciationReply("Pronunciation of Tēnā koe.", teReoEntries))
+        }
+
+        @Test
+        fun `curated word with a non-breaking space still routes`() {
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce\u00A0whanau", teReoEntries),
+            )
+        }
+
+        @Test
+        fun `uncurated te reo word gets only the Te Aka pointer, never a respelling`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))
+        }
+
+        @Test
+        fun `non-te-reo entry gets only the Te Aka pointer, not the curated template`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce jandal", teReoEntries))
+        }
+
+        @Test
+        fun `other-language and non-pronunciation questions are not routed`() {
+            assertNull(pronunciationReply("how do you say goodbye in Japanese", teReoEntries))
+            assertNull(pronunciationReply("how do you say thank you in te reo", teReoEntries))
+            assertNull(pronunciationReply("what does whanau mean", teReoEntries))
+        }
+
+        @Test
+        fun `deterministic reply gives the pronunciation template before the definition`() {
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                deterministicNzReply("how do you pronounce whanau", teReoEntries),
+            )
+            assertEquals("Whānau: Extended family or family group.", deterministicNzReply("what does whanau mean", teReoEntries))
         }
     }
 
