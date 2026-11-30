@@ -22,11 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kernel.ai.core.memory.clock.ClockEventType
 import com.kernel.ai.core.ui.theme.KernelAITheme
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 /**
  * Full-screen alert for a ringing alarm or timer (#2185). The alert notification's full-screen intent opens this
@@ -76,6 +79,12 @@ private fun ClockAlertScreen(
     onSnoozeOrAddMinute: () -> Unit,
 ) {
     val isTimer = alert.type == ClockEventType.TIMER
+    val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(1_000L)
+            value = System.currentTimeMillis()
+        }
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -100,6 +109,14 @@ private fun ClockAlertScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                 )
             }
+            alert.occurrenceTriggerAtMillis?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = formatRingingElapsed(it, nowMillis),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+            }
             Spacer(Modifier.height(48.dp))
             Button(
                 onClick = onStop,
@@ -116,4 +133,12 @@ private fun ClockAlertScreen(
             }
         }
     }
+}
+
+/**
+ * Whole seconds since the alert fired, as "m:ss elapsed", clamped at zero. Locale.ROOT keeps digits ASCII.
+ */
+internal fun formatRingingElapsed(triggerAtMillis: Long, nowMillis: Long): String {
+    val totalSeconds = ((nowMillis - triggerAtMillis) / 1_000L).coerceAtLeast(0L)
+    return String.format(Locale.ROOT, "%d:%02d elapsed", totalSeconds / 60L, totalSeconds % 60L)
 }

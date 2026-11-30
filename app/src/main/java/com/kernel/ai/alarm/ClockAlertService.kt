@@ -462,6 +462,11 @@ class ClockAlertService : Service() {
             refreshForeground()
             startAlertPlayback()
             scheduleLifecycleTimeout(alert, autoSnoozeCount, config)
+            if (MainActivity.isVisibleToUser) {
+                // A heads-up alone is easy to miss while Jandal is open, so show the ringing screen (#1797).
+                // Started last: if it throws, the alert is already ringing and has a timeout.
+                startActivity(ClockAlertActivity.createIntent(this@ClockAlertService).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             if (shouldAutoStartAlertVoiceControl(autoStartAlertVoiceCommandsEnabled, alert.type)) {
                 scheduleAutoStartVoiceControl(alert)
             }
@@ -501,7 +506,7 @@ class ClockAlertService : Service() {
             .setOngoing(true)
             .setAutoCancel(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(buildOpenAppPendingIntent())
+            .setContentIntent(buildRingingScreenPendingIntent())
             .setDeleteIntent(buildServicePendingIntent(ClockAlertContract.ACTION_STOP_ALERT, alert))
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
@@ -530,7 +535,7 @@ class ClockAlertService : Service() {
                     buildServicePendingIntent(ClockAlertContract.ACTION_START_VOICE_CONTROL, alert),
                 )
                 if (notificationManager.canUseFullScreenIntent()) {
-                    setFullScreenIntent(buildFullScreenAlertPendingIntent(alert), true)
+                    setFullScreenIntent(buildRingingScreenPendingIntent(), true)
                 }
             }
             .build()
@@ -681,13 +686,12 @@ class ClockAlertService : Service() {
         )
     }
 
-    private fun buildOpenAppPendingIntent(): PendingIntent =
+    /** Ringing screen: the notification body and the full-screen takeover (#1797). */
+    private fun buildRingingScreenPendingIntent(): PendingIntent =
         PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
+            ClockAlertActivity.createIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -696,15 +700,6 @@ class ClockAlertService : Service() {
             this,
             0,
             clockAlertServiceIntent(this, action, alert),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-    /** Full-screen takeover for a ringing alert; the activity can show over a locked screen. */
-    private fun buildFullScreenAlertPendingIntent(alert: TriggeredClockAlert): PendingIntent =
-        PendingIntent.getActivity(
-            this,
-            0,
-            ClockAlertActivity.createIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 

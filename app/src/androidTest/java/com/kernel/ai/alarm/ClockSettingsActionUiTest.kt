@@ -272,4 +272,40 @@ class ClockSettingsActionUiTest {
         composeTestRule.onNodeWithText("Sounds").assertIsDisplayed()
     }
 
+    // ── Full-screen alerts notice (#1797) ───────────────────────────
+
+    @Test
+    fun clockSettingsContent_showsFullScreenNoticeWhenFullScreenAlertsOff() {
+        composeTestRule.setContent { ClockSettingsContent(fullScreenAlertsOff = true) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(
+            "Full-screen alerts are off, so alarms and timers may only show as a notification.",
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Turn on").assertIsDisplayed()
+    }
+
+    @Test
+    fun clockSettingsContent_hidesFullScreenNoticeWhenFullScreenAlertsOn() {
+        composeTestRule.setContent { ClockSettingsContent(fullScreenAlertsOff = false) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onAllNodesWithText("Turn on").assertCountEquals(0)
+        composeTestRule.onAllNodesWithText(
+            "Full-screen alerts are off, so alarms and timers may only show as a notification.",
+        ).assertCountEquals(0)
+    }
+
+    @Test
+    fun clockSettingsContent_turnOnInvokesFullScreenSettingsCallback() {
+        var clicked = false
+        composeTestRule.setContent {
+            ClockSettingsContent(
+                fullScreenAlertsOff = true,
+                onFullScreenSettingsClick = { clicked = true },
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Turn on").performClick()
+        assert(clicked) { "Turn on did not invoke onFullScreenSettingsClick" }
+    }
+
 }
