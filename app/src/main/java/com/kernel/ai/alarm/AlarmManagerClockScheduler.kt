@@ -67,7 +67,7 @@ class AlarmManagerClockScheduler @Inject constructor(
      */
     private fun canUseFullScreenIntent(): Boolean {
         if (!notificationManager.canUseFullScreenIntent()) return false
-        val mode = appOps.unsafeCheckOpNoThrow(USE_FULL_SCREEN_INTENT_OP, Process.myUid(), context.packageName)
+        val mode = appOps.checkOpRawNoThrow(USE_FULL_SCREEN_INTENT_OP, Process.myUid(), context.packageName, null)
         return mode == AppOpsManager.MODE_ALLOWED
     }
 

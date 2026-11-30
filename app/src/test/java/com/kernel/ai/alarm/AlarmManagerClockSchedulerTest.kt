@@ -138,7 +138,7 @@ class AlarmManagerClockSchedulerTest {
 
     private fun stubFullScreenIntent(apiAllows: Boolean, appOpMode: Int) {
         every { notificationManager.canUseFullScreenIntent() } returns apiAllows
-        every { appOps.unsafeCheckOpNoThrow(USE_FULL_SCREEN_INTENT_OP, any(), any()) } returns appOpMode
+        every { appOps.checkOpRawNoThrow(USE_FULL_SCREEN_INTENT_OP, any(), any(), any()) } returns appOpMode
     }
 
     private companion object {
