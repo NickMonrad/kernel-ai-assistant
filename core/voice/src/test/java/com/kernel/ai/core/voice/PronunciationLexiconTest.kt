@@ -445,7 +445,7 @@ class PronunciationLexiconTest {
     @Test
     fun `shipped asset respells every owner-picked place name for Kokoro, with and without macrons`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        ownerPicks.forEach { (word, say) ->
+        ownerPicks.filterNot { (word, _) -> hasRound8Phonemes(word, Accent.GB) }.forEach { (word, say) ->
             assertEquals(say, kokoroGb(word), "written: $word")
             assertEquals(say, kokoroGb(withoutMacrons(word)), "without macrons: $word")
         }
@@ -465,7 +465,10 @@ class PronunciationLexiconTest {
     fun `only per-voice and per-accent respellings have several entries, each with its own engine and accent`() {
         val entries = PronunciationLexicon.parse(shippedAsset())
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
-        assertEquals(pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti"), several.keys)
+        assertEquals(
+            pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau"),
+            several.keys,
+        )
         several.forEach { (word, group) ->
             assertEquals(group.size, group.map { it.engine to it.accent }.toSet().size, word)
         }
@@ -512,7 +515,8 @@ class PronunciationLexiconTest {
         Respelling("Hokitika", piper = "Hocky-ticka", gb = "Hocky-ticka", us = "Hocky-ticka"),
         Respelling("Ruapehu", piper = "Rua-pay-hoo", gb = "Rua-pay-hoo", us = "Roo-a-pay-hoo"),
         Respelling("Aotearoa", piper = "Ow-tee-a-ro-a", gb = "Ow-tee-a-ro-a", us = "Ow-tee-a-ro-wa"),
-        Respelling("Rotorua", piper = "Roe-tuh-rua", gb = "Roe-tuh-rua", us = "Roe-tuh-rua"),
+        // Heart's us is a round-8 phoneme override: the text keeps the written word for phonemis to locate.
+        Respelling("Rotorua", piper = "Roe-tuh-rua", gb = "Roe-tuh-rua", us = "Rotorua"),
         Respelling("Matamata", piper = "Mah-tah-mah-tah", gb = "Mat-a-mat-a", us = "Matta-matta"),
         Respelling("Invercargill", piper = "Invercargill", gb = "Invercargill", us = "Inver car gill"),
         Respelling("Kāpiti", piper = "Car-pity", gb = "Car-pity", us = "Kah-pitty"),
@@ -535,7 +539,8 @@ class PronunciationLexiconTest {
     fun `Heart keeps the Emma respelling for every owner pick that has no us override`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         val usOverrides = roundSixRespellings.filter { it.us != it.gb }.map { it.word }.toSet()
-        ownerPicks.filterNot { it.first in usOverrides }.forEach { (word, say) ->
+        ownerPicks.filterNot { (word, _) -> word in usOverrides || hasRound8Phonemes(word, Accent.US) }
+            .forEach { (word, say) ->
             assertEquals(say, kokoroUs(word), "Heart: $word")
         }
     }
@@ -662,5 +667,65 @@ class PronunciationLexiconTest {
         assertEquals("Tamra-nwee", kokoroGb("Taumarunui"))
         assertEquals("Tamra-nwee", kokoroUs("Taumarunui"))
         assertEquals("Toe-mah-ruh-noo-ee", piper("Taumarunui"))
+    }
+
+    /**
+     * #2226 round 8, owner pick by ear, 2026-11-30: Kokoro phonemes for Heart (us) and Emma (gb), in place of the
+     * respelling. `say` is the shipped respelling; Piper and the other accent still speak it.
+     */
+    private data class PhonemePick(val word: String, val accent: Accent, val say: String, val phonemes: String)
+
+    private val round8Picks = listOf(
+        PhonemePick("Jandal", Accent.US, "Jandle", "ʤˈændəl"),
+        PhonemePick("Jandals", Accent.US, "Jandles", "ʤˈændəlz"),
+        PhonemePick("Rotorua", Accent.US, "Roe-tuh-rua", "ɹˌOɾəɹˈuːə"),
+        PhonemePick("Tokoroa", Accent.US, "Toe-kah-row-ah", "tˈOkəɹˌOə"),
+        PhonemePick("Tokoroa", Accent.GB, "Toe-kah-row-ah", "tˈQkɐɹˈQə"),
+        PhonemePick("whānau", Accent.US, "Far-noe", "fˈɑːnoʊ"),
+    )
+
+    private fun hasRound8Phonemes(word: String, accent: Accent) =
+        round8Picks.any { it.word == word && it.accent == accent }
+
+    @Test
+    fun `round-8 phonemes are found for their accent with macrons and without them`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        round8Picks.forEach { pick ->
+            for (written in listOf(pick.word, withoutMacrons(pick.word))) {
+                assertEquals(
+                    pick.phonemes,
+                    PronunciationLexicon.phonemesFor(written, Engine.KOKORO, pick.accent),
+                    "$written ${pick.accent}",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `round-8 phonemes apply to their accent only, and the other accent keeps its shipped say`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        round8Picks.forEach { pick ->
+            val other = if (pick.accent == Accent.US) Accent.GB else Accent.US
+            val expected = round8Picks.firstOrNull { it.word == pick.word && it.accent == other }?.phonemes
+            assertEquals(expected, PronunciationLexicon.phonemesFor(pick.word, Engine.KOKORO, other), "${pick.word} $other")
+        }
+        assertEquals("Jandle", kokoroGb("Jandal"))
+        assertEquals("Roe-tuh-rua", kokoroGb("Rotorua"))
+        assertEquals("Far-noe", kokoroGb("whanau"))
+    }
+
+    @Test
+    fun `round-8 phonemes never reach Piper, which keeps the shipped say`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        round8Picks.forEach { pick ->
+            assertEquals(pick.say, piper(pick.word), "Piper: ${pick.word} ${pick.accent}")
+        }
+    }
+
+    @Test
+    fun `a round-8 phoneme word stays in the Kokoro text so phonemis can locate it`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Hey Jandal, Rotorua's whanau.", kokoroUs("Hey Jandal, Rotorua's whanau."))
+        assertEquals("Tokoroa, Jandle.", kokoroGb("Tokoroa, Jandal."))
     }
 }
