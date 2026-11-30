@@ -38,8 +38,19 @@ class InferenceLoadingService : Service() {
     }
 
     override fun onDestroy() {
+        releaseForegroundNotification(serviceNotificationHost(), NOTIFICATION_ID)
         super.onDestroy()
         Log.i(TAG, "Foreground inference service stopped")
+    }
+
+    private fun serviceNotificationHost(): ForegroundNotificationHost = object : ForegroundNotificationHost {
+        override fun stopForegroundRemovingNotification() {
+            this@InferenceLoadingService.stopForeground(STOP_FOREGROUND_REMOVE)
+        }
+
+        override fun cancelNotification(id: Int) {
+            getSystemService(NotificationManager::class.java).cancel(id)
+        }
     }
 
     private fun buildNotification(): Notification =
