@@ -27,9 +27,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+
+private const val VOICE_TIMING_LOG_TAG = "VoiceTiming"
 
 /**
  * Spike implementation of [VoiceOutputController] backed by Sherpa-ONNX + downloaded Piper
@@ -282,11 +285,24 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             }
 
             override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
-                if (closed) return VoiceOutputResult.Spoken
+                if (closed) {
+                    if (text.isNotBlank()) {
+                        Log.w(
+                            VOICE_TIMING_LOG_TAG,
+                            "stream append dropped token=$playbackToken reason=sessionClosed chars=${text.length}",
+                        )
+                    }
+                    return VoiceOutputResult.Spoken
+                }
                 val normalized = text.trim()
                 if (normalized.isNotBlank()) {
                     // trySend: a stop() closes the channel; send() would throw ClosedSendChannelException.
                     if (chunks.trySend(StreamingChunk(text = normalized, isFinal = isFinal)).isClosed) {
+                        // stop() or cancel() closed the stream first: the text is dropped, not played (#2262).
+                        Log.w(
+                            VOICE_TIMING_LOG_TAG,
+                            "stream append dropped token=$playbackToken reason=streamClosed chars=${normalized.length}",
+                        )
                         return VoiceOutputResult.Spoken
                     }
                 } else if (isFinal) {
@@ -464,13 +480,22 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         val timing = if (verboseLoggingEnabled.value) StreamTimingLog(playbackToken) else null
         var synthesisFailed = false
         var playedToEnd = false
+        // Per-reply end state for the streamEnd line: where chunks stopped when a reply ends early (#2262).
+        val chunksReceived = AtomicInteger()
+        val chunksPlayed = AtomicInteger()
+        var synthEnd = "closed"
+        var playEnd = "closed"
         try {
             coroutineScope {
                 // ── Synthesis producer ────────────────────────────────────────────────────
                 val synthJob = launch {
                     try {
                         for (chunk in chunks) {
-                            if (stopped || !isStreamingPlaybackActive(playbackToken)) break
+                            chunksReceived.incrementAndGet()
+                            if (stopped || !isStreamingPlaybackActive(playbackToken)) {
+                                synthEnd = if (stopped) "stopped" else "inactive"
+                                break
+                            }
                             if (chunk.pauseMs > 0L) {
                                 audioQueue.send(SynthesizedChunk.pause(chunk.pauseMs))
                                 continue
@@ -489,6 +514,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             }
                             if (audioResult == null) {
                                 synthesisFailed = true
+                                synthEnd = "failed"
                                 break
                             }
                             val synthesized = SynthesizedChunk(
@@ -499,10 +525,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             timing?.synthesized(synthesized, synthStart, sid = effectiveSid)
                             if (!isStreamingPlaybackActive(playbackToken)) {
                                 timing?.discarded(synthesized)
+                                synthEnd = "inactive"
                                 break
                             }
                             audioQueue.send(synthesized)
-                            if (chunk.isFinal) break
+                            if (chunk.isFinal) {
+                                synthEnd = "final"
+                                break
+                            }
                         }
                     } finally {
                         // A held session that fails to synthesise must not be released into silence.
@@ -520,6 +550,11 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     for (chunk in audioQueue) {
                         if (releasedRequest == null || stopped || !isStreamingPlaybackActive(playbackToken)) {
                             stoppedEarly = true
+                            playEnd = when {
+                                releasedRequest == null -> "unreleased"
+                                stopped -> "stopped"
+                                else -> "inactive"
+                            }
                             break
                         }
                         if (chunk.pauseMs > 0L) {
@@ -548,6 +583,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                         timing?.playStarted(chunk)
                         playOnAudioTrack(chunk.samples, chunk.sampleRate, playbackToken = playbackToken)
                         timing?.playEnded(chunk)
+                        chunksPlayed.incrementAndGet()
                     }
                     playedToEnd = !stoppedEarly && !synthesisFailed && !stopped && isStreamingPlaybackActive(playbackToken)
                     // Playback finished (or stopped early) — cancel synthesis so it doesn't
@@ -569,6 +605,11 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     playedToEnd -> StreamPlaybackOutcome.COMPLETED
                     else -> StreamPlaybackOutcome.CANCELLED
                 },
+            )
+            Log.i(
+                VOICE_TIMING_LOG_TAG,
+                "streamEnd token=$playbackToken received=${chunksReceived.get()} played=${chunksPlayed.get()} " +
+                    "synthEnd=$synthEnd playEnd=$playEnd synthesisFailed=$synthesisFailed playedToEnd=$playedToEnd",
             )
             if (speakingStopGate.claimStopped(playbackToken)) _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
         }
