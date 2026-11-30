@@ -1,0 +1,27 @@
+# S21 (R5CR605B71K) screen-off voice 'plan my meals', then no further input; cap expiry. versionCode 5121, commit c885b8119. Screen off 0.5 s after launch.
+         1796037829.118 13472 16334 I WindowManager: sleepRelease() calling goToSleep(GO_TO_SLEEP_REASON_SLEEP_BUTTON)
+         1796037829.118 13472 16334 D PowerManagerService: [api] goToSleep (uid: 1000 pid: 13472) eventTime = 12334918536
+         1796037829.118 13472 16334 W PowerManagerService: !@Screen__Off(d) - 293 :  goToSleep:  (uid: 1000 pid: 13472) (sleep_button) groupId=0
+         1796037830.973 32105 32105 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT
+         1796037830.977 32105 32105 I InferenceGenerationService: voice handoff hold set
+         1796037830.978 13472 16963 I ActivityManager: Background started FGS: Allowed [callingPackage: ai.jandal.assistant.debug; callingUid: 10649; uidState: RCVR; uidBFSL: n/a; intent: Intent { cmp=ai.jandal.assistant.debug/com.kernel.ai.core.inference.InferenceGenerationService }; code:ACTIVITY_
+         1796037831.033 32105 32105 I InferenceGenerationService: Generation foreground service started — process OOM priority elevated
+         1796037832.972 32105 32105 D KernelAI: ADB_INTENT_TRACE commandId=f2784a85-1 input=plan my meals submitMode=Voice
+         1796037832.972 32105 32105 D KernelAI: TTFT_STAGE commandId=f2784a85-1 stage=accepted t_ms=0
+         1796037833.095 13472 16963 I ActivityManager: Background started FGS: Allowed [callingPackage: ai.jandal.assistant.debug; callingUid: 10649; uidState: FGS ; uidBFSL: [BFSL]; intent: Intent { cmp=ai.jandal.assistant.debug/com.kernel.ai.core.inference.InferenceLoadingService }; code:ACTIVITY_
+         1796037833.113 32105 32105 I InferenceLoadingService: Foreground inference service started — process OOM priority elevated
+         1796037833.143 32105 32105 D KernelAI: TTFT_STAGE commandId=f2784a85-1 stage=route_done t_ms=171
+         1796037862.224 32105 32372 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE
+         1796037883.383 32105 32105 I InferenceLoadingService: Foreground inference service stopped
+         1796037883.388 32105 32105 D LeakCanary: Watching instance of com.kernel.ai.core.inference.InferenceLoadingService (com.kernel.ai.core.inference.InferenceLoadingService received Service#onDestroy() callback) with key fcbfdd31-a8a2-4549-b3ad-a9fed371c5a3
+         1796037897.015 32105 32273 I KernelAI: SpeakingStarted engine=sherpa chars=45 epochMs=1796037897015
+         1796037897.018 32105 32105 D KernelAI: ActionsViewModel: ignoring SpeakingStarted after cancelled speech
+         1796037897.020 32105 32105 I InferenceGenerationService: speech hold set
+         1796037897.096 13472 14053 I ActivityManager: Background started FGS: Allowed [callingPackage: ai.jandal.assistant.debug; callingUid: 10649; uidState: FGS ; uidBFSL: [BFSL]; intent: Intent { cmp=ai.jandal.assistant.debug/com.kernel.ai.speech.SpeechPlaybackService }; code:PROC_STATE_FGS; tem
+         1796037897.115 13472 17007 W ActivityManager: Foreground service started from background can not have location/camera/microphone access: service ai.jandal.assistant.debug/com.kernel.ai.speech.SpeechPlaybackService
+         1796037922.988 32105 32105 I InferenceGenerationService: speech hold released
+         1796037923.011 32105 32105 D LeakCanary: Watching instance of com.kernel.ai.speech.SpeechPlaybackService (com.kernel.ai.speech.SpeechPlaybackService received Service#onDestroy() callback) with key dc420a35-0626-49e1-aae8-1395d4c263db
+         1796038011.006 32105 32105 I InferenceGenerationService: voice handoff hold released at cap
+         1796038011.007 32105 32105 I InferenceGenerationService: generation service stop
+         1796038011.046 32105 32105 I InferenceGenerationService: Generation foreground service stopped
+         1796038011.049 32105 32105 D LeakCanary: Watching instance of com.kernel.ai.core.inference.InferenceGenerationService (com.kernel.ai.core.inference.InferenceGenerationService received Service#onDestroy() callback) with key 7bd58bd1-7466-4167-9753-756be045390e

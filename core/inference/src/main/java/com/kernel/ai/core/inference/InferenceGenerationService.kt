@@ -80,9 +80,13 @@ internal fun interface CancelDelayed {
  * the service while one is pending: the linger runs to its deadline.
  *
  * [log] receives one line per hold set, hold release, deferred stop and service stop. It never receives text content.
+ * A voice handoff ([onHandoffStart]) is a hold started while the voice quick action is still foreground. It keeps the
+ * service promoted until a reply starts, the handoff ends without a reply, or its cap passes. Speech holds never cancel
+ * it, and a stop request defers while it is pending.
  */
 internal class ReplyLingerGate(
     private val lingerMs: Long,
+    private val handoffMs: Long,
     private val maxSpeechHoldMs: Long,
     private val isScreenOffOrLocked: () -> Boolean,
     private val schedule: (delayMs: Long, action: () -> Unit) -> CancelDelayed,
@@ -101,6 +105,14 @@ internal class ReplyLingerGate(
     private var pendingLinger: CancelDelayed? = null
     private var pendingHoldCap: CancelDelayed? = null
 
+    /** True from a voice handoff start until a reply starts, the handoff ends, or its cap passes. */
+    private var handoffPending = false
+    private var pendingHandoffCap: CancelDelayed? = null
+
+    /** True while a voice handoff hold is pending. */
+    val isHandoffPending: Boolean
+        get() = synchronized(lock) { handoffPending }
+
     /** True while a linger is scheduled. */
     val isLingering: Boolean
         get() = synchronized(lock) { pendingLinger != null }
@@ -110,6 +122,7 @@ internal class ReplyLingerGate(
         synchronized(lock) {
             generationRunning = true
             cancelLinger()
+            endHandoff()
         }
     }
 
@@ -142,6 +155,43 @@ internal class ReplyLingerGate(
             generationRunning = false
             if (pendingLinger == null) stopIfIdle()
         }
+    }
+
+    /** A voice quick action reached the foreground: hold the service until its reply starts, ends, or the cap passes. */
+    fun onHandoffStart() {
+        synchronized(lock) {
+            cancelLinger()
+            endHandoff()
+            handoffPending = true
+            pendingHandoffCap = schedule(handoffMs) { onHandoffCap() }
+            log("voice handoff hold set")
+        }
+    }
+
+    /** The handoff ends without a reply (for example a local answer): release the hold. */
+    fun onHandoffEnd() {
+        synchronized(lock) {
+            if (!handoffPending) return
+            endHandoff()
+            log("voice handoff hold released")
+            if (!generationRunning && pendingLinger == null) stopIfIdle()
+        }
+    }
+
+    private fun onHandoffCap() {
+        synchronized(lock) {
+            if (!handoffPending) return
+            pendingHandoffCap = null
+            handoffPending = false
+            log("voice handoff hold released at cap")
+            if (!generationRunning && pendingLinger == null) stopIfIdle()
+        }
+    }
+
+    private fun endHandoff() {
+        handoffPending = false
+        pendingHandoffCap?.cancel()
+        pendingHandoffCap = null
     }
 
     /**
@@ -182,6 +232,10 @@ internal class ReplyLingerGate(
     }
 
     private fun stopIfIdle() {
+        if (handoffPending) {
+            log("service stop deferred: voice handoff")
+            return
+        }
         if (speechHeld) {
             holdingForSpeech = true
             log("service stop deferred: speech held")
@@ -205,8 +259,8 @@ internal class ReplyLingerGate(
  * Without this, switching away from the app during generation could trigger
  * onTrimMemory at BACKGROUND+ levels and cancel the active generation.
  *
- * Start only when inference is ready to send a native request; stop when generation closes
- * (completion, error, or user cancellation).
+ * Start when a reply, internal generation or voice handoff needs the process held (see the companion `start*` functions);
+ * stop when generation closes (completion, error, or user cancellation) and no linger or handoff hold remains.
  */
 class InferenceGenerationService : Service() {
 
@@ -263,6 +317,14 @@ class InferenceGenerationService : Service() {
         private const val REPLY_LINGER_MS = 30_000L
 
         /**
+         * Cap on a voice handoff hold without a reply. It must outlast the model init watchdog
+         * (MODEL_INITIALIZATION_WATCHDOG_MS, 150 s) plus route and navigation time, or a slow init (first boot after an
+         * update, CPU fallback, lazy embedding load) would lose the promoted service before the reply starts (#2264).
+         * A local answer releases the hold earlier through [endVoiceHandoff].
+         */
+        private const val VOICE_HANDOFF_MS = 180_000L
+
+        /**
          * Upper bound on a speech hold without a reported speech end (see [ReplyLingerGate]). Releases only the
          * service hold; speech itself keeps playing.
          */
@@ -275,6 +337,7 @@ class InferenceGenerationService : Service() {
 
         private val gate = ReplyLingerGate(
             lingerMs = REPLY_LINGER_MS,
+            handoffMs = VOICE_HANDOFF_MS,
             maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
             isScreenOffOrLocked = { isScreenOffOrLocked(checkNotNull(appContext)) },
             schedule = { delayMs, action ->
@@ -297,6 +360,25 @@ class InferenceGenerationService : Service() {
             gate.onInternalStart()
             startService(context)
         }
+
+        /**
+         * Holds the service from a voice quick action that is still in the foreground (#2264). Starting it while the
+         * activity is visible is what lets the reply run after the screen turns off, because a background
+         * foreground-service start is refused.
+         */
+        fun startVoiceHandoff(context: Context) {
+            appContext = context.applicationContext
+            gate.onHandoffStart()
+            startService(context)
+        }
+
+        /** Releases a voice handoff that produced no reply, for example a local answer. */
+        fun endVoiceHandoff() {
+            gate.onHandoffEnd()
+        }
+
+        /** True while a voice handoff hold is pending (see [startVoiceHandoff]). */
+        fun isVoiceHandoffPending(): Boolean = gate.isHandoffPending
 
         private fun startService(context: Context) {
             try {
