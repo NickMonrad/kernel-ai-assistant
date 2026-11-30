@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice.kokoro
 
+import com.kernel.ai.core.voice.PronunciationLexicon
 import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -39,5 +40,43 @@ class KokoroEngineTest {
 
         assertThrows(IllegalArgumentException::class.java) { engine.splitText("   ") }
         assertEquals(emptyList<String>(), phonemizer.inputs)
+    }
+
+    /** phonemis's output for "Jandal." when it locates "Jandal" with one vowel and the full stop after it. */
+    private class WordPhonemizer(override val accent: PronunciationLexicon.Accent?) : KokoroPhonemizer {
+        override fun phonemize(text: String): PhonemizedText = PhonemizedText("a.", intArrayOf(0, 6, 0, 1))
+
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `a us phoneme override reaches Kokoro's text for a us voice only`() {
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                listOf(
+                    PronunciationLexicon.Entry(
+                        "Jandal",
+                        "Jandle",
+                        verify = false,
+                        accent = PronunciationLexicon.Accent.US,
+                        phonemes = "ʤˈændəl",
+                    ),
+                ),
+            )
+            val us = KokoroEngine(File("unused"), File("unused"), WordPhonemizer(PronunciationLexicon.Accent.US))
+            val gb = KokoroEngine(File("unused"), File("unused"), WordPhonemizer(PronunciationLexicon.Accent.GB))
+            assertEquals(listOf("ʤˈændəl."), us.splitText("Jandal."))
+            assertEquals(listOf("a."), gb.splitText("Jandal."))
+        } finally {
+            PronunciationLexicon.install(before)
+        }
+    }
+
+    @Test
+    fun `a locale maps to the accent its phonemiser speaks`() {
+        assertEquals(PronunciationLexicon.Accent.GB, KokoroTextFrontend.accentOf("en-gb"))
+        assertEquals(PronunciationLexicon.Accent.US, KokoroTextFrontend.accentOf("en-us"))
+        assertEquals(null, KokoroTextFrontend.accentOf("fr-fr"))
     }
 }

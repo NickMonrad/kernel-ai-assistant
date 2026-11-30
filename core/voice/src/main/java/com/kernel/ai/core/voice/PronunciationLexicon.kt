@@ -27,7 +27,7 @@ import java.util.regex.Pattern
  *
  * `"phonemes"` (Kokoro only, #2226) is an optional IPA override for one word. Kokoro speaks the phonemes in place of
  * the word and keeps the written word in the text, so phonemis still locates it. Piper and any scope the entry does
- * not cover use `say`. An entry with `phonemes` ranks with the engine entries.
+ * not cover use `say`. For Kokoro, an entry with `phonemes` ranks with the engine entries; for Piper it ranks as untagged.
  */
 internal object PronunciationLexicon {
     private const val TAG = "KernelAI"
@@ -123,17 +123,23 @@ internal object PronunciationLexicon {
     }
 
     /**
-     * A phoneme override is one word of Kokoro symbols. Kokoro's tokeniser drops any other symbol silently, so a
-     * symbol outside its vocabulary fails the file, as an unknown engine does.
+     * A phoneme override is one written word of Kokoro phoneme symbols. Kokoro's tokeniser drops any other symbol
+     * silently, so a symbol outside the phoneme set fails the file, as an unknown engine does. Punctuation, spaces,
+     * stand-alone combining marks and intonation arrows are not sounds of a word: a punctuation symbol would insert
+     * a pause inside it. The word itself must be one token, because phonemis splits any other word and the override
+     * would never match it.
      */
     private fun parsePhonemes(word: String, wire: String): String {
         val phonemes = wire.trim()
         require(phonemes.isNotEmpty()) { "lexicon entry \"$word\": phonemes must not be blank" }
-        require(!WHITESPACE.containsMatchIn(phonemes) && !WHITESPACE.containsMatchIn(word)) {
+        require(!WHITESPACE.containsMatchIn(phonemes)) {
             "lexicon entry \"$word\": phonemes are one word, with no spaces"
         }
-        require(phonemes.codePoints().allMatch { KokoroTts.isVocabSymbol(it) }) {
-            "lexicon entry \"$word\": phonemes use a symbol outside the Kokoro vocabulary"
+        require(WORD_TOKEN.matches(word)) {
+            "lexicon entry \"$word\": phonemes need a word of letters, marks and digits only"
+        }
+        require(phonemes.codePoints().allMatch { KokoroTts.isPhonemeSymbol(it) }) {
+            "lexicon entry \"$word\": phonemes use a symbol that is not a sound"
         }
         return phonemes
     }
@@ -173,13 +179,13 @@ internal object PronunciationLexicon {
     internal fun installed(): List<Entry> = entries
 
     /**
-     * Ranks entries: accent first, then engine or phoneme override, then untagged. Within one rank, file order is
+     * Ranks entries by [rank]. Within one rank, file order is
      * kept. The first [putIfAbsent] wins, so the most specific entry for a word overrides the others.
      */
     private fun buildTable(entries: List<Entry>, engine: Engine): Table {
         if (entries.isEmpty()) return EMPTY
         val winners = LinkedHashMap<String, Entry>()
-        for (entry in entries.sortedBy { rank(it) }) {
+        for (entry in entries.sortedBy { rank(it, engine) }) {
             winners.putIfAbsent(key(fold(entry.word)), entry)
         }
         val says = winners.mapValues { (_, entry) -> entry.say }
@@ -197,10 +203,13 @@ internal object PronunciationLexicon {
         return Table(pattern, says, phonemes)
     }
 
-    /** Lower ranks come first: accent-tagged, then engine- or phoneme-tagged, then untagged. */
-    private fun rank(entry: Entry): Int = when {
+    /**
+     * Lower ranks come first: accent-tagged, then engine-tagged, then untagged. A phoneme override counts as
+     * engine-tagged only for Kokoro; for Piper it ranks as untagged, so its `say` competes like any other entry.
+     */
+    private fun rank(entry: Entry, engine: Engine): Int = when {
         entry.accent != null -> 0
-        entry.engine != null || entry.phonemes != null -> 1
+        entry.engine != null || (engine == Engine.KOKORO && entry.phonemes != null) -> 1
         else -> 2
     }
 
@@ -213,6 +222,7 @@ internal object PronunciationLexicon {
      */
     private const val WHITESPACE_PATTERN = "[\\s\\p{Z}]+"
     private val WHITESPACE = Regex(WHITESPACE_PATTERN)
+    private val WORD_TOKEN = Regex("[\\p{L}\\p{M}\\p{N}]+")
 
     /**
      * NFC-normalises, then folds macrons and case one char at a time. The result has the same

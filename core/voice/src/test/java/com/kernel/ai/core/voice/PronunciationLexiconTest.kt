@@ -594,6 +594,24 @@ class PronunciationLexiconTest {
     }
 
     @Test
+    fun `a phoneme override with punctuation, a combining tilde or an arrow rejects the file`() {
+        listOf("ʤˈændəl.", "ʤˈændəl\u0303", "ʤˈændəl\u2193").forEach { phonemes ->
+            assertThrows(IllegalArgumentException::class.java) {
+                PronunciationLexicon.parse("""{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"$phonemes"}]}""")
+            }
+        }
+    }
+
+    @Test
+    fun `a phoneme override word must be one token of letters, marks and digits`() {
+        listOf("Jan-dal", "Jandal's", "Jandal/s").forEach { word ->
+            assertThrows(IllegalArgumentException::class.java) {
+                PronunciationLexicon.parse("""{"entries":[{"word":"$word","say":"Jandle","phonemes":"ʤˈændəl"}]}""")
+            }
+        }
+    }
+
+    @Test
     fun `an untagged phoneme override is Kokoro only, and its say still applies to Piper`() {
         PronunciationLexicon.install(listOf(phonemeEntry("Jandal", "Jandle", "ʤˈændəl")))
         assertEquals("Jandle", piper("Jandal"))
@@ -638,6 +656,17 @@ class PronunciationLexiconTest {
         assertEquals("Heart", kokoroUs("Jandal"))
         assertEquals(null, PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.US))
         assertEquals("ʤˈændəl", PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `an untagged phoneme override does not outrank a piper entry for the same word`() {
+        PronunciationLexicon.install(
+            listOf(
+                phonemeEntry("Jandal", "Jandle", "ʤˈændəl"),
+                Entry("Jandal", "Jandal-piper", verify = false, engine = Engine.PIPER),
+            ),
+        )
+        assertEquals("Jandal-piper", piper("Jandal"))
     }
 
     @Test

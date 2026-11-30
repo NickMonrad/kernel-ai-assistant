@@ -55,6 +55,16 @@ internal object KokoroTts {
     /** Whether Kokoro's tokeniser reads [codePoint]. Any other symbol is dropped silently. */
     fun isVocabSymbol(codePoint: Int): Boolean = codePoint in VOCAB_BY_CODE_POINT
 
+    /**
+     * Whether [codePoint] may appear in a word's phoneme override (#2226): a vocabulary symbol that is a sound. Ids 1-17
+     * are punctuation, quotes, brackets, the space and the stand-alone combining tilde; U+2190-U+2199 are intonation
+     * arrows. A pause or an arrow inside a word would change how the word is spoken, so both are refused.
+     */
+    fun isPhonemeSymbol(codePoint: Int): Boolean {
+        val id = VOCAB_BY_CODE_POINT[codePoint] ?: return false
+        return id > 17 && codePoint !in 0x2190..0x2199
+    }
+
     /** Silence in milliseconds appended after a chunk ending with the given phoneme. */
     private val PAUSE_MS: Map<String, Int> = mapOf(
         "." to 375, "?" to 500, "!" to 250, ";" to 400, "\u2026" to 600, "," to 130, ":" to 250, "-" to 200,
