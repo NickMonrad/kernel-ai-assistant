@@ -23,7 +23,7 @@ For subsystem-specific guidance, see the matching section of `.docs/agents/revie
 - [ ] Existing tests still pass (regression)
 - [ ] Test evidence attached matches risk tier
 - [ ] Device model and Android version noted (if device-tested)
-- [ ] Regex changes use only Android ICU-compatible syntax (no `(?U)`/`(?U:…)` or `Pattern.UNICODE_CHARACTER_CLASS`) and are covered by an androidTest that compiles and runs the pattern, executed with `connectedDebugAndroidTest` because CI only compiles it (#1968)
+- [ ] Regex changes use only Android ICU-compatible syntax (no `(?U)`/`(?U:…)` or `Pattern.UNICODE_CHARACTER_CLASS`) and are covered by an androidTest that compiles and runs the pattern, run on an emulator (`connectedDebugAndroidTest`) or a phone (`adb install -r` + `am instrument -w`, see `validation.md`) because CI only compiles it (#1968)
 
 ## Security & Memory Safety
 - [ ] SMS/email composers preserve safe, user-mediated `ACTION_SENDTO` behaviour

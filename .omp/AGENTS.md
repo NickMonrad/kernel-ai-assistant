@@ -38,7 +38,7 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 
 Start from the issue, its acceptance criteria and the existing code; make the smallest change that satisfies them. Proceed on settled decisions and safe, reversible steps. Escalate only an unresolved decision, an inaccessible prerequisite, or an unauthorised destructive action.
 
-Work inline by default. Delegate when the user asks, or when two or more workstreams can progress independently under a contract you have already defined. The active agent owns scope, design, integration, final validation, full-diff review and the PR. Paseo delegation: `.docs/agents/paseo-delegation.md`. Task briefs carry the objective and source issue/PR, scope, acceptance criteria, tests and device checks, and `Do not merge — wait for review.` Point at this file; don't restate it.
+Work inline by default. Delegate when the user asks, or when two or more workstreams can progress independently under a contract you have already defined. The active agent owns scope, design, integration, final validation, full-diff review and the PR. Paseo delegation, including the owner's rule that a coordinating session hands self-contained changes to OMP agents: `.docs/agents/paseo-delegation.md`. Task briefs carry the objective and source issue/PR, scope, acceptance criteria, tests and device checks, and `Do not merge — wait for review.` Point at this file; don't restate it.
 
 OMP `task`: leave `effort` and model selection to configured agent definitions and `task.agentModelOverrides`; pass no per-call `model`; no nested delegation by default. If isolated-task integration fails, recover from the retained patch or branch (`.docs/agents/failure-handling.md`).
 

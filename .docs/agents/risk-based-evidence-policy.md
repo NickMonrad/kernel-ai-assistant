@@ -12,13 +12,13 @@ three-tier risk classification and the minimum evidence expected for each tier.
    - the S21 `permission_flows` connected suite (`docs/adb-testing.md`) and `scripts/run_permission_scenarios.py --device-id s21-exynos` (`docs/testing/permission-scenario-runner.md`);
    - the wake-word acoustic harness's launch-blocking target (`docs/testing/wake-word-acoustic-reliability-harness.md`).
 3. **Manual on-device testing is for high-risk or hard-to-automate changes.**
-4. **Targeted beats broad.** A focused unit test for the changed function gives more signal than a full `connectedDebugAndroidTest` run.
+4. **Targeted beats broad.** A focused unit test for the changed function gives more signal than a full instrumented run.
 5. **Check each CI job's result** before claiming validation passed. CI evidence artifacts record results; durable publishing to `test-results` happens only on request.
 
 ## Device Handling Rules
 
 - **Target devices explicitly.** Always use `adb -s <serial>`
-  (S23U = `RFCW11265XH`, S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks take `ANDROID_SERIAL=<serial>` as a prefix.
+  (S23U = `RFCW11265XH`, S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks (`connectedDebugAndroidTest`) are emulator-only; on a phone, install the app and androidTest APKs with `adb -s <serial> install -r` and run `adb -s <serial> shell am instrument -w` (see `validation.md`).
 - **Dedicated test devices.** Both phones are owned by the project, connected to the dev machine 24/7, and eligible for testing at any time. The same house rules apply to both:
   - keep media and alarm volume low;
   - timers/alarms of 10 seconds or less only, and cancel everything started;
@@ -119,7 +119,7 @@ change touching shared subsystem lifecycle.
 - Session-isolation smoke test evidence _(for LiteRT changes)_
 - Permission path checklist completed _(for permission changes)_
 - Device-config matrix consulted _(for device-compatibility changes)_
-- `connectedDebugAndroidTest` passes _(where applicable)_
+- Instrumented tests pass _(where applicable)_: `connectedDebugAndroidTest` on an emulator; `am instrument -w` `OK (N tests)` on a phone
 - Known limitations and deferred work documented
 
 **When S23U evidence is required:** Always — S23U is the primary device for high-risk
