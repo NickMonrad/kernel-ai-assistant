@@ -183,23 +183,6 @@
     }
   },
   {
-    "id": "nz_014",
-    "term": "Not even au",
-    "category": "joke",
-    "definition": "“Not even au” is a Kiwi exclamation meaning “that's not true” or “no way”. Jandal's one-jandal joke plays on it: one jandal means you're “not even” wearing a pair.",
-    "trigger_context": "What do you call a guy with one jandal? Not even au. Used for quintessential Kiwi dad-humor.",
-    "vibe_level": 4,
-    "vector_text": "Not even au. One jandal joke. Uneven pun. Classic kiwi humor and slang emphasis.",
-    "metadata": {
-      "tags": [
-        "joke",
-        "pun",
-        "jandals"
-      ],
-      "era": "timeless"
-    }
-  },
-  {
     "id": "nz_015",
     "term": "Slice of Heaven",
     "category": "music",
@@ -406,11 +389,12 @@
     "id": "nz_027",
     "term": "Manaakitanga",
     "category": "te_ao_maori",
-    "definition": "Manaakitanga is a Māori value associated with hospitality, care, generosity, and respect. How it is practised depends on relationships and local iwi, hapū, and marae; it is not a single uniform custom or merely a tourism slogan.",
+    "definition": "Te Aka Māori Dictionary: manaakitanga means hospitality, kindness, generosity and support, the process of showing respect, generosity and care for others.",
     "trigger_context": "When the AI wants to express deep hospitality or describe the 'spirit' of NZ hosting.",
     "vibe_level": 1,
-    "vector_text": "Manaakitanga. Māori value. Hospitality. Care. Generosity. Respect. Iwi and hapū contexts. Marae. Welcoming guests.",
+    "vector_text": "Manaakitanga. Hospitality. Kindness. Generosity. Support. Respect. Care for others.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3426",
       "tags": [
         "maori",
         "values",
@@ -508,11 +492,12 @@
     "id": "nz_033",
     "term": "The Haka",
     "category": "te_ao_maori",
-    "definition": "Haka is a Māori performance tradition with many forms for different occasions; it is not only a war dance. Ka Mate, performed by the All Blacks, is one internationally recognised haka, not the sole form.",
+    "definition": "Te Aka Māori Dictionary: haka means to dance or perform the haka (verb), and haka performance, cultural (modifier). Ka Mate, performed by the All Blacks, is one well-known haka.",
     "trigger_context": "When discussing rugby, challenges, or Māori performance art.",
     "vibe_level": 2,
-    "vector_text": "Haka. Māori performance. Many forms and occasions. Ka Mate. All Blacks pre-match. Rugby. Māori composers and performers. Respect and power.",
+    "vector_text": "Haka. Dance. Perform the haka. Haka performance. Ka Mate. All Blacks. Rugby.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/751",
       "tags": [
         "rugby",
         "maori",
@@ -744,11 +729,12 @@
     "id": "nz_047",
     "term": "Matariki",
     "category": "te_ao_maori",
-    "definition": "The Māori New Year, marked by the rising of the Pleiades star cluster. It became a public holiday in 2022 and signifies a time for reflection and new beginnings.",
+    "definition": "Te Aka Māori Dictionary: Matariki is the Pleiades star cluster. Its first pre-dawn appearance in the north-eastern sky marks the beginning of the Māori year, about mid-June. It became a public holiday in 2022.",
     "trigger_context": "When discussing holidays, winter (June/July), or Māori traditions.",
     "vibe_level": 2,
-    "vector_text": "Matariki. Māori New Year. Public holiday. Stars. Pleiades. Reflection.",
+    "vector_text": "Matariki. Pleiades. Star cluster. Māori year. Mid-June. Public holiday. Stars.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3813",
       "tags": [
         "holiday",
         "maori",
@@ -846,11 +832,13 @@
     "id": "nz_053",
     "term": "Jandals",
     "category": "clothing",
-    "definition": "Japanese Sandals. The national footwear. Wearing them with socks is a crime; wearing them to a funeral is debatable.",
+    "definition": "Jandal is the New Zealand word for a flip-flop: a rubber sandal held on by a strap that runs between the big toe and the next toe. Common summer footwear across New Zealand. The name combines 'Japanese' and 'sandal'. Who introduced the footwear and coined the name is disputed. The Jandal name was trademarked in New Zealand in 1957.",
     "trigger_context": "When discussing summer, fashion, or footwear.",
     "vibe_level": 1,
-    "vector_text": "Jandals. Flip flops. Summer footwear. Kiwi casual. Rubber sandals.",
+    "vector_text": "Jandals. Jandal. Flip flops. Flip-flop. Rubber sandals. Summer footwear. Kiwi casual footwear. Where does the word jandal come from. Why is it called a jandal. Japanese and sandal. 1957 trademark.",
+    "aliases": ["Jandal"],
     "metadata": {
+      "source": "NZHistory, Morris Yock trademarks the jandal, https://nzhistory.govt.nz/maurice-yock-trademarks-jandal (name combines 'Japanese' and 'sandal'; origin disputed; trademarked 1957). Te Ara, Jandals, https://teara.govt.nz/en/photograph/25408/jandals (origin dispute). Footwear description: general NZ usage.",
       "tags": [
         "fashion",
         "summer",
@@ -999,11 +987,12 @@
     "id": "nz_062",
     "term": "Aroha",
     "category": "te_ao_maori",
-    "definition": "Often translated as 'love', but encompasses empathy, compassion, and deep connection. Became a political and social keyword during the 2019/2020 era.",
+    "definition": "Affection, sympathy, charity, compassion, love and empathy. As a verb: to love, or to feel pity or concern for someone.",
     "trigger_context": "When the user needs a more profound expression of care or community spirit.",
     "vibe_level": 1,
-    "vector_text": "Aroha. Love. Compassion. Māori values. Empathy.",
+    "vector_text": "Aroha. Love. Affection. Compassion. Sympathy. Empathy. Māori values. Feel pity. Concern.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/414",
       "tags": [
         "maori",
         "values",
@@ -1045,23 +1034,6 @@
       ],
       "era": "1984-1989"
     }
-  },
-  {
-    "term": "Tu meke",
-    "category": "slang",
-    "definition": "Māori slang meaning 'too much' or 'awesome'. Used to express genuine excitement or approval — similar to 'sweet as' but with more warmth.",
-    "trigger_context": "When the user shares good news, achieves something, or receives a compliment.",
-    "vibe_level": 2,
-    "vector_text": "Tu meke. Too much. Awesome. Māori slang for great news or impressive achievement. Warmth and excitement.",
-    "metadata": {
-      "tags": [
-        "maori",
-        "approval",
-        "warmth"
-      ],
-      "era": "timeless"
-    },
-    "id": "nz_065"
   },
   {
     "term": "Good Aftable Constanoon",
@@ -1357,11 +1329,12 @@
     "id": "nz_084",
     "term": "Ruru (Morepork)",
     "category": "fauna",
-    "definition": "New Zealand's native owl, named for its distinctive two-part call. In some Māori traditions ruru may be regarded as kaitiaki; associations and stories vary among iwi and hapū.",
+    "definition": "Ruru is the morepork (Ninox novaeseelandiae), a native owl common in wooded areas across Aotearoa New Zealand, including suburbs. It has a distinctive two-part call.",
     "trigger_context": "When discussing native owls, night calls, or particular Māori accounts of kaitiaki.",
     "vibe_level": 2,
-    "vector_text": "Ruru. Morepork. Native owl. Two-part call. Some Māori traditions. Kaitiaki. Iwi and hapū stories.",
+    "vector_text": "Ruru. Morepork. Native owl. Ninox novaeseelandiae. Wooded areas. Suburbs. Two-part call. Night.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7001",
       "tags": [
         "bird",
         "nature",
@@ -1829,11 +1802,12 @@
     "id": "nz_112",
     "term": "Kia ora",
     "category": "maori",
-    "definition": "A Māori greeting meaning 'be well' or 'good health', used as hello, thanks, or warm acknowledgement.",
+    "definition": "Hello, cheers, good luck or best wishes. Literally 'be well'. Can also mean thank you, good morning or good afternoon.",
     "trigger_context": "When discussing greetings, thanks, or warm acknowledgement.",
     "vibe_level": 1,
-    "vector_text": "Kia ora. Hello. Hi. Greeting. Thank you. Welcome. Māori greeting. Good morning. Kia ora koutou. Kia ora e hoa. Good day.",
+    "vector_text": "Kia ora. Hello. Hi. Cheers. Thank you. Good luck. Best wishes. Greeting. Be well. Good morning. Good afternoon. Kia ora koutou. Māori greeting.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/2608",
       "tags": [
         "maori",
         "greeting",
@@ -1926,23 +1900,6 @@
     }
   },
   {
-    "id": "nz_118",
-    "term": "Handle the jandal",
-    "category": "slang",
-    "definition": "Cope with, manage, deal with a situation. 'Can you handle the jandal?' = can you cope with this? A punny Kiwi phrase that's endured because it rhymes and is deeply satisfying to say.",
-    "trigger_context": "When the user is being tested, facing a challenge, or asked if they can manage something.",
-    "vibe_level": 3,
-    "vector_text": "Handle the jandal. Can you handle it. Deal with it. Cope. Manage. Can you handle the jandal. Get on with it. Are you up to it.",
-    "metadata": {
-      "tags": [
-        "challenge",
-        "coping",
-        "punny"
-      ],
-      "era": "classic"
-    }
-  },
-  {
     "id": "nz_119",
     "term": "Nah yeah",
     "category": "slang",
@@ -1978,11 +1935,12 @@
     "id": "nz_121",
     "term": "Ka pai",
     "category": "maori",
-    "definition": "Māori for 'good' or 'well done' — a warm affirming response. More personal than 'good job'. Widely used in NZ schools, workplaces, and everyday speech. 'Ka pai e hoa' = good on you, friend.",
+    "definition": "Good. Also idiomatic for 'it serves you right', showing a lack of sympathy.",
     "trigger_context": "When praising or affirming something the user has done well.",
     "vibe_level": 1,
-    "vector_text": "Ka pai. Good. Well done. Excellent. Praise. Māori. Good job. Ka pai e hoa. Nice work. Well done bro. Ka pai mate.",
+    "vector_text": "Ka pai. Good. It serves you right. Praise. Māori.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/13473",
       "tags": [
         "maori",
         "praise",
@@ -2125,11 +2083,12 @@
     "id": "nz_130",
     "term": "Whānau",
     "category": "maori",
-    "definition": "Whānau can refer to immediate or wider family and whakapapa-based collectives; it is also sometimes used metaphorically for close friends or associates. Context determines the sense.",
+    "definition": "Extended family or family group. Also a familiar term of address to a number of people. Modern usage sometimes includes friends with no kinship ties. As a verb: to be born.",
     "trigger_context": "When discussing family, whakapapa-based collectives, or close friends described as whānau.",
     "vibe_level": 1,
-    "vector_text": "Whānau. Whanau. Family. Immediate family. Extended family. Whakapapa. Hapū. Iwi. Collective. Close friends or associates in some contexts.",
+    "vector_text": "Whānau. Whanau. Family. Extended family. Family group. Born. Friends (modern usage).",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/10062",
       "tags": [
         "maori",
         "family",
@@ -2142,11 +2101,12 @@
     "id": "nz_131",
     "term": "Haere rā",
     "category": "maori",
-    "definition": "Māori farewell — 'go well' or 'goodbye'. More formal and warm than just 'bye'. Used in broadcasts, ceremonies, and increasingly in everyday NZ life as cultural pride grows.",
+    "definition": "Goodbye, said to someone who is leaving. Also farewell, bye or bye-bye. For someone staying behind, use e noho rā.",
     "trigger_context": "Saying goodbye, ending a conversation, or signing off.",
     "vibe_level": 1,
-    "vector_text": "Haere rā. Haere ra. Goodbye. Farewell. Bye. See you later. Signing off. Go well. Farewell phrase. Māori goodbye.",
+    "vector_text": "Haere rā. Haere ra. Goodbye to someone leaving. Farewell. Bye. Bye-bye. Te reo Māori farewell.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/721",
       "tags": [
         "maori",
         "farewell",
@@ -2164,12 +2124,420 @@
     "vibe_level": 2,
     "vector_text": "Mahi. Work. Hard work. Doing the mahi. Effort. Labour. Do the mahi. Mahi to get the treats. Do the mahi get the treats. Getting things done. Putting in the mahi.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3471",
       "tags": [
         "maori",
         "work",
         "effort"
       ],
       "era": "modern"
+    }
+  },
+  {
+    "id": "nz_146",
+    "term": "Tēnā koe",
+    "category": "maori",
+    "definition": "Hello, said to one person. Also used to say thank you.",
+    "trigger_context": "Greeting one person, or thanking them.",
+    "vibe_level": 1,
+    "vector_text": "Tēnā koe. Tena koe. Hello to one person. Greeting. Thank you. Māori greeting.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7919"
+    }
+  },
+  {
+    "id": "nz_147",
+    "term": "Tēnā kōrua",
+    "category": "maori",
+    "definition": "Hello, said to two people. Also used to say thank you.",
+    "trigger_context": "Greeting two people, or thanking them.",
+    "vibe_level": 1,
+    "vector_text": "Tēnā kōrua. Tena korua. Hello to two people. Greeting. Thank you. Māori greeting.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7920"
+    }
+  },
+  {
+    "id": "nz_148",
+    "term": "Tēnā koutou",
+    "category": "maori",
+    "definition": "Hello, said to three or more people. Also used to say thank you.",
+    "trigger_context": "Greeting a group, or thanking them.",
+    "vibe_level": 1,
+    "vector_text": "Tēnā koutou. Tena koutou. Hello to a group. Greeting. Thank you. Māori greeting.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7921"
+    }
+  },
+  {
+    "id": "nz_149",
+    "term": "Mōrena",
+    "category": "maori",
+    "definition": "Good morning.",
+    "trigger_context": "Greeting someone in the morning.",
+    "vibe_level": 1,
+    "vector_text": "Mōrena. Morena. Good morning. Morning greeting. Māori greeting.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/4212"
+    }
+  },
+  {
+    "id": "nz_150",
+    "term": "Ata mārie",
+    "category": "maori",
+    "definition": "Good morning.",
+    "trigger_context": "Greeting someone in the morning.",
+    "vibe_level": 1,
+    "vector_text": "Ata mārie. Ata marie. Good morning. Morning greeting.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/466"
+    }
+  },
+  {
+    "id": "nz_151",
+    "term": "Pō mārie",
+    "category": "maori",
+    "definition": "Good night. Te Aka notes this is a modern usage that some native speakers do not use.",
+    "trigger_context": "Saying goodnight.",
+    "vibe_level": 1,
+    "vector_text": "Pō mārie. Po marie. Good night. Goodnight. Evening farewell.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/11147"
+    }
+  },
+  {
+    "id": "nz_152",
+    "term": "Nau mai",
+    "category": "maori",
+    "definition": "Welcome. Said to greet someone arriving.",
+    "trigger_context": "Welcoming someone.",
+    "vibe_level": 1,
+    "vector_text": "Nau mai. Welcome. Welcome here. Greeting. Māori welcome.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/4356"
+    }
+  },
+  {
+    "id": "nz_153",
+    "term": "Haere mai",
+    "category": "maori",
+    "definition": "Come here. Also a welcome, used as a greeting.",
+    "trigger_context": "Welcoming someone.",
+    "vibe_level": 1,
+    "vector_text": "Haere mai. Come here. Welcome. Greeting. Māori welcome.",
+    "metadata": {
+      "tags": ["maori", "greeting"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/717"
+    }
+  },
+  {
+    "id": "nz_154",
+    "term": "Ka kite anō",
+    "category": "maori",
+    "definition": "I'll see you again. Said to one person; use kōrua for two people and koutou for three or more. Te Aka notes that the shortened 'Ka kite' is incorrect, though often heard.",
+    "trigger_context": "Saying goodbye, or see you later.",
+    "vibe_level": 1,
+    "vector_text": "Ka kite anō. Ka kite ano. Kakite anō. Kakite ano. Ka kite. Kakite. See you again. See you later. Goodbye. Farewell. Until next time.",
+    "aliases": ["Ka kite", "Kakite"],
+    "metadata": {
+      "tags": ["maori", "farewell"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/11290"
+    }
+  },
+  {
+    "id": "nz_155",
+    "term": "E noho rā",
+    "category": "maori",
+    "definition": "Goodbye, said to someone who is staying behind. Also farewell or bye.",
+    "trigger_context": "Saying goodbye to someone who is staying.",
+    "vibe_level": 1,
+    "vector_text": "E noho rā. E noho ra. Goodbye to someone staying. Farewell. Bye. Bye-bye.",
+    "metadata": {
+      "tags": ["maori", "farewell"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/660"
+    }
+  },
+  {
+    "id": "nz_156",
+    "term": "Kia kaha",
+    "category": "maori",
+    "definition": "Go for it, or be strong, get stuck in and keep going. Used idiomatically to suggest that risks are involved.",
+    "trigger_context": "Encouraging someone.",
+    "vibe_level": 1,
+    "vector_text": "Kia kaha. Be strong. Keep going. Go for it. Get stuck in. Encouragement. Good luck.",
+    "metadata": {
+      "tags": ["maori", "encouragement"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/11337"
+    }
+  },
+  {
+    "id": "nz_157",
+    "term": "Mā te wā",
+    "category": "maori",
+    "definition": "See you later. Also means time will tell.",
+    "trigger_context": "Saying see you later.",
+    "vibe_level": 1,
+    "vector_text": "Mā te wā. Ma te wa. See you later. Time will tell. Farewell.",
+    "metadata": {
+      "tags": ["maori", "farewell"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3882"
+    }
+  },
+  {
+    "id": "nz_158",
+    "term": "Kaitiaki",
+    "category": "maori",
+    "definition": "Trustee, minder, guard, custodian, guardian, caregiver, keeper or steward.",
+    "trigger_context": "Discussing guardianship, care, or stewardship.",
+    "vibe_level": 1,
+    "vector_text": "Kaitiaki. Guardian. Custodian. Steward. Trustee. Keeper. Caregiver. Guard. Minder.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/2015"
+    }
+  },
+  {
+    "id": "nz_159",
+    "term": "Whenua",
+    "category": "maori",
+    "definition": "Land, often in the plural. Also country or nation, ground, territory, or placenta.",
+    "trigger_context": "Discussing land, country, or territory.",
+    "vibe_level": 1,
+    "vector_text": "Whenua. Land. Country. Nation. Ground. Territory. Placenta. Afterbirth.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/10256"
+    }
+  },
+  {
+    "id": "nz_160",
+    "term": "Tamariki",
+    "category": "maori",
+    "definition": "Children, normally used in the plural. Also young or youthful.",
+    "trigger_context": "Discussing children or young people.",
+    "vibe_level": 1,
+    "vector_text": "Tamariki. Children. Kids. Young. Youthful.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7339"
+    }
+  },
+  {
+    "id": "nz_161",
+    "term": "Pakeke",
+    "category": "maori",
+    "definition": "Grown up, adult or mature. Also hard, severe or difficult.",
+    "trigger_context": "Discussing adults or difficulty.",
+    "vibe_level": 1,
+    "vector_text": "Pakeke. Grown up. Adult. Mature. Hard. Difficult.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/5001"
+    }
+  },
+  {
+    "id": "nz_162",
+    "term": "Kōrero",
+    "category": "maori",
+    "definition": "To tell, say, speak, read or talk. As a noun: speech, story, news or discussion.",
+    "trigger_context": "Discussing talking, stories, or news.",
+    "vibe_level": 1,
+    "vector_text": "Kōrero. Korero. Speak. Talk. Speech. Story. News. Discussion.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3003"
+    }
+  },
+  {
+    "id": "nz_163",
+    "term": "Puku",
+    "category": "maori",
+    "definition": "Stomach, belly or tummy. Also a swelling or lump.",
+    "trigger_context": "Discussing the stomach or belly.",
+    "vibe_level": 1,
+    "vector_text": "Puku. Stomach. Belly. Tummy. Abdomen. Swelling. Lump.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/6145"
+    }
+  },
+  {
+    "id": "nz_164",
+    "term": "Tautoko",
+    "category": "maori",
+    "definition": "To support, verify or agree, or to accept an invitation. As a modifier: supporting.",
+    "trigger_context": "Discussing support or agreement.",
+    "vibe_level": 1,
+    "vector_text": "Tautoko. Support. Verify. Agree. Accept. Back up.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7796"
+    }
+  },
+  {
+    "id": "nz_165",
+    "term": "Waiata",
+    "category": "maori",
+    "definition": "To sing. As a noun: song, chant or psalm.",
+    "trigger_context": "Discussing songs or singing.",
+    "vibe_level": 1,
+    "vector_text": "Waiata. Song. Sing. Chant. Psalm.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/9026"
+    }
+  },
+  {
+    "id": "nz_166",
+    "term": "Hāngī",
+    "category": "maori",
+    "definition": "Earth oven in which food is cooked with steam and heat from heated stones. Also the food cooked in it.",
+    "trigger_context": "Discussing earth-oven cooking.",
+    "vibe_level": 1,
+    "vector_text": "Hāngī. Hangi. Earth oven. Steam. Heated stones. Food cooked in an earth oven.",
+    "metadata": {
+      "tags": ["maori", "food"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/845"
+    }
+  },
+  {
+    "id": "nz_167",
+    "term": "Marae",
+    "category": "maori",
+    "definition": "The open courtyard in front of the wharenui, where formal greetings and discussions take place. Often includes the buildings around it.",
+    "trigger_context": "Discussing marae or formal welcomes.",
+    "vibe_level": 1,
+    "vector_text": "Marae. Courtyard. Wharenui. Formal greetings. Discussions. Māori meeting place.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3664"
+    }
+  },
+  {
+    "id": "nz_168",
+    "term": "Iwi",
+    "category": "maori",
+    "definition": "Extended kinship group, tribe, nation or people, often descended from a common ancestor and linked to a distinct territory.",
+    "trigger_context": "Discussing tribes or peoples.",
+    "vibe_level": 1,
+    "vector_text": "Iwi. Tribe. Nation. People. Kinship group. Extended kinship group.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/1822"
+    }
+  },
+  {
+    "id": "nz_169",
+    "term": "Hapū",
+    "category": "maori",
+    "definition": "Kinship group, clan or subtribe: a section of a large kinship group made up of whānau with shared descent. Also a verb meaning to be pregnant.",
+    "trigger_context": "Discussing subtribes or pregnancy.",
+    "vibe_level": 1,
+    "vector_text": "Hapū. Hapu. Subtribe. Clan. Kinship group. Pregnant.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/877"
+    }
+  },
+  {
+    "id": "nz_170",
+    "term": "Mana",
+    "category": "maori",
+    "definition": "Prestige, authority, control, power, influence, status or spiritual power. Mana is a supernatural force in a person, place or object.",
+    "trigger_context": "Discussing prestige, authority, or spiritual power.",
+    "vibe_level": 1,
+    "vector_text": "Mana. Prestige. Authority. Power. Influence. Status. Spiritual power.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3424"
+    }
+  },
+  {
+    "id": "nz_171",
+    "term": "Tapu",
+    "category": "maori",
+    "definition": "Sacred, prohibited, restricted, set apart or forbidden, under atua protection.",
+    "trigger_context": "Discussing sacred or restricted things.",
+    "vibe_level": 1,
+    "vector_text": "Tapu. Sacred. Prohibited. Restricted. Forbidden. Set apart.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7504"
+    }
+  },
+  {
+    "id": "nz_172",
+    "term": "Koha",
+    "category": "maori",
+    "definition": "Gift, present, offering, donation or contribution, usually one that carries an expectation of reciprocity.",
+    "trigger_context": "Discussing gifts or donations.",
+    "vibe_level": 1,
+    "vector_text": "Koha. Gift. Offering. Donation. Contribution. Present.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/2771"
+    }
+  },
+  {
+    "id": "nz_173",
+    "term": "Kaupapa",
+    "category": "maori",
+    "definition": "Topic, policy, matter for discussion, plan, purpose, agenda, programme or initiative.",
+    "trigger_context": "Discussing a topic, plan, or programme.",
+    "vibe_level": 1,
+    "vector_text": "Kaupapa. Topic. Policy. Plan. Purpose. Agenda. Programme. Initiative.",
+    "metadata": {
+      "tags": ["maori", "vocabulary"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/2439"
+    }
+  },
+  {
+    "id": "nz_174",
+    "term": "Kai",
+    "category": "maori",
+    "definition": "Food or meal. Also a verb meaning to eat.",
+    "trigger_context": "Discussing food or eating.",
+    "vibe_level": 1,
+    "vector_text": "Kai. Food. Meal. Eat. Eating.",
+    "metadata": {
+      "tags": ["maori", "food"],
+      "era": "timeless",
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/1894"
     }
   },
   {
@@ -2305,11 +2673,12 @@
     "id": "nz_141",
     "term": "Wharepaku",
     "category": "maori",
-    "definition": "The te reo Māori term for toilet, restroom, bathroom, or lavatory. Widely known in New Zealand and common on public signage, but not the sole standard term nationwide.",
+    "definition": "Te Aka Māori Dictionary: wharepaku means toilet, lavatory, convenience, latrine, loo or bog.",
     "trigger_context": "When the user asks where the toilet, restroom, or bathroom is, mentions wharepaku, or needs directions to the loo.",
     "vibe_level": 2,
-    "vector_text": "Wharepaku. Toilet. Restroom. Bathroom. Lavatory. Loo. Widely known. Public signage.",
+    "vector_text": "Wharepaku. Toilet. Lavatory. Convenience. Latrine. Loo. Bog. Restroom. Bathroom.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/11568",
       "tags": ["te-reo", "daily_life", "bathroom"]
     }
   },
@@ -2341,11 +2710,12 @@
     "id": "nz_144",
     "term": "Taniwha",
     "category": "maori",
-    "definition": "Taniwha are beings in Māori oral traditions associated with particular places and genealogies. Accounts and roles vary by iwi, hapū, and rohe; some taniwha are respected kaitiaki, while others are dangerous or adversarial.",
+    "definition": "Te Aka Māori Dictionary: taniwha is a water spirit, monster, dangerous water creature or powerful creature; also a chief or powerful leader. Taniwha are often regarded as guardians of the people of their territory, but may also have a malign influence.",
     "trigger_context": "When the user explicitly mentions taniwha or asks about a specific Māori oral tradition, place, or kaitiaki.",
     "vibe_level": 3,
-    "vector_text": "Taniwha. Māori oral traditions. Place and whakapapa. Iwi, hapū, rohe. Kaitiaki. Guardian. Dangerous or adversarial being. Waterways. Lakes. Caves. Ocean.",
+    "vector_text": "Taniwha. Water spirit. Monster. Dangerous water creature. Powerful creature. Chief. Guardian. Malign influence. Lakes. Rivers. Sea.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7391",
       "tags": ["mythology", "guardian", "te-reo", "kaitiaki"]
     }
   },

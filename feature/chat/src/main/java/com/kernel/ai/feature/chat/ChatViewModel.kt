@@ -3371,10 +3371,9 @@ class ChatViewModel @Inject constructor(
                 explicitWikipediaQuery == null &&
                 matchedIntent == null
             ) {
-                val localNzEntry = detectKnownNzTerm(text, jandalPersona.nzTruths)
-                if (localNzEntry != null) {
-                    val localReply = buildKnownNzContextReply(localNzEntry, text)
-                    Log.d(TAG, "Deterministic NZ context answered locally for term='${localNzEntry.term}'")
+                val localReply = deterministicNzReply(text, jandalPersona.nzTruths)
+                if (localReply != null) {
+                    Log.d(TAG, "Deterministic NZ answer served locally")
                     Log.d("KernelAI", "llm_tools_assistant_reply: len=${localReply.length}")
                     if (DebugVerboseLog.active()) Log.d("KernelAI", "verbose_reply: ${localReply.take(1000).replace('\n', ' ')}")
                     // Index user message — normally deferred to LLM Complete handler
@@ -3496,6 +3495,14 @@ class ChatViewModel @Inject constructor(
                         conversationId = convId,
                         maxTokens = ContextWindowManager.episodicBudget(activeContextWindowSize),
                     )
+                    if (jandalPersona.currentPersonaMode != PersonaMode.BORING) {
+                        val nzMentions = buildNzTermMentionBlock(text, jandalPersona.nzTruths, effectiveRagContext)
+                        if (nzMentions.isNotBlank()) {
+                            effectiveRagContext = listOf(effectiveRagContext, nzMentions)
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n")
+                        }
+                    }
                     effectiveRagTokenCost = contextWindowManager.estimateTokens(effectiveRagContext)
                 }
             }
