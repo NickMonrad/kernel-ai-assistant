@@ -20,7 +20,7 @@ Status: **Phases 1–7 complete. No candidate is adopted; the bundled `hey_janda
 | Piper voices in the current positives | `docs/legal/piper-voice-review.md` (#1263): **no Piper voice is release-OK**. Ten voices descend from Lessac or Ryan (non-commercial research or NC datasets). Amy has no traceable licence. The MIT tag on `rhasspy/piper-voices` is not a grant. | `docs/legal/piper-voice-review.md` |
 | Negative corpus used for the current model | Not recorded in `training/wakeword/README.md` (the #2021 review flags this). `train.py` prefers the ACAV pre-computed features. | `docs/legal/wakeword-licence-review.md`, `training/train.py` |
 | Owner data rule (#1669 comment) | Positives: owner voice (Qwen3-TTS clone, real recordings), Cori, Inflect, retrained Piper voices once cleared (#2019), Qwen3-TTS designed voices, CC BY 4.0 corpora. Negatives: LibriSpeech, Speech Commands, MUSAN/RIR (each to verify). Avoid WHAM! (CC BY-NC) and unrecorded corpora. | #1669 comment, owner, 21 Nov |
-| #2018 / PR #2232 | Fast-path and default threshold set to 0.75 (owner interim pick, commit `cafa5c955`) on the open PR branch `fix/2018-near-miss-verifier`, not merged. | `git show origin/fix/2018-near-miss-verifier` |
+| #2018 / PR #2232 | Fast-path and default threshold set to 0.75 (owner interim pick, commit `cafa5c955`) on PR branch `fix/2018-near-miss-verifier`, merged to `main` (merge commit `b7e2094aa0`). | `git show b7e2094aa0` |
 | This worktree | `training/wakeword/data/` and `piper_voices/` are gitignored and absent here. The 954 positives are not in this checkout. | `ls training/wakeword` |
 
 ## Compute and disk (this PC)
@@ -103,7 +103,7 @@ Commits: `bb0d90b41` (Phase 1 threshold correction), this PR's follow-up commit 
 
 ### #2012 corpus re-score (1,476 items over full streams; production verifier: tiny.en in the 0.50 band)
 
-Baseline is the bundled model (items and verdicts from the #2012 spike, same asset hashes). Candidate is re-run through `wake_eval.py prepare --assets` and `engine whisper-tiny-en`. Sweep: `scripts/wake_threshold_sweep.py` (PR #2232 branch).
+Baseline is the bundled model (items and verdicts from the #2012 spike, same asset hashes). Candidate is re-run through `wake_eval.py prepare --assets` and `engine whisper-tiny-en`. Sweep: `scripts/wake_threshold_sweep.py` (merged to `main` with #2232).
 
 Verifier-accepted rates (%), genuine / near-miss, and background-speech accepts (of 118):
 
@@ -156,7 +156,7 @@ Above 0.92, the candidate keeps more genuine items (56% at 0.95 versus 37%), but
 - Keep rule unchanged: tiny.en transcript must match jandal/jandle/jandel. 18 of 32 kept (56.3%); 14 `asr-mismatch`.
 - Timing on this box: model load 6.7 s; one clip 49 s; batches of 4 took 134–310 s (about 35–75 s per clip). Qwen3-TTS 1.7B was not attempted.
 - Training positives: 183 clips, 169 for training, 14 held out (`piper/en_GB-aru-medium`, `kokoro-82m/bm_lewis`).
-- **Eval caveat:** the owner-clone eval set (`cloned1736-take1..4`) is synthetic speech in the same owner voice. Training on Qwen clone speech of that voice means this set is no longer an independent test. Owner-natural (5 real recordings) stays independent.
+- **Eval caveat:** the owner-clone eval set (`cloned1736-take1..4`) is synthetic speech in the same owner voice. Training on Qwen clone speech of that voice means this set is no longer an independent test. Owner-natural (one real utterance under 5 conditions; effectively n = 1) stays independent.
 
 ### Run 3 output
 
@@ -193,7 +193,7 @@ At 0.75: owner-natural 2/5 (bundled 4/5); owner-clone 17/20 (bundled 19/20), wit
 
 Counts and percentages only. Audio, transcripts and clip ids stay in the private fixture tree. The PR #2236 comments carry the full tables.
 
-**Data.** Piper v6: 514 kept of 702 (13 voices). Kokoro v6: 650 kept of 684 (19 voices, `bm_lewis` held out). Qwen3-TTS 0.6B owner clone: 300 kept of 547 attempts, plus 18 earlier clips and 5 probe clips. Qwen 1.7B dropped: about 8.5 min without completing one clip on CPU. Near-miss negatives: Piper 1,300 of 1,300; Kokoro 950 of 950; Qwen owner clone 100 of 100 (50 phrases × 2 takes). Negative pools: MUSAN 2,022 noise files, Speech Commands `_background_noise_` 6 files, LibriSpeech dev-clean 2,703 files. Augmentation: 1,382 positives, 3 variants each, ASR-gated (reverb 42%, noise 81%, gain and band-limit 89% kept); the 256 new Qwen originals add 482 more kept variants.
+**Data.** Piper v6: 514 kept of 702 (13 voices). Kokoro v6: 650 kept of 684 (19 voices, `bm_lewis` held out). Qwen3-TTS 0.6B owner clone: 300 kept of 547 attempts, plus 18 earlier clips and 5 probe clips. Qwen 1.7B dropped: about 8.5 min without completing one clip on CPU. Near-miss negatives: Piper 1,300 of 1,300; Kokoro 950 of 950; Qwen owner clone 100 of 100 (50 phrases × 2 takes). Negative pools: MUSAN 2,016 noise files and Speech Commands `_background_noise_` 6 files (2,022 in total), LibriSpeech dev-clean 2,703 files. Augmentation: 1,382 positives, 3 variants each, ASR-gated (reverb 42%, noise 81%, gain and band-limit 89% kept); the 256 new Qwen originals add 482 more kept variants.
 
 **Superseded.** The numbers below predate the labelling fix (window labels within ±0.10 s of the ASR wake end, see `training/train_v5.py`), the speaker holdout, and the amy licence drop. Do not compare them with the reruns; the superseding table is in Phase 7 below.
 
@@ -213,7 +213,7 @@ Counts and percentages only. Audio, transcripts and clip ids stay in the private
 **Caveats.**
 - Phase 6 predates the speaker holdout. Phase 7 holds out, by speaker, the five Piper eval voices (cori, alan, jenny_dioco, lessac, ryan) plus `piper/en_GB-aru-medium` and `kokoro-82m/bm_lewis`, so the genuine eval set is never in training.
 - The D2 jump in near-miss accepts (145 to 303 when 50 Qwen clips are added) is not isolated. Bare "Jandal" is one of the 50 near-miss phrases.
-- The owner-clone eval uses the owner's voice, which is also in training for B, D1 and D2. Only owner-natural (5 real recordings) is independent of training audio.
+- The owner-clone eval uses the owner's voice, which is also in training for B, D1 and D2. Only owner-natural (one real utterance under 5 conditions; effectively n = 1) is independent of training audio.
 - Qwen 1.7B and Inflect not run. Speech Commands and MUSAN were capped at 1,000 files per root in D.
 - The "Not done" list above predates this phase. Speech Commands, MUSAN and Qwen near-miss negatives are now built.
 
@@ -225,8 +225,8 @@ Counts and percentages only. Audio, transcripts and clip ids stay in the private
 
 **Tooling and fixes in this phase.**
 - Labels: positive windows follow the ASR wake end within ±0.10 s (`wake_window_mask`, `training/train_v5.py`).
-- Word timings: `training/word_timings.py --rewake` recomputes the `wake` field of all 5,062 sidecars from stored word timings, with no ASR rerun. Status counts: ok 4,715 (was 4,606), no_match 205 (was 330), low_confidence 142 (was 126).
-- Matcher: adds prompted spellings `jandle` and `jandull`, plus whisper renderings seen at least twice within two edits. Applies to positives only. The verifier phrase is unchanged, so the eval set does not test these spellings.
+- Word timings: `training/word_timings.py --rewake` recomputes the `wake` field of all 5,062 sidecars from stored word timings, with no ASR rerun. Status counts: ok 4,704, no_match 230, low_confidence 128 after removing `randall`, `handel`, `handal` and `hando` (before that removal: ok 4,715, no_match 205, low_confidence 142; before the matcher change: ok 4,606, no_match 330, low_confidence 126).
+- Matcher: adds prompted spellings `jandle` and `jandull`, plus whisper renderings seen at least twice within two edits. `randall`, `handel`, `handal` and `hando` were removed after the ablation runs (near-miss names; see caveats). Applies to positives only. The verifier phrase is unchanged, so the eval set does not test these spellings.
 - Adversarial cap: `--adv_max_ratio` (default 10; 0 disables) limits adversarial windows to 10× positive windows. `metrics.json` records `adversarial_windows_before_cap`.
 - Holdout: seven voices held out by speaker: kokoro-82m/bm_lewis, piper en_GB-alan, en_GB-aru, en_GB-cori, en_GB-jenny_dioco, en_US-lessac, en_US-ryan.
 - Sweep tool: `training/tools/wake_threshold_sweep.py` is byte-identical to `scripts/wake_threshold_sweep.py` (merged from `main` into this branch).
@@ -235,9 +235,9 @@ Counts and percentages only. Audio, transcripts and clip ids stay in the private
 
 |config|positive clips|positive windows|
 |---|---|---|
-|A|92|—|
-|B|381|—|
-|C|92|—|
+|A|92|217|
+|B|381|944|
+|C|92|217|
 |D2 (old matcher, final PR comment)|3,955|9,202|
 |M0, M1|3,216|7,336|
 |M2, D2, D2x (new matcher)|4,042|9,415|
@@ -271,13 +271,14 @@ Best genuine at 0.50, with near-miss at that threshold: bundled 72.48 (14.43); A
 
 **Caveats.**
 - Single seed (42). No variance estimate.
-- Owner-clone is in training for M2, D2 and D2x, so owner-clone counts are not independent. Owner-natural (five real recordings) is the only independent owner measure.
+- Owner-clone is in training for M2, D2 and D2x, so owner-clone counts are not independent. Owner-natural (one real utterance under five conditions; effectively n = 1) is the only independent owner measure.
 - The verifier phrase lacks `jandle` and `jandull`, so the eval does not measure the prompted spellings the matcher adds to training.
 - Word-timing noise is about ±100 ms (faster-whisper). Label tolerance is ±0.10 s.
 - M0 excluded 155 no_match and 73 low_confidence positive clips.
 - Clean negatives: M0, D2 and D2x each use 3,000 files (at most 1,000 per root). Clean windows: M0 43,439 (stride 4); D2 and D2x 43,562 each (old D2, before the matcher change: 43,537).
 - Qwen 1.7B not run (about 8.5 min per clip on CPU). Inflect not attempted.
 - Licences: `lessac` is research-only. `amy` excluded. Eval-held-out voices need recording before any release decision.
+- Matcher change after the runs: the ablation used the 13-word matcher. Removing `randall`, `handel`, `handal` and `hando` changed 25 sidecar labels: 11 `ok` to `no_match` (positives that were used in training) and 14 `low_confidence` to `no_match`. The runs were not repeated, so the tables above reflect the earlier labels.
 
 **Not done.**
 - Seed sweep (at least three seeds) on the D2 and M2 configs.

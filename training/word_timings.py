@@ -28,9 +28,9 @@ import soundfile as sf
 SR = 16_000
 # Prompted spellings (gen_v6.py SPELL_CANDIDATES, engines.py: "Jan-dull" normalises to jandull), then
 # Whisper renderings seen in positives (tiny.en, count >= 2, within two edits of a prompted spelling).
-# Matched only inside positives, which are generated from the wake phrase.
-WAKE_WORDS = ("jandal", "jandle", "jandull", "jandel", "jandall", "jandell", "jando", "jondel", "janel",
-              "randall", "handel", "handal", "hando")
+# randall, handel, handal and hando are not listed: they are near-miss names (Randall, Handel) and
+# would accept them. Matched only inside positives, which are generated from the wake phrase.
+WAKE_WORDS = ("jandal", "jandle", "jandull", "jandel", "jandall", "jandell", "jando", "jondel", "janel")
 PREFIXES = ("hey", "hi", "a")
 # Whisper's probability for the made-up name sits near 0.48 (5th percentile 0.33) on the 1,633 matched
 # positives checked, so 0.5 would drop about 60% of clips. 0.2 drops the tail (8 of 1,633 matched);

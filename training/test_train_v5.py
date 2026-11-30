@@ -233,8 +233,9 @@ def test_wake_matcher_accepts_prompted_spellings() -> None:
 
 
 def test_wake_matcher_rejects_unrelated_names() -> None:
-    got = find_wake_end([_hey(), _word("Handle", 1.0, 1.4, 0.9)])
-    assert got["status"] == "no_match"
+    for name in ["Handle", "Randall", "Handel", "Handal", "Hando"]:
+        got = find_wake_end([_hey(), _word(name, 1.0, 1.4, 0.9)])
+        assert got["status"] == "no_match", name
 
 
 def test_rewake_refreshes_stale_wake_fields(tmp_path: Path) -> None:
