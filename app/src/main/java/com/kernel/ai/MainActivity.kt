@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.collectAsState
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.permissions.recordPermissionResult
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
@@ -128,6 +129,7 @@ class MainActivity : ComponentActivity() {
             }
             adbSlotReplyInput.value = delivery.slotReply
             publishExternalDraft(delivery)
+            startVoiceHandoffIfNeeded(delivery)
             handleAdbProfileText(delivery.profileText)
         }
         setContent {
@@ -208,6 +210,7 @@ class MainActivity : ComponentActivity() {
         }
         delivery.slotReply?.let { adbSlotReplyInput.value = it }
         publishExternalDraft(delivery)
+        startVoiceHandoffIfNeeded(delivery)
         handleAdbProfileText(delivery.profileText)
         if (AuthorizationResponse.fromIntent(intent) != null ||
             AuthorizationException.fromIntent(intent) != null) {
@@ -249,6 +252,16 @@ class MainActivity : ComponentActivity() {
         val presented = intent.getStringExtra(ADB_HARNESS_TOKEN_EXTRA) ?: return false
         val stored = runCatching { java.io.File(filesDir, ADB_HARNESS_TOKEN_FILE).readText().trim() }.getOrNull()
         return harnessTokenMatches(presented, stored)
+    }
+
+    /**
+     * A voice quick action starts the generation hold while the activity is still foreground (#2264). A
+     * foreground-service start is refused once the screen turns off, which is what stopped the reply.
+     */
+    private fun startVoiceHandoffIfNeeded(delivery: ExternalPromptDelivery) {
+        if (delivery.quickActionQuery != null && delivery.quickActionIsVoice) {
+            InferenceGenerationService.startVoiceHandoff(this)
+        }
     }
 
     private fun publishExternalDraft(delivery: ExternalPromptDelivery) {

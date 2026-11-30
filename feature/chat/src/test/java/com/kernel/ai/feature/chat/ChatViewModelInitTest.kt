@@ -13,6 +13,7 @@ import com.kernel.ai.core.inference.DEFAULT_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.Gemma4InitLock
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.MINIMAL_SYSTEM_PROMPT
@@ -205,6 +206,7 @@ class ChatViewModelInitTest {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
         unmockkObject(ProcessLifecycleOwner.Companion)
+        unmockkObject(InferenceGenerationService.Companion)
     }
 
     @Test
@@ -1507,12 +1509,16 @@ class ChatViewModelInitTest {
         val collector = launch { viewModel.uiState.collect { observedStates += it } }
         runCurrent()
         assertTrue(firstInitStarted.isCompleted)
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.endVoiceHandoff() } just runs
 
         advanceTimeBy(MODEL_INITIALIZATION_WATCHDOG_MS + 1)
         runCurrent()
         val failure = observedStates.last { it is ChatUiState.ModelInitializationFailed }
             as ChatUiState.ModelInitializationFailed
         assertTrue(failure.message.contains("taking too long"))
+        // The watchdog reports a slow init that is still running; it must not release a voice handoff that its reply needs.
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
 
         viewModel.retryModelInitialization()
         runCurrent()
@@ -1680,6 +1686,87 @@ class ChatViewModelInitTest {
         advanceUntilIdle()
         assertTrue(observedStates.last() is ChatUiState.Ready)
         collector.cancel()
+    }
+
+    @Test
+    fun `reply initialization is not blocked by an eager init waiting for foreground (#2264)`() = runTest(dispatcher) {
+        val modelPath = "/models/gemma-4-E4B-it.litertlm"
+        val isReady = MutableStateFlow(false)
+        val owner = mockk<LifecycleOwner>()
+        val lifecycle = mockk<Lifecycle>()
+        var lifecycleState = Lifecycle.State.CREATED
+        val observers = mutableListOf<LifecycleEventObserver>()
+        stubCreatedLifecycleColdEngine(owner, lifecycle, { lifecycleState }, observers, isReady, modelPath)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Done."), GenerationResult.Complete(durationMs = 1L))
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+            listOf("user-msg", "assistant-msg")
+
+        val viewModel = createViewModel()
+        runCurrent()
+        assertTrue(observers.isNotEmpty(), "Eager init should be parked waiting for foreground")
+
+        // A voice reply has to load the engine while the app is still CREATED: the parked eager init must
+        // not hold the lock the reply's initGemma4 needs.
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+        assertEquals(Lifecycle.State.CREATED, lifecycleState)
+    }
+
+    @Test
+    fun `eager initialization skips the foreground wait while a voice handoff is pending (#2264)`() = runTest(dispatcher) {
+        val modelPath = "/models/gemma-4-E4B-it.litertlm"
+        val isReady = MutableStateFlow(false)
+        val owner = mockk<LifecycleOwner>()
+        val lifecycle = mockk<Lifecycle>()
+        var lifecycleState = Lifecycle.State.CREATED
+        val observers = mutableListOf<LifecycleEventObserver>()
+        stubCreatedLifecycleColdEngine(owner, lifecycle, { lifecycleState }, observers, isReady, modelPath)
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.isVoiceHandoffPending() } returns true
+
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+        assertEquals(Lifecycle.State.CREATED, lifecycleState)
+    }
+
+    private fun stubCreatedLifecycleColdEngine(
+        owner: LifecycleOwner,
+        lifecycle: Lifecycle,
+        currentState: () -> Lifecycle.State,
+        observers: MutableList<LifecycleEventObserver>,
+        isReady: MutableStateFlow<Boolean>,
+        modelPath: String,
+    ) {
+        val settings = ModelSettingsEntity(
+            modelId = "gemma_4_e4b",
+            contextWindowSize = 8192,
+            temperature = 0.7f,
+            topP = 0.9f,
+            topK = 64,
+            showThinkingProcess = true,
+            speculativeDecodingEnabled = false,
+            updatedAt = 1L,
+        )
+        every { owner.lifecycle } returns lifecycle
+        every { lifecycle.currentState } answers { currentState() }
+        every { lifecycle.addObserver(any()) } answers {
+            observers += firstArg<LifecycleEventObserver>()
+        }
+        every { lifecycle.removeObserver(any()) } just runs
+        every { ProcessLifecycleOwner.Companion.get() } returns owner
+        every { inferenceEngine.isReady } returns isReady
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { downloadManager.getModelPath(KernelModel.GEMMA_4_E4B) } returns modelPath
+        coEvery { downloadManager.preferredConversationModel() } returns KernelModel.GEMMA_4_E4B
+        coEvery { modelSettingsRepository.getSettings("gemma_4_e4b") } returns settings
+        coEvery { inferenceEngine.initialize(any()) } coAnswers { isReady.value = true }
     }
 
     @Test
