@@ -1,0 +1,16 @@
+# Notifications (dumpsys notification, package ai.jandal.assistant.debug, ids 9001 loading / 9002 generation)
+## fallthrough end (about 150 s after launch)
+    NotificationRecord(0x0da17312: pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9002 tag=null importance=2 key=0|ai.jandal.assistant.
+    StatusBarNotification(pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9001 tag=null key=0|ai.jandal.assistant.debug|9001|null|10649:
+    StatusBarNotification(pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9001 tag=null key=0|ai.jandal.assistant.debug|9001|null|10649:
+## meal planner, 15 s after screen off
+    NotificationRecord(0x0ab59c4f: pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9001 tag=null importance=2 key=0|ai.jandal.assistant.
+    NotificationRecord(0x005eb8e5: pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9002 tag=null importance=2 key=0|ai.jandal.assistant.
+    StatusBarNotification(pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9002 tag=null key=0|ai.jandal.assistant.debug|9002|null|10649:
+    StatusBarNotification(pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9001 tag=null key=0|ai.jandal.assistant.debug|9001|null|10649:
+## meal planner end (about 200 s after launch; service stopped at cap about 180 s)
+    StatusBarNotification(pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9002 tag=null key=0|ai.jandal.assistant.debug|9002|null|10649:
+    StatusBarNotification(pkg=ai.jandal.assistant.debug user=UserHandle{0} id=9001 tag=null key=0|ai.jandal.assistant.debug|9001|null|10649:
+## meal planner, live dumps after the service stopped (device 21:27:34 and 21:28:00; cap release was about 21:26:51)
+    StatusBarNotification(... id=9002 ... channel=kernel_inference_generation ...)
+    StatusBarNotification(... id=9001 ... channel=kernel_inference_loading ...)

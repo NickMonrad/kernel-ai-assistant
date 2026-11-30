@@ -1,0 +1,30 @@
+# S21 (R5CR605B71K) screen-off fallthrough, versionCode 5121, commit c885b8119. Screen off 0.5 s after launch.
+         1796037675.802 13472 16932 I WindowManager: sleepRelease() calling goToSleep(GO_TO_SLEEP_REASON_SLEEP_BUTTON)
+         1796037675.802 13472 16932 D PowerManagerService: [api] goToSleep (uid: 1000 pid: 13472) eventTime = 12334765221
+         1796037675.802 13472 16932 W PowerManagerService: !@Screen__Off(d) - 292 :  goToSleep:  (uid: 1000 pid: 13472) (sleep_button) groupId=0
+         1796037676.455 30856 30856 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT
+         1796037676.456 30856 30856 I InferenceGenerationService: voice handoff hold set
+         1796037676.457 13472 14266 I ActivityManager: Background started FGS: Allowed [callingPackage: ai.jandal.assistant.debug; callingUid: 10649; uidState: TRNB; uidBFSL: n/a; intent: Intent { cmp=ai.jandal.assistant.debug/com.kernel.ai.core.inference.InferenceGenerationService }; code:ACTIVITY_
+         1796037676.544 30856 30856 I InferenceGenerationService: Generation foreground service started — process OOM priority elevated
+         1796037677.800 30856 30856 D KernelAI: ActionsViewModel: FallThrough for "Give me 8 short sentences about jandals." → navigating to chat
+         1796037678.256 13472 14266 I ActivityManager: Background started FGS: Allowed [callingPackage: ai.jandal.assistant.debug; callingUid: 10649; uidState: FGS ; uidBFSL: [BFSL]; intent: Intent { cmp=ai.jandal.assistant.debug/com.kernel.ai.core.inference.InferenceLoadingService }; code:ACTIVITY_
+         1796037678.262 30856 30856 D KernelAI: ADB_INTENT_TRACE commandId=a83d80c0-1 input=Give me 8 short sentences about jandals. submitMode=Voice
+         1796037678.262 30856 30856 D KernelAI: TTFT_STAGE commandId=a83d80c0-1 stage=accepted t_ms=0
+         1796037678.306 30856 30856 I InferenceLoadingService: Foreground inference service started — process OOM priority elevated
+         1796037678.373 30856 30856 D KernelAI: TTFT_STAGE commandId=a83d80c0-1 stage=route_done t_ms=110
+         1796037678.384 30856 30856 D KernelAI: ADB_ROUTE_DECISION commandId=a83d80c0-1 result=fallthrough best_guess=null confidence=0.0
+         1796037702.481 30856 31117 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE
+         1796037718.508 30856 30856 I InferenceLoadingService: Foreground inference service stopped
+         1796037718.516 30856 30856 D LeakCanary: Watching instance of com.kernel.ai.core.inference.InferenceLoadingService (com.kernel.ai.core.inference.InferenceLoadingService received Service#onDestroy() callback) with key b32350ac-1226-4847-8771-d4ca5e51be19
+         1796037718.520 30856 30856 D KernelAI: ADB_MODEL_STATE commandId=a83d80c0-1 status=generating route=llm_fallthrough
+         1796037718.521 30856 30856 D KernelAI: TTFT_STAGE commandId=a83d80c0-1 stage=model_ready t_ms=40258
+         1796037727.832 30856 30856 D KernelAI: ADB_INTENT_TRACE commandId=a83d80c0-1 history_replay_skipped=true
+         1796037745.279 30856 30856 D KernelAI: TTFT_STAGE commandId=a83d80c0-1 stage=generate_called t_ms=67016
+         1796037745.352 30856 30856 I InferenceGenerationService: Generation foreground service started — process OOM priority elevated
+         1796037793.830 30856 31303 D LiteRtInferenceEngine: event_seq: a83d80c0-1-g1 seq=79 type=complete callbacks=78 thinkingChars=0
+         1796037793.874 30856 31117 I InferenceGenerationService: Reply ended with screen off or locked; service kept promoted for 30000ms
+         1796037797.619 30856 31026 I KernelAI: SpeakingStarted engine=sherpa chars=71 epochMs=1796037797619
+         1796037797.627 30856 30856 D KernelAI: ActionsViewModel: ignoring SpeakingStarted after cancelled speech
+         1796037797.630 30856 30856 I InferenceGenerationService: speech hold set
+         1796037797.700 13472 14246 I ActivityManager: Background started FGS: Allowed [callingPackage: ai.jandal.assistant.debug; callingUid: 10649; uidState: FGS ; uidBFSL: [BFSL]; intent: Intent { cmp=ai.jandal.assistant.debug/com.kernel.ai.speech.SpeechPlaybackService }; code:PROC_STATE_FGS; tem
+         1796037797.722 13472 16253 W ActivityManager: Foreground service started from background can not have location/camera/microphone access: service ai.jandal.assistant.debug/com.kernel.ai.speech.SpeechPlaybackService

@@ -1,0 +1,12 @@
+         1796022858.808 12609 12609 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT
+         1796022858.810 12609 12609 I InferenceGenerationService: voice handoff hold set
+         1796022858.818 12609 12609 I InferenceGenerationService: Generation foreground service started — process OOM priority elevated
+         1796022859.532 12609 12609 D KernelAI: ADB_INTENT_TRACE commandId=0623d2c7-1 input=Give me 8 short sentences about jandals. submitMode=Voice
+         1796022859.635 12609 12609 D KernelAI: ADB_ROUTE_DECISION commandId=0623d2c7-1 result=fallthrough best_guess=null confidence=0.0
+         1796022877.567 12609 13273 I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8000
+         1796022878.489 12609 12609 D KernelAI: ADB_INTENT_TRACE commandId=0623d2c7-1 history_replay_skipped=true
+         1796022878.532 12609 12609 I InferenceGenerationService: Generation foreground service started — process OOM priority elevated
+         1796022916.577 12609 13452 D LiteRtInferenceEngine: event_seq: 0623d2c7-1-g1 seq=221 type=complete callbacks=51 thinkingChars=1402
+         1796022916.578 12609 13273 I InferenceGenerationService: generation service stop
+         1796022916.594 12609 12609 I InferenceGenerationService: Generation foreground service stopped
+         1796022916.594 12609 12609 D LeakCanary: Watching instance of com.kernel.ai.core.inference.InferenceGenerationService (com.kernel.ai.core.inference.InferenceGenerationService received Service#onDestroy() callbac

@@ -14,7 +14,7 @@ import javax.inject.Singleton
 
 private const val TAG = "JandalPersona"
 private const val PREFS_NAME = "jandal_persona"
-private const val KEY_TRUTHS_SEEDED = "truths_seeded_v35"  // #1596/#1764: corrected NZ definitions and instructions
+private const val KEY_TRUTHS_SEEDED = "truths_seeded_v38"  // #1596/#1764: corrected NZ definitions and instructions; #2271: sourced te reo entries, removed unsourced slang entries (nz_014, nz_065, nz_118), jandal origin (nz_053)
 private const val KEY_LAST_VOCAB_INDICES = "last_vocab_indices"
 private const val KEY_PERSONA_MODE = "persona_mode"
 private const val SESSION_VOCAB_COUNT_FULL = 2
@@ -140,6 +140,7 @@ class JandalPersona @Inject constructor(
                 vibeLevel = obj.optInt("vibe_level", 1),
                 vectorText = obj.optString("vector_text", obj.getString("definition")),
                 metadataJson = meta?.toString() ?: "{}",
+                aliases = obj.optJSONArray("aliases")?.let { names -> List(names.length()) { names.getString(it) } } ?: emptyList(),
             )
         }.also {
             Log.d(TAG, "Loaded ${it.size} NZ truth entries")
@@ -173,6 +174,7 @@ class JandalPersona @Inject constructor(
         /** Dense keyword string embedded into the vector store (not definition). */
         val vectorText: String,
         val metadataJson: String,
+        val aliases: List<String> = emptyList(),
     )
 
     private data class VocabEntry(val phrase: String, val meaning: String)

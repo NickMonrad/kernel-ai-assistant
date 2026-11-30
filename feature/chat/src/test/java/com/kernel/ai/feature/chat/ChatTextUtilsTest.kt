@@ -1692,6 +1692,154 @@ class ChatTextUtilsTest {
         }
     }
 
+    @Nested
+    @DisplayName("NZ term lookup and mentions")
+    inner class NzTermLookupTests {
+
+        private fun entry(
+            id: String,
+            term: String,
+            definition: String,
+            aliases: List<String> = emptyList(),
+            category: String = "maori",
+        ) = JandalPersona.NzTruthEntry(
+            id = id,
+            term = term,
+            category = category,
+            definition = definition,
+            triggerContext = "test",
+            vibeLevel = 1,
+            vectorText = term,
+            metadataJson = "{}",
+            aliases = aliases,
+        )
+
+        private val teReoEntries = listOf(
+            entry("nz_146", "Tēnā koe", "Hello, said to one person."),
+            entry("nz_130", "Whānau", "Extended family or family group."),
+            entry(
+                "nz_053",
+                "Jandals",
+                "Jandal is the New Zealand word for a flip-flop: a rubber sandal held on by a strap that runs between the big toe and the next toe. Common summer footwear across New Zealand. The name combines 'Japanese' and 'sandal'. Who introduced the footwear and coined the name is disputed. The Jandal name was trademarked in New Zealand in 1957.",
+                aliases = listOf("Jandal"),
+                category = "clothing",
+            ),
+            entry("nz_154", "Ka kite anō", "I'll see you again.", aliases = listOf("Ka kite", "Kakite")),
+        )
+
+        @Test
+        fun `what does tena koe mean resolves with and without macrons`() {
+            assertEquals("Tēnā koe", detectKnownNzTerm("what does tēnā koe mean", teReoEntries)?.term)
+            assertEquals("Tēnā koe", detectKnownNzTerm("what does tena koe mean", teReoEntries)?.term)
+        }
+
+        @Test
+        fun `ka kite short, run-together and macron-less forms retrieve the ka kite ano entry`() {
+            val forms = listOf("ka kite anō", "ka kite ano", "kakite anō", "kakite ano", "kakite", "ka kite")
+            forms.forEach { form ->
+                assertEquals("Ka kite anō", detectKnownNzTerm("what does $form mean", teReoEntries)?.term, form)
+                assertTrue(
+                    buildNzTermMentionBlock("say $form to them", teReoEntries, "")
+                        .contains("[NZ Context: Ka kite anō]"),
+                    form,
+                )
+            }
+        }
+
+        @Test
+        fun `plural jandals in an eight sentence request grounds the Jandals entry`() {
+            val block = buildNzTermMentionBlock("Give me eight short sentences about jandals.", teReoEntries, "")
+            assertTrue(block.contains("[NZ Context: Jandals]"))
+        }
+
+        @Test
+        fun `origin questions about jandal ground the Jandals origin fact`() {
+            listOf(
+                "where does the word jandal come from",
+                "why is it called a jandal",
+                "why are you called Jandal",
+            ).forEach { question ->
+                val block = buildNzTermMentionBlock(question, teReoEntries, "")
+                assertTrue(block.contains("[NZ Context: Jandals]"), question)
+                assertTrue(block.contains("'Japanese' and 'sandal'"), question)
+            }
+        }
+
+        @Test
+        fun `pronunciation question grounds whanau with and without macrons`() {
+            assertTrue(
+                buildNzTermMentionBlock("how do you pronounce whānau", teReoEntries, "")
+                    .contains("[NZ Context: Whānau]"),
+            )
+            assertTrue(
+                buildNzTermMentionBlock("how do you pronounce whanau", teReoEntries, "")
+                    .contains("[NZ Context: Whānau]"),
+            )
+        }
+
+        @Test
+        fun `mention block skips a term that retrieved context already carries`() {
+            val existing = "[NZ Context: Whānau] Extended family or family group."
+            assertEquals("", buildNzTermMentionBlock("how do you pronounce whanau", teReoEntries, existing))
+        }
+
+        @Test
+        fun `uncurated te reo word gets no deterministic answer and no mention block`() {
+            assertNull(detectKnownNzTerm("what does tangihanga mean", teReoEntries))
+            assertEquals("", buildNzTermMentionBlock("what does tangihanga mean", teReoEntries, ""))
+        }
+
+        @Test
+        fun `curated te reo word gets the fixed template, with and without macrons`() {
+            val expected = "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("how do you pronounce whānau?", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do you pronounce whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do you pronounce the word whanau?", teReoEntries))
+        }
+
+        @Test
+        fun `how do you say and pronunciation of route curated te reo words`() {
+            val expected = "Here's how I say it: Tēnā koe. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("how do you say tena koe", teReoEntries))
+            assertEquals(expected, pronunciationReply("Pronunciation of Tēnā koe.", teReoEntries))
+        }
+
+        @Test
+        fun `curated word with a non-breaking space still routes`() {
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce\u00A0whanau", teReoEntries),
+            )
+        }
+
+        @Test
+        fun `uncurated te reo word gets only the Te Aka pointer, never a respelling`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))
+        }
+
+        @Test
+        fun `non-te-reo entry gets only the Te Aka pointer, not the curated template`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce jandal", teReoEntries))
+        }
+
+        @Test
+        fun `other-language and non-pronunciation questions are not routed`() {
+            assertNull(pronunciationReply("how do you say goodbye in Japanese", teReoEntries))
+            assertNull(pronunciationReply("how do you say thank you in te reo", teReoEntries))
+            assertNull(pronunciationReply("what does whanau mean", teReoEntries))
+        }
+
+        @Test
+        fun `deterministic reply gives the pronunciation template before the definition`() {
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                deterministicNzReply("how do you pronounce whanau", teReoEntries),
+            )
+            assertEquals("Whānau: Extended family or family group.", deterministicNzReply("what does whanau mean", teReoEntries))
+        }
+    }
+
 
     @Nested
     inner class BuildKnownNzContextReplyTests {

@@ -11,6 +11,7 @@ import com.kernel.ai.core.memory.entity.QuickActionEntity
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.RepromptSkipReason
@@ -1785,6 +1786,16 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
+                // Keeps the hold for FallThrough and start_meal_planner (#2264 finding 2): model init needs the held
+                // service, and the planner turn generates nothing, so the hold lasts until the next reply starts or the
+                // cap. Local answers and NeedsSlot release it here.
+                val handsOffToChat = when (routeResult) {
+                    is QuickIntentRouter.RouteResult.FallThrough -> true
+                    is QuickIntentRouter.RouteResult.RegexMatch -> routeResult.intent.intentName == "start_meal_planner"
+                    is QuickIntentRouter.RouteResult.ClassifierMatch -> routeResult.intent.intentName == "start_meal_planner"
+                    is QuickIntentRouter.RouteResult.NeedsSlot -> false
+                }
+                if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff()
                 if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
                     val question = placeDidYouMeanQuestionFor(routeResult, normalizedQuery)
                     if (question != null) {
