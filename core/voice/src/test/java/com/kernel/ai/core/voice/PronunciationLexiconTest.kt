@@ -466,7 +466,7 @@ class PronunciationLexiconTest {
         val entries = PronunciationLexicon.parse(shippedAsset())
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
-            pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau"),
+            pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe"),
             several.keys,
         )
         several.forEach { (word, group) ->
@@ -722,6 +722,10 @@ class PronunciationLexiconTest {
         PhonemePick("Jandals", Accent.GB, "Jandles", "ʤˈandəlz"),
         PhonemePick("Taumarunui", Accent.GB, "Tamra-nwee", "tˈɑːmɹənˈuːɪ", piperSay = "Toe-mah-ruh-noo-ee"),
         PhonemePick("whānau", Accent.GB, "Far-noe", "fˈɑːnQ"),
+        PhonemePick("tēnā", Accent.US, "te-nah", "tˈenɑː"),
+        PhonemePick("tēnā", Accent.GB, "te-nah", "tˈenɑː"),
+        PhonemePick("koe", Accent.US, "kweh", "kwˈe"),
+        PhonemePick("koe", Accent.GB, "kweh", "kwˈe"),
     )
 
     private fun hasOwnerPhonemes(word: String, accent: Accent) =
@@ -767,5 +771,21 @@ class PronunciationLexiconTest {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         assertEquals("Hey Jandal, Rotorua's whanau.", kokoroUs("Hey Jandal, Rotorua's whanau."))
         assertEquals("Tokoroa, Jandal.", kokoroGb("Tokoroa, Jandal."))
+    }
+
+    @Test
+    fun `tēnā and koe are respelled for Piper as te-nah and kweh, as whole words only`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("te-nah kweh, welcome", piper("tēnā koe, welcome"))
+        assertEquals("te-nah kweh, welcome", piper("tena koe, welcome"))
+        assertEquals("koenig", piper("koenig"))
+        assertEquals("tēnāshop", piper("tēnāshop"))
+    }
+
+    @Test
+    fun `tēnā and koe stay in the Kokoro text for both accents so phonemis can locate them`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Tēnā koe, welcome to Jandal.", kokoroUs("Tēnā koe, welcome to Jandal."))
+        assertEquals("Tēnā koe, welcome to Jandal.", kokoroGb("Tēnā koe, welcome to Jandal."))
     }
 }
