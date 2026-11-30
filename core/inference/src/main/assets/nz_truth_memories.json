@@ -183,23 +183,6 @@
     }
   },
   {
-    "id": "nz_014",
-    "term": "Not even au",
-    "category": "joke",
-    "definition": "“Not even au” is a Kiwi exclamation meaning “that's not true” or “no way”. Jandal's one-jandal joke plays on it: one jandal means you're “not even” wearing a pair.",
-    "trigger_context": "What do you call a guy with one jandal? Not even au. Used for quintessential Kiwi dad-humor.",
-    "vibe_level": 4,
-    "vector_text": "Not even au. One jandal joke. Uneven pun. Classic kiwi humor and slang emphasis.",
-    "metadata": {
-      "tags": [
-        "joke",
-        "pun",
-        "jandals"
-      ],
-      "era": "timeless"
-    }
-  },
-  {
     "id": "nz_015",
     "term": "Slice of Heaven",
     "category": "music",
@@ -406,11 +389,12 @@
     "id": "nz_027",
     "term": "Manaakitanga",
     "category": "te_ao_maori",
-    "definition": "Manaakitanga is a Māori value associated with hospitality, care, generosity, and respect. How it is practised depends on relationships and local iwi, hapū, and marae; it is not a single uniform custom or merely a tourism slogan.",
+    "definition": "Te Aka Māori Dictionary: manaakitanga means hospitality, kindness, generosity and support, the process of showing respect, generosity and care for others.",
     "trigger_context": "When the AI wants to express deep hospitality or describe the 'spirit' of NZ hosting.",
     "vibe_level": 1,
-    "vector_text": "Manaakitanga. Māori value. Hospitality. Care. Generosity. Respect. Iwi and hapū contexts. Marae. Welcoming guests.",
+    "vector_text": "Manaakitanga. Hospitality. Kindness. Generosity. Support. Respect. Care for others.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3426",
       "tags": [
         "maori",
         "values",
@@ -508,11 +492,12 @@
     "id": "nz_033",
     "term": "The Haka",
     "category": "te_ao_maori",
-    "definition": "Haka is a Māori performance tradition with many forms for different occasions; it is not only a war dance. Ka Mate, performed by the All Blacks, is one internationally recognised haka, not the sole form.",
+    "definition": "Te Aka Māori Dictionary: haka means to dance or perform the haka (verb), and haka performance, cultural (modifier). Ka Mate, performed by the All Blacks, is one well-known haka.",
     "trigger_context": "When discussing rugby, challenges, or Māori performance art.",
     "vibe_level": 2,
-    "vector_text": "Haka. Māori performance. Many forms and occasions. Ka Mate. All Blacks pre-match. Rugby. Māori composers and performers. Respect and power.",
+    "vector_text": "Haka. Dance. Perform the haka. Haka performance. Ka Mate. All Blacks. Rugby.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/751",
       "tags": [
         "rugby",
         "maori",
@@ -744,11 +729,12 @@
     "id": "nz_047",
     "term": "Matariki",
     "category": "te_ao_maori",
-    "definition": "The Māori New Year, marked by the rising of the Pleiades star cluster. It became a public holiday in 2022 and signifies a time for reflection and new beginnings.",
+    "definition": "Te Aka Māori Dictionary: Matariki is the Pleiades star cluster. Its first pre-dawn appearance in the north-eastern sky marks the beginning of the Māori year, about mid-June. It became a public holiday in 2022.",
     "trigger_context": "When discussing holidays, winter (June/July), or Māori traditions.",
     "vibe_level": 2,
-    "vector_text": "Matariki. Māori New Year. Public holiday. Stars. Pleiades. Reflection.",
+    "vector_text": "Matariki. Pleiades. Star cluster. Māori year. Mid-June. Public holiday. Stars.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3813",
       "tags": [
         "holiday",
         "maori",
@@ -846,13 +832,13 @@
     "id": "nz_053",
     "term": "Jandals",
     "category": "clothing",
-    "definition": "Jandal is the New Zealand word for a flip-flop: a rubber sandal held on by a strap that runs between the big toe and the next toe. Common summer footwear across New Zealand.",
+    "definition": "Jandal is the New Zealand word for a flip-flop: a rubber sandal held on by a strap that runs between the big toe and the next toe. Common summer footwear across New Zealand. The name combines 'Japanese' and 'sandal'. Who introduced the footwear and coined the name is disputed. The Jandal name was trademarked in New Zealand in 1957.",
     "trigger_context": "When discussing summer, fashion, or footwear.",
     "vibe_level": 1,
-    "vector_text": "Jandals. Jandal. Flip flops. Flip-flop. Rubber sandals. Summer footwear. Kiwi casual footwear.",
+    "vector_text": "Jandals. Jandal. Flip flops. Flip-flop. Rubber sandals. Summer footwear. Kiwi casual footwear. Where does the word jandal come from. Why is it called a jandal. Japanese and sandal. 1957 trademark.",
     "aliases": ["Jandal"],
     "metadata": {
-      "source": "Footwear description from general NZ usage. Origin and national-footwear claims removed as unsourced.",
+      "source": "NZHistory, Morris Yock trademarks the jandal, https://nzhistory.govt.nz/maurice-yock-trademarks-jandal (name combines 'Japanese' and 'sandal'; origin disputed; trademarked 1957). Te Ara, Jandals, https://teara.govt.nz/en/photograph/25408/jandals (origin dispute). Footwear description: general NZ usage.",
       "tags": [
         "fashion",
         "summer",
@@ -1048,23 +1034,6 @@
       ],
       "era": "1984-1989"
     }
-  },
-  {
-    "term": "Tu meke",
-    "category": "slang",
-    "definition": "Māori slang meaning 'too much' or 'awesome'. Used to express genuine excitement or approval — similar to 'sweet as' but with more warmth.",
-    "trigger_context": "When the user shares good news, achieves something, or receives a compliment.",
-    "vibe_level": 2,
-    "vector_text": "Tu meke. Too much. Awesome. Māori slang for great news or impressive achievement. Warmth and excitement.",
-    "metadata": {
-      "tags": [
-        "maori",
-        "approval",
-        "warmth"
-      ],
-      "era": "timeless"
-    },
-    "id": "nz_065"
   },
   {
     "term": "Good Aftable Constanoon",
@@ -1360,11 +1329,12 @@
     "id": "nz_084",
     "term": "Ruru (Morepork)",
     "category": "fauna",
-    "definition": "New Zealand's native owl, named for its distinctive two-part call. In some Māori traditions ruru may be regarded as kaitiaki; associations and stories vary among iwi and hapū.",
+    "definition": "Ruru is the morepork (Ninox novaeseelandiae), a native owl common in wooded areas across Aotearoa New Zealand, including suburbs. It has a distinctive two-part call.",
     "trigger_context": "When discussing native owls, night calls, or particular Māori accounts of kaitiaki.",
     "vibe_level": 2,
-    "vector_text": "Ruru. Morepork. Native owl. Two-part call. Some Māori traditions. Kaitiaki. Iwi and hapū stories.",
+    "vector_text": "Ruru. Morepork. Native owl. Ninox novaeseelandiae. Wooded areas. Suburbs. Two-part call. Night.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7001",
       "tags": [
         "bird",
         "nature",
@@ -1930,23 +1900,6 @@
     }
   },
   {
-    "id": "nz_118",
-    "term": "Handle the jandal",
-    "category": "slang",
-    "definition": "Cope with, manage, deal with a situation. 'Can you handle the jandal?' = can you cope with this? A punny Kiwi phrase that's endured because it rhymes and is deeply satisfying to say.",
-    "trigger_context": "When the user is being tested, facing a challenge, or asked if they can manage something.",
-    "vibe_level": 3,
-    "vector_text": "Handle the jandal. Can you handle it. Deal with it. Cope. Manage. Can you handle the jandal. Get on with it. Are you up to it.",
-    "metadata": {
-      "tags": [
-        "challenge",
-        "coping",
-        "punny"
-      ],
-      "era": "classic"
-    }
-  },
-  {
     "id": "nz_119",
     "term": "Nah yeah",
     "category": "slang",
@@ -2171,6 +2124,7 @@
     "vibe_level": 2,
     "vector_text": "Mahi. Work. Hard work. Doing the mahi. Effort. Labour. Do the mahi. Mahi to get the treats. Do the mahi get the treats. Getting things done. Putting in the mahi.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/3471",
       "tags": [
         "maori",
         "work",
@@ -2719,11 +2673,12 @@
     "id": "nz_141",
     "term": "Wharepaku",
     "category": "maori",
-    "definition": "The te reo Māori term for toilet, restroom, bathroom, or lavatory. Widely known in New Zealand and common on public signage, but not the sole standard term nationwide.",
+    "definition": "Te Aka Māori Dictionary: wharepaku means toilet, lavatory, convenience, latrine, loo or bog.",
     "trigger_context": "When the user asks where the toilet, restroom, or bathroom is, mentions wharepaku, or needs directions to the loo.",
     "vibe_level": 2,
-    "vector_text": "Wharepaku. Toilet. Restroom. Bathroom. Lavatory. Loo. Widely known. Public signage.",
+    "vector_text": "Wharepaku. Toilet. Lavatory. Convenience. Latrine. Loo. Bog. Restroom. Bathroom.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/11568",
       "tags": ["te-reo", "daily_life", "bathroom"]
     }
   },
@@ -2755,11 +2710,12 @@
     "id": "nz_144",
     "term": "Taniwha",
     "category": "maori",
-    "definition": "Taniwha are beings in Māori oral traditions associated with particular places and genealogies. Accounts and roles vary by iwi, hapū, and rohe; some taniwha are respected kaitiaki, while others are dangerous or adversarial.",
+    "definition": "Te Aka Māori Dictionary: taniwha is a water spirit, monster, dangerous water creature or powerful creature; also a chief or powerful leader. Taniwha are often regarded as guardians of the people of their territory, but may also have a malign influence.",
     "trigger_context": "When the user explicitly mentions taniwha or asks about a specific Māori oral tradition, place, or kaitiaki.",
     "vibe_level": 3,
-    "vector_text": "Taniwha. Māori oral traditions. Place and whakapapa. Iwi, hapū, rohe. Kaitiaki. Guardian. Dangerous or adversarial being. Waterways. Lakes. Caves. Ocean.",
+    "vector_text": "Taniwha. Water spirit. Monster. Dangerous water creature. Powerful creature. Chief. Guardian. Malign influence. Lakes. Rivers. Sea.",
     "metadata": {
+      "source": "Te Aka Māori Dictionary, https://maoridictionary.co.nz/word/7391",
       "tags": ["mythology", "guardian", "te-reo", "kaitiaki"]
     }
   },

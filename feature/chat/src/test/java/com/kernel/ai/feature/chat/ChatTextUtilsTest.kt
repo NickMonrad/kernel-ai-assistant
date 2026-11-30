@@ -1716,7 +1716,12 @@ class ChatTextUtilsTest {
         private val teReoEntries = listOf(
             entry("nz_146", "Tēnā koe", "Hello, said to one person."),
             entry("nz_130", "Whānau", "Extended family or family group."),
-            entry("nz_053", "Jandals", "Jandal is the New Zealand word for a flip-flop."),
+            entry(
+                "nz_053",
+                "Jandals",
+                "Jandal is the New Zealand word for a flip-flop: a rubber sandal held on by a strap that runs between the big toe and the next toe. Common summer footwear across New Zealand. The name combines 'Japanese' and 'sandal'. Who introduced the footwear and coined the name is disputed. The Jandal name was trademarked in New Zealand in 1957.",
+                aliases = listOf("Jandal"),
+            ),
             entry("nz_154", "Ka kite anō", "I'll see you again.", aliases = listOf("Ka kite", "Kakite")),
         )
 
@@ -1743,6 +1748,19 @@ class ChatTextUtilsTest {
         fun `plural jandals in an eight sentence request grounds the Jandals entry`() {
             val block = buildNzTermMentionBlock("Give me eight short sentences about jandals.", teReoEntries, "")
             assertTrue(block.contains("[NZ Context: Jandals]"))
+        }
+
+        @Test
+        fun `origin questions about jandal ground the Jandals origin fact`() {
+            listOf(
+                "where does the word jandal come from",
+                "why is it called a jandal",
+                "why are you called Jandal",
+            ).forEach { question ->
+                val block = buildNzTermMentionBlock(question, teReoEntries, "")
+                assertTrue(block.contains("[NZ Context: Jandals]"), question)
+                assertTrue(block.contains("'Japanese' and 'sandal'"), question)
+            }
         }
 
         @Test
