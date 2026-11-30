@@ -229,7 +229,7 @@ Counts and percentages only. Audio, transcripts and clip ids stay in the private
 - Matcher: adds prompted spellings `jandle` and `jandull`, plus whisper renderings seen at least twice within two edits. Applies to positives only. The verifier phrase is unchanged, so the eval set does not test these spellings.
 - Adversarial cap: `--adv_max_ratio` (default 10; 0 disables) limits adversarial windows to 10× positive windows. `metrics.json` records `adversarial_windows_before_cap`.
 - Holdout: seven voices held out by speaker: kokoro-82m/bm_lewis, piper en_GB-alan, en_GB-aru, en_GB-cori, en_GB-jenny_dioco, en_US-lessac, en_US-ryan.
-- Sweep tool: `training/tools/wake_threshold_sweep.py` is a copy. The `scripts/` version exists only on `main`, which this branch does not contain.
+- Sweep tool: `training/tools/wake_threshold_sweep.py` is byte-identical to `scripts/wake_threshold_sweep.py` (merged from `main` into this branch).
 
 **Positive counts per config** (train positive clips; train windows where recorded):
 
@@ -284,7 +284,6 @@ Best genuine at 0.50, with near-miss at that threshold: bundled 72.48 (14.43); A
 - Verifier phrase update. This needs a new verifier eval; the current one is not comparable after the change.
 - `OWNER_NEAR_MISS` filter (`gen_v6.py:81-85`) and an `Embedder.windows` length guard.
 - `training/test_train_v5_selection.py`: not created. Selection behaviour (include and exclude, holdout, cap, ratio 0) is already covered in `training/test_train_v5.py`.
-- Rebase on `main` (this branch is 10 commits behind).
 
 **Decision.** No candidate adopted. Bundled `hey_jandal.onnx` is unchanged (SHA-256 `11bcdb0d800b3a93449197122bd9fb484c4b8db887364c629f6c975e3e38c206`). Any future candidate needs a seed sweep and a verifier phrase set that includes the prompted spellings.
 
