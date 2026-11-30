@@ -24,6 +24,9 @@ class ClockSettingsViewModel @Inject constructor(
         clockRepository.observeClockSoundConfig()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ClockSoundConfig())
 
+    /** Read live: the system can change this while Jandal is backgrounded (Settings > Full-screen alerts). */
+    fun canUseFullScreenIntent(): Boolean = clockRepository.getPlatformState().canUseFullScreenIntent
+
     fun setTimerAutoStopDurationMs(value: Long) {
         viewModelScope.launch { clockRepository.setTimerAutoStopDurationMs(value) }
     }
