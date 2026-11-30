@@ -29,11 +29,11 @@ adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-
 # Optional classifier readiness measurement; this does not open a chat or write conversation data.
 adb -s "$ANDROID_SERIAL" shell am instrument -w \
   -e class com.kernel.ai.MiniLMIntentClassifierReadinessTest \
-  ai.jandal.assistant.debug.test/androidx.test.runner.AndroidJUnitRunner
+  ai.jandal.assistant.debug.test/com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner
 adb -s "$ANDROID_SERIAL" shell am instrument -w \
   -e class com.kernel.ai.MiniLMPhraseVectorAssetGeneratorTest \
   -e generate_minilm_phrase_vector_asset true \
-  ai.jandal.assistant.debug.test/androidx.test.runner.AndroidJUnitRunner
+  ai.jandal.assistant.debug.test/com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner
 ```
 Immediately pull the generated file from the debug app's external files directory, verify its inputs, then run the freshness test:
 
