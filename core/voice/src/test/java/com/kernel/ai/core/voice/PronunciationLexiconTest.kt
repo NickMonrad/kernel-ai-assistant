@@ -445,7 +445,7 @@ class PronunciationLexiconTest {
     @Test
     fun `shipped asset respells every owner-picked place name for Kokoro, with and without macrons`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        ownerPicks.filterNot { (word, _) -> hasRound8Phonemes(word, Accent.GB) }.forEach { (word, say) ->
+        ownerPicks.filterNot { (word, _) -> hasOwnerPhonemes(word, Accent.GB) }.forEach { (word, say) ->
             assertEquals(say, kokoroGb(word), "written: $word")
             assertEquals(say, kokoroGb(withoutMacrons(word)), "without macrons: $word")
         }
@@ -539,7 +539,7 @@ class PronunciationLexiconTest {
     fun `Heart keeps the Emma respelling for every owner pick that has no us override`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         val usOverrides = roundSixRespellings.filter { it.us != it.gb }.map { it.word }.toSet()
-        ownerPicks.filterNot { (word, _) -> word in usOverrides || hasRound8Phonemes(word, Accent.US) }
+        ownerPicks.filterNot { (word, _) -> word in usOverrides || hasOwnerPhonemes(word, Accent.US) }
             .forEach { (word, say) ->
             assertEquals(say, kokoroUs(word), "Heart: $word")
         }
@@ -662,35 +662,46 @@ class PronunciationLexiconTest {
     }
 
     @Test
-    fun `shipped asset says Taumarunui as the round-7 pick for Kokoro and keeps the Piper spelling`() {
+    fun `shipped asset says Taumarunui as the round-7 Heart pick, round-9 phonemes for Emma, and the Piper spelling`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        assertEquals("Tamra-nwee", kokoroGb("Taumarunui"))
         assertEquals("Tamra-nwee", kokoroUs("Taumarunui"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("Taumarunui", Engine.KOKORO, Accent.US))
+        assertEquals("tˈɑːmɹənˈuːɪ", PronunciationLexicon.phonemesFor("Taumarunui", Engine.KOKORO, Accent.GB))
         assertEquals("Toe-mah-ruh-noo-ee", piper("Taumarunui"))
     }
 
     /**
-     * #2226 round 8, owner pick by ear, 2026-11-30: Kokoro phonemes for Heart (us) and Emma (gb), in place of the
-     * respelling. `say` is the shipped respelling; Piper and the other accent still speak it.
+     * Owner picks by ear, 2026-11-30. Round 8 (#2226): Heart and Emma phonemes. Round 9 (#2226): Emma (gb) phonemes.
+     * `say` is the entry's respelling; `piperSay` is what Piper speaks, which differs for Taumarunui.
      */
-    private data class PhonemePick(val word: String, val accent: Accent, val say: String, val phonemes: String)
+    private data class PhonemePick(
+        val word: String,
+        val accent: Accent,
+        val say: String,
+        val phonemes: String,
+        val piperSay: String = say,
+    )
 
-    private val round8Picks = listOf(
+    private val ownerPhonemePicks = listOf(
         PhonemePick("Jandal", Accent.US, "Jandle", "ʤˈændəl"),
         PhonemePick("Jandals", Accent.US, "Jandles", "ʤˈændəlz"),
         PhonemePick("Rotorua", Accent.US, "Roe-tuh-rua", "ɹˌOɾəɹˈuːə"),
         PhonemePick("Tokoroa", Accent.US, "Toe-kah-row-ah", "tˈOkəɹˌOə"),
         PhonemePick("Tokoroa", Accent.GB, "Toe-kah-row-ah", "tˈQkɐɹˈQə"),
         PhonemePick("whānau", Accent.US, "Far-noe", "fˈɑːnoʊ"),
+        PhonemePick("Jandal", Accent.GB, "Jandle", "ʤˈandəl"),
+        PhonemePick("Jandals", Accent.GB, "Jandles", "ʤˈandəlz"),
+        PhonemePick("Taumarunui", Accent.GB, "Tamra-nwee", "tˈɑːmɹənˈuːɪ", piperSay = "Toe-mah-ruh-noo-ee"),
+        PhonemePick("whānau", Accent.GB, "Far-noe", "fˈɑːnQ"),
     )
 
-    private fun hasRound8Phonemes(word: String, accent: Accent) =
-        round8Picks.any { it.word == word && it.accent == accent }
+    private fun hasOwnerPhonemes(word: String, accent: Accent) =
+        ownerPhonemePicks.any { it.word == word && it.accent == accent }
 
     @Test
-    fun `round-8 phonemes are found for their accent with macrons and without them`() {
+    fun `owner phonemes are found for their accent with macrons and without them`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        round8Picks.forEach { pick ->
+        ownerPhonemePicks.forEach { pick ->
             for (written in listOf(pick.word, withoutMacrons(pick.word))) {
                 assertEquals(
                     pick.phonemes,
@@ -702,30 +713,30 @@ class PronunciationLexiconTest {
     }
 
     @Test
-    fun `round-8 phonemes apply to their accent only, and the other accent keeps its shipped say`() {
+    fun `owner phonemes apply to their accent only, and the other accent keeps its shipped say`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        round8Picks.forEach { pick ->
+        ownerPhonemePicks.forEach { pick ->
             val other = if (pick.accent == Accent.US) Accent.GB else Accent.US
-            val expected = round8Picks.firstOrNull { it.word == pick.word && it.accent == other }?.phonemes
-            assertEquals(expected, PronunciationLexicon.phonemesFor(pick.word, Engine.KOKORO, other), "${pick.word} $other")
+            val expected = ownerPhonemePicks.firstOrNull { it.word == pick.word && it.accent == other }?.phonemes
+            val actual = PronunciationLexicon.phonemesFor(pick.word, Engine.KOKORO, other)
+            assertEquals(expected, actual, "${pick.word} $other")
         }
-        assertEquals("Jandle", kokoroGb("Jandal"))
         assertEquals("Roe-tuh-rua", kokoroGb("Rotorua"))
-        assertEquals("Far-noe", kokoroGb("whanau"))
+        assertEquals("Tamra-nwee", kokoroUs("Taumarunui"))
     }
 
     @Test
-    fun `round-8 phonemes never reach Piper, which keeps the shipped say`() {
+    fun `owner phonemes never reach Piper, which keeps its own spelling`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        round8Picks.forEach { pick ->
-            assertEquals(pick.say, piper(pick.word), "Piper: ${pick.word} ${pick.accent}")
+        ownerPhonemePicks.forEach { pick ->
+            assertEquals(pick.piperSay, piper(pick.word), "Piper: ${pick.word} ${pick.accent}")
         }
     }
 
     @Test
-    fun `a round-8 phoneme word stays in the Kokoro text so phonemis can locate it`() {
+    fun `an owner phoneme word stays in the Kokoro text so phonemis can locate it`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         assertEquals("Hey Jandal, Rotorua's whanau.", kokoroUs("Hey Jandal, Rotorua's whanau."))
-        assertEquals("Tokoroa, Jandle.", kokoroGb("Tokoroa, Jandal."))
+        assertEquals("Tokoroa, Jandal.", kokoroGb("Tokoroa, Jandal."))
     }
 }
