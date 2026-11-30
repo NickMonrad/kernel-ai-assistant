@@ -460,6 +460,10 @@ class ClockAlertService : Service() {
             voiceInputController.stopListening()
             ensureChannel()
             refreshForeground()
+            if (MainActivity.isVisibleToUser) {
+                // A heads-up alone is easy to miss while Jandal is open, so show the ringing screen now (#1797).
+                startActivity(ClockAlertActivity.createIntent(this@ClockAlertService).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             startAlertPlayback()
             scheduleLifecycleTimeout(alert, autoSnoozeCount, config)
             if (shouldAutoStartAlertVoiceControl(autoStartAlertVoiceCommandsEnabled, alert.type)) {
@@ -501,7 +505,7 @@ class ClockAlertService : Service() {
             .setOngoing(true)
             .setAutoCancel(false)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(buildOpenAppPendingIntent())
+            .setContentIntent(buildRingingScreenPendingIntent())
             .setDeleteIntent(buildServicePendingIntent(ClockAlertContract.ACTION_STOP_ALERT, alert))
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
@@ -681,13 +685,11 @@ class ClockAlertService : Service() {
         )
     }
 
-    private fun buildOpenAppPendingIntent(): PendingIntent =
+    private fun buildRingingScreenPendingIntent(): PendingIntent =
         PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            },
+            ClockAlertActivity.createIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
