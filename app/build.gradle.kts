@@ -217,6 +217,7 @@ android {
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 1
         versionName = baseVersionName
         // 64-bit native libraries only (ADR-0016, #2259). The module-level ndk filters in core:memory and core:voice stay for their own native builds.
+        // Removing them makes CMake emit 32-bit libc++_shared.so and `mergeDebugNativeLibs` fails on the duplicate with fbjni.
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

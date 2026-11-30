@@ -82,7 +82,7 @@ Sherpa-ONNX 1.13.0 (Inflect build)
   Licensed under the Apache License, Version 2.0
   https://github.com/k2-fsa/sherpa-onnx (source snapshot b0592803, with Jandal's Inflect patch)
   Used: Sherpa-ONNX runtime for Cori (Piper) text-to-speech and Inflect Micro v2 speech,
-  packaged as libsherpa-onnx-jni.so for arm64-v8a, armeabi-v7a, x86 and x86_64.
+  packaged as libsherpa-onnx-jni.so for arm64-v8a and x86_64.
 
 eSpeak-ng f6fed6c5 (GNU General Public License, version 3 or later)
   Licensed under the GNU GPL version 3 or later, with bundled COPYING.APACHE, COPYING.BSD2

@@ -164,7 +164,7 @@ grows by 104,624 B compressed. A universal APK (the tester APK, debug and PR-pre
 both 64-bit ABIs: the release universal APK grows from 234,147,970 to 255,726,222 B
 (+21.58 MB), of which x86_64 is 12.2 MB.
 
-### x86_64 options (owner decision; no `abiFilters` change yet)
+### x86_64 options (owner decision; x86_64 kept, 32-bit dropped by #2259)
 
 x86_64 matters only for emulators and x86 Chromebooks; Play's per-ABI splits already keep it off
 phones. The cost lands on universal APKs.
@@ -177,5 +177,5 @@ phones. The cost lands on universal APKs.
    back. The instrumented smoke test would need an arm64 device.
 3. **Per-ABI split APKs for sideloaded builds** (`splits.abi`). Keeps every ABI working and
    removes the cost from arm64 sideloads; changes the tester/preview publishing (several APKs).
-4. **`abiFilters "arm64-v8a"` for the tester/preview APKs only.** Largest saving (all x86_64,
-   x86 and armeabi-v7a libraries, not just ExecuTorch); drops emulator support for those APKs.
+4. **`abiFilters "arm64-v8a"` for the tester/preview APKs only.** Largest saving (all x86_64 libraries,
+   not just ExecuTorch); drops emulator support for those APKs.
