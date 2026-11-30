@@ -115,13 +115,44 @@ Not in the lexicon: Waikanae (not listened to yet). Invercargill is spoken as wr
 
 The ten names above have two engine entries: `engine: "piper"` keeps the Piper spelling (Matamata, Petone, Porirua, Pūkekohe, Taumarunui, Taupō, Tauranga, Te Awamutu, Waikato, Whakatāne), and `engine: "kokoro"` carries the table's say. Matamata and Whakatāne also have an `accent: "us"` entry for Heart, and Aotearoa, Kāpiti and Ruapehu have one beside their untagged entry. Round 8 adds `accent` phonemes entries for Jandal, Jandals, Rotorua, Tokoroa and whānau. Round 9 adds `accent: "gb"` phonemes entries for Jandal, Jandals, Taumarunui and whānau. The `gb` entries from rounds 8 and 9 apply to Daniel too: gb (Emma and Daniel; picked on Emma). The table shows the Emma say, with Heart's say in brackets where it differs.
 
-## Adding an entry
+## Method
 
-1. Confirm the name is wrong: render it with eSpeak (`espeak-ng -v en-gb-x-rp --ipa "<name>"`)
-   and listen on the Cori or Kokoro voice.
-2. Cite a readable source for the respelling and add the entry with `"verify": true`.
-3. The owner listens and flips `verify` to `false`, or the entry is removed.
-4. Add a test if the entry exercises new matching behaviour.
+Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 are owner listening; 7 gates merge.
+
+1. **Set the target form and record it** in the issue or PR before rendering.
+   - Place names: common NZ English form (owner policy, 14 Nov 2026, #1852 / PR #1882).
+   - Te reo Māori words and phrases (greetings such as `tēnā koe`, `tēnā koutou katoa`; words such as `whānau`): te reo pronunciation for Kokoro, judged by ear (owner, 30 Nov 2026).
+   - Piper and Inflect cannot take phonemes, so they get the nearest NZ English respelling.
+2. **Get a reference before guessing**, in this order:
+   - Te Aka Māori Dictionary audio (maoridictionary.co.nz), to hear the word.
+   - `espeak-ng -v mi -q --ipa "<text>"` for a te reo IPA baseline. Example: `tēnā koe` gives `tˈeːnaː kwˈe`.
+   - Wikipedia "Māori phonology" and Wiktionary IPA for the sound rules: long vowels, `wh` = f, tapped r, `ng`, diphthongs, stress.
+   - Never invent a pronunciation with no reference.
+3. **Map IPA to Kokoro symbols, per voice.** Heart is accent `us`; Emma and Daniel are `gb`. Kokoro is English-trained, so use the nearest symbol the voice's vocabulary has. Check every string against `KokoroTts` VOCAB: the lexicon loader rejects symbols that are not sounds, and Kokoro silently drops any symbol outside its vocabulary. The vocabulary includes `ɾ` (U+027E) and `ː` (U+02D0). Mapping used so far (from the #2273 entries):
+
+   | Reference sound | Kokoro symbol | Voice | Used in |
+   |---|---|---|---|
+   | "oh" diphthong | `O` | Heart (us) | Rotorua, Tokoroa |
+   | "oh" diphthong | `Q` | Emma, Daniel (gb) | Tokoroa, whānau |
+   | "oh" as two sounds | `oʊ` | Heart (us) | whānau |
+   | long a /ɑː/ | `ɑː` | both | whānau, Taumarunui |
+   | trap vowel /æ/ | `æ` | Heart (us) | Jandal, Jandals |
+   | trap vowel | `a` | Emma, Daniel (gb) | Jandal, Jandals |
+   | tapped r | `ɾ` | Heart (us) | Rotorua |
+   | long u /uː/ | `uː` | Heart, Emma | Rotorua, Taumarunui |
+   | schwa | `ə` | both | Jandal, Rotorua, Tokoroa, Taumarunui |
+   | schwa (gb) | `ɐ` | Emma, Daniel (gb) | Tokoroa |
+   | short i /ɪ/ | `ɪ` | both | Taumarunui |
+   | stress | `ˈ`, `ˌ` | both | all |
+
+   - TODO: add the round 10 substitutions once `~/private-acoustic-fixtures/listening-2193/round10/round10.json` exists. It was absent when this section was written.
+4. **Render candidates on a device.** Take 1 is the current shipped pronunciation. Add 3-5 exact phoneme takes, and for te reo words one "eSpeak Māori baseline" take from step 2. Render the carrier sentence on the S23U first, under the device rules and lock protocol in `.docs/agents/risk-based-evidence-policy.md`. Confirm each override reached the Kokoro chunk log: the `<label>.json` report from `KokoroChunkWavReceiver` records the `lexicon` extra, and the override phonemes must appear in its chunks.
+5. **Owner picks by ear** on the private Voice Trials artifact (one section per round; Pick buttons save to the page's db). Audio never goes in git, PRs or issue comments; it stays under `~/private-acoustic-fixtures/`.
+6. **Add the pick to `core/voice/src/lexicon/assets/pronunciation_lexicon.json`:**
+   - Kokoro entry: `phonemes`, plus `accent` for the voice, `"verify": false`, and a `source` naming the round, the owner and the date, e.g. `#2226 round 9: owner pick by ear, 2026-11-30 (Kokoro Emma)`.
+   - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper.
+   - Add unit tests for the new entry and for any new matching behaviour.
+7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section in the PR where each voice the PR changes is marked right or not right. Merge only when every changed voice is marked right.
 
 ## Not done here
 
