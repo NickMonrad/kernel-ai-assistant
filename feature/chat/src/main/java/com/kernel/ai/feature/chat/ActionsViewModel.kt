@@ -1786,8 +1786,9 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
-                // Hands the hold on to the chat reply: FallThrough goes to chat, and start_meal_planner
-                // hands off to chat generation too (#2264 finding 2). Local answers release it here.
+                // Keeps the hold for FallThrough and start_meal_planner (#2264 finding 2): model init needs the held
+                // service, and the planner turn generates nothing, so the hold lasts until the next reply starts or the
+                // cap. Local answers and NeedsSlot release it here.
                 val handsOffToChat = when (routeResult) {
                     is QuickIntentRouter.RouteResult.FallThrough -> true
                     is QuickIntentRouter.RouteResult.RegexMatch -> routeResult.intent.intentName == "start_meal_planner"

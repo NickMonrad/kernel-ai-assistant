@@ -1509,12 +1509,16 @@ class ChatViewModelInitTest {
         val collector = launch { viewModel.uiState.collect { observedStates += it } }
         runCurrent()
         assertTrue(firstInitStarted.isCompleted)
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.endVoiceHandoff() } just runs
 
         advanceTimeBy(MODEL_INITIALIZATION_WATCHDOG_MS + 1)
         runCurrent()
         val failure = observedStates.last { it is ChatUiState.ModelInitializationFailed }
             as ChatUiState.ModelInitializationFailed
         assertTrue(failure.message.contains("taking too long"))
+        // The watchdog reports a slow init that is still running; it must not release a voice handoff that its reply needs.
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
 
         viewModel.retryModelInitialization()
         runCurrent()

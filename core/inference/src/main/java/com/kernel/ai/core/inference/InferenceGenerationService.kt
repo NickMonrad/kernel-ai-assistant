@@ -259,8 +259,8 @@ internal class ReplyLingerGate(
  * Without this, switching away from the app during generation could trigger
  * onTrimMemory at BACKGROUND+ levels and cancel the active generation.
  *
- * Start only when inference is ready to send a native request; stop when generation closes
- * (completion, error, or user cancellation).
+ * Start when a reply, internal generation or voice handoff needs the process held (see the companion `start*` functions);
+ * stop when generation closes (completion, error, or user cancellation) and no linger or handoff hold remains.
  */
 class InferenceGenerationService : Service() {
 

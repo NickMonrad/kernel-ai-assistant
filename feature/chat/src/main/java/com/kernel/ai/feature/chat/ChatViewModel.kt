@@ -1530,9 +1530,10 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private fun reportModelInitializationFailure(operation: String, error: Exception) {
+    private fun reportModelInitializationFailure(operation: String, error: Exception, endHandoff: Boolean = true) {
         // A failed init produces no reply, so the voice handoff hold must not keep the service up until its cap (#2264).
-        InferenceGenerationService.endVoiceHandoff()
+        // The watchdog passes endHandoff = false: its init is still running and may yet reply.
+        if (endHandoff) InferenceGenerationService.endVoiceHandoff()
         Log.e(TAG, "$operation failed", error)
         val message = "Failed to load AI model: ${error.message ?: "Unknown error"}"
         if (inferenceEngine.isReady.value) {
@@ -1553,6 +1554,7 @@ class ChatViewModel @Inject constructor(
                     IllegalStateException(
                         "Model initialization is taking too long. Retry, or restart the app if this continues.",
                     ),
+                    endHandoff = false,
                 )
             }
         }
