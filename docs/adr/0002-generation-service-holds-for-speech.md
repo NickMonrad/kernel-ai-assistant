@@ -1,13 +1,19 @@
 ---
-status: proposed
-date: 2026-11-29
-decided-by: pending. PR #2237 merged 29 Nov 2026 (`68058fcec`); accepted only once a measured screen-off chunk gap is ≤ ~1 s on the S21 or S23U
+status: accepted
+date: 2026-11-30
+decided-by: owner, 30 Nov 2026, after the #2252 measurement (https://github.com/NickMonrad/kernel-ai-assistant/issues/2252#issuecomment-7264714540); built in PR #2237 (`68058fcec`)
 ---
 
 # The reply's generation service stays up while the reply is spoken, with a time limit
 
-> **Status, 29 Nov 2026:** the code is on main (PR #2237). The decision stays `proposed` until the measurement in
-> the open question below shows it fixes the screen-off gaps. If it does not, supersede this ADR.
+> **Measured outcome, 30 Nov 2026 (#2252):** the original acceptance condition (screen-off chunk gaps of about 1 s
+> or less) was **not met**: case-2 gaps were 2.5 s and 3.5 s. The owner accepted this ADR on a different basis. It
+> keeps the reply's speech alive with the screen off: with Jandal as the ASSISTANT role holder, the foreground start is
+> allowed and the reply is spoken. It does not remove chunk gaps. Every case had a gap of at least 2.5 s (maximum
+> 7.2 s), the screen-on control included (up to 6.0 s), so the gaps are not specific to screen-off. The owner reads
+> them as synthesis speed; #2252 did not measure that (n = 2 per case). Tracked separately: #2267 (chunk gaps), #2265
+> (no sound until the whole reply has generated, 52–116 s), #2264 (a reply started with the screen off never
+> generates when Jandal is not the ASSISTANT), #2262 (speech stops after the first chunk).
 
 When a reply starts or finishes with the screen off or the phone locked, Android moves Jandal's process to the
 small cores. Speech synthesis then ran at about 3× real time instead of 0.4–0.9×, and testers heard 13–20 s of
@@ -27,6 +33,8 @@ the case that matters. With `SpeechPlaybackService` foreground (`isForeground=tr
 - Speech started before screen-off (row 1b) ran at rtf 0.97–1.12, with gaps of 1.2–5.3 s. It also showed no improvement.
 
 (#1995, "Independent on-device QA".) The premise is unproven. PR #2237 does not yet show a chunk gap ≤ ~1 s.
+
+**Partly answered by #2252 (30 Nov 2026):** the gaps are not specific to screen-off, since the screen-on control has them too. Their cause was not measured. See the measured outcome above.
 
 ## Considered options
 
@@ -58,4 +66,5 @@ the case that matters. With `SpeechPlaybackService` foreground (`isForeground=tr
 - Problem and measurements: #1959 (PR #1995 and PR #1951 measurements), #2000, #1989
 - The 30 s reply linger: PR #2119 (`ReplyLingerGate` in `core/inference/.../InferenceGenerationService.kt`)
 - This proposal: PR #2237 (its notes give the chunk-gap limits and the two open cases)
+- Measurement and decision: #2252; follow-ups #2262, #2264, #2265, #2267
 - Foreground-service declarations: [`../release-audit/play-permission-declarations.md`](../release-audit/play-permission-declarations.md); spec §2.6 in [`../SPECIFICATION.md`](../SPECIFICATION.md)
