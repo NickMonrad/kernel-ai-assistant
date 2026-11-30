@@ -45,8 +45,7 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 
 All NZ place-name entries are owner picks and `verify: false`. The 2026-11-14 set was picked by ear. The 2026-11-29 set (#2193) was picked by ear on the S23U with Kokoro Emma, one rendered sentence per name, and supersedes the candidate doc in #2200. Rounds 5-6 (#2193, same date) changed Hokitika, Aotearoa, Rotorua and Ruapehu for both voices, and added Heart (`us`) entries for Aotearoa, Invercargill, Kāpiti, Matamata, Ruapehu and Whakatāne. `Jandal` and `Jandals` (#1942) follow the 2026-11-29 pick, `Jandle` and `Jandles`. Round 7 (#2226, 2026-11-30) picked Tamra-nwee for Taumarunui on Kokoro (Heart and Emma); Piper keeps Toe-mah-ruh-noo-ee. Round 8 (#2226): Heart phonemes for Jandal, Jandals, Rotorua, Tokoroa and whānau; Emma phonemes for Tokoroa. Round 9 (#2226, 2026-11-30): Emma phonemes for Jandal, Jandals, Taumarunui and whānau (macron and plain); the gb entries also apply to Daniel (`en-gb`), picked on Emma. Rotorua stays as it was for Emma, and Heart keeps Tamra-nwee for Taumarunui.
 
-**Policy for future entries:** use common NZ English pronunciations, not attempted Māori
-pronunciations. Set `verify: true` only for an entry with no owner pick yet. Candidate clips are in `nz-names-audio/`, `round2/` and `round3/`.
+**Policy for future place-name entries:** use common NZ English pronunciations, not attempted Māori pronunciations. The full method for any entry, including te reo words, is in [Method](#method), step 1. Set `verify: true` only for an entry with no owner pick yet. Candidate clips are in `nz-names-audio/`, `round2/` and `round3/`.
 
 | Name | Say | verify | Basis |
 |---|---|---|---|
@@ -138,23 +137,24 @@ Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 ar
    | long a /ɑː/ | `ɑː` | both | whānau, Taumarunui |
    | trap vowel /æ/ | `æ` | Heart (us) | Jandal, Jandals |
    | trap vowel | `a` | Emma, Daniel (gb) | Jandal, Jandals |
-   | tapped r | `ɾ` | Heart (us) | Rotorua |
+   | tapped r | `ɾ` | Heart (us) | Rotorua only; picked for Heart's Rotorua and no other word |
+   | r | `ɹ` | both | Rotorua, Tokoroa, Taumarunui |
    | long u /uː/ | `uː` | Heart, Emma | Rotorua, Taumarunui |
    | schwa | `ə` | both | Jandal, Rotorua, Tokoroa, Taumarunui |
    | schwa (gb) | `ɐ` | Emma, Daniel (gb) | Tokoroa |
-   | short i /ɪ/ | `ɪ` | both | Taumarunui |
+   | short i /ɪ/ | `ɪ` | Emma, Daniel (gb) | Taumarunui |
    | stress | `ˈ`, `ˌ` | both | all |
    | long e /eː/ (eSpeak) | `e` | both | tēnā (round 10) |
    | long a /aː/ (eSpeak) | `ɑː` | both | tēnā (round 10) |
 
    - Round 10 (#2226): the eSpeak baseline won for `tēnā`; see the worked example below. `katoa` has no accepted take yet (round 11).
 4. **Render candidates on a device.** Take 1 is the current shipped pronunciation. Add 3-5 exact phoneme takes, and for te reo words one "eSpeak Māori baseline" take from step 2. Render the carrier sentence on the S23U first, under the device rules and lock protocol in `.docs/agents/risk-based-evidence-policy.md`. Confirm each override reached the Kokoro chunk log: the `<label>.json` report from `KokoroChunkWavReceiver` records the `lexicon` extra, and the override phonemes must appear in its chunks.
-5. **Owner picks by ear** on the private Voice Trials artifact (one section per round; Pick buttons save to the page's db). Audio never goes in git, PRs or issue comments; it stays under `~/private-acoustic-fixtures/`.
+5. **Owner picks by ear.** Ask the owner for the private Voice Trials page link (one section per round; Pick buttons save to the page's db). Never put audio in git, PRs or issue comments; it stays under `~/private-acoustic-fixtures/`.
 6. **Add the pick to `core/voice/src/lexicon/assets/pronunciation_lexicon.json`:**
-   - Kokoro entry: `phonemes`, plus `accent` for the voice, `"verify": false`, and a `source` naming the round, the owner and the date, e.g. `#2226 round 9: owner pick by ear, 2026-11-30 (Kokoro Emma)`.
+   - Kokoro entry: `word`, `say` (required and non-blank; the respelling the voices outside this entry's scope speak), `phonemes`, `accent`, `"verify": false`, and a `source` naming the round, the owner and the date, e.g. `#2226 round 9: owner pick by ear, 2026-11-30 (Kokoro Emma)`.
    - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper.
    - Add unit tests for the new entry and for any new matching behaviour.
-7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section in the PR where each voice the PR changes is marked right or not right. Merge only when every changed voice is marked right.
+7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section in the PR. The owner marks each voice right or not right; the agent never marks a voice. Merge only when the owner has marked every changed voice right.
 
 ### Worked example: tēnā koe (round 10)
 
