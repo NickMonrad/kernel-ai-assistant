@@ -8,6 +8,7 @@ import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.SpeechTerminalPunctuation
 import com.kernel.ai.core.skills.isFactualWikipediaQuestion
 import com.kernel.ai.feature.chat.model.ToolCallInfo
+import java.text.Normalizer
 import java.util.regex.Pattern
 
 /**
@@ -890,6 +891,93 @@ private val DIRECT_NZ_SAY_QUERY = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private val DIRECT_NZ_MEANING_QUERY = Regex(
+    """^\s*(?:what\s+does\s+(.+?)\s+mean|what(?:'s|\s+is)\s+the\s+meaning\s+of\s+(.+?)|meaning\s+of\s+(.+?))(?:\s+in\s+(?:english|nz|new\s+zealand))?\s*[?.!]*\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val COMBINING_MARKS = Regex("""\p{Mn}+""")
+private val NON_LOOKUP_CHARS = Regex("""[^\p{L}\p{Nd}]+""")
+private val WORD_TOKEN = Regex("""\p{L}+""")
+private const val MAX_NZ_TERM_TOKENS = 4
+private const val MIN_NZ_MENTION_KEY_LENGTH = 3
+
+private fun stripMacrons(text: String): String =
+    COMBINING_MARKS.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "")
+
+/** Case, macron, space and punctuation insensitive key: "Tēnā koe" and "tena koe" both give "tenakoe". */
+internal fun nzLookupKey(text: String): String =
+    NON_LOOKUP_CHARS.replace(stripMacrons(text).lowercase(), "")
+
+private fun JandalPersona.NzTruthEntry.lookupKeys(): Set<String> =
+    (listOf(term) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+
+private fun isNzLookupTerm(term: String): Boolean =
+    term.trim().length >= 3 || term.equals("Eh", ignoreCase = true)
+
+// Keep short labels out of ambiguous matches, but allow the intentional two-letter entry "Eh".
+private fun lookupNzTerm(
+    term: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+): JandalPersona.NzTruthEntry? {
+    val key = nzLookupKey(term)
+    if (key.isEmpty()) return null
+    return nzTruths.singleOrNull { entry -> isNzLookupTerm(entry.term) && key in entry.lookupKeys() }
+}
+
+private fun directNzTermRequest(query: String): String? {
+    DIRECT_NZ_MEANING_QUERY.matchEntire(query)?.let { match ->
+        return match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.trim()
+    }
+    return DIRECT_NZ_DEFINITION_QUERY.matchEntire(query)?.groupValues?.get(1)?.trim()
+}
+
+private fun nzLookupIndex(nzTruths: List<JandalPersona.NzTruthEntry>): Map<String, JandalPersona.NzTruthEntry> =
+    nzTruths
+        .flatMap { entry ->
+            entry.lookupKeys().filter { it.length >= MIN_NZ_MENTION_KEY_LENGTH }.map { key -> key to entry }
+        }
+        .groupBy(keySelector = { it.first }, valueTransform = { it.second })
+        .mapNotNull { (key, entries) -> entries.distinct().singleOrNull()?.let { key to it } }
+        .toMap()
+
+/**
+ * Finds corpus terms named in [text] by token match, so a term is found even when vector retrieval misses it.
+ * Macrons, case, spacing and punctuation are ignored.
+ */
+internal fun findNzTermMentions(
+    text: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+    maxResults: Int = 2,
+): List<JandalPersona.NzTruthEntry> {
+    val tokens = WORD_TOKEN.findAll(stripMacrons(text).lowercase()).map { it.value }.toList()
+    if (tokens.isEmpty() || nzTruths.isEmpty()) return emptyList()
+    val index = nzLookupIndex(nzTruths)
+    val found = LinkedHashSet<JandalPersona.NzTruthEntry>()
+    var start = 0
+    while (start < tokens.size && found.size < maxResults) {
+        var step = 1
+        for (length in minOf(MAX_NZ_TERM_TOKENS, tokens.size - start) downTo 1) {
+            val entry = index[tokens.subList(start, start + length).joinToString("")] ?: continue
+            found += entry
+            step = length
+            break
+        }
+        start += step
+    }
+    return found.toList()
+}
+
+/** Builds [NZ Context] lines for corpus terms named in [text] that [existingContext] does not already carry. */
+internal fun buildNzTermMentionBlock(
+    text: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+    existingContext: String,
+): String =
+    findNzTermMentions(text, nzTruths)
+        .filter { entry -> !existingContext.contains("[NZ Context: ${entry.term}]") }
+        .joinToString("\n") { entry -> "[NZ Context: ${entry.term}] ${entry.definition}" }
+
 internal fun detectKnownNzTerm(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
@@ -905,21 +993,13 @@ internal fun detectKnownNzTerm(
         }
     }
 
-    // Keep short labels out of ambiguous matches, but allow the intentional two-letter entry "Eh".
-    val requestedTerm = DIRECT_NZ_DEFINITION_QUERY.matchEntire(query)?.groupValues?.get(1)?.trim()
-        ?: return null
-    val exactMatch = nzTruths.singleOrNull { entry ->
-        (entry.term.trim().length >= 3 || entry.term.equals("Eh", ignoreCase = true)) &&
-            entry.term.equals(requestedTerm, ignoreCase = true)
-    }
+    val requestedTerm = directNzTermRequest(query) ?: return null
+    val exactMatch = lookupNzTerm(requestedTerm, nzTruths)
     if (exactMatch != null) return exactMatch
 
     val fallbackTerm = LEADING_NZ_DEFINITION_ARTICLE.replaceFirst(requestedTerm, "").trim()
     if (fallbackTerm == requestedTerm) return null
-    return nzTruths.singleOrNull { entry ->
-        (entry.term.trim().length >= 3 || entry.term.equals("Eh", ignoreCase = true)) &&
-            entry.term.equals(fallbackTerm, ignoreCase = true)
-    }
+    return lookupNzTerm(fallbackTerm, nzTruths)
 }
 
 /**

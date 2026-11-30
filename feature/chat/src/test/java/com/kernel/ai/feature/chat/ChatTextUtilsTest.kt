@@ -1692,6 +1692,84 @@ class ChatTextUtilsTest {
         }
     }
 
+    @Nested
+    @DisplayName("NZ term lookup and mentions")
+    inner class NzTermLookupTests {
+
+        private fun entry(
+            id: String,
+            term: String,
+            definition: String,
+            aliases: List<String> = emptyList(),
+        ) = JandalPersona.NzTruthEntry(
+            id = id,
+            term = term,
+            category = "maori",
+            definition = definition,
+            triggerContext = "test",
+            vibeLevel = 1,
+            vectorText = term,
+            metadataJson = "{}",
+            aliases = aliases,
+        )
+
+        private val teReoEntries = listOf(
+            entry("nz_146", "Tēnā koe", "Hello, said to one person."),
+            entry("nz_130", "Whānau", "Extended family or family group."),
+            entry("nz_053", "Jandals", "Jandal is the New Zealand word for a flip-flop."),
+            entry("nz_154", "Ka kite anō", "I'll see you again.", aliases = listOf("Ka kite", "Kakite")),
+        )
+
+        @Test
+        fun `what does tena koe mean resolves with and without macrons`() {
+            assertEquals("Tēnā koe", detectKnownNzTerm("what does tēnā koe mean", teReoEntries)?.term)
+            assertEquals("Tēnā koe", detectKnownNzTerm("what does tena koe mean", teReoEntries)?.term)
+        }
+
+        @Test
+        fun `ka kite short, run-together and macron-less forms retrieve the ka kite ano entry`() {
+            val forms = listOf("ka kite anō", "ka kite ano", "kakite anō", "kakite ano", "kakite", "ka kite")
+            forms.forEach { form ->
+                assertEquals("Ka kite anō", detectKnownNzTerm("what does $form mean", teReoEntries)?.term, form)
+                assertTrue(
+                    buildNzTermMentionBlock("say $form to them", teReoEntries, "")
+                        .contains("[NZ Context: Ka kite anō]"),
+                    form,
+                )
+            }
+        }
+
+        @Test
+        fun `plural jandals in an eight sentence request grounds the Jandals entry`() {
+            val block = buildNzTermMentionBlock("Give me eight short sentences about jandals.", teReoEntries, "")
+            assertTrue(block.contains("[NZ Context: Jandals]"))
+        }
+
+        @Test
+        fun `pronunciation question grounds whanau with and without macrons`() {
+            assertTrue(
+                buildNzTermMentionBlock("how do you pronounce whānau", teReoEntries, "")
+                    .contains("[NZ Context: Whānau]"),
+            )
+            assertTrue(
+                buildNzTermMentionBlock("how do you pronounce whanau", teReoEntries, "")
+                    .contains("[NZ Context: Whānau]"),
+            )
+        }
+
+        @Test
+        fun `mention block skips a term that retrieved context already carries`() {
+            val existing = "[NZ Context: Whānau] Extended family or family group."
+            assertEquals("", buildNzTermMentionBlock("how do you pronounce whanau", teReoEntries, existing))
+        }
+
+        @Test
+        fun `uncurated te reo word gets no deterministic answer and no mention block`() {
+            assertNull(detectKnownNzTerm("what does tangihanga mean", teReoEntries))
+            assertEquals("", buildNzTermMentionBlock("what does tangihanga mean", teReoEntries, ""))
+        }
+    }
+
 
     @Nested
     inner class BuildKnownNzContextReplyTests {
