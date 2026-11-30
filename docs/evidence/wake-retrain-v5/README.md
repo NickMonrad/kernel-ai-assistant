@@ -1,6 +1,6 @@
-# Hey Jandal wake classifier: OpenWakeWord V5 retrain (#1669), Phase 1 blockers
+# Hey Jandal wake classifier: OpenWakeWord V5 retrain (#1669)
 
-Status: **stopped before heavy compute.** No training, no package installs, no device use, no model change. This record covers Phase 1 only (source verification, licence and compute review). It is an engineering record, not legal advice.
+Status: **Phases 1–7 complete. No candidate is adopted; the bundled `hey_jandal.onnx` stays.** Phase 1 (below) is the source and licence review. Phases 2–7 record training and evaluation, and Phase 7 supersedes the earlier tables.
 
 ## What was checked
 
@@ -195,7 +195,7 @@ Counts and percentages only. Audio, transcripts and clip ids stay in the private
 
 **Data.** Piper v6: 514 kept of 702 (13 voices). Kokoro v6: 650 kept of 684 (19 voices, `bm_lewis` held out). Qwen3-TTS 0.6B owner clone: 300 kept of 547 attempts, plus 18 earlier clips and 5 probe clips. Qwen 1.7B dropped: about 8.5 min without completing one clip on CPU. Near-miss negatives: Piper 1,300 of 1,300; Kokoro 950 of 950; Qwen owner clone 100 of 100 (50 phrases × 2 takes). Negative pools: MUSAN 2,022 noise files, Speech Commands `_background_noise_` 6 files, LibriSpeech dev-clean 2,703 files. Augmentation: 1,382 positives, 3 variants each, ASR-gated (reverb 42%, noise 81%, gain and band-limit 89% kept); the 256 new Qwen originals add 482 more kept variants.
 
-**Superseded.** The numbers below predate the labelling fix (window labels within ±0.10 s of the ASR wake end, see `training/train_v5.py`), the speaker holdout, and the amy licence drop. Do not compare them with the reruns; the superseding table is on PR #2236.
+**Superseded.** The numbers below predate the labelling fix (window labels within ±0.10 s of the ASR wake end, see `training/train_v5.py`), the speaker holdout, and the amy licence drop. Do not compare them with the reruns; the superseding table is in Phase 7 below.
 
 **Ablations** (threshold 0.75, genuine n = 625, near-miss n = 700, background n = 118):
 
@@ -211,11 +211,80 @@ Counts and percentages only. Audio, transcripts and clip ids stay in the private
 **Decision.** No candidate passes the replacement rule at any threshold from 0.50 to 0.75. Bundled `hey_jandal.onnx` is unchanged. A and C lose genuine recall. B, D1 and D2 raise near-miss and background false accepts.
 
 **Caveats.**
-- The genuine eval set is `en_GB-cori-high` (Piper). Training uses the same speaker in `en_GB-cori-medium`, so the D genuine gain is optimistic.
+- Phase 6 predates the speaker holdout. Phase 7 holds out, by speaker, the five Piper eval voices (cori, alan, jenny_dioco, lessac, ryan) plus `piper/en_GB-aru-medium` and `kokoro-82m/bm_lewis`, so the genuine eval set is never in training.
 - The D2 jump in near-miss accepts (145 to 303 when 50 Qwen clips are added) is not isolated. Bare "Jandal" is one of the 50 near-miss phrases.
-- The owner-clone eval uses the owner's voice, which is also in training. Only owner-natural (5 real recordings) is independent of training audio.
+- The owner-clone eval uses the owner's voice, which is also in training for B, D1 and D2. Only owner-natural (5 real recordings) is independent of training audio.
 - Qwen 1.7B and Inflect not run. Speech Commands and MUSAN were capped at 1,000 files per root in D.
 - The "Not done" list above predates this phase. Speech Commands, MUSAN and Qwen near-miss negatives are now built.
 
-Next: isolate the D2 near-miss jump (train with take-1 Qwen clips only; then without the bare-"Jandal" Qwen clips); check text overlap between the owner-clone eval and the training carriers.
+Next: Phase 7 below holds the matched ablation that tests the D2 near-miss jump (M1, M2, Cc) and the step-count undertraining question (D2, D2x).
+
+## Phase 7 (fixed trainer, honest holdout)
+
+Counts and percentages only. Audio, transcripts and clip ids stay in the private fixture tree.
+
+**Tooling and fixes in this phase.**
+- Labels: positive windows follow the ASR wake end within ±0.10 s (`wake_window_mask`, `training/train_v5.py`).
+- Word timings: `training/word_timings.py --rewake` recomputes the `wake` field of all 5,062 sidecars from stored word timings, with no ASR rerun. Status counts: ok 4,715 (was 4,606), no_match 205 (was 330), low_confidence 142 (was 126).
+- Matcher: adds prompted spellings `jandle` and `jandull`, plus whisper renderings seen at least twice within two edits. Applies to positives only. The verifier phrase is unchanged, so the eval set does not test these spellings.
+- Adversarial cap: `--adv_max_ratio` (default 10; 0 disables) limits adversarial windows to 10× positive windows. `metrics.json` records `adversarial_windows_before_cap`.
+- Holdout: seven voices held out by speaker: kokoro-82m/bm_lewis, piper en_GB-alan, en_GB-aru, en_GB-cori, en_GB-jenny_dioco, en_US-lessac, en_US-ryan.
+- Sweep tool: `training/tools/wake_threshold_sweep.py` is a copy. The `scripts/` version exists only on `main`, which this branch does not contain.
+
+**Positive counts per config** (train positive clips; train windows where recorded):
+
+|config|positive clips|positive windows|
+|---|---|---|
+|A|92|—|
+|B|381|—|
+|C|92|—|
+|D2 (old matcher, final PR comment)|3,955|9,202|
+|M0, M1|3,216|7,336|
+|M2, D2, D2x (new matcher)|4,042|9,415|
+|Cc|93|219|
+
+**Ablation** (threshold 0.75; genuine n = 625, near-miss n = 700, background n = 118; verifier-gated):
+
+|run|positive clips|genuine %|near-miss %|background|owner-natural (of 5)|owner-clone (of 20)|rule|
+|---|---|---|---|---|---|---|---|
+|bundled|—|69.60|10.86|0|4|19|reference|
+|A|92|53.28|10.00|0|—|—|fail|
+|B|381|62.88|18.29|0|—|—|fail|
+|C|92|6.40|0.14|0|—|—|fail|
+|D2 (old matcher)|3,955|51.36|7.43|0|—|—|fail|
+|M0 (matched positives, no adversarial, no Qwen)|3,216|80.64|29.29|0|3|19|fail|
+|M1 (M0 + adversarial)|3,216|44.48|4.00|0|1|14|fail|
+|M2 (M0 + Qwen positives)|4,042|85.28|45.14|0|5|20|fail|
+|Cc (A-style positives + capped adversarial)|93|21.44|1.00|0|0|9|fail|
+|D2 (new matcher, 1× steps)|4,042|65.76|12.00|0|5|19|fail|
+|D2x (new matcher, 2× steps)|4,042|61.60|12.14|0|5|20|fail|
+
+Best genuine at 0.50, with near-miss at that threshold: bundled 72.48 (14.43); A 54.56; B 64.48; C 7.36; D2 (old) 55.04; M0 80.64 (30.43); M1 49.28 (5.71); M2 85.92 (47.14); Cc 22.40 (1.29); D2 71.20 (16.71); D2x 65.92 (13.57). No run meets the replacement rule at any threshold from 0.50 to 1.00.
+
+**Findings.**
+- Qwen positives raise near-miss under matched positives: M0 to M2 adds 826 Qwen clips and moves near-miss 29.29 to 45.14, genuine 80.64 to 85.28. This isolates the Phase 6 caveat for this config and seed.
+- Adversarial near-miss negatives trade recall for near-miss: M0 to M1 moves near-miss 29.29 to 4.00 and genuine 80.64 to 44.48. The cap does not bind here (38,500 adversarial windows against a 73,360 cap).
+- The cap alone does not restore recall. Cc has 219 positive windows, so the cap binds (38,500 to 2,190 adversarial windows). Genuine rises from 6.40 (C, uncapped) to 21.44, still far below A's 53.28 with no adversarial data.
+- Correction to the final PR comment (7263574182): it attributed C's collapse to pool imbalance (217 positive windows against 38,500 adversarial). The cap run shows imbalance is only part of it. Step arithmetic for C's fine-tune also gives about 1,180 passes over each positive window, against about 28 for D2. Positive reuse is at least as likely a driver. This is not isolated: no run has 219 positive windows with no adversarial data.
+- Undertraining is not the cause: doubling steps (D2 to D2x) moves genuine 65.76 to 61.60 and near-miss 12.00 to 12.14.
+- Run-to-run noise is large. Adding 87 positive clips (old D2 to new D2) moves genuine 51.36 to 65.76 and near-miss 7.43 to 12.00. Single-seed differences under about 15 points are not interpretable.
+
+**Caveats.**
+- Single seed (42). No variance estimate.
+- Owner-clone is in training for M2, D2 and D2x, so owner-clone counts are not independent. Owner-natural (five real recordings) is the only independent owner measure.
+- The verifier phrase lacks `jandle` and `jandull`, so the eval does not measure the prompted spellings the matcher adds to training.
+- Word-timing noise is about ±100 ms (faster-whisper). Label tolerance is ±0.10 s.
+- M0 excluded 155 no_match and 73 low_confidence positive clips.
+- Clean negatives: M0, D2 and D2x each use 3,000 files (at most 1,000 per root). Clean windows: M0 43,439 (stride 4); D2 and D2x 43,562 each (old D2, before the matcher change: 43,537).
+- Qwen 1.7B not run (about 8.5 min per clip on CPU). Inflect not attempted.
+- Licences: `lessac` is research-only. `amy` excluded. Eval-held-out voices need recording before any release decision.
+
+**Not done.**
+- Seed sweep (at least three seeds) on the D2 and M2 configs.
+- Verifier phrase update. This needs a new verifier eval; the current one is not comparable after the change.
+- `OWNER_NEAR_MISS` filter (`gen_v6.py:81-85`) and an `Embedder.windows` length guard.
+- `training/test_train_v5_selection.py`: not created. Selection behaviour (include and exclude, holdout, cap, ratio 0) is already covered in `training/test_train_v5.py`.
+- Rebase on `main` (this branch is 10 commits behind).
+
+**Decision.** No candidate adopted. Bundled `hey_jandal.onnx` is unchanged (SHA-256 `11bcdb0d800b3a93449197122bd9fb484c4b8db887364c629f6c975e3e38c206`). Any future candidate needs a seed sweep and a verifier phrase set that includes the prompted spellings.
 
