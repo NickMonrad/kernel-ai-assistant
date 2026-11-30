@@ -134,11 +134,7 @@ peak. The service stops automatically once `InferenceEngine.isReady` becomes tru
 
 ### 2.6 Active Generation Foreground Protection
 
-`InferenceGenerationService` starts only after the inference engine and conversation are ready,
-the generation mutex is acquired, and a native request is about to be sent. A stop requested
-before Android promotes the service with `startForeground()` is deferred until promotion, so
-rapid completion or cancellation cannot race the required foreground-service startup. The
-generation/cancellation path stops the service on completion, failure, or cancellation.
+`InferenceGenerationService` is started for a voice quick action while the app is still in the foreground (`MainActivity`, via `startVoiceHandoff`). That voice handoff keeps the service promoted from the spoken request until the reply starts, until the request ends without a reply (a local answer or meal-planner routing releases it through `endVoiceHandoff`), or until a 180 s cap passes. The cap is longer than the 150 s model init watchdog, so a slow init does not lose the service. A chat reply calls `start()` once the engine and conversation are ready, the generation mutex is acquired, and a native request is about to be sent. A stop requested before Android promotes the service with `startForeground()` is deferred until promotion, so rapid completion or cancellation cannot race the required foreground-service startup. The generation/cancellation path stops the service on completion, failure, or cancellation, except while a voice handoff, a speech hold, or the 30 s reply linger keeps it up.
 
 ---
 

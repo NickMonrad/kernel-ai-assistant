@@ -312,6 +312,47 @@ class ReplyLingerGateTest {
         assertEquals(0, stops)
     }
 
+    @Test
+    fun `starting a voice handoff cancels a pending linger`() {
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = true)
+        assertTrue(gate.isLingering)
+
+        gate.onHandoffStart()
+
+        assertFalse(gate.isLingering)
+        assertTrue(delays.pending[0].cancelled)
+        assertEquals(0, stops)
+
+        // The cancelled linger deadline must not stop the service during the handoff.
+        delays.pending[0].action()
+        assertEquals(0, stops)
+    }
+
+    @Test
+    fun `reply end without completion is deferred while a voice handoff is pending`() {
+        gate.onHandoffStart()
+
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `voice handoff re-armed after a reply start keeps the service past that reply's end`() {
+        gate.onHandoffStart()
+        gate.onReplyStart()
+        gate.onHandoffStart()
+
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd()
+        assertEquals(1, stops)
+    }
+
     private companion object {
         const val LINGER_MS = 30_000L
         const val MAX_SPEECH_HOLD_MS = 5 * 60_000L

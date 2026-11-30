@@ -317,10 +317,12 @@ class InferenceGenerationService : Service() {
         private const val REPLY_LINGER_MS = 30_000L
 
         /**
-         * Cap on a voice handoff hold without a reply. Covers the route, the chat hand-off, and a cold engine init
-         * (about 20 s on GPU); a local answer releases the hold at once through [endVoiceHandoff].
+         * Cap on a voice handoff hold without a reply. It must outlast the model init watchdog
+         * (MODEL_INITIALIZATION_WATCHDOG_MS, 150 s) plus route and navigation time, or a slow init (first boot after an
+         * update, CPU fallback, lazy embedding load) would lose the promoted service before the reply starts (#2264).
+         * A local answer releases the hold earlier through [endVoiceHandoff].
          */
-        private const val VOICE_HANDOFF_MS = 90_000L
+        private const val VOICE_HANDOFF_MS = 180_000L
 
         /**
          * Upper bound on a speech hold without a reported speech end (see [ReplyLingerGate]). Releases only the

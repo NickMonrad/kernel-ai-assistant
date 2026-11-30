@@ -1413,16 +1413,6 @@ class ChatViewModel @Inject constructor(
                         return
                     }
 
-                    // Re-check after the lifecycle gate. A concurrent manual path may have warmed
-                    // the process-scoped singleton while this coroutine was waiting.
-                    if (inferenceEngine.isReady.value) {
-                        loadedConversationModel()?.let { hydrateActiveModelState(it) }
-                        inferenceEngine.resolvedMaxTokens.value.takeIf { it > 0 }?.let {
-                            activeContextWindowSize = it
-                        }
-                        installFullSystemPrompt()
-                        return
-                    }
                     watchdogAttempt = startModelInitializationWatchdog("initEngineWhenReady")
 
                     val preferred = downloadManager.preferredConversationModel()
@@ -1541,6 +1531,8 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun reportModelInitializationFailure(operation: String, error: Exception) {
+        // A failed init produces no reply, so the voice handoff hold must not keep the service up until its cap (#2264).
+        InferenceGenerationService.endVoiceHandoff()
         Log.e(TAG, "$operation failed", error)
         val message = "Failed to load AI model: ${error.message ?: "Unknown error"}"
         if (inferenceEngine.isReady.value) {
@@ -4447,6 +4439,8 @@ class ChatViewModel @Inject constructor(
         _voiceCaptureState.value = VoiceCaptureState.Idle
         stopVoicePlayback()
         activeTurnCancellationRequest.set(true)
+        // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
+        InferenceGenerationService.endVoiceHandoff()
         inferenceEngine.cancelGeneration()
         val partialContent = activeStreamingContent.toString()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }

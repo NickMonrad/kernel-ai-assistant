@@ -1786,7 +1786,15 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
-                if (routeResult !is QuickIntentRouter.RouteResult.FallThrough) InferenceGenerationService.endVoiceHandoff()
+                // Hands the hold on to the chat reply: FallThrough goes to chat, and start_meal_planner
+                // hands off to chat generation too (#2264 finding 2). Local answers release it here.
+                val handsOffToChat = when (routeResult) {
+                    is QuickIntentRouter.RouteResult.FallThrough -> true
+                    is QuickIntentRouter.RouteResult.RegexMatch -> routeResult.intent.intentName == "start_meal_planner"
+                    is QuickIntentRouter.RouteResult.ClassifierMatch -> routeResult.intent.intentName == "start_meal_planner"
+                    is QuickIntentRouter.RouteResult.NeedsSlot -> false
+                }
+                if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff()
                 if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
                     val question = placeDidYouMeanQuestionFor(routeResult, normalizedQuery)
                     if (question != null) {
