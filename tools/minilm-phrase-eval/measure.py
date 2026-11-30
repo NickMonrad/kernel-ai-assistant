@@ -9,8 +9,9 @@ Reported sets:
 - hits:  classifier top-1 in FAST_PATH_INTENTS with confidence >= the router similarity gate (0.85).
          A hit is wrong when the phrase's own label differs from the top-1 intent.
 - band:  the same fast-path top-1 with 0.75 <= confidence < 0.85, kept for reference (#2253).
-- probe: tools/minilm-phrase-eval/probe_fast_path.json, a held-out paraphrase set scored against the full
-         corpus with no exclusion. It was written before any phrase edit and is not used to choose phrases.
+- probe: tools/minilm-phrase-eval/probe_fast_path*.json and probe_fast_path_review.json, each text scored against the full
+         corpus with no exclusion. Probe 1 was used for diagnosis, probe 2 as a regression check, probe 3 and probe 4 are held
+         out, and the review set was seen by the reviewer during the #2256 review, so it is not held out.
 - non-calendar corpus: unlabelled, so only hit and band counts are reported; hand review is required.
 
 Usage (from the repository root):
@@ -45,6 +46,8 @@ PROBES = (
     Path(__file__).resolve().parent / "probe_fast_path.json",
     Path(__file__).resolve().parent / "probe_fast_path_2.json",
     Path(__file__).resolve().parent / "probe_fast_path_3.json",
+    Path(__file__).resolve().parent / "probe_fast_path_4.json",
+    Path(__file__).resolve().parent / "probe_fast_path_review.json",
 )
 
 

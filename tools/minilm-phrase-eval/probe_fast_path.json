@@ -1,5 +1,5 @@
 {
-  "description": "Held-out paraphrase probe for #2256. Written before any phrase edit and never used to choose phrases. Each text is scored against the full corpus, with no exclusion. Labels are the intended intent.",
+  "description": "Paraphrase probe for #2256. Used for diagnosis from the start, so it is not held out: its wrong items informed the phrase changes. Scored against the full corpus with no exclusion. Labels are the intended intent.",
   "items": [
     {"text": "switch on do not disturb", "label": "toggle_dnd_on"},
     {"text": "do not disturb on please", "label": "toggle_dnd_on"},
