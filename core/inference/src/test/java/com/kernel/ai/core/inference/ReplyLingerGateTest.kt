@@ -30,6 +30,7 @@ class ReplyLingerGateTest {
     private val delays = FakeDelays()
     private val gate = ReplyLingerGate(
         lingerMs = LINGER_MS,
+        handoffMs = HANDOFF_MS,
         maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
         isScreenOffOrLocked = { screenOff },
         schedule = delays::schedule,
@@ -266,8 +267,95 @@ class ReplyLingerGateTest {
         assertEquals(1, stops)
     }
 
+    @Test
+    fun `voice handoff holds the service until a reply starts`() {
+        gate.onHandoffStart()
+        assertEquals(0, stops)
+
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `voice handoff cap stops the service when no reply starts`() {
+        gate.onHandoffStart()
+
+        delays.fireLive(HANDOFF_MS)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `speech hold does not cancel a pending voice handoff`() {
+        gate.onHandoffStart()
+        gate.onSpeechHeld(true)
+        gate.onSpeechHeld(false)
+        assertEquals(0, stops)
+
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `ending a voice handoff without a reply stops the service`() {
+        gate.onHandoffStart()
+        gate.onHandoffEnd()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `ending a voice handoff while a reply runs keeps the service up`() {
+        gate.onHandoffStart()
+        gate.onReplyStart()
+        gate.onHandoffEnd()
+        assertEquals(0, stops)
+    }
+
+    @Test
+    fun `starting a voice handoff cancels a pending linger`() {
+        gate.onReplyStart()
+        gate.onReplyEnd(lingerAfterCompletion = true)
+        assertTrue(gate.isLingering)
+
+        gate.onHandoffStart()
+
+        assertFalse(gate.isLingering)
+        assertTrue(delays.pending[0].cancelled)
+        assertEquals(0, stops)
+
+        // The cancelled linger deadline must not stop the service during the handoff.
+        delays.pending[0].action()
+        assertEquals(0, stops)
+    }
+
+    @Test
+    fun `reply end without completion is deferred while a voice handoff is pending`() {
+        gate.onHandoffStart()
+
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd()
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `voice handoff re-armed after a reply start keeps the service past that reply's end`() {
+        gate.onHandoffStart()
+        gate.onReplyStart()
+        gate.onHandoffStart()
+
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd()
+        assertEquals(1, stops)
+    }
+
     private companion object {
         const val LINGER_MS = 30_000L
         const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
+        const val HANDOFF_MS = 60_000L
     }
 }

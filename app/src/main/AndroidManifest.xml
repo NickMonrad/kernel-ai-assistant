@@ -161,7 +161,7 @@
             android:exported="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Generate the user's requested AI response locally on-device, and keep the service up while that reply is spoken aloud with the screen off or locked" />
+                android:value="Generate the user's requested AI response locally on-device, from the spoken request until its response starts (bounded), while it generates, and while that reply is spoken aloud with the screen off or locked" />
         </service>
 
         <service

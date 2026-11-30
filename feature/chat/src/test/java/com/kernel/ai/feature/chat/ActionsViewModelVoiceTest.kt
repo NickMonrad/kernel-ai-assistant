@@ -3,6 +3,7 @@ package com.kernel.ai.feature.chat
 import android.util.Log
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillRegistry
@@ -45,7 +46,9 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.mockkObject
 import io.mockk.unmockkStatic
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +152,8 @@ class ActionsViewModelVoiceTest {
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.endVoiceHandoff() } just Runs
         viewModel = ActionsViewModel(
             quickIntentRouter = quickIntentRouter,
             skillRegistry = skillRegistry,
@@ -166,6 +171,7 @@ class ActionsViewModelVoiceTest {
     fun tearDown() {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
+        unmockkObject(InferenceGenerationService.Companion)
     }
 
     @Test
@@ -1640,6 +1646,69 @@ class ActionsViewModelVoiceTest {
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
         assertEquals(1, streamedReplies.size, "streamed=$streamedReplies")
         coVerify(exactly = 1) { voiceOutputController.openStreamingSession(any()) }
+    }
+
+    @Test
+    fun `voice FallThrough keeps the handoff hold for the chat reply`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+    }
+
+    @Test
+    fun `voice start_meal_planner regex match keeps the handoff hold for chat generation`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("plan my meals") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
+            )
+
+        viewModel.executeAction("plan my meals", InputMode.Voice)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        coVerify(exactly = 1) { quickActionDao.insert(any()) }
+    }
+
+    @Test
+    fun `voice start_meal_planner classifier match keeps the handoff hold for chat generation`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("plan my meals") } returns
+            QuickIntentRouter.RouteResult.ClassifierMatch(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
+                confidence = 0.95f,
+                needsConfirmation = false,
+            )
+
+        viewModel.executeAction("plan my meals", InputMode.Voice)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        coVerify(exactly = 1) { quickActionDao.insert(any()) }
+    }
+
+    @Test
+    fun `voice local regex answer releases the handoff hold`() = runTest(dispatcher) {
+        val timerSkill = mockk<Skill>()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(
+                    intentName = "set_timer",
+                    params = mapOf("duration_seconds" to "5"),
+                ),
+            )
+        every { skillRegistry.get("set_timer") } returns timerSkill
+        every { timerSkill.name } returns "set_timer"
+        every { timerSkill.description } returns "Set timer"
+        every { timerSkill.schema } returns SkillSchema()
+        coEvery { timerSkill.execute(any()) } returns SkillResult.Success("Timer set for 5 seconds.")
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff() }
     }
 
     @Test

@@ -1,0 +1,7 @@
+         1796022979.335 12609 12609 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT
+         1796022979.336 12609 12609 I InferenceGenerationService: voice handoff hold set
+         1796022979.381 12609 12609 I InferenceGenerationService: Generation foreground service started — process OOM priority elevated
+         1796022979.487 12609 12609 I InferenceGenerationService: voice handoff hold released
+         1796022979.487 12609 12609 I InferenceGenerationService: generation service stop
+         1796022979.505 12609 12609 I InferenceGenerationService: Generation foreground service stopped
+         1796022979.505 12609 12609 D LeakCanary: Watching instance of com.kernel.ai.core.inference.InferenceGenerationService (com.kernel.ai.core.inference.InferenceGenerationService received Service#onDestroy() callbac

@@ -22,7 +22,7 @@ background, so `SpeechPlaybackService` may not be startable once the screen is a
 `InferenceGenerationService` started at send time (type `specialUse`) is already in the foreground, and it would
 stay up while that reply is spoken. It would no longer stop as soon as generation ends. Each speech start would
 re-arm a 5-minute cap that releases the hold if speech end is never reported. A 30 s linger after a screen-off
-reply (PR #2119) remains the only other time-based hold.
+reply (PR #2119) and a 180 s voice handoff hold for a voice quick action (#2264, see Consequences) are the other time-based holds.
 
 ## Open question
 
@@ -60,6 +60,8 @@ the case that matters. With `SpeechPlaybackService` foreground (`isForeground=tr
 - The 5-minute cap releases only the service hold, never the speech itself.
 - Two cases remain open, as noted in PR #2237: quick-action speech with no generation has no service to hold. A
   reply that ends with the screen on, before its speech starts, still stops the service at reply end.
+- The #2264 voice handoff: `startVoiceHandoff` starts the service from `MainActivity` while the voice quick action is still in the foreground, so a reply can run with the screen off. The hold ends when the reply starts, when a local answer or a `NeedsSlot` route releases it (`endVoiceHandoff`), or at a 180 s cap. Meal-planner routing keeps the hold until the next reply starts or the cap: its chat turn needs model init but generates nothing. The cap must exceed the 150 s model init watchdog. The voice handoff is not a speech hold.
+- The `specialUse` subtype now covers the start at the spoken request until the response starts (bounded), so the manifest subtype, the Play declaration row, and SPECIFICATION §2.6 were all changed together for this decision. Play Console text changes, so #2243 must submit the new wording.
 
 ## References
 
