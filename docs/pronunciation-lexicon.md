@@ -154,7 +154,7 @@ Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 ar
    - Kokoro entry: `word`, `say` (required and non-blank; the respelling the voices outside this entry's scope speak), `phonemes`, `accent`, `"verify": false`, and a `source` naming the round, the owner and the date, e.g. `#2226 round 9: owner pick by ear, 2026-11-30 (Kokoro Emma)`.
    - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper.
    - Add unit tests for the new entry and for any new matching behaviour.
-7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section in the PR. The owner marks each voice right or not right; the agent never marks a voice. Merge only when the owner has marked every changed voice right.
+7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section on the Voice Trials page (ask the owner for the link). The owner marks each voice right or not right; the agent never marks a voice. Merge only when the owner has marked every changed voice right.
 
 ### Worked example: tēnā koe (round 10)
 
