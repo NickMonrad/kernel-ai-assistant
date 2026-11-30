@@ -68,17 +68,17 @@ class QuickIntentRouter(
     }
 
     /**
-     * [parseAlarmTime] for an alarm or reminder time. "<day> night at 12" is midnight at the end of that night, so
-     * its day is the day after (#2164). "tonight at 12" has no day word and stays on today.
+     * [alarmClockParams] for an alarm or reminder time: [parseAlarmTime] with the midnight shift (#2164). Reminder
+     * phrasing keeps this routing (#2142); set_alarm patterns use [alarmTimeParams] instead.
      */
-    private fun alarmParams(raw: String): Map<String, String> {
-        val parsed = parseClockTime(raw)
-        val day = parsed.params["day"]
-        val nextDay = day
-            ?.takeIf { parsed.midnightOfNight && it != "tonight" }
-            ?.let { dayAfterIso(it, clock()) }
-        return if (nextDay != null) parsed.params + ("day" to nextDay) else parsed.params
-    }
+    private fun alarmParams(raw: String): Map<String, String> = alarmClockParams(raw, clock())
+
+    /**
+     * [alarmParams] for a reminder-phrased time ("remind me at 7 tonight"): an evening cue reads as pm through
+     * [alarmTimeParams] (19:00). Without a cue the legacy reading stays (#2142).
+     */
+    private fun remindAlarmParams(raw: String): Map<String, String> =
+        if (hasEveningCue(raw)) alarmTimeParams(raw, clock()) else alarmParams(raw)
 
     // ── Result types ──────────────────────────────────────────────────────────
 
@@ -769,6 +769,11 @@ class QuickIntentRouter(
          * daypart forecast the skill cannot represent.
          */
         val exemptFromDaypartVeto: Boolean = false,
+        /**
+         * #2233 — when this returns true for a match, the match is skipped and the next pattern is tried, as for a
+         * non-match. The "weather on <date>" pattern uses it so "on Christmas Day" never becomes a place.
+         */
+        val reject: (MatchResult) -> Boolean = { false },
     )
 
     private val patterns: List<IntentPattern> = listOf(
@@ -845,8 +850,9 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmTimeParams("${match.groupValues[1]} ${match.groupValues[2]}", clock())
             },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -854,7 +860,8 @@ class QuickIntentRouter(
                 """(?:set|create|make)\s+(?:an?\s+)?alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -862,7 +869,8 @@ class QuickIntentRouter(
                 """(?:wake|get)\s+me\s+up\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // "wake me up <day> at <time>" — day-anchored wake alarm
         IntentPattern(
@@ -872,8 +880,9 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                alarmTimeParams("${match.groupValues[1]} ${match.groupValues[2]}", clock(), wake = true)
             },
+            requiredSlots = slotContract("set_alarm"),
         ),
         IntentPattern(
             intentName = "set_alarm",
@@ -881,7 +890,8 @@ class QuickIntentRouter(
                 """alarm\s+(?:for|at)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock()) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // ── Reminder (task + date → list item with notification) ──
         // "remind me to <task> on <day> at <time>" or "remind me about <task> on <day> at <time>" — complete
@@ -1078,7 +1088,7 @@ class QuickIntentRouter(
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                alarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
+                remindAlarmParams("${match.groupValues[1]} ${match.groupValues[2]}")
             },
         ),
         // "remind me at/by <time>" → set_alarm
@@ -1088,7 +1098,7 @@ class QuickIntentRouter(
                 """remind\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> remindAlarmParams(match.groupValues[1].trim()) },
         ),
         // "wake me at/by <time>" (without "up") → set_alarm
         IntentPattern(
@@ -1097,7 +1107,8 @@ class QuickIntentRouter(
                 """wake\s+me\s+(?:at|by)\s+(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ -> alarmParams(match.groupValues[1].trim()) },
+            paramExtractor = { match, _ -> alarmTimeParams(match.groupValues[1].trim(), clock(), wake = true) },
+            requiredSlots = slotContract("set_alarm"),
         ),
         // "alarm <time>" without preposition → set_alarm
         IntentPattern(
@@ -2149,7 +2160,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_weather",
             regex = Regex(
-                """(\d+)\s*[ -]?\s*day\s+(?:weather\s+)?forecast\s+(?:in|for|at)\s+([\w\s,]+?)[.!?]*$""",
+                """(\d+)\s*[ -]?\s*day\s+(?:weather\s+)?forecast\s+(?:in|for|at)\s+([\p{L}\p{M}\p{Nd}_\s,]+?)[.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -2506,13 +2517,21 @@ class QuickIntentRouter(
         ),
         // City-named weather: "weather in Auckland" / "what's the weather in London" /
         // "weather forecast for Paris" — captures city into `location` param.
+        // #2233: "on <place>" is its own pattern so a date ("on Christmas Day", "on Friday") can be rejected without
+        // touching "in"/"for"/"at". The "on" place drops a leading "the", so "on the West Coast" is "West Coast".
+        IntentPattern(
+            intentName = "get_weather",
+            regex = Regex(WEATHER_CITY_PREFIX + """(?:in|for|at)\s+""" + WEATHER_CITY_TAIL, RegexOption.IGNORE_CASE),
+            paramExtractor = { match, _ -> mapOf("location" to match.groupValues[1].trim()) },
+        ),
         IntentPattern(
             intentName = "get_weather",
             regex = Regex(
-                """(?:what(?:'s| is)\s+(?:the\s+)?weather(?:\s+(?:like|today|tonight|now))?\s+in\s+|how(?:'s|\s+is)\s+(?:the\s+)?weather\s+in\s+|weather(?:\s+forecast)?\s+(?:in|for|at)\s+)([\w\s,]+?)(?:\s+today|\s+tonight|\s+now|\s+forecast|\s+this\s+week)?[.!?]*$""",
+                WEATHER_CITY_PREFIX + """on\s++(?!(?:the\s+)?\d)(?:the\s+)?""" + WEATHER_CITY_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("location" to match.groupValues[1].trim()) },
+            reject = { match -> WEATHER_TIME_WORD_RE.containsMatchIn(match.groupValues[1]) },
         ),
         // GPS weather: current location queries with no city mentioned.
         IntentPattern(
@@ -5065,6 +5084,7 @@ class QuickIntentRouter(
     private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>, routeInput: String): RouteResult? {
         for (pattern in candidates) {
             val match = pattern.regex.find(trimmed) ?: continue
+            if (pattern.reject(match)) continue
             val extracted = pattern.paramExtractor(match, trimmed)
             // #2155 — a list_name that spans a sentence or carries a negation is a mis-capture; keep trying.
             if (pattern.intentName in LIST_INTENTS && extracted["list_name"]?.let { UNSAFE_LIST_NAME_RE.containsMatchIn(it) } == true) continue
@@ -5412,7 +5432,6 @@ class QuickIntentRouter(
             }
             if (result != null && result.confidence >= similarityThreshold) {
                 val isFastPath = result.intentName in FAST_PATH_INTENTS
-                val fastPathOk = isFastPath && result.confidence >= FAST_PATH_THRESHOLD
                 return RouteResult.ClassifierMatch(
                     intent = MatchedIntent(
                         intentName = result.intentName,
@@ -5420,7 +5439,7 @@ class QuickIntentRouter(
                         source = "classifier",
                     ),
                     confidence = result.confidence,
-                    needsConfirmation = !fastPathOk && result.confidence < 0.90f,
+                    needsConfirmation = !isFastPath && result.confidence < 0.90f,
                 )
             }
             // Below threshold — report as fallthrough with best guess
@@ -5644,7 +5663,7 @@ class QuickIntentRouter(
 
         /**
          * Intent names that carry no user-supplied parameters and are safe to execute
-         * without confirmation once the classifier confidence is at or above [FAST_PATH_THRESHOLD].
+         * without confirmation once the classifier clears the 0.85 similarity gate (#2248).
          * These are the intents that RegexMatch handles with needsConfirmation = false —
          * the classifier path should behave the same way.
          *
@@ -5685,12 +5704,6 @@ class QuickIntentRouter(
             // Notes — query only (create_note requires content param)
             "list_notes",
         )
-        /**
-         * Minimum classifier confidence for fast-path execution. Intents in [FAST_PATH_INTENTS]
-         * with confidence in [FAST_PATH_THRESHOLD, 0.90) execute directly without LLM confirmation.
-         * Below this floor the intent falls through to E4B as normal.
-         */
-        const val FAST_PATH_THRESHOLD = 0.75f
 
         /**
          * Simple affirmations that confirm a pending intent without triggering a new QIR route
@@ -5709,6 +5722,22 @@ class QuickIntentRouter(
         val NEGATIONS = setOf(
             "no", "nope", "nah", "negative", "wrong", "incorrect", "not that",
             "no that's wrong", "no thats wrong",
+            "no thanks", "no thank you", "nah thanks", "yeah nah",
+        )
+
+        /** #2233: the start and place tail of the city-named weather pattern, shared by its "in" and "on" forms. */
+        private const val WEATHER_CITY_PREFIX =
+            """(?:what(?:'s| is)\s+(?:the\s+)?weather(?:\s+(?:like|today|tonight|now))?\s+|how(?:'s|\s+is)\s+(?:the\s+)?weather\s+|weather(?:\s+forecast)?\s+)"""
+        private const val WEATHER_CITY_TAIL =
+            """([\p{L}\p{M}\p{Nd}_\s,]+?)(?:\s+today|\s+tonight|\s+now|\s+forecast|\s+this\s+week)?[.!?]*$"""
+
+        /**
+         * #2233: a time word anywhere in a captured "on" place makes it a date, not a place ("Christmas Day", "the long
+         * weekend", "Friday in Taupō"). Whole words only, Unicode-aware, so "Mons" and "Dayton" are not matched.
+         */
+        private val WEATHER_TIME_WORD_RE = Regex(
+            """(?<![\p{L}\p{M}\p{Nd}])(?:days?|eve|weekends?|holidays?|birthday|christmas|xmas|boxing|easter|anzac|waitangi|matariki|labou?r|today|tonight|tomorrow|now|next|this|morning|afternoon|evening|nights?|weeks?|mon(?:days?)?|tues?(?:days?)?|wed(?:nesdays?)?|thu(?:rs?(?:days?)?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![\p{L}\p{M}\p{Nd}])""",
+            RegexOption.IGNORE_CASE,
         )
 
         /** Returns true if [input] is a simple affirmation (case-insensitive, trims whitespace). */

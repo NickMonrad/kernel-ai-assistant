@@ -65,25 +65,41 @@ internal fun interface CancelDelayed {
 /**
  * Decides when the generation service stops (#2000).
  *
- * A reply that completes normally with the screen off or locked keeps the service promoted for [lingerMs]
- * (`lingerAfterCompletion`). That covers the gap before speech starts; the speech itself is foreground-scheduled
- * by SpeechPlaybackService (mediaPlayback), not by this service. The engine does not know whether a reply will be
- * spoken, so the linger applies to every completed reply, typed or spoken. Any other reply end stops the service at
- * once, and a new reply cancels a pending linger.
+ * While speech plays ([onSpeechHeld]) the service stays promoted, so the process keeps foreground priority for the
+ * speech even after the screen turns off. A reply that completes normally with the screen off or locked keeps the
+ * service promoted for [lingerMs] (`lingerAfterCompletion`), which covers the gap before speech starts. The linger is
+ * scheduled even while earlier speech is held: that speech ending must not stop the service before this reply's speech
+ * starts. Any other reply end stops the service at once, or waits for speech to end when speech is held. A new reply
+ * cancels a pending linger. Speech that starts during a linger cancels it, and the speech hold then covers that speech.
+ *
+ * A speech hold is bounded: it is released [maxSpeechHoldMs] after the latest speech start if speech end was never
+ * reported. Such a missing end happens when [FallbackVoiceOutputController] drops the old engine's SpeakingStopped on an
+ * engine switch mid-speech. The cap releases only the service hold, never speech.
  *
  * Internal generations (chat title, meal planner, note title) never cancel a pending linger, and they do not stop
- * the service while one is pending: the linger runs to its deadline. The linger is the only time-based hold, so a
- * stuck speech state cannot keep this service up.
+ * the service while one is pending: the linger runs to its deadline.
+ *
+ * [log] receives one line per hold set, hold release, deferred stop and service stop. It never receives text content.
  */
 internal class ReplyLingerGate(
     private val lingerMs: Long,
+    private val maxSpeechHoldMs: Long,
     private val isScreenOffOrLocked: () -> Boolean,
     private val schedule: (delayMs: Long, action: () -> Unit) -> CancelDelayed,
     private val stopService: () -> Unit,
+    private val log: (String) -> Unit,
 ) {
     private val lock = Any()
     private var generationRunning = false
+    private var speechHeld = false
+
+    /** Increments on every speech hold change; a hold cap only acts when its sequence is still current. */
+    private var holdSeq = 0
+
+    /** True when a reply end or a linger deadline was deferred because speech was still held. */
+    private var holdingForSpeech = false
     private var pendingLinger: CancelDelayed? = null
+    private var pendingHoldCap: CancelDelayed? = null
 
     /** True while a linger is scheduled. */
     val isLingering: Boolean
@@ -107,25 +123,73 @@ internal class ReplyLingerGate(
         synchronized(lock) {
             generationRunning = false
             cancelLinger()
-            if (!lingerAfterCompletion || !isScreenOffOrLocked()) {
-                stopService()
-            } else {
+            if (lingerAfterCompletion && isScreenOffOrLocked()) {
                 pendingLinger = schedule(lingerMs) {
                     synchronized(lock) {
                         pendingLinger = null
-                        if (!generationRunning) stopService()
+                        if (!generationRunning) stopIfIdle()
                     }
                 }
+            } else {
+                stopIfIdle()
             }
         }
     }
 
-    /** Ends an internal generation. A pending linger keeps the service up until its deadline. */
+    /** Ends an internal generation. A pending reply linger keeps the service up until its deadline. */
     fun onInternalEnd() {
         synchronized(lock) {
             generationRunning = false
-            if (pendingLinger == null) stopService()
+            if (pendingLinger == null) stopIfIdle()
         }
+    }
+
+    /**
+     * Speech starts ([held] = true) or finishes. A start (re)arms the [maxSpeechHoldMs] cap. When speech finishes and
+     * nothing else keeps the service up, a service that was kept only for speech stops. A linger still pending runs to
+     * its deadline instead.
+     */
+    fun onSpeechHeld(held: Boolean) {
+        synchronized(lock) {
+            speechHeld = held
+            holdSeq++
+            pendingHoldCap?.cancel()
+            pendingHoldCap = null
+            if (held && pendingLinger != null) {
+                // This reply's speech now holds the service, so the linger's gap is over.
+                cancelLinger()
+                holdingForSpeech = true
+            }
+            if (held) {
+                val seq = holdSeq
+                pendingHoldCap = schedule(maxSpeechHoldMs) { onHoldCap(seq) }
+                log("speech hold set")
+            } else {
+                log("speech hold released")
+                if (holdingForSpeech && !generationRunning && pendingLinger == null) stopIfIdle()
+            }
+        }
+    }
+
+    private fun onHoldCap(seq: Int) {
+        synchronized(lock) {
+            if (seq != holdSeq || !speechHeld) return
+            pendingHoldCap = null
+            speechHeld = false
+            log("speech hold released at cap")
+            if (holdingForSpeech && !generationRunning && pendingLinger == null) stopIfIdle()
+        }
+    }
+
+    private fun stopIfIdle() {
+        if (speechHeld) {
+            holdingForSpeech = true
+            log("service stop deferred: speech held")
+            return
+        }
+        holdingForSpeech = false
+        log("generation service stop")
+        stopService()
     }
 
     private fun cancelLinger() {
@@ -198,6 +262,12 @@ class InferenceGenerationService : Service() {
          */
         private const val REPLY_LINGER_MS = 30_000L
 
+        /**
+         * Upper bound on a speech hold without a reported speech end (see [ReplyLingerGate]). Releases only the
+         * service hold; speech itself keeps playing.
+         */
+        private const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
+
         private val lifecycle = ForegroundServiceLifecycle()
         private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -205,6 +275,7 @@ class InferenceGenerationService : Service() {
 
         private val gate = ReplyLingerGate(
             lingerMs = REPLY_LINGER_MS,
+            maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
             isScreenOffOrLocked = { isScreenOffOrLocked(checkNotNull(appContext)) },
             schedule = { delayMs, action ->
                 val runnable = Runnable(action)
@@ -212,6 +283,7 @@ class InferenceGenerationService : Service() {
                 CancelDelayed { mainHandler.removeCallbacks(runnable) }
             },
             stopService = { stopNow(checkNotNull(appContext)) },
+            log = { Log.i(TAG, it) },
         )
 
         /** Starts the service for a reply. Cancels a pending linger. */
@@ -259,6 +331,15 @@ class InferenceGenerationService : Service() {
         fun stopInternal(context: Context) {
             appContext = context.applicationContext
             gate.onInternalEnd()
+        }
+
+        /**
+         * Marks speech as playing ([held] = true) or finished. While held, a promoted service stays up past any
+         * linger deadline, so speech that runs with the screen off keeps foreground priority (#2000).
+         */
+        fun setSpeechHeld(context: Context, held: Boolean) {
+            appContext = context.applicationContext
+            gate.onSpeechHeld(held)
         }
 
         private fun isScreenOffOrLocked(context: Context): Boolean {

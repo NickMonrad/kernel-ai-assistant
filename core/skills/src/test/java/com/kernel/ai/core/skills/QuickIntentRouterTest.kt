@@ -387,12 +387,13 @@ class QuickIntentRouterTest {
         @MethodSource("com.kernel.ai.core.skills.QuickIntentRouterTest#alarmPhrasesWithLabels")
         fun `should preserve named and purpose alarm labels`(input: String, expectedLabel: String) {
             val result = regexOnlyRouter.route(input)
-            assertRegexMatch(result, "set_alarm", input)
-            assertEquals(
-                expectedLabel,
-                (result as QuickIntentRouter.RouteResult.RegexMatch).intent.params["label"],
-                "label for '$input'",
-            )
+            val intent = when (result) {
+                is QuickIntentRouter.RouteResult.RegexMatch -> result.intent
+                is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent
+                else -> error("Expected set_alarm for '$input', got $result")
+            }
+            assertEquals("set_alarm", intent.intentName)
+            assertEquals(expectedLabel, intent.params["label"], "label for '$input'")
         }
 
         @ParameterizedTest(name = "Weekday in purpose is not a date: \"{0}\"")
@@ -420,24 +421,18 @@ class QuickIntentRouterTest {
         @Test
         fun `should recover flattened oclock alarm times`() {
             val result = regexOnlyRouter.route("set an alarm for 80'clock")
-            assertRegexMatch(result, "set_alarm", "set an alarm for 80'clock")
-
-            val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
-            assertEquals("8", intent.params["hours"])
-            assertEquals("0", intent.params["minutes"])
-            assertEquals("8:00", intent.params["time"])
+            val needs = result as QuickIntentRouter.RouteResult.NeedsSlot
+            assertEquals("set_alarm", needs.intent.intentName)
+            assertEquals("08:00", needs.intent.params["bare_time"])
         }
 
         @Test
         fun `should parse named alarm with recovered to 30 time`() {
             val result = regexOnlyRouter.route("set an alarm for to 30 called dentist")
-            assertRegexMatch(result, "set_alarm", "set an alarm for to 30 called dentist")
-
-            val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
-            assertEquals("2", intent.params["hours"])
-            assertEquals("30", intent.params["minutes"])
-            assertEquals("2:30", intent.params["time"])
-            assertEquals("dentist", intent.params["label"])
+            val needs = result as QuickIntentRouter.RouteResult.NeedsSlot
+            assertEquals("set_alarm", needs.intent.intentName)
+            assertEquals("02:30", needs.intent.params["bare_time"])
+            assertEquals("dentist", needs.intent.params["label"])
         }
     }
 

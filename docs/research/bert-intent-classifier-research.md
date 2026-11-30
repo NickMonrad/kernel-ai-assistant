@@ -1,7 +1,7 @@
 # On-Device Intent Classifier — Model Selection & Implementation Guide
 
 **For: Kernel AI (Jandal) — Tier 2 Fast Intent Layer**
-**Date: July 2025**
+**Date: 15 April 2026**
 
 ---
 
