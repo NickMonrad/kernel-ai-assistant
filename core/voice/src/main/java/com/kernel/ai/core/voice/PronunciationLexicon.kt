@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import com.kernel.ai.core.voice.kokoro.KokoroTts
 import java.text.Normalizer
 import java.util.regex.Pattern
 
@@ -23,6 +24,10 @@ import java.util.regex.Pattern
  * or `"us"`); absent means both. Piper passes no accent, so accent-tagged entries never reach it, and a
  * `"piper"` entry with an accent is rejected. For the same word, an accent entry overrides an engine entry,
  * which overrides an untagged entry.
+ *
+ * `"phonemes"` (Kokoro only, #2226) is an optional IPA override for one word. Kokoro speaks the phonemes in place of
+ * the word and keeps the written word in the text, so phonemis still locates it. Piper and any scope the entry does
+ * not cover use `say`. An entry with `phonemes` ranks with the engine entries.
  */
 internal object PronunciationLexicon {
     private const val TAG = "KernelAI"
@@ -34,13 +39,17 @@ internal object PronunciationLexicon {
     /** Kokoro voice accent, from the voice locale. Piper has none, so accent-tagged entries never reach it. */
     enum class Accent(val wire: String) { GB("gb"), US("us") }
 
-    /** One respelling. [engine] and [accent] are null for an entry that applies to every engine or accent. */
+    /**
+     * One respelling. [engine] and [accent] are null for an entry that applies to every engine or accent.
+     * [phonemes] is an optional Kokoro-only override (#2226); see [phonemesFor].
+     */
     data class Entry(
         val word: String,
         val say: String,
         val verify: Boolean,
         val engine: Engine? = null,
         val accent: Accent? = null,
+        val phonemes: String? = null,
     ) {
         fun appliesTo(engine: Engine, accent: Accent?): Boolean =
             (this.engine == null || this.engine == engine) && (this.accent == null || this.accent == accent)
@@ -58,12 +67,16 @@ internal object PronunciationLexicon {
         @SerializedName("verify") val verify: Boolean?,
         @SerializedName("engine") val engine: String?,
         @SerializedName("accent") val accent: String?,
+        @SerializedName("phonemes") val phonemes: String?,
     )
 
-    /** Combined pattern over folded words (longest first) and folded-word → say lookup. */
-    private data class Table(val pattern: Pattern?, val says: Map<String, String>)
+    /**
+     * Combined pattern over folded words (longest first), folded word → say, and folded word → phonemes for the
+     * entries that override Kokoro's phonemes (Kokoro tables only).
+     */
+    private data class Table(val pattern: Pattern?, val says: Map<String, String>, val phonemes: Map<String, String>)
 
-    private val EMPTY = Table(pattern = null, says = emptyMap())
+    private val EMPTY = Table(pattern = null, says = emptyMap(), phonemes = emptyMap())
 
     /** One table per engine and accent scope. */
     private data class Scope(val engine: Engine, val accent: Accent?)
@@ -75,6 +88,7 @@ internal object PronunciationLexicon {
 
     @Volatile private var tables: Map<Scope, Table> = emptyMap()
     @Volatile private var loaded = false
+    @Volatile private var entries: List<Entry> = emptyList()
 
     /** Parses the JSON file. Throws [IllegalArgumentException] for a malformed entry. */
     fun parse(json: String): List<Entry> {
@@ -87,12 +101,15 @@ internal object PronunciationLexicon {
             val engine = parseEngine(raw.engine)
             val accent = parseAccent(raw.accent)
             require(engine != Engine.PIPER || accent == null) { "lexicon entry \"$word\": accent is Kokoro-only" }
+            val phonemes = raw.phonemes?.let { parsePhonemes(word, it) }
+            require(engine != Engine.PIPER || phonemes == null) { "lexicon entry \"$word\": phonemes are Kokoro-only" }
             Entry(
                 word = word,
                 say = say,
                 verify = raw.verify ?: false,
                 engine = engine,
                 accent = accent,
+                phonemes = phonemes,
             )
         }
     }
@@ -103,6 +120,22 @@ internal object PronunciationLexicon {
 
     private fun parseAccent(wire: String?): Accent? = wire?.let { w ->
         Accent.values().firstOrNull { it.wire == w } ?: throw IllegalArgumentException("unknown lexicon accent: $w")
+    }
+
+    /**
+     * A phoneme override is one word of Kokoro symbols. Kokoro's tokeniser drops any other symbol silently, so a
+     * symbol outside its vocabulary fails the file, as an unknown engine does.
+     */
+    private fun parsePhonemes(word: String, wire: String): String {
+        val phonemes = wire.trim()
+        require(phonemes.isNotEmpty()) { "lexicon entry \"$word\": phonemes must not be blank" }
+        require(!WHITESPACE.containsMatchIn(phonemes) && !WHITESPACE.containsMatchIn(word)) {
+            "lexicon entry \"$word\": phonemes are one word, with no spaces"
+        }
+        require(phonemes.codePoints().allMatch { KokoroTts.isVocabSymbol(it) }) {
+            "lexicon entry \"$word\": phonemes use a symbol outside the Kokoro vocabulary"
+        }
+        return phonemes
     }
 
     /** Loads the bundled asset once. A missing or malformed file leaves the lexicon empty. */
@@ -125,39 +158,49 @@ internal object PronunciationLexicon {
      * accent scope (Piper and Kokoro, each with no accent, GB or US) up front.
      */
     internal fun install(entries: List<Entry>) {
+        this.entries = entries
         tables = buildMap<Scope, Table> {
             for (engine in Engine.values()) {
                 for (accent in listOf<Accent?>(null) + Accent.values()) {
-                    put(Scope(engine, accent), buildTable(entries.filter { it.appliesTo(engine, accent) }))
+                    put(Scope(engine, accent), buildTable(entries.filter { it.appliesTo(engine, accent) }, engine))
                 }
             }
         }
         loaded = true
     }
 
+    /** The entries [install] last set, so a debug render can add to them and restore them. */
+    internal fun installed(): List<Entry> = entries
+
     /**
-     * Ranks entries: accent first, then engine, then untagged. Within one rank, file order is kept. The first
-     * [putIfAbsent] wins, so the most specific entry for a word overrides the others, and within one rank the
-     * first duplicate wins.
+     * Ranks entries: accent first, then engine or phoneme override, then untagged. Within one rank, file order is
+     * kept. The first [putIfAbsent] wins, so the most specific entry for a word overrides the others.
      */
-    private fun buildTable(entries: List<Entry>): Table {
+    private fun buildTable(entries: List<Entry>, engine: Engine): Table {
         if (entries.isEmpty()) return EMPTY
-        val says = LinkedHashMap<String, String>()
+        val winners = LinkedHashMap<String, Entry>()
         for (entry in entries.sortedBy { rank(it) }) {
-            says.putIfAbsent(key(fold(entry.word)), entry.say)
+            winners.putIfAbsent(key(fold(entry.word)), entry)
+        }
+        val says = winners.mapValues { (_, entry) -> entry.say }
+        // Phoneme overrides are Kokoro's; Piper speaks the say.
+        val phonemes = if (engine == Engine.KOKORO) {
+            winners.mapNotNull { (k, entry) -> entry.phonemes?.let { k to it } }.toMap()
+        } else {
+            emptyMap()
         }
         // Words of a multi-word entry ("Kia ora", "Te Awamutu") match across any run of whitespace.
         val alternation = says.keys
             .sortedByDescending { it.length }
             .joinToString("|") { k -> k.split(' ').joinToString(WHITESPACE_PATTERN) { Pattern.quote(it) } }
         val pattern = Pattern.compile("(?<![\\p{L}\\p{N}])(?:$alternation)(?![\\p{L}\\p{N}])")
-        return Table(pattern, says)
+        return Table(pattern, says, phonemes)
     }
 
-    /** Lower ranks come first: accent-tagged, then engine-tagged, then untagged. */
+    /** Lower ranks come first: accent-tagged, then engine- or phoneme-tagged, then untagged. */
     private fun rank(entry: Entry): Int = when {
         entry.accent != null -> 0
-        entry.engine != null -> 1
+        entry.engine != null || entry.phonemes != null -> 1
         else -> 2
     }
 
@@ -186,6 +229,7 @@ internal object PronunciationLexicon {
 
     /**
      * Applies the entries for [engine] and [accent]. Pass an accent only for a Kokoro voice; Piper passes none.
+     * A phoneme override keeps the written word, so Kokoro can splice its phonemes in (see KokoroOovFallback).
      */
     fun apply(text: String, engine: Engine, accent: Accent? = null): String {
         val current = tables[Scope(engine, accent)] ?: return text
@@ -196,10 +240,22 @@ internal object PronunciationLexicon {
         var last = 0
         while (matcher.find()) {
             out.append(nfc, last, matcher.start())
-            out.append(current.says.getValue(key(matcher.group())))
+            val folded = key(matcher.group())
+            if (folded in current.phonemes) {
+                out.append(nfc, matcher.start(), matcher.end())
+            } else {
+                out.append(current.says.getValue(folded))
+            }
             last = matcher.end()
         }
         out.append(nfc, last, nfc.length)
         return out.toString()
     }
+
+    /**
+     * The Kokoro phoneme override for [word] in this voice's scope (#2226), or null when the entry that wins for
+     * the word has none. Whole words, case and macrons fold as in [apply].
+     */
+    fun phonemesFor(word: String, engine: Engine, accent: Accent?): String? =
+        tables[Scope(engine, accent)]?.phonemes?.get(key(fold(word)))
 }

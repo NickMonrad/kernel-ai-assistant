@@ -165,4 +165,55 @@ class KokoroOovFallbackTest {
         assertEquals("kˈɪwi sˈeɪvə. $road", phonemize("KiwiSaver. road", known = known, fallbacks = fallbacks))
         assertTrue(fallbacks.isEmpty(), "fallbacks=$fallbacks")
     }
+
+    private val jandal = "ʤˈændəl"
+    private val jandalKnown = mapOf("hey" to "hˈA", "your" to "jʊɹ", "assistant" to "əsˈɪstᵊnt")
+
+    private fun withJandalOverride(
+        text: String,
+        known: Map<String, String> = jandalKnown,
+        locates: Boolean = true,
+        fallbacks: MutableList<Int> = mutableListOf(),
+    ): String =
+        KokoroOovFallback.phonemize(
+            DroppingPhonemis(known, locates),
+            text,
+            phonemeOverride = { if (it.equals("Jandal", ignoreCase = true)) jandal else null },
+        ) { fallbacks += it }
+
+    @Test
+    fun phoneme_override_replaces_a_dropped_word_mid_sentence_and_keeps_its_punctuation() {
+        val fallbacks = mutableListOf<Int>()
+
+        assertEquals("hˈA ʤˈændəl, jʊɹ əsˈɪstᵊnt.", withJandalOverride("Hey Jandal, your assistant.", fallbacks = fallbacks))
+        assertTrue(fallbacks.isEmpty(), "fallbacks=$fallbacks")
+    }
+
+    @Test
+    fun phoneme_override_applies_on_the_per_word_path_when_phonemis_does_not_locate_words() {
+        assertEquals("hˈA ʤˈændəl, jʊɹ əsˈɪstᵊnt.", withJandalOverride("Hey Jandal, your assistant.", locates = false))
+    }
+
+    @Test
+    fun phoneme_override_takes_a_possessive_as_the_stem_plus_z() {
+        assertEquals("hˈA ʤˈændəlz əsˈɪstᵊnt", withJandalOverride("Hey Jandal's assistant"))
+    }
+
+    @Test
+    fun phoneme_override_replaces_the_phonemes_phonemis_located() {
+        val known = jandalKnown + ("jandal" to "ʤˈandᵊl")
+
+        assertEquals("hˈA ʤˈændəl, jʊɹ əsˈɪstᵊnt.", withJandalOverride("Hey jandal, your assistant.", known = known))
+    }
+
+    @Test
+    fun phoneme_override_does_not_apply_to_the_plural() {
+        val fallbacks = mutableListOf<Int>()
+
+        val result = withJandalOverride("Hey Jandals, your assistant.", fallbacks = fallbacks)
+
+        assertTrue(!result.contains(jandal), "got=$result")
+        // The span is the whole token "Jandals," so the logged length includes its comma.
+        assertEquals(listOf("Jandals,".length), fallbacks)
+    }
 }

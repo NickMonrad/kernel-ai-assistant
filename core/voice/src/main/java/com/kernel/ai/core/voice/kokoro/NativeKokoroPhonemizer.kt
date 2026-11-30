@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice.kokoro
 
+import com.kernel.ai.core.voice.PronunciationLexicon
 import java.io.File
 
 /** phonemis (MIT) through the `kokoro_phonemis` JNI library, one handle per English locale. */
@@ -8,6 +9,8 @@ internal class NativeKokoroPhonemizer(
     lexiconFile: File,
     taggerFile: File,
 ) : KokoroPhonemizer {
+    override val accent: PronunciationLexicon.Accent? = KokoroTextFrontend.accentOf(locale)
+
     private var nativeHandle: Long
 
     init {

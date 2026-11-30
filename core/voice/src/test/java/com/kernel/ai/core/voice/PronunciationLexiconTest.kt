@@ -102,7 +102,14 @@ class PronunciationLexiconTest {
             .filterNot { it.isSynthetic }
             .associate { it.name to it.getAnnotation(SerializedName::class.java)?.value }
         assertEquals(
-            mapOf("word" to "word", "say" to "say", "verify" to "verify", "engine" to "engine", "accent" to "accent"),
+            mapOf(
+                "word" to "word",
+                "say" to "say",
+                "verify" to "verify",
+                "engine" to "engine",
+                "accent" to "accent",
+                "phonemes" to "phonemes",
+            ),
             jsonNames,
         )
     }
@@ -390,7 +397,7 @@ class PronunciationLexiconTest {
         "Taihape" to "Tie-happy",
         "Tāmaki Makaurau" to "Tah-ma-kee mah-ka-row",
         "Taranaki" to "Tarra-nacky",
-        "Taumarunui" to "Toe-mah-ruh-noo-ee",
+        "Taumarunui" to "Tamra-nwee",
         "Taupō" to "Tau-po",
         "Tauranga" to "Tau-ronga",
         "Te Awamutu" to "Tee Ah-wah-moo-too",
@@ -414,7 +421,7 @@ class PronunciationLexiconTest {
     )
 
     /**
-     * The nine names whose respelling changed for Kokoro (#2193). Piper (Cori) keeps the 2026-11-14 spelling, so
+     * The ten names whose respelling changed for Kokoro (#2193, #2226). Piper (Cori) keeps the 2026-11-14 spelling, so
      * each has a `piper` entry with the old say and a `kokoro` entry with the pick above.
      */
     private val pipedSplit = mapOf(
@@ -422,6 +429,7 @@ class PronunciationLexiconTest {
         "Petone" to "Pih-toe-nee",
         "Porirua" to "Pore-ee-roo-uh",
         "Pūkekohe" to "Pook-ee-koh-ee",
+        "Taumarunui" to "Toe-mah-ruh-noo-ee",
         "Taupō" to "Toe-paw",
         "Tauranga" to "Toe-rung-ah",
         "Te Awamutu" to "Tee Ah-wa-moo-too",
@@ -444,7 +452,7 @@ class PronunciationLexiconTest {
     }
 
     @Test
-    fun `shipped asset gives Piper every owner pick, and the old respelling for the nine split names`() {
+    fun `shipped asset gives Piper every owner pick, and the old respelling for the ten split names`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         ownerPicks.forEach { (word, say) ->
             val expected = pipedSplit[word] ?: say
@@ -486,7 +494,7 @@ class PronunciationLexiconTest {
     }
 
     @Test
-    fun `shipped asset respells the nine split names differently for Piper and Kokoro`() {
+    fun `shipped asset respells the ten split names differently for Piper and Kokoro`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         assertEquals("Mah-tah-mah-tah, Tee Ah-wa-moo-too.", piper("Matamata, Te Awamutu."))
         assertEquals("Mat-a-mat-a, Tee Ah-wah-moo-too.", kokoroGb("Matamata, Te Awamutu."))
@@ -530,5 +538,129 @@ class PronunciationLexiconTest {
         ownerPicks.filterNot { it.first in usOverrides }.forEach { (word, say) ->
             assertEquals(say, kokoroUs(word), "Heart: $word")
         }
+    }
+
+    /** #2226: a Kokoro phoneme override. The word stays in the text; Kokoro splices phonemes over its span. */
+    private fun phonemeEntry(word: String, say: String, phonemes: String, accent: Accent? = null) =
+        Entry(word, say, verify = false, accent = accent, phonemes = phonemes)
+
+    @Test
+    fun `parses phonemes and keeps the accent with them`() {
+        val entry = PronunciationLexicon.parse(
+            """{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"ʤˈændəl","accent":"us"}]}""",
+        ).single()
+        assertEquals("ʤˈændəl", entry.phonemes)
+        assertEquals(Accent.US, entry.accent)
+    }
+
+    @Test
+    fun `an entry without phonemes parses with phonemes null`() {
+        val entry = PronunciationLexicon.parse("""{"entries":[{"word":"Petone","say":"Pih-toe-nee"}]}""").single()
+        assertEquals(null, entry.phonemes)
+    }
+
+    @Test
+    fun `phonemes with engine piper reject the file`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse(
+                """{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"ʤˈændəl","engine":"piper"}]}""",
+            )
+        }
+    }
+
+    @Test
+    fun `phonemes outside the Kokoro vocabulary reject the file`() {
+        // U+025D (ɝ) is not in the Kokoro vocabulary.
+        assertThrows(IllegalArgumentException::class.java) {
+            PronunciationLexicon.parse("""{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"ʤˈændəɝ"}]}""")
+        }
+    }
+
+    @Test
+    fun `phonemes must be non-blank, one word, with no spaces`() {
+        val bad = listOf(
+            """{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"  "}]}""",
+            """{"entries":[{"word":"Jandal","say":"Jandle","phonemes":"ʤˈænd əl"}]}""",
+            """{"entries":[{"word":"Te Awamutu","say":"Tee Ah","phonemes":"tˈi"}]}""",
+        )
+        bad.forEach { json ->
+            assertThrows(IllegalArgumentException::class.java) { PronunciationLexicon.parse(json) }
+        }
+    }
+
+    @Test
+    fun `an untagged phoneme override is Kokoro only, and its say still applies to Piper`() {
+        PronunciationLexicon.install(listOf(phonemeEntry("Jandal", "Jandle", "ʤˈændəl")))
+        assertEquals("Jandle", piper("Jandal"))
+        assertEquals("Jandal", kokoroUs("Jandal"))
+        assertEquals("Jandal", kokoroGb("Jandal"))
+        assertEquals("ʤˈændəl", PronunciationLexicon.phonemesFor("jandal", Engine.KOKORO, Accent.US))
+        assertEquals("ʤˈændəl", PronunciationLexicon.phonemesFor("JANDAL", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("Jandal", Engine.PIPER, null))
+    }
+
+    @Test
+    fun `an accent phoneme override applies to its accent only and never reaches Piper`() {
+        PronunciationLexicon.install(listOf(phonemeEntry("Jandal", "Heart", "ʤˈændəl", accent = Accent.US)))
+        assertEquals("ʤˈændəl", PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.GB))
+        assertEquals("Jandal", kokoroGb("Jandal"))
+        assertEquals("Jandal", piper("Jandal"))
+    }
+
+    @Test
+    fun `an accent phoneme override beats an untagged say for its accent only`() {
+        PronunciationLexicon.install(
+            listOf(
+                Entry("Jandal", "Jandle", verify = false),
+                phonemeEntry("Jandal", "Heart", "ʤˈændəl", accent = Accent.US),
+            ),
+        )
+        assertEquals("Jandal", kokoroUs("Jandal"))
+        assertEquals("Jandle", kokoroGb("Jandal"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.GB))
+        assertEquals("Jandle", piper("Jandal"))
+    }
+
+    @Test
+    fun `an accent say beats an untagged phoneme override for its accent`() {
+        PronunciationLexicon.install(
+            listOf(
+                phonemeEntry("Jandal", "Jandle", "ʤˈændəl"),
+                Entry("Jandal", "Heart", verify = false, accent = Accent.US),
+            ),
+        )
+        assertEquals("Heart", kokoroUs("Jandal"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.US))
+        assertEquals("ʤˈændəl", PronunciationLexicon.phonemesFor("Jandal", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `a phoneme word stays in the text mid-sentence, with punctuation or a possessive, and the plural is separate`() {
+        PronunciationLexicon.install(
+            listOf(
+                phonemeEntry("Jandal", "Jandle", "ʤˈændəl", accent = Accent.US),
+                Entry("Jandals", "Jandles", verify = false),
+            ),
+        )
+        assertEquals("Hey, I'm Jandal, your assistant.", kokoroUs("Hey, I'm Jandal, your assistant."))
+        assertEquals("Ask Jandal's team?", kokoroUs("Ask Jandal's team?"))
+        assertEquals("Jandles, Jandal.", kokoroUs("Jandals, Jandal."))
+    }
+
+    @Test
+    fun `a phoneme override matches macron and plain spellings`() {
+        PronunciationLexicon.install(listOf(phonemeEntry("whānau", "Far-noe", "fˈɑːnO", accent = Accent.US)))
+        assertEquals("fˈɑːnO", PronunciationLexicon.phonemesFor("whanau", Engine.KOKORO, Accent.US))
+        assertEquals("fˈɑːnO", PronunciationLexicon.phonemesFor("Whānau", Engine.KOKORO, Accent.US))
+        assertEquals("whānau", kokoroUs("whānau"))
+    }
+
+    @Test
+    fun `shipped asset says Taumarunui as the round-7 pick for Kokoro and keeps the Piper spelling`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Tamra-nwee", kokoroGb("Taumarunui"))
+        assertEquals("Tamra-nwee", kokoroUs("Taumarunui"))
+        assertEquals("Toe-mah-ruh-noo-ee", piper("Taumarunui"))
     }
 }

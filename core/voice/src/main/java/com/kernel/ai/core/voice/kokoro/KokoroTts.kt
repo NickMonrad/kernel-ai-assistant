@@ -52,6 +52,9 @@ internal object KokoroTts {
 
     private val VOCAB_BY_CODE_POINT: Map<Int, Int> = VOCAB.entries.associate { it.key.codePointAt(0) to it.value }
 
+    /** Whether Kokoro's tokeniser reads [codePoint]. Any other symbol is dropped silently. */
+    fun isVocabSymbol(codePoint: Int): Boolean = codePoint in VOCAB_BY_CODE_POINT
+
     /** Silence in milliseconds appended after a chunk ending with the given phoneme. */
     private val PAUSE_MS: Map<String, Int> = mapOf(
         "." to 375, "?" to 500, "!" to 250, ";" to 400, "\u2026" to 600, "," to 130, ":" to 250, "-" to 200,

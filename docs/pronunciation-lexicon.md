@@ -23,8 +23,9 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 - `engine`: `"piper"` or `"kokoro"`. Absent means both. Use it where the two voices need different spellings.
 - `accent`: `"gb"` or `"us"`. Absent means both. Matched against the Kokoro voice's locale: Emma and Daniel are `en-gb`, Heart is `en-us`. Piper has no accent, so an accent entry never applies to Piper. Rounds 5-6 use `us` for Heart only; no `gb` entry yet.
 - An unknown `engine` or `accent` value fails the whole file, as a missing `say` does: the lexicon is empty and speech falls back to the written words.
-- When entries for the same word and voice differ in specificity, the most specific wins: an entry with `accent` beats one with `engine`, which beats an untagged entry. Two entries of the same rank: the first in file order wins.
+- When entries for the same word and voice differ in specificity, the most specific wins: an entry with `accent` beats one with `engine` or `phonemes`, which beat an untagged entry. Two entries of the same rank: the first in file order wins.
 - `"engine": "piper"` together with `"accent"` is rejected: accent is Kokoro-only. The file fails like an unknown value.
+- `phonemes` (#2226): optional Kokoro-only IPA override for one word, written in the Kokoro symbol table (`KokoroTts`). Kokoro speaks these phonemes in place of the word, and the written word stays in the text so phonemis still locates it. Piper ignores the override and speaks `say`. An override must be one word with no spaces; a blank value, a symbol outside the Kokoro vocabulary, or `"engine": "piper"` fails the file. A possessive `'s` after the word reads as `z` after the phonemes. Plurals are separate words and need their own entry.
 
 ## Matching rules
 
@@ -42,7 +43,7 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 
 ## Status of seed entries
 
-All NZ place-name entries are owner picks and `verify: false`. The 2026-11-14 set was picked by ear. The 2026-11-29 set (#2193) was picked by ear on the S23U with Kokoro Emma, one rendered sentence per name, and supersedes the candidate doc in #2200. Rounds 5-6 (#2193, same date) changed Hokitika, Aotearoa, Rotorua and Ruapehu for both voices, and added Heart (`us`) entries for Aotearoa, Invercargill, Kāpiti, Matamata, Ruapehu and Whakatāne. `Jandal` and `Jandals` (#1942) follow the 2026-11-29 pick, `Jandle` and `Jandles`.
+Owner pick, Kokoro Emma, 2026-11-29 (#2193) for the list below, except where noted. Round 7 (#2226, 2026-11-30) picked Tamra-nwee for Taumarunui on Kokoro (Heart and Emma); Piper keeps Toe-mah-ruh-noo-ee.
 
 **Policy for future entries:** use common NZ English pronunciations, not attempted Māori
 pronunciations. Set `verify: true` only for an entry with no owner pick yet. Candidate clips are in `nz-names-audio/`, `round2/` and `round3/`.
@@ -88,7 +89,7 @@ pronunciations. Set `verify: true` only for an entry with no owner pick yet. Can
 | Taihape | Tie-happy | false | Owner, by ear, 2026-11-14; same pick in #2193 |
 | Tāmaki Makaurau | Tah-ma-kee mah-ka-row | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
 | Taranaki | Tarra-nacky | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
-| Taumarunui | Toe-mah-ruh-noo-ee | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193) |
+| Taumarunui | Tamra-nwee (Piper: Toe-mah-ruh-noo-ee) | false | Owner pick, Kokoro Heart/Emma, 2026-11-30 (#2226 round 7). Replaces Toe-mah-ruh-noo-ee for Kokoro; Piper keeps it |
 | Taupō | Tau-po | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Toe-paw for Kokoro; Piper keeps it |
 | Tauranga | Tau-ronga | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Toe-rung-ah for Kokoro; Piper keeps it |
 | Te Awamutu | Tee Ah-wah-moo-too | false | Owner pick, Kokoro Emma, 2026-11-29 (#2193). Replaces Tee Ah-wa-moo-too for Kokoro; Piper keeps it |
@@ -112,7 +113,7 @@ pronunciations. Set `verify: true` only for an entry with no owner pick yet. Can
 
 Not in the lexicon: Waikanae (not listened to yet). Invercargill is spoken as written by Piper, Emma and Daniel; Heart has a `us` entry (see the table).
 
-The nine names above have two engine entries: `engine: "piper"` keeps the 2026-11-14 Cori spelling (Matamata, Petone, Porirua, Pūkekohe, Taupō, Tauranga, Te Awamutu, Waikato, Whakatāne), and `engine: "kokoro"` carries the table's say. Matamata and Whakatāne also have an `accent: "us"` entry for Heart, and Aotearoa, Kāpiti and Ruapehu have one beside their untagged entry. The table shows the Emma say, with Heart's say in brackets where it differs.
+The ten names above have two engine entries: `engine: "piper"` keeps the Piper spelling (Matamata, Petone, Porirua, Pūkekohe, Taumarunui, Taupō, Tauranga, Te Awamutu, Waikato, Whakatāne), and `engine: "kokoro"` carries the table's say. Matamata and Whakatāne also have an `accent: "us"` entry for Heart, and Aotearoa, Kāpiti and Ruapehu have one beside their untagged entry. The table shows the Emma say, with Heart's say in brackets where it differs.
 
 ## Adding an entry
 

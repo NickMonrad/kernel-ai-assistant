@@ -31,6 +31,8 @@ import org.json.JSONObject
  * `label` = output name. Output: `files/kokoro_chunk_wav/<label>.wav` and `<label>.json`. Explicit component only;
  * the manifest entry requires DUMP (adb shell).
  * `voice` = optional [KokoroVoice] name (EMMA, DANIEL or HEART; case-insensitive). Missing or unknown renders EMMA.
+ * `lexicon` = optional lexicon JSON (`{"entries":[...]}`) whose entries rank ahead of the shipped ones for this
+ * render (#2226).
  */
 class KokoroChunkWavReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -64,6 +66,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         val gain = prefs.voiceGain.first()
         val pitch = prefs.voicePitch.first()
         val voice = kokoroChunkWavVoice(intent.getStringExtra(EXTRA_VOICE))
+        val lexiconJson = intent.getStringExtra(EXTRA_LEXICON)
 
         val outputDirectory = File(context.filesDir, OUTPUT_DIRECTORY).apply { mkdirs() }
         val wavFile = File(outputDirectory, "$label.wav")
@@ -73,7 +76,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
         val replyReports = JSONArray()
         replyTexts.forEachIndexed { replyIndex, text ->
             val startFrame = recorder.frames
-            val chunks = KokoroDebugRender.render(context, voice, text, recorder, gain, pitch)
+            val chunks = KokoroDebugRender.render(context, voice, text, recorder, gain, pitch, lexiconJson = lexiconJson)
             replyReports.put(
                 JSONObject()
                     .put("index", replyIndex)
@@ -93,6 +96,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
             .put("gain", gain.toDouble())
             .put("pitch", pitch.toDouble())
             .put("voice", voice.name)
+            .put("lexicon", lexiconJson ?: JSONObject.NULL)
             .put("total_frames", recorder.frames)
             .put("total_ms", recorder.frames * 1000.0 / KokoroDebugRender.SAMPLE_RATE_HZ)
             .put("wav", wavFile.absolutePath)
@@ -102,6 +106,7 @@ class KokoroChunkWavReceiver : BroadcastReceiver() {
     }
 
     private companion object {
+        const val EXTRA_LEXICON = "lexicon"
         const val TAG = "KernelAI"
         const val EXTRA_PATHS = "paths"
         const val EXTRA_LABEL = "label"

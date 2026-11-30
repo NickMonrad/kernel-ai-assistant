@@ -26,6 +26,7 @@ internal object KokoroOovFallback {
     private val QUOTES = Regex("[\"'\u2018\u2019\u201C\u201D]")
     private val CAMEL_CASE = Regex("(\\p{Ll})(\\p{Lu})")
     private val TRAILING_PUNCTUATION = Regex("[^\\p{L}\\p{N}]+$")
+    private val EDGE_PUNCTUATION = Regex("^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$")
 
     /** Digraphs and trigraphs, longest first; matched at each position before single letters. */
     private val MULTI = listOf(
@@ -51,18 +52,21 @@ internal object KokoroOovFallback {
 
     /**
      * Phonemes for [text] with every word phonemis dropped filled in. Words phonemis did not locate are
-     * phonemised one at a time so no word is skipped. [onFallback] receives the length of each word that needed
-     * the fallback.
+     * phonemised one at a time so no word is skipped. [phonemeOverride] (#2226) gives Kokoro's own phonemes for a
+     * word, replacing phonemis's; it receives the word's core, without edge punctuation or a possessive "'s".
+     * [onFallback] receives the length of each word that needed the fallback.
      */
     fun phonemize(
         phonemizer: KokoroPhonemizer,
         text: String,
+        phonemeOverride: (word: String) -> String? = { null },
         onFallback: (wordLength: Int) -> Unit = ::logFallback,
     ): String {
         val raw = phonemizer.phonemize(text)
-        if (raw.wordSpans.isNotEmpty()) return fillLocated(text, raw, { retryPhonemes(phonemizer, it) }, onFallback)
+        val retry: (String) -> String? = { retryPhonemes(phonemizer, it) }
+        if (raw.wordSpans.isNotEmpty()) return fillLocated(text, raw, retry, phonemeOverride, onFallback)
         return text.split(WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ") { word ->
-            fillWord(word, phonemizer.phonemize(word).phonemes, { retryPhonemes(phonemizer, it) }, onFallback)
+            fillWord(word, phonemizer.phonemize(word).phonemes, retry, phonemeOverride, onFallback)
         }
     }
 
@@ -70,6 +74,7 @@ internal object KokoroOovFallback {
         text: String,
         raw: PhonemizedText,
         retry: (String) -> String?,
+        phonemeOverride: (String) -> String?,
         onFallback: (Int) -> Unit,
     ): String {
         val input = text.codePoints().toArray()
@@ -83,7 +88,7 @@ internal object KokoroOovFallback {
             val wordStart = raw.wordSpans[base].coerceIn(0, input.size)
             val wordEnd = (wordStart + raw.wordSpans[base + 1]).coerceIn(wordStart, input.size)
             val word = String(input, wordStart, wordEnd - wordStart)
-            out.append(fillWord(word, String(phonemes, start, end - start), retry, onFallback))
+            out.append(fillWord(word, String(phonemes, start, end - start), retry, phonemeOverride, onFallback))
             cursor = end
         }
         out.append(String(phonemes, cursor, phonemes.size - cursor))
@@ -93,22 +98,35 @@ internal object KokoroOovFallback {
     /**
      * [segment] unchanged when it already has a vowel or the word has nothing speakable. Otherwise phonemis is retried
      * on the word with quotes stripped and CamelCase split, then letter-to-sound. A word whose spelled form is blank
-     * keeps phonemis's segment, so a standalone "'s" still says "s".
+     * keeps phonemis's segment, so a standalone "'s" still says "s". A phoneme override takes precedence over all of
+     * that, and keeps the punctuation phonemis emitted for the word.
      */
     private fun fillWord(
         word: String,
         segment: String,
         retry: (String) -> String?,
+        phonemeOverride: (String) -> String?,
         onFallback: (Int) -> Unit,
     ): String {
-        if (!hasSpeakableCharacter(word) || segment.any { it in VOWEL_PHONEMES }) return segment
         // Keep the punctuation phonemis emitted for this word, so pauses at sentence ends survive.
         val punctuation = segment.filter { !it.isLetter() && !it.isWhitespace() }
+        overrideFor(word, phonemeOverride)?.let { return it + punctuation }
+        if (!hasSpeakableCharacter(word) || segment.any { it in VOWEL_PHONEMES }) return segment
         retry(word)?.let { return it.trim() + punctuation }
         val spoken = spokenForm(word)
         if (spoken.isBlank()) return segment
         onFallback(word.length)
         return spoken + punctuation
+    }
+
+    /** Kokoro's phonemes for [word]'s core; a possessive "'s" becomes "z" after them. Null when there is no override. */
+    private fun overrideFor(word: String, phonemeOverride: (String) -> String?): String? {
+        val core = word.replace(EDGE_PUNCTUATION, "")
+        val possessive = POSSESSIVE.containsMatchIn(core.lowercase())
+        val stem = if (possessive) core.dropLast(2) else core
+        if (stem.isEmpty()) return null
+        val phonemes = phonemeOverride(stem) ?: return null
+        return if (possessive) phonemes + "z" else phonemes
     }
 
     /** phonemis's phonemes for [word] after quote removal, CamelCase splitting and trailing punctuation removal; null if that changes nothing or has no vowel. */
