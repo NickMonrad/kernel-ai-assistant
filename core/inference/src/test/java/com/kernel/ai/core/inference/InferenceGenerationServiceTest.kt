@@ -1,5 +1,6 @@
 package com.kernel.ai.core.inference
 
+import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Context
 import android.util.Log
@@ -8,71 +9,100 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class InferenceGenerationServiceTest {
-    @Test
-    fun `start tolerates temporary foreground-service background-start restriction`() {
-        val context = mockk<Context>()
+    private lateinit var context: Context
+
+    /** Importance the mocked process reports to [InferenceGenerationService.start]'s refusal path. */
+    private var processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+
+    @BeforeEach
+    fun setUp() {
+        context = mockk()
+        every { context.applicationContext } returns context
+        every { context.stopService(any()) } returns true
         every { context.startForegroundService(any()) } throws
             ForegroundServiceStartNotAllowedException("background start restricted")
 
         mockkStatic(Log::class)
-        every { Log.w(any(), any(), any<Throwable>()) } returns 0
+        every { Log.i(any(), any()) } returns 0
+        every { Log.w(any(), any<String>(), any<Throwable>()) } returns 0
 
-        try {
-            InferenceGenerationService.start(context)
-        } finally {
-            unmockkStatic(Log::class)
+        mockkStatic(ActivityManager::class)
+        every { ActivityManager.getMyMemoryState(any()) } answers {
+            firstArg<ActivityManager.RunningAppProcessInfo>().importance = processImportance
         }
+    }
 
-        verify(exactly = 1) { context.startForegroundService(any()) }
+    @AfterEach
+    fun tearDown() {
+        InferenceGenerationService.endVoiceHandoff(InferenceGenerationService.currentVoiceHandoffSeq())
+        InferenceGenerationService.setServicePromoted(false)
+        InferenceGenerationService.stop(context)
+        unmockkStatic(ActivityManager::class)
+        unmockkStatic(Log::class)
     }
 
     @Test
-    fun `start reports refusal when no generation service is promoted`() {
-        val context = mockk<Context>()
-        every { context.startForegroundService(any()) } throws
-            ForegroundServiceStartNotAllowedException("background start restricted")
+    fun `start reports refusal without throwing when no service is promoted and the process is background`() {
+        processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
 
-        mockkStatic(Log::class)
-        every { Log.w(any(), any(), any<Throwable>()) } returns 0
+        assertFalse(InferenceGenerationService.start(context))
+    }
 
-        val held = try {
-            InferenceGenerationService.start(context)
-        } finally {
-            unmockkStatic(Log::class)
-        }
+    @Test
+    fun `refused start ends the reply's hold and stops the service`() {
+        processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
 
-        assertFalse(held)
+        InferenceGenerationService.start(context)
+
+        verify(exactly = 1) { context.stopService(any()) }
+    }
+
+    @Test
+    fun `start holds when another foreground service keeps the process at foreground-service importance`() {
+        processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+
+        assertTrue(InferenceGenerationService.start(context))
+        verify(exactly = 0) { context.stopService(any()) }
     }
 
     @Test
     fun `start keeps the hold when a promoted service refuses a fresh start`() {
-        val context = mockk<Context>()
-        every { context.startForegroundService(any()) } throws
-            ForegroundServiceStartNotAllowedException("background start restricted")
-
         InferenceGenerationService.setServicePromoted(true)
-        try {
-            assertTrue(InferenceGenerationService.start(context))
-        } finally {
-            InferenceGenerationService.setServicePromoted(false)
-        }
+
+        assertTrue(InferenceGenerationService.start(context))
+        verify(exactly = 0) { context.stopService(any()) }
     }
 
     @Test
     fun `start surfaces unrelated security failures`() {
-        val context = mockk<Context>()
         every { context.startForegroundService(any()) } throws SecurityException("invalid service type")
 
         assertThrows(SecurityException::class.java) {
             InferenceGenerationService.start(context)
         }
+    }
+
+    @Test
+    fun `a visible process does not count as held for a refused background start`() {
+        assertTrue(
+            InferenceGenerationService.isHeldAtForegroundServiceImportance(
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE,
+            ),
+        )
+        assertFalse(
+            InferenceGenerationService.isHeldAtForegroundServiceImportance(
+                ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE,
+            ),
+        )
     }
 
     @Test
@@ -130,5 +160,5 @@ class InferenceGenerationServiceTest {
         lifecycle.stop { stops++ }
         assertEquals(1, stops)
     }
-
 }
+

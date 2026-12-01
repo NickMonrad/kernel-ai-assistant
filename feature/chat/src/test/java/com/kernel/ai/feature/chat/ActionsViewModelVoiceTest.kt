@@ -155,7 +155,7 @@ class ActionsViewModelVoiceTest {
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
         mockkObject(InferenceGenerationService.Companion)
-        every { InferenceGenerationService.endVoiceHandoff() } just Runs
+        every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
         viewModel = ActionsViewModel(
             quickIntentRouter = quickIntentRouter,
             skillRegistry = skillRegistry,
@@ -1917,7 +1917,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("tell me about jandals", InputMode.Voice)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
     }
 
     @Test
@@ -1930,7 +1930,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("plan my meals", InputMode.Voice)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
@@ -1946,7 +1946,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("plan my meals", InputMode.Voice)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
@@ -1969,7 +1969,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice)
         advanceUntilIdle()
 
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(any()) }
     }
 
     @Test
@@ -4275,7 +4275,7 @@ class ActionsViewModelVoiceTest {
         val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
         assertEquals("lights off please", nav.query)
         assertEquals(true, nav.speakResponse)
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
     }
 
     @Test

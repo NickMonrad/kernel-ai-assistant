@@ -1753,13 +1753,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
             ) {
                 if (!replyHeld) {
-                    stream.finish {
-                        close(
-                            InferenceException(
-                                "Reply could not start in the background. Open Jandal and ask again.",
-                            ),
-                        )
-                    }
+                    stream.finish { close(BackgroundStartRefusedException()) }
                 } else if (debugLoadSkillProbeMode != null) {
                     sendMessageToConversation("synthetic_tool_callback", startEvent = "callback_start") { callback ->
                         val probeMarker =

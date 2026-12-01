@@ -1819,6 +1819,8 @@ class ActionsViewModel @Inject constructor(
         if (!replayOfPlaceQuestion) pendingPlaceQuestion = null
         _error.value = null
 
+        // Captured before the launch, so a newer hold is never ended by this action (#2000).
+        val quickActionHoldSeq = InferenceGenerationService.currentVoiceHandoffSeq()
         viewModelScope.launch {
             try {
                 setSlotReplyAutoRearmArmed(false, "executeAction")
@@ -1837,7 +1839,7 @@ class ActionsViewModel @Inject constructor(
                         routeResult.needsConfirmation || routeResult.intent.intentName == "start_meal_planner"
                     is QuickIntentRouter.RouteResult.NeedsSlot -> false
                 }
-                if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff()
+                if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
                 if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
                     val question = placeDidYouMeanQuestionFor(routeResult, normalizedQuery)
                     if (question != null) {
