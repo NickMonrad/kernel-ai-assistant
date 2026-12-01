@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -110,7 +111,7 @@ class AndroidTextToSpeechController @Inject constructor(
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _events = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+    private val _events = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = _events.asSharedFlow()
     private val playbackLock = Any()
     private val activeUtterances = mutableMapOf<String, ActiveUtterance>()
@@ -265,21 +266,21 @@ class AndroidTextToSpeechController @Inject constructor(
     override fun stop() {
         scope.launch {
             var stopped: ActivePlayback? = null
-            val hadActivePlayback = synchronized(playbackLock) {
+            synchronized(playbackLock) {
                 cancelPlaybackTimeout()
                 val hadPlayback = activePlayback != null || activeUtterances.isNotEmpty()
                 stopped = activePlayback
                 activePlayback = null
                 activeUtterances.clear()
-                hadPlayback
+                // Emitted under playbackLock, so a newer reply's SpeakingStarted cannot overtake this stop (#2313).
+                textToSpeech?.stop()
+                releaseAudioFocus()
+                if (hadPlayback) {
+                    VoiceOutputTrace.logSpeakingStopped("android_tts")
+                    _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+                }
             }
             stopped?.finished?.complete(Unit)
-            textToSpeech?.stop()
-            releaseAudioFocus()
-            if (hadActivePlayback) {
-                VoiceOutputTrace.logSpeakingStopped("android_tts")
-                _events.emit(VoiceOutputEvent.SpeakingStopped)
-            }
         }
     }
 
@@ -542,21 +543,18 @@ class AndroidTextToSpeechController @Inject constructor(
         engine.setOnUtteranceProgressListener(
             object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    val started = synchronized(playbackLock) {
-                        val resolvedUtteranceId = utteranceId ?: return@synchronized null
-                        val meta = activeUtterances[resolvedUtteranceId] ?: return@synchronized null
-                        val playback = activePlayback?.takeIf { it.token == meta.playbackToken }
-                            ?: return@synchronized null
+                    synchronized(playbackLock) {
+                        val resolvedUtteranceId = utteranceId ?: return@synchronized
+                        val meta = activeUtterances[resolvedUtteranceId] ?: return@synchronized
+                        val playback = activePlayback?.takeIf { it.token == meta.playbackToken } ?: return@synchronized
                         val firstStart = !playback.startLogged
                         playback.startLogged = true
                         schedulePlaybackTimeoutFor(meta.playbackToken)
-                        Triple(playback.firstChunkText ?: meta.text, meta.text, firstStart)
-                    }
-                    started?.let { (eventText, chunkText, firstStart) ->
+                        // Emitted under playbackLock, so a stop decided for an earlier reply cannot be overtaken (#2313).
                         // The trace wants the chunk that is starting now, not the first one.
-                        VoiceOutputTrace.speakingStarted("android_tts", chunkText)
-                        if (firstStart) VoiceOutputTrace.logSpeakingStarted("android_tts", chunkText.length)
-                        _events.tryEmit(VoiceOutputEvent.SpeakingStarted(eventText))
+                        VoiceOutputTrace.speakingStarted("android_tts", meta.text)
+                        if (firstStart) VoiceOutputTrace.logSpeakingStarted("android_tts", meta.text.length)
+                        _events.tryEmit(VoiceOutputEvent.SpeakingStarted(playback.firstChunkText ?: meta.text))
                     }
                 }
 
@@ -636,12 +634,13 @@ class AndroidTextToSpeechController @Inject constructor(
             if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) return@synchronized null
             activePlayback = null
             cancelPlaybackTimeout()
+            releaseAudioFocus()
+            // Emitted under playbackLock, so a newer reply's SpeakingStarted cannot overtake this stop (#2313).
+            VoiceOutputTrace.logSpeakingStopped("android_tts")
+            _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
             playback
         } ?: return
         drained.finished.complete(Unit)
-        releaseAudioFocus()
-        VoiceOutputTrace.logSpeakingStopped("android_tts")
-        _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
         JandalEvents.record("tts", "speak_end")
     }
 
@@ -715,17 +714,16 @@ class AndroidTextToSpeechController @Inject constructor(
                     )
                     activePlayback = null
                     activeUtterances.clear()
+                    releaseAudioFocus()
+                    // Emitted under playbackLock, so a newer reply's SpeakingStarted cannot overtake this stop (#2313).
+                    VoiceOutputTrace.logSpeakingStopped("android_tts")
+                    _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
                     pb
                 } else {
                     null
                 }
             }
-            if (timedOut != null) {
-                timedOut.finished.complete(Unit)
-                releaseAudioFocus()
-                VoiceOutputTrace.logSpeakingStopped("android_tts")
-                _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
-            }
+            timedOut?.finished?.complete(Unit)
         }
     }
 
