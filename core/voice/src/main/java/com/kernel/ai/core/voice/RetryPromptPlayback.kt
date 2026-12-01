@@ -37,7 +37,7 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
         }
     }
     try {
-        if (speak(VoiceSpeakRequest(prompt)) !is VoiceOutputResult.Spoken) return@coroutineScope false
+        if (speak(VoiceSpeakRequest(prompt, awaitPlayback = true)) !is VoiceOutputResult.Spoken) return@coroutineScope false
         if (withTimeoutOrNull(RETRY_PROMPT_START_TIMEOUT_MS) { started.await() } == null) return@coroutineScope false
         if (withTimeoutOrNull(RETRY_PROMPT_PLAYBACK_SAFETY_MS) { stopped.await() } == null) stop()
         true

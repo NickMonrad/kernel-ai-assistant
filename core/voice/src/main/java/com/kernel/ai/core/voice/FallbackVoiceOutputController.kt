@@ -44,6 +44,8 @@ class FallbackVoiceOutputController @Inject constructor(
 ) : VoiceOutputController, StopReasonAwareVoiceOutput {
     private val activeController = MutableStateFlow<VoiceOutputController>(androidTts)
     @Volatile private var liveStream: RecordedStreamingSession? = null
+    /** The engine a hand-off is leaving; its first SpeakingStopped is not forwarded (#2295). Set by [activate]. */
+    @Volatile private var handoffStopFrom: VoiceOutputController? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Forwards engine events with no dispatch hop, so the upstream is subscribed before any speech starts (#2241). */
     private val eventsScope = CoroutineScope(
@@ -63,7 +65,8 @@ class FallbackVoiceOutputController @Inject constructor(
         for (controller in listOf(sherpa, kokoro, inflect, androidTts)) {
             eventsScope.launch {
                 controller.events.collect { event ->
-                    if (controller === activeController.value) forwardedEvents.tryEmit(event)
+                    if (controller !== activeController.value) return@collect
+                    if (!consumeHandoffStop(controller, event)) forwardedEvents.tryEmit(event)
                 }
             }
         }
@@ -191,7 +194,7 @@ class FallbackVoiceOutputController @Inject constructor(
             var handedOff = false
             val spoken = kokoro.speakWithRemainder(request) { text ->
                 handedOff = true
-                speakWithInflectOrAndroid(request.copy(text = text))
+                speakWithInflectOrAndroid(request.copy(text = text), handoff = true)
             }
             // Once Kokoro has played audio, a hand-off's result stands: speaking the whole reply again would repeat it.
             if (handedOff || spoken !is VoiceOutputResult.Unavailable) return spoken
@@ -200,15 +203,18 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     /** Speaks with Inflect Micro, and with Android TTS only when Inflect Micro is unavailable too (#2117). */
-    private suspend fun speakWithInflectOrAndroid(request: VoiceSpeakRequest): VoiceOutputResult {
+    private suspend fun speakWithInflectOrAndroid(
+        request: VoiceSpeakRequest,
+        handoff: Boolean = false,
+    ): VoiceOutputResult {
         val inflectResult = inflect.warmUp()
         if (inflectResult !is VoiceOutputResult.Unavailable) {
-            activate(inflect)
+            activate(inflect, handoff)
             val spoken = inflect.speak(request)
             if (spoken !is VoiceOutputResult.Unavailable) return spoken
         }
         recordFallback(VoiceOutputEngine.KokoroExperimental)
-        activate(androidTts)
+        activate(androidTts, handoff)
         val androidResult = androidTts.warmUp()
         return if (androidResult is VoiceOutputResult.Unavailable) androidResult else androidTts.speak(request)
     }
@@ -226,7 +232,7 @@ class FallbackVoiceOutputController @Inject constructor(
                 kokoro,
                 kokoro.openStreamingSessionWithRemainder(request) { text ->
                     handedOff = true
-                    speakWithInflectOrAndroid(request.copy(text = text))
+                    speakWithInflectOrAndroid(request.copy(text = text), handoff = true)
                 },
             )
             return kokoroStreamWithInflectFallback(request, kokoroSession) { handedOff }
@@ -296,7 +302,7 @@ class FallbackVoiceOutputController @Inject constructor(
         }
 
         recordFallback(VoiceOutputEngine.SherpaExperimental)
-        activate(androidTts)
+        activate(androidTts, handoff = true)
         val androidWarmUpResult = androidTts.warmUp()
         if (androidWarmUpResult is VoiceOutputResult.Unavailable) {
             return androidWarmUpResult
@@ -376,7 +382,7 @@ class FallbackVoiceOutputController @Inject constructor(
                             "routing to Android TTS fallback.",
                     )
                     recordFallback(VoiceOutputEngine.InflectMicroExperimental)
-                    activate(androidTts)
+                    activate(androidTts, handoff = true)
                     val androidWarmUpResult = androidTts.warmUp()
                     if (androidWarmUpResult is VoiceOutputResult.Unavailable) {
                         return androidWarmUpResult
@@ -473,11 +479,23 @@ class FallbackVoiceOutputController @Inject constructor(
         JandalEvents.record("tts", "fallback", "from" to from, "to" to VoiceOutputEngine.AndroidTts, "reason" to TtsFailure.UNAVAILABLE)
     }
 
-    private fun activate(controller: VoiceOutputController) {
+    /**
+     * [handoff]: [controller] takes over the rest of a reply the outgoing engine was speaking. That engine's
+     * SpeakingStopped marks the hand-off, not the end of the reply, so it is not forwarded (#2295).
+     */
+    private fun activate(controller: VoiceOutputController, handoff: Boolean = false) {
         if (controller !== sherpa && controller !== kokoro) endLiveStream(SpeakEndReason.REPLACED)
-        // Stop the outgoing engines while they are still active, so their SpeakingStopped is forwarded (#2239).
+        handoffStopFrom = if (handoff) activeController.value.takeIf { it !== controller } else null
+        // Stop the outgoing engines while they are still active, so their SpeakingStopped reaches the forwarder (#2239).
         stopInactiveControllers(controller)
         activeController.value = controller
+    }
+
+    /** True when [event] is the hand-off's SpeakingStopped from [controller]; clears the marker so it is consumed once. */
+    private fun consumeHandoffStop(controller: VoiceOutputController, event: VoiceOutputEvent): Boolean {
+        if (event != VoiceOutputEvent.SpeakingStopped || controller !== handoffStopFrom) return false
+        handoffStopFrom = null
+        return true
     }
 
     /** Ends the live streamed reply's `speak_end` with [reason] before its playback is torn down. */

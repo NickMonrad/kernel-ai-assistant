@@ -13,6 +13,8 @@ data class VoiceSpeakRequest(
     val sherpaVoice: SherpaPiperVoice? = null,
     /** The Kokoro voice a sample speaks with, instead of the saved one; null for the saved voice (#2191). */
     val kokoroVoice: KokoroVoice? = null,
+    /** True: speak returns only once the prompt has finished playing or failed (Android TTS, #2295). */
+    val awaitPlayback: Boolean = false,
 )
 
 interface VoiceOutputStreamingSession {

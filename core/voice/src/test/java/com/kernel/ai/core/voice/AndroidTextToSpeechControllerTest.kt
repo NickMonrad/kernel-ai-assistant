@@ -15,6 +15,7 @@ import io.mockk.verify
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -477,6 +478,49 @@ class AndroidTextToSpeechControllerTest {
         listener.captured.onDone(ids.single())
         runCurrent()
         assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+    }
+
+    @Test
+    fun `speak with awaitPlayback returns only after its utterance reports done`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        runCurrent()
+
+        val spoken = async {
+            controller.speak(VoiceSpeakRequest(text = "Hello there.", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent()
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+
+        runCurrent()
+        assertEquals(false, spoken.isCompleted)
+
+        listener.captured.onDone(ids.single())
+        runCurrent()
+        assertEquals(VoiceOutputResult.Spoken, spoken.await())
+    }
+
+    @Test
+    fun `speak with awaitPlayback also returns when its utterance errors`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        runCurrent()
+
+        val spoken = async {
+            controller.speak(VoiceSpeakRequest(text = "Hello there.", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent()
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+
+        listener.captured.onError(ids.single(), -1)
+        runCurrent()
+        assertTrue(spoken.isCompleted)
     }
 
     @Test

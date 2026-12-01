@@ -100,6 +100,8 @@ class AndroidTextToSpeechController @Inject constructor(
         var firstChunkText: String? = null,
         var finalChunkQueued: Boolean = false,
         var startLogged: Boolean = false,
+        /** Completed when this playback leaves [activePlayback]; awaited by speak(awaitPlayback = true) (#2295). */
+        val finished: CompletableDeferred<Unit> = CompletableDeferred(),
     )
 
     private data class ActiveUtterance(
@@ -180,8 +182,10 @@ class AndroidTextToSpeechController @Inject constructor(
         if (text.isBlank()) return VoiceOutputResult.Spoken
         JandalEvents.record("tts", "speak_start", "chars" to text.length)
         val playbackToken = nextPlaybackToken()
+        val playback = ActivePlayback(token = playbackToken)
         synchronized(playbackLock) {
-            activePlayback = ActivePlayback(token = playbackToken)
+            activePlayback?.finished?.complete(Unit) // a new speech supersedes one still playing
+            activePlayback = playback
         }
         val result = enqueuePlaybackChunk(
             playbackToken = playbackToken,
@@ -194,6 +198,7 @@ class AndroidTextToSpeechController @Inject constructor(
         if (result is VoiceOutputResult.Spoken) {
             schedulePlaybackTimeoutFor(playbackToken)
         }
+        if (request.awaitPlayback && result is VoiceOutputResult.Spoken) playback.finished.await()
         return result
     }
 
@@ -227,6 +232,7 @@ class AndroidTextToSpeechController @Inject constructor(
                 synchronized(playbackLock) {
                     val playback = activePlayback
                     if (playback?.token != playbackToken) {
+                        activePlayback?.finished?.complete(Unit)
                         activePlayback = ActivePlayback(token = playbackToken)
                     }
                 }
@@ -255,6 +261,7 @@ class AndroidTextToSpeechController @Inject constructor(
             val hadActivePlayback = synchronized(playbackLock) {
                 cancelPlaybackTimeout()
                 val hadPlayback = activePlayback != null || activeUtterances.isNotEmpty()
+                activePlayback?.finished?.complete(Unit)
                 activePlayback = null
                 activeUtterances.clear()
                 hadPlayback
@@ -621,6 +628,7 @@ class AndroidTextToSpeechController @Inject constructor(
             if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) {
                 return@synchronized false
             }
+            playback.finished.complete(Unit)
             activePlayback = null
             cancelPlaybackTimeout()
             true
@@ -701,6 +709,7 @@ class AndroidTextToSpeechController @Inject constructor(
                         "AndroidTextToSpeechController: playback timeout — $delayMs ms without utterance " +
                             "callbacks, ${pb.utteranceIds.size} pending utterance(s) — forcing SpeakingStopped",
                     )
+                    pb.finished.complete(Unit)
                     activePlayback = null
                     activeUtterances.clear()
                     true
