@@ -4,19 +4,18 @@ import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.TtsFailure
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -33,9 +32,8 @@ private const val TAG = "KernelAI"
  * - [VoiceOutputEngine.KokoroExperimental] tries [KokoroVoiceOutputController] first, then Inflect Micro, then Android TTS.
  * - [VoiceOutputEngine.InflectMicroExperimental] tries the Inflect controller first, but
  *   still falls back to Android TTS if the model/frontend/runtime is unavailable.
- * Events are forwarded from whichever backend is active via [flatMapLatest].
+ * Events are forwarded from whichever backend is active; see [events].
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class FallbackVoiceOutputController @Inject constructor(
     private val voiceOutputPreferences: VoiceOutputPreferences,
@@ -54,8 +52,22 @@ class FallbackVoiceOutputController @Inject constructor(
         },
     )
 
-    override val events: Flow<VoiceOutputEvent> = activeController.flatMapLatest { it.events }
-        .shareIn(eventsScope, SharingStarted.Eagerly)
+    /**
+     * Events of the active engine. Each engine is collected for the controller's lifetime, so a switch never cancels a
+     * subscription that is about to receive the outgoing engine's SpeakingStopped (#2239). See [activate].
+     */
+    private val forwardedEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
+    override val events: Flow<VoiceOutputEvent> = forwardedEvents.asSharedFlow()
+
+    init {
+        for (controller in listOf(sherpa, kokoro, inflect, androidTts)) {
+            eventsScope.launch {
+                controller.events.collect { event ->
+                    if (controller === activeController.value) forwardedEvents.tryEmit(event)
+                }
+            }
+        }
+    }
 
     override suspend fun warmUp(): VoiceOutputResult = when (voiceOutputPreferences.selectedEngine.first()) {
         VoiceOutputEngine.AndroidTts -> warmUpAndroidTts()
@@ -463,8 +475,9 @@ class FallbackVoiceOutputController @Inject constructor(
 
     private fun activate(controller: VoiceOutputController) {
         if (controller !== sherpa && controller !== kokoro) endLiveStream(SpeakEndReason.REPLACED)
-        activeController.value = controller
+        // Stop the outgoing engines while they are still active, so their SpeakingStopped is forwarded (#2239).
         stopInactiveControllers(controller)
+        activeController.value = controller
     }
 
     /** Ends the live streamed reply's `speak_end` with [reason] before its playback is torn down. */

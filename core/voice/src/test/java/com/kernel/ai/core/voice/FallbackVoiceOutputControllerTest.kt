@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -377,6 +378,34 @@ class FallbackVoiceOutputControllerTest {
     private fun String.hasTokens(vararg tokens: String): Boolean {
         val fields = split(' ')
         return tokens.all { it in fields }
+    }
+
+    @Test
+    fun `engine switch mid-speech delivers the old engine's SpeakingStopped`() = runTest(dispatcher) {
+        // The real Sherpa controller emits SpeakingStopped from stop(); the mock stands in for that.
+        every { sherpa.stop() } answers { sherpaEvents.tryEmit(VoiceOutputEvent.SpeakingStopped) }
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        val received = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+        runCurrent()
+
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        controller.speak(VoiceSpeakRequest("First reply."))
+        sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First reply."))
+        runCurrent()
+
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        controller.speak(VoiceSpeakRequest("Second reply."))
+        runCurrent()
+
+        assertEquals(
+            listOf(VoiceOutputEvent.SpeakingStarted("First reply."), VoiceOutputEvent.SpeakingStopped),
+            received,
+        )
     }
 
     @Test
