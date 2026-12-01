@@ -1809,17 +1809,22 @@ class ActionsViewModel @Inject constructor(
         holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
     ) {
         val normalizedQuery = if (inputMode == InputMode.Voice) normalizeVoiceCommand(query) else query.trim()
-        if (normalizedQuery.isBlank()) return
+        if (normalizedQuery.isBlank()) {
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
+            return
+        }
         // #2230: a typed reply answers a pending place question. Voice replies arrive through onSlotReply.
         pendingPlaceQuestion?.let { question ->
             if (!replayOfPlaceQuestion && inputMode == InputMode.Text) {
                 handlePlaceReply(normalizedQuery, question, InputMode.Text)
+                InferenceGenerationService.endVoiceHandoff(holdSeq)
                 return
             }
         }
         if (!replayOfPlaceQuestion && inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(normalizedQuery)) {
             Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command \"$normalizedQuery\"")
             _voiceCaptureState.value = VoiceCaptureState.Idle
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
         cancelPendingVoiceSpeech()
@@ -1827,6 +1832,7 @@ class ActionsViewModel @Inject constructor(
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
             Log.w(TAG, "ActionsViewModel: executeAction called while slot-fill pending — ignoring \"$normalizedQuery\"")
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
         // A new command supersedes a pending place question; a yes/no reply to that question never reaches here.
@@ -1894,8 +1900,8 @@ class ActionsViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                // A hand-off hold that never reached chat ends here; a hold already released is ignored.
-                InferenceGenerationService.endVoiceHandoff(holdSeq)
+                // No chat turn starts after a failure, so the finally below releases the hold.
+                handedToChat = false
                 Log.e(TAG, "ActionsViewModel: executeAction failed — ${e.message}", e)
                 _error.value = e.message ?: "Unknown error"
                 val entity = QuickActionEntity(

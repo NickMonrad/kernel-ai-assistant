@@ -504,8 +504,8 @@ class ChatViewModel @Inject constructor(
     /** Full text of the reply once confirmed. A streamed reply's SpeakingStarted reports only its first sentence (#2265). */
     private var confirmedSpeechText: String? = null
 
-    /** Voice hold of a meal-planner reply that is still speaking; released when that speech ends or fails (#2000). */
-    private var plannerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
+    /** Voice hold of a reply still speaking after its turn ended; released when that speech ends or fails (#2000). */
+    private var replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
     private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
     /** Voice hold a quick action passed in with its query; released once the turn holds the service (#2000). */
@@ -1005,7 +1005,7 @@ class ChatViewModel @Inject constructor(
                         val shouldHandleCompletion = awaitingVoicePlaybackCompletion
                         val reopenForSlotQuestion = reopenMicAfterSpeech
                         awaitingVoicePlaybackCompletion = false
-                        releasePlannerSpeechHold()
+                        releaseReplySpeechHold()
                         reopenMicAfterSpeech = false
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -2455,8 +2455,6 @@ class ChatViewModel @Inject constructor(
         activeTurnHandoffSeq = handoffSeq
         // The quick action's hold ends only now, after this turn holds the service (#2000).
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
-        // Set on the meal-planner path, where a reply that is still speaking keeps the hold until its speech ends.
-        var plannerTurn = false
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -2604,8 +2602,6 @@ class ChatViewModel @Inject constructor(
                 !isLoadSkillAbortProbeFollowUp &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
-                // A planner reply spoken below keeps the hold until its speech ends (see the completion handler).
-                plannerTurn = true
                 if (!inferenceEngine.isReady.value) {
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
@@ -4531,9 +4527,9 @@ class ChatViewModel @Inject constructor(
                 }
             }
         }.invokeOnCompletion {
-            // A planner reply still speaking keeps its hold until its speech ends; other turns end it here (#2000).
-            if (plannerTurn && awaitingVoicePlaybackCompletion) {
-                holdPlannerSpeech(handoffSeq)
+            // A voice reply still speaking keeps the turn's hold until its speech ends; other turns end it here (#2000).
+            if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {
+                holdReplySpeech(handoffSeq)
             } else {
                 InferenceGenerationService.endVoiceHandoff(handoffSeq)
             }
@@ -4622,7 +4618,7 @@ class ChatViewModel @Inject constructor(
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
     fun stopVoicePlayback(reason: SpeechStopReason? = null) {
         awaitingVoicePlaybackCompletion = false
-        releasePlannerSpeechHold()
+        releaseReplySpeechHold()
         reopenMicAfterSpeech = false
         pendingVoiceReply = false
         suppressVoiceOutputForCurrentResponse = true
@@ -4633,16 +4629,16 @@ class ChatViewModel @Inject constructor(
         _speakingMessageId.value = null
     }
 
-    /** Keeps a meal-planner reply's hold until its speech ends (see [releasePlannerSpeechHold]) (#2000). */
-    private fun holdPlannerSpeech(seq: Int) {
-        releasePlannerSpeechHold()
-        plannerSpeechHoldSeq = seq
+    /** Keeps a voice reply's hold until its speech ends (see [releaseReplySpeechHold]) (#2000). */
+    private fun holdReplySpeech(seq: Int) {
+        releaseReplySpeechHold()
+        replySpeechHoldSeq = seq
     }
 
-    /** Releases the hold kept for a meal-planner reply's speech. Called when that speech ends, fails, or stops. */
-    private fun releasePlannerSpeechHold() {
-        InferenceGenerationService.endVoiceHandoff(plannerSpeechHoldSeq)
-        plannerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
+    /** Releases the hold kept for a reply's speech. Called when that speech ends, fails, or stops. */
+    private fun releaseReplySpeechHold() {
+        InferenceGenerationService.endVoiceHandoff(replySpeechHoldSeq)
+        replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     }
 
     /** Stops speech output and cancels an in-flight chunked reply so no later chunk is queued. */
@@ -4989,7 +4985,7 @@ class ChatViewModel @Inject constructor(
             }
             if (result is VoiceOutputResult.Unavailable) {
                 awaitingVoicePlaybackCompletion = false
-                releasePlannerSpeechHold()
+                releaseReplySpeechHold()
                 _voiceMode.value = null
                 _error.value = withVoiceSettingsHint(result.message)
                 _isSpeakingResponse.value = false

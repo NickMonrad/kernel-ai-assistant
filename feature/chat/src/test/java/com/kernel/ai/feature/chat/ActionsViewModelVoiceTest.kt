@@ -1989,6 +1989,63 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
+    fun `voice quick action with a blank query releases its hold and starts no turn`() = runTest(dispatcher) {
+        viewModel.executeAction("   ", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { quickIntentRouter.route(any()) }
+    }
+
+    @Test
+    fun `duplicate voice quick action releases its hold and starts no second turn`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        viewModel.executeAction("tell me about jandals", InputMode.Voice)
+        advanceUntilIdle()
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 1) { quickIntentRouter.route("tell me about jandals") }
+    }
+
+    @Test
+    fun `voice quick action ignored while a slot-fill is pending releases its hold`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message to Laurelle") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(
+                    intentName = "send_message",
+                    params = mapOf("contact" to "Laurelle"),
+                ),
+                missingSlot = SlotSpec(
+                    name = "message",
+                    promptTemplate = "What would you like to say to {contact}?",
+                ),
+            )
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        viewModel.executeAction("send a message to Laurelle", InputMode.Voice)
+        advanceTimeBy(9_000)
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { quickIntentRouter.route("tell me about jandals") }
+    }
+
+    @Test
+    fun `voice quick action whose routing throws releases its hold once`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    @Test
     fun `disabling spoken responses during slot prompt does not reopen microphone`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send a text message to my wife") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(

@@ -2779,7 +2779,30 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `refused background start speaks the honest failure on a voice turn and releases its hold`() = runTest(dispatcher) {
+    fun `voice chat reply keeps its voice hold until its speech stops`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("A short story for the walk home."),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("A short story for the walk home."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `refused background start speaks the honest failure on a voice turn and releases its hold when that speech stops`() = runTest(dispatcher) {
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { quickIntentRouter.route("Hello there") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Hello there")
@@ -2802,6 +2825,11 @@ class ChatViewModelVoiceTest {
             )
         }
         assertTrue(streamedChunks.joinToString(" ") { it.first }.contains("couldn't finish that in the background"))
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("I couldn't finish that in the background. Ask me again with Jandal open."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
     }
 
