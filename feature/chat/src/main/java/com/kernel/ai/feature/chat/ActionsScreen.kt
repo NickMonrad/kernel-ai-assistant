@@ -150,7 +150,7 @@ fun ActionsScreen(
     onAutoOpenSheetConsumed: () -> Unit = {},
     onAutoStartVoiceConsumed: () -> Unit = {},
     onInitialQueryConsumed: () -> Unit = {},
-    onNavigateToChat: (query: String, speakResponse: Boolean) -> Unit = { _, _ -> },
+    onNavigateToChat: (query: String, speakResponse: Boolean, holdSeq: Int) -> Unit = { _, _, _ -> },
     onNewConversation: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onNavigateToAppPermissions: () -> Unit = {},
@@ -413,7 +413,7 @@ fun ActionsScreen(
             when (event) {
                 is ActionsViewModel.UiEvent.NavigateToChat -> {
                     viewModel.pauseTransientVoiceUi(reason = "navigateToChat")
-                    onNavigateToChat(event.query, event.speakResponse)
+                    onNavigateToChat(event.query, event.speakResponse, event.holdSeq)
                 }
                 ActionsViewModel.UiEvent.RequestMicrophonePermission ->
                     showVoicePermissionPrompt = true

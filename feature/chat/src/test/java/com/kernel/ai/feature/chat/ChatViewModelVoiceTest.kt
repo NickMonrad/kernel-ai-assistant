@@ -87,6 +87,7 @@ import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
@@ -2026,6 +2027,35 @@ class ChatViewModelVoiceTest {
         verify(atLeast = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
         coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+    }
+
+    @Test
+    fun `quick-action hold is released only after the chat turn takes its own hold`() = runTest(dispatcher) {
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("Once upon a time there was a dog. "),
+            GenerationResult.Complete(durationMs = 1L),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("Tell me a story", speakResponse = true, quickActionHoldSeq = 7)
+        advanceUntilIdle()
+
+        verifyOrder {
+            InferenceGenerationService.holdForAcceptedReply()
+            InferenceGenerationService.endVoiceHandoff(7)
+        }
+    }
+
+    @Test
+    fun `quick-action hold is released when its query is blank and no turn starts`() = runTest(dispatcher) {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("   ", quickActionHoldSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test

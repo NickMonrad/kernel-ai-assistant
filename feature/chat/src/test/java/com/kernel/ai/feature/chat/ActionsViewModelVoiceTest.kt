@@ -1910,32 +1910,48 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice FallThrough releases its quick-action hold at routing, and the chat turn takes its own`() = runTest(dispatcher) {
+    fun `voice FallThrough keeps its quick-action hold for the chat turn instead of releasing it at routing`() = runTest(dispatcher) {
         every { quickIntentRouter.route("tell me about jandals") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
 
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collectJob = launch { viewModel.events.collect { events += it } }
+
         viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
+        collectJob.cancel()
 
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat("tell me about jandals", speakResponse = true, holdSeq = 7)),
+            events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+        )
     }
 
     @Test
-    fun `voice start_meal_planner regex match releases its quick-action hold at routing`() = runTest(dispatcher) {
+    fun `voice start_meal_planner regex match keeps its quick-action hold for the chat turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.RegexMatch(
                 QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
             )
 
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collectJob = launch { viewModel.events.collect { events += it } }
+
         viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
+        collectJob.cancel()
 
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat("plan my meals", speakResponse = true, holdSeq = 7)),
+            events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+        )
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
     @Test
-    fun `voice start_meal_planner classifier match releases its quick-action hold at routing`() = runTest(dispatcher) {
+    fun `voice start_meal_planner classifier match keeps its quick-action hold for the chat turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.ClassifierMatch(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
@@ -1946,7 +1962,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
@@ -4257,7 +4273,7 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice classifier match that needs confirmation hands to chat instead of running in place`() = runTest(dispatcher) {
+    fun `voice classifier match that needs confirmation keeps its quick-action hold for the chat turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("lights off please") } returns
             QuickIntentRouter.RouteResult.ClassifierMatch(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_off", params = emptyMap()),
@@ -4275,7 +4291,8 @@ class ActionsViewModelVoiceTest {
         val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
         assertEquals("lights off please", nav.query)
         assertEquals(true, nav.speakResponse)
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        assertEquals(7, nav.holdSeq)
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test

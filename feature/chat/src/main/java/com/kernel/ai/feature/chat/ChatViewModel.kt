@@ -508,6 +508,8 @@ class ChatViewModel @Inject constructor(
     private var plannerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
     private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
+    /** Voice hold a quick action passed in with its query; released once the turn holds the service (#2000). */
+    private var pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
     private var reopenMicAfterSpeech = false
     /** Set by a stop while generating; the re-arm waits for generation to complete (SF2). */
@@ -2273,9 +2275,22 @@ class ChatViewModel @Inject constructor(
         stopChatSpeech(SpeechStopReason.USER)
     }
 
-    fun submitInitialQueryIfNeeded(initialQuery: String, speakResponse: Boolean = false) {
+    private fun takeQuickActionHoldSeq(): Int {
+        val seq = pendingQuickActionHoldSeq
+        pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
+        return seq
+    }
+
+    fun submitInitialQueryIfNeeded(
+        initialQuery: String,
+        speakResponse: Boolean = false,
+        quickActionHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    ) {
         val normalized = initialQuery.trim()
-        if (normalized.isBlank()) return
+        if (normalized.isBlank()) {
+            InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
+            return
+        }
         val alreadyPresent = _messages.value.any {
             it.role == ChatMessage.Role.USER && it.content.trim() == normalized
         }
@@ -2283,6 +2298,7 @@ class ChatViewModel @Inject constructor(
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
             Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
+            InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
             return
         }
         // Cancel any in-flight generation — don't silently drop the new command
@@ -2295,7 +2311,10 @@ class ChatViewModel @Inject constructor(
         // preventing stale KV-cache state from contaminating the new independent command (#1190)
         needsConversationReset = true
         replaceInputText(normalized)
+        pendingQuickActionHoldSeq = quickActionHoldSeq
         sendMessage(if (speakResponse && !stoppedByHome) SubmitMode.Voice else SubmitMode.Text)
+        // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
+        InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
     }
 
     fun renameConversation(newTitle: String) {
@@ -2434,6 +2453,8 @@ class ChatViewModel @Inject constructor(
         // Holds the service from the accepted request, typed or spoken, until this turn ends (#2000, #2293).
         val handoffSeq = InferenceGenerationService.holdForAcceptedReply()
         activeTurnHandoffSeq = handoffSeq
+        // The quick action's hold ends only now, after this turn holds the service (#2000).
+        InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
         // Set on the meal-planner path, where a reply that is still speaking keeps the hold until its speech ends.
         var plannerTurn = false
 

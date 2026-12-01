@@ -287,6 +287,18 @@ class ReplyLingerGateTest {
     }
 
     @Test
+    fun `service stops only when the last live voice handoff ends`() {
+        val first = gate.onHandoffStart()
+        val second = gate.onHandoffStart()
+
+        gate.onHandoffEnd(first)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd(second)
+        assertEquals(1, stops)
+    }
+
+    @Test
     fun `speech hold does not cancel a pending voice handoff`() {
         val seq = gate.onHandoffStart()
         gate.onSpeechHeld(true)

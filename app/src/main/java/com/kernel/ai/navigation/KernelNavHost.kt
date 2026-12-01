@@ -174,11 +174,14 @@ private const val NEW_MEAL_PLAN_INITIAL_QUERY = "plan meals"
 
 private val BOTTOM_NAV_ROUTES = setOf(ROUTE_LIST, ROUTE_ACTIONS, ROUTE_TOOLS)
 
+private const val ARG_QUERY_HOLD_SEQ = "queryHoldSeq"
+
 internal fun buildChatRoute(
     initialQuery: String? = null,
     minimalContext: Boolean = false,
     speakResponse: Boolean = false,
     externalDraft: String? = null,
+    queryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
 ): String {
     val encodedQuery = initialQuery?.trim()?.takeIf { it.isNotEmpty() }?.let(::encodeRouteQueryValue)
     val encodedDraft = externalDraft?.takeIf { it.isNotBlank() }?.let(::encodeRouteQueryValue)
@@ -187,6 +190,7 @@ internal fun buildChatRoute(
         if (minimalContext) add("$ARG_MINIMAL_CONTEXT=true")
         if (speakResponse) add("$ARG_SPEAK_RESPONSE=true")
         encodedDraft?.let { add("$ARG_DRAFT_QUERY=$it") }
+        if (queryHoldSeq != InferenceGenerationService.NO_HANDOFF) add("$ARG_QUERY_HOLD_SEQ=$queryHoldSeq")
     }
     return if (params.isEmpty()) ROUTE_CHAT else "$ROUTE_CHAT?${params.joinToString("&")}"
 }
@@ -700,12 +704,13 @@ fun KernelNavHost(
                                 backStackEntry.savedStateHandle[STATE_WIDGET_QUERY_CONSUMED] = true
                                 backStackEntry.arguments?.putString(ARG_WIDGET_QUERY, "")
                             },
-                            onNavigateToChat = { query, speakResponse ->
+                            onNavigateToChat = { query, speakResponse, holdSeq ->
                                 navController.navigate(
                                     buildChatRoute(
                                         initialQuery = query,
                                         minimalContext = true,
                                         speakResponse = speakResponse,
+                                        queryHoldSeq = holdSeq,
                                     ),
                                 )
                             },
@@ -726,7 +731,7 @@ fun KernelNavHost(
                 }
 
                 composable(
-                    route = "$ROUTE_CHAT?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_MINIMAL_CONTEXT={$ARG_MINIMAL_CONTEXT}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}",
+                    route = "$ROUTE_CHAT?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_MINIMAL_CONTEXT={$ARG_MINIMAL_CONTEXT}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}",
                     arguments = listOf(
                         navArgument(ARG_INITIAL_QUERY) {
                             type = NavType.StringType
@@ -740,6 +745,10 @@ fun KernelNavHost(
                         navArgument(ARG_SPEAK_RESPONSE) {
                             type = NavType.BoolType
                             defaultValue = false
+                        },
+                        navArgument(ARG_QUERY_HOLD_SEQ) {
+                            type = NavType.IntType
+                            defaultValue = InferenceGenerationService.NO_HANDOFF
                         },
                         navArgument(ARG_DRAFT_QUERY) {
                             type = NavType.StringType
@@ -762,6 +771,8 @@ fun KernelNavHost(
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             initialQuery = initialQuery,
                             speakInitialResponse = speakResponse,
+                            initialQueryHoldSeq = backStackEntry.arguments?.getInt(ARG_QUERY_HOLD_SEQ)
+                                ?: InferenceGenerationService.NO_HANDOFF,
                             externalDraft = externalDraft,
                             onExternalDraftConsumed = {
                                 backStackEntry.savedStateHandle[STATE_ROUTE_DRAFT_CONSUMED] = true
