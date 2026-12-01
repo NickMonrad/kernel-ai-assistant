@@ -126,7 +126,11 @@ internal suspend fun speakInSentenceChunks(
                 if (isFirst) logFirstChunkQueued(buffer.length)
                 isFirst = false
                 val residual = finalizeChatTextForSpeech(buffer.toString())
-                if (isLastSegment) return appendChunk(residual, isFinal = true)
+                if (isLastSegment) {
+                    return appendChunk(residual, isFinal = true).also {
+                        if (it is VoiceOutputResult.Unavailable) exit = "unavailable"
+                    }
+                }
                 val result = appendChunk(residual, isFinal = false)
                 if (result is VoiceOutputResult.Unavailable) {
                     exit = "unavailable"
@@ -138,7 +142,9 @@ internal suspend fun speakInSentenceChunks(
         }
         // Nothing to say: close the session so it still reports SpeakingStopped.
         if (isFirst) logFirstChunkQueued(0)
-        return appendChunk(finalizeChatTextForSpeech(""), isFinal = true)
+        return appendChunk(finalizeChatTextForSpeech(""), isFinal = true).also {
+            if (it is VoiceOutputResult.Unavailable) exit = "unavailable"
+        }
     } catch (e: CancellationException) {
         exit = "cancelled"
         // Close the streaming session so the controller doesn't wait forever for a final
