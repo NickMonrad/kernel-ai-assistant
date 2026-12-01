@@ -87,7 +87,7 @@ private val SYSTEM_TAG_PAIRED_REGEX = Regex(
     setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
 )
 
-private val SYSTEM_TAG_SELF_CLOSING_REGEX = Regex("<[a-z][a-z_]*/?>")
+private val SYSTEM_TAG_SELF_CLOSING_REGEX = Regex("</?[a-z][a-z_]*/?>")
 
 internal fun stripSystemTags(text: String): String =
     text.replace(SYSTEM_TAG_PAIRED_REGEX, "")
