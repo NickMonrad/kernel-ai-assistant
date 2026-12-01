@@ -81,7 +81,9 @@ private sealed class MarkdownBlock {
  * `<thought>…</thought>`, and any `<snake_case_tag>…</snake_case_tag>` pair such as
  * `<tool_call>…</tool_call>` or `<function_call>…</function_call>`. The open and close names must
  * match. Ordinary markup such as `<i>and</i>` is not a routing artefact and its words stay visible.
- * Fenced code blocks and inline code spans are not stripped, so markup shown as code stays visible.
+ * Markup inside fenced code blocks or inline code spans is shown, not stripped. A paired match that
+ * starts inside code is not a routing block. A routing block that starts outside code is removed with
+ * its content, even when a code span lies inside it.
  */
 private val SYSTEM_TAG_PAIRED_REGEX = Regex(
     "<(think|thought|thinking|[a-z]+_[a-z_]*)(?:\\s[^>]*)?>.*?</\\1>",
@@ -90,28 +92,102 @@ private val SYSTEM_TAG_PAIRED_REGEX = Regex(
 
 private val SYSTEM_TAG_SELF_CLOSING_REGEX = Regex("</?[a-z][a-z_]*/?>")
 
-/** A fenced code block: a line starting with ``` through the next such line, or to the end while unclosed. */
-private val FENCED_CODE_REGEX = Regex("(?m)^[ \\t]*```.*(?:\\n(?:[\\s\\S]*?\\n)?[ \\t]*```.*|[\\s\\S]*)")
+/**
+ * An inline code span: a backtick run closed by a run of the same length, within one paragraph.
+ * Matched only inside a code-free segment of the text, so it never reaches into a fence.
+ */
+private val INLINE_CODE_SPAN_PATTERN = Regex(
+    "(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[\\s\\S])+?(?<!`)\\1(?!`)",
+).toPattern()
 
-/** A CommonMark inline code span: a backtick run closed by a run of the same length. */
-private val INLINE_CODE_SPAN_REGEX = Regex("(?<!`)(`+)(?!`)[\\s\\S]+?(?<!`)\\1(?!`)")
-
-/** Masked code is written as a private-use sentinel, the index, and a second sentinel, then restored. */
-private val CODE_SPAN_PLACEHOLDER_REGEX = Regex("\uE000(\\d+)\uE001")
-
-internal fun stripSystemTags(text: String): String {
-    val codeSpans = mutableListOf<String>()
-    val masked = FENCED_CODE_REGEX.replace(text) { maskCodeSpan(it.value, codeSpans) }
-        .let { INLINE_CODE_SPAN_REGEX.replace(it) { match -> maskCodeSpan(match.value, codeSpans) } }
-    val stripped = masked.replace(SYSTEM_TAG_PAIRED_REGEX, "")
-        .replace(SYSTEM_TAG_SELF_CLOSING_REGEX, "")
-        .trim()
-    return CODE_SPAN_PLACEHOLDER_REGEX.replace(stripped) { codeSpans[it.groupValues[1].toInt()] }
+/**
+ * Index ranges of fenced code blocks in [text], ascending. A fence opens on a line with three or more
+ * backticks after any indentation whose info string has no backtick, so a line such as ```` ```<b>``` ````
+ * is prose. It closes on a later line whose backtick run is at least as long, so a ``` line inside a
+ * ```` fence does not close it. An unclosed fence runs to the end of [text].
+ */
+private fun fencedCodeRanges(text: String): List<IntRange> {
+    val ranges = mutableListOf<IntRange>()
+    var fenceStart = 0
+    var fenceTicks = 0
+    var lineStart = 0
+    while (lineStart < text.length) {
+        val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
+        var runStart = lineStart
+        while (runStart < lineEnd && (text[runStart] == ' ' || text[runStart] == '\t')) runStart++
+        var runEnd = runStart
+        while (runEnd < lineEnd && text[runEnd] == '`') runEnd++
+        val ticks = runEnd - runStart
+        if (fenceTicks == 0) {
+            if (ticks >= 3 && (runEnd until lineEnd).none { text[it] == '`' }) {
+                fenceStart = lineStart
+                fenceTicks = ticks
+            }
+        } else if (ticks >= fenceTicks) {
+            ranges += fenceStart until lineEnd
+            fenceTicks = 0
+        }
+        lineStart = lineEnd + 1
+    }
+    if (fenceTicks > 0) ranges += fenceStart until text.length
+    return ranges
 }
 
-private fun maskCodeSpan(code: String, codeSpans: MutableList<String>): String {
-    codeSpans += code
-    return "\uE000${codeSpans.lastIndex}\uE001"
+/** Adds the inline code spans found in `text[from, to)` to [ranges]. */
+private fun addInlineCodeRanges(text: String, from: Int, to: Int, ranges: MutableList<IntRange>) {
+    if (from >= to) return
+    val matcher = INLINE_CODE_SPAN_PATTERN.matcher(text)
+    matcher.region(from, to)
+    while (matcher.find()) ranges += matcher.start() until matcher.end()
+}
+
+/** Index ranges of all code in [text], ascending and disjoint: fenced blocks, then inline spans outside them. */
+private fun codeRanges(text: String): List<IntRange> {
+    val ranges = mutableListOf<IntRange>()
+    var segmentStart = 0
+    for (fence in fencedCodeRanges(text)) {
+        addInlineCodeRanges(text, segmentStart, fence.first, ranges)
+        ranges += fence
+        segmentStart = fence.last + 1
+    }
+    addInlineCodeRanges(text, segmentStart, text.length, ranges)
+    return ranges
+}
+
+/**
+ * Removes the paired routing blocks of [text], scanned on the raw text. A match that starts inside code
+ * is skipped and the search resumes after that code. Any other match is removed through its lazy close.
+ */
+private fun removePairedRoutingBlocks(text: String): String {
+    val codeRanges = codeRanges(text)
+    val kept = StringBuilder(text.length)
+    var copied = 0
+    var searchFrom = 0
+    while (true) {
+        val match = SYSTEM_TAG_PAIRED_REGEX.find(text, searchFrom) ?: break
+        val code = codeRanges.firstOrNull { match.range.first in it }
+        if (code != null) {
+            searchFrom = code.last + 1
+            continue
+        }
+        kept.append(text, copied, match.range.first)
+        copied = match.range.last + 1
+        searchFrom = copied
+    }
+    return kept.append(text, copied, text.length).toString()
+}
+
+/**
+ * Strips routing artefacts from [text], skipping code on both passes. Lone self-closing or closing tags
+ * are removed only outside code. The code ranges are recomputed after the paired removal, because
+ * removing a block can join or split backtick runs. The result is trimmed last, as before code masking.
+ */
+internal fun stripSystemTags(text: String): String {
+    val withoutBlocks = removePairedRoutingBlocks(text)
+    val codeRanges = codeRanges(withoutBlocks)
+    return SYSTEM_TAG_SELF_CLOSING_REGEX
+        .replace(withoutBlocks) { tag -> if (codeRanges.any { tag.range.first in it }) tag.value else "" }
+        .trim()
 }
 
 // ── LaTeX-to-Unicode conversion ────────────────────────────────────────────────
