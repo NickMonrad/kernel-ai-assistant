@@ -102,9 +102,10 @@ private val INLINE_CODE_SPAN_PATTERN = Regex(
 
 /**
  * Index ranges of fenced code blocks in [text], ascending. A fence opens on a line with three or more
- * backticks after any indentation whose info string has no backtick, so a line such as ```` ```<b>``` ````
- * is prose. It closes on a later line whose backtick run is at least as long, so a ``` line inside a
- * ```` fence does not close it. An unclosed fence runs to the end of [text].
+ * backticks after any indentation, followed only by an optional word and whitespace (the info string that
+ * FENCED_START_REGEX accepts), so a line such as ```` ```<b>``` ```` is prose. It closes on a later line
+ * whose backtick run is at least as long and is followed only by whitespace (FENCED_END_REGEX), so a ```
+ * line inside a ```` fence does not close it. An unclosed fence runs to the end of [text].
  */
 private fun fencedCodeRanges(text: String): List<IntRange> {
     val ranges = mutableListOf<IntRange>()
@@ -119,11 +120,11 @@ private fun fencedCodeRanges(text: String): List<IntRange> {
         while (runEnd < lineEnd && text[runEnd] == '`') runEnd++
         val ticks = runEnd - runStart
         if (fenceTicks == 0) {
-            if (ticks >= 3 && (runEnd until lineEnd).none { text[it] == '`' }) {
+            if (ticks >= 3 && isFenceInfo(text, runEnd, lineEnd)) {
                 fenceStart = lineStart
                 fenceTicks = ticks
             }
-        } else if (ticks >= fenceTicks) {
+        } else if (ticks >= fenceTicks && isBlank(text, runEnd, lineEnd)) {
             ranges += fenceStart until lineEnd
             fenceTicks = 0
         }
@@ -132,6 +133,24 @@ private fun fencedCodeRanges(text: String): List<IntRange> {
     if (fenceTicks > 0) ranges += fenceStart until text.length
     return ranges
 }
+
+/** ASCII `\w`, the class FENCED_START_REGEX uses. Kotlin's default `Regex` is not Unicode-aware. */
+private fun isAsciiWordChar(c: Char): Boolean = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_'
+
+/** Java `\s`: space, tab, line feed, vertical tab, form feed, carriage return. */
+private fun isRegexSpace(c: Char): Boolean =
+    c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
+
+/** Whether `text[from, to)` is `\w*\s*`, the rest of a fence opener line. */
+private fun isFenceInfo(text: String, from: Int, to: Int): Boolean {
+    var i = from
+    while (i < to && isAsciiWordChar(text[i])) i++
+    while (i < to && isRegexSpace(text[i])) i++
+    return i == to
+}
+
+/** Whether `text[from, to)` is only whitespace, the rest of a fence closer line. */
+private fun isBlank(text: String, from: Int, to: Int): Boolean = (from until to).all { isRegexSpace(text[it]) }
 
 /** Adds the inline code spans found in `text[from, to)` to [ranges]. */
 private fun addInlineCodeRanges(text: String, from: Int, to: Int, ranges: MutableList<IntRange>) {

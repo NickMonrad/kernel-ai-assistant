@@ -91,4 +91,17 @@ class MarkdownSystemTagStripDeviceTest {
         )
         assertEquals("```\ncode", stripSystemTags("```\ncode\n\n  "))
     }
+
+    @Test
+    fun fence_closer_and_opener_follow_renderer_fence_rules_on_android_regex() {
+        val infoCloser = "```\na\n```kotlin\n<think>secret</think>\n```\nAnswer"
+        assertEquals(infoCloser, stripSystemTags(infoCloser))
+        assertEquals("```\na\n```  \nAnswer", stripSystemTags("```\na\n```  \n<think>secret</think>Answer"))
+        assertEquals(
+            "``` is how a fence starts\nAnswer",
+            stripSystemTags("    ``` is how a fence starts\n<think>secret</think>Answer"),
+        )
+        val indentedWordOpener = "- item\n  ```kotlin\n<think>secret</think>\n  ```\nAnswer"
+        assertEquals(indentedWordOpener, stripSystemTags(indentedWordOpener))
+    }
 }

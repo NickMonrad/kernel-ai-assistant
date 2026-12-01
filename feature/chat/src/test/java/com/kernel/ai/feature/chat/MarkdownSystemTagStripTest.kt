@@ -160,4 +160,32 @@ class MarkdownSystemTagStripTest {
     fun `self-closing tag inside code is kept while one outside is removed`() {
         assertEquals("Use `<br>` and", stripSystemTags("Use `<br>` and <br>"))
     }
+
+    @Test
+    fun `fence closer with an info string does not close the fence`() {
+        val text = "```\na\n```kotlin\n<think>secret</think>\n```\nAnswer"
+        assertEquals("```\na\n```kotlin\n<think>secret</think>\n```\nAnswer", stripSystemTags(text))
+    }
+
+    @Test
+    fun `fence closer followed by trailing spaces still closes the fence`() {
+        assertEquals(
+            "```\na\n```  \nAnswer",
+            stripSystemTags("```\na\n```  \n<think>secret</think>Answer"),
+        )
+    }
+
+    @Test
+    fun `fence opener with a free-text info string is prose so its routing block is removed`() {
+        assertEquals(
+            "``` is how a fence starts\nAnswer",
+            stripSystemTags("    ``` is how a fence starts\n<think>secret</think>Answer"),
+        )
+    }
+
+    @Test
+    fun `indented fence opener with a word info string keeps its routing block as code`() {
+        val text = "- item\n  ```kotlin\n<think>secret</think>\n  ```\nAnswer"
+        assertEquals(text, stripSystemTags(text))
+    }
 }
