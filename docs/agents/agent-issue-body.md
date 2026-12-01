@@ -14,14 +14,14 @@
 <!-- What this issue does not do. -->
 
 ## Done when
-- [ ] 
-- [ ] 
+- [ ] <observable outcome>
+- [ ] <observable outcome>
 
 ## Testing
 <!-- Unit tests; device checks (which phone, screen on or off); evidence to attach. -->
-- [ ] Unit tests: 
+- [ ] Unit tests: <tests to add or run>
 - [ ] Device validation: primary test device unless the gate names the second one (`.docs/agents/risk-based-evidence-policy.md`).
-- [ ] Evidence to attach: 
+- [ ] Evidence to attach: <logs, screenshots, or build IDs>
 
 ## Refs
 <!-- Related issues, PRs, ADRs. Parent epic: #N, or "standalone". -->

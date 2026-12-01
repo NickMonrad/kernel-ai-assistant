@@ -23,6 +23,9 @@ body:
         - type:chore
         - type:spike
         - type:performance
+        - type:docs
+        - type:refactor
+        - type:test
     validations:
       required: true
 

@@ -138,7 +138,7 @@ Needs decision.
         self.assertIsNotNone(violation)
         messages = "\n".join(violation.messages) if violation else ""
         self.assertNotIn("missing milestone", messages)
-        self.assertIn("Acceptance criteria", messages)
+        self.assertIn("Done when", messages)
         self.assertIn("testing/device", messages)
 
     def test_epic_does_not_need_parent_marker(self) -> None:
@@ -148,6 +148,63 @@ Needs decision.
 Parent tracker for a workstream.
 
 ## Acceptance criteria
+- [ ] Children are listed.
+
+## Testing
+- [ ] Child issues define test evidence.
+""",
+        )
+
+        self.assertIsNone(cih.validate_issue(issue))
+
+    def test_standard_done_when_and_standalone_pass(self) -> None:
+        issue = _issue(
+            labels=["type:docs", "size:S", "priority:low", "launch:post", "documentation"],
+            body="""Standalone.
+
+## Done when
+- [ ] Filing standard links the checker.
+
+## Testing
+- [ ] Unit tests: scripts/tests/test_check_issue_hygiene.py.
+""",
+        )
+
+        self.assertIsNone(cih.validate_issue(issue))
+
+    def test_done_when_without_checklist_is_flagged(self) -> None:
+        issue = _issue(
+            labels=["type:chore", "size:S", "priority:low", "launch:post", "documentation"],
+            body="""Parent epic: #1
+
+## Done when
+Works.
+
+## Testing
+Unit tests pass.
+""",
+        )
+
+        violation = cih.validate_issue(issue)
+
+        self.assertIsNotNone(violation)
+        messages = "\n".join(violation.messages) if violation else ""
+        self.assertIn("Done when", messages)
+
+    def test_standard_type_labels_are_accepted(self) -> None:
+        for label in ("type:docs", "type:refactor", "type:test"):
+            with self.subTest(label=label):
+                issue = _issue(labels=[label, "size:S", "priority:low", "launch:post", "documentation"])
+
+                self.assertIsNone(cih.validate_issue(issue))
+
+    def test_epic_exit_criteria_passes(self) -> None:
+        issue = _issue(
+            labels=["type:epic", "size:XL", "priority:medium", "launch:post", "skills"],
+            body="""## Goal
+Parent tracker for a workstream.
+
+## Exit criteria
 - [ ] Children are listed.
 
 ## Testing

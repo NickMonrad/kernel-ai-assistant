@@ -24,6 +24,9 @@ TYPE_LABELS = {
     "type:chore",
     "type:spike",
     "type:performance",
+    "type:docs",
+    "type:refactor",
+    "type:test",
 }
 SIZE_LABELS = {"size:XS", "size:S", "size:M", "size:L", "size:XL"}
 PRIORITY_LABELS = {"priority:high", "priority:medium", "priority:low"}
@@ -44,8 +47,7 @@ PARENT_MARKERS = (
     "parent tracker",
     "parent / launch context",
     "workstream",
-    "standalone issue",
-    "standalone:",
+    "standalone",
 )
 
 TEST_MARKERS = (
@@ -87,7 +89,8 @@ def _exactly_one_label(labels: set[str], allowed: set[str], category: str) -> st
 
 def _has_acceptance_criteria(body: str) -> bool:
     lower = body.lower()
-    return "acceptance criteria" in lower and ("- [ ]" in lower or "- [x]" in lower)
+    has_heading = any(marker in lower for marker in ("acceptance criteria", "done when", "exit criteria"))
+    return has_heading and ("- [ ]" in lower or "- [x]" in lower)
 
 
 def _has_parent_or_standalone_marker(body: str, labels: set[str]) -> bool:
@@ -155,7 +158,7 @@ def validate_issue(
         messages.append("missing parent epic/workstream reference or explicit standalone marker")
 
     if not _has_acceptance_criteria(body):
-        messages.append("missing `Acceptance criteria` checklist")
+        messages.append("missing `Done when` checklist (or `Acceptance criteria` / `Exit criteria`)")
 
     if not _has_testing_expectations(body):
         messages.append("missing testing/device validation expectations")

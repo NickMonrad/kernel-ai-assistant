@@ -1,7 +1,7 @@
 # Backlog hygiene and triage policy
 
 > **Status:** Active policy
-> **Related:** #1251 and launch plan #1255
+> **Related:** #1251 and launch plan #1255; filing standard: `docs/agents/issue-hygiene.md`
 
 This policy keeps the Jandal AI backlog trustworthy for agent-driven development without adding heavy project-management ceremony. Agents rely on issue metadata, milestones, parent epics, acceptance criteria, and test evidence expectations to pick the right work and produce reviewable changes.
 
@@ -11,7 +11,7 @@ Every open issue should have exactly one label from each required category:
 
 | Category | Allowed labels | Notes |
 | --- | --- | --- |
-| Type | `type:epic`, `type:feature`, `type:bug`, `type:chore`, `type:spike`, `type:performance` | Exactly one. |
+| Type | `type:epic`, `type:feature`, `type:bug`, `type:chore`, `type:spike`, `type:performance`, `type:docs`, `type:refactor`, `type:test` | Exactly one. |
 | Size | `size:XS`, `size:S`, `size:M`, `size:L`, `size:XL` | Exactly one. |
 | Priority | `priority:high`, `priority:medium`, `priority:low` | Exactly one. Never duplicate. |
 | Launch status | `launch:blocking`, `launch:post`, `launch:deferred` | Exactly one for launch-track work. Parked/dream backlog items should normally be `launch:deferred`. |
@@ -21,7 +21,7 @@ Each open issue should also have:
 - one or more domain labels, for example `UX`, `ui`, `voice`, `wake-word`, `skills`, `lists`, `meal-planning`, `memory`, `model-management`, `testing`, `technical-debt`, `research`, or `optimisation`;
 - a milestone, unless the issue body or a comment clearly states why the issue is parked without one;
 - a parent epic/workstream reference, or an explicit note that it is standalone;
-- observable acceptance criteria;
+- observable acceptance criteria as a `Done when` checklist (`Exit criteria` is also accepted for epics);
 - testing expectations, including when S21 or S23U validation is required.
 
 ## Issue readiness checklist
@@ -32,7 +32,7 @@ Before giving an issue to an agent, confirm:
 - [ ] The issue has at least one domain label.
 - [ ] The issue has a milestone, or a clear parked/no-milestone rationale.
 - [ ] The issue links to its parent epic/workstream, or says it is standalone.
-- [ ] The issue has observable acceptance criteria.
+- [ ] The issue has a `Done when` checklist with observable outcomes.
 - [ ] The issue states automated, manual, and device validation expectations.
 - [ ] The issue is implementation-ready; otherwise create or keep it as a `type:spike`.
 

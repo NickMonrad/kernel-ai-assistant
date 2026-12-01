@@ -4,7 +4,7 @@ Domain terms used in Jandal's code, specs, issues and agent docs. Each entry giv
 
 Update terms inline when a decision settles them. Propose an ADR only when a decision is hard to reverse, surprising without context, and the result of a real trade-off (see `docs/adr/README.md`).
 
-Definitions name no classes, file paths or constants. The `In code:` line is the one exception: it maps a term to the code that implements it, so agents can find it.
+Definitions name no classes or constants; doc references are allowed. The `In code:` line is the one exception: it maps a term to the code that implements it, so agents can find it.
 
 ## Routing
 
@@ -251,7 +251,7 @@ The two Play test tracks the owner ships to. Every build goes to the internal tr
 
 - Not to be confused with: test device, or a PR preview APK.
 - Avoid: "alpha track", "alpha" in prose. Alpha is the Play track ID and a CI input value only.
-- In code: the `playTrack` input of the play-release workflow (`-PplayTrack=alpha`).
+- In code: the `track` input of `play-release.yml` (`alpha` = closed testing), passed to Gradle as `-PplayTrack`.
 
 ### Test device
 
@@ -259,4 +259,4 @@ A phone the project owns and keeps connected for on-device evidence. The S23 Ult
 
 - Not to be confused with: the owner's personal phone, which is never a test device.
 - Avoid: "phone" on its own, "the device" in evidence (name the device).
-- In code: none; policy is in `docs/agents/risk-based-evidence-policy.md`.
+- In code: none; policy is in `.docs/agents/risk-based-evidence-policy.md`.
