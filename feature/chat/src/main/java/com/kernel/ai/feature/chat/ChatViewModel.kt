@@ -2420,8 +2420,10 @@ class ChatViewModel @Inject constructor(
             Log.d("KernelAI", "TTFT_STAGE commandId=$commandId stage=$stage t_ms=$elapsedMs")
         }
         logTurnStage("accepted")
+        InferenceGenerationService.holdForAcceptedReply()
 
         viewModelScope.launch {
+            coroutineContext[Job]?.invokeOnCompletion { InferenceGenerationService.endVoiceHandoff() }
             logTurnStage("coroutine_started")
             // Hoisted so the streaming section (outside the try/finally) can read them.
             var assistantMsgId = ""

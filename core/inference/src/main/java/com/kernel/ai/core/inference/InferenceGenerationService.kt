@@ -273,7 +273,8 @@ class InferenceGenerationService : Service() {
             notification,
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
-        if (lifecycle.promoted { stopSelfResult(startId) }) {
+        setServicePromoted(true)
+        if (lifecycle.promoted { setServicePromoted(false); stopSelfResult(startId) }) {
             Log.i(TAG, "Generation service stopped after foreground promotion")
         } else {
             Log.i(TAG, "Generation foreground service started — process OOM priority elevated")
@@ -283,6 +284,7 @@ class InferenceGenerationService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        setServicePromoted(false)
         Log.i(TAG, "Generation foreground service stopped")
     }
 
@@ -334,6 +336,13 @@ class InferenceGenerationService : Service() {
 
         @Volatile private var appContext: Context? = null
 
+        /** True once the service has run startForeground(); cleared on stop and destroy. */
+        @Volatile private var servicePromoted = false
+
+        internal fun setServicePromoted(promoted: Boolean) {
+            servicePromoted = promoted
+        }
+
         private val gate = ReplyLingerGate(
             lingerMs = REPLY_LINGER_MS,
             handoffMs = VOICE_HANDOFF_MS,
@@ -348,10 +357,13 @@ class InferenceGenerationService : Service() {
             log = { Log.i(TAG, it) },
         )
 
-        /** Starts the service for a reply. Cancels a pending linger. */
-        fun start(context: Context) {
+        /**
+         * Starts the service for a reply. Cancels a pending linger. Returns false when the OS refuses the start and no
+         * generation service is promoted, so the reply cannot keep running with the screen off (#2000, #2293).
+         */
+        fun start(context: Context): Boolean {
             gate.onReplyStart()
-            startService(context)
+            return startService(context)
         }
 
         /** Starts the service for an internal generation (title, meal planner, note title). Leaves a pending linger alone. */
@@ -371,6 +383,20 @@ class InferenceGenerationService : Service() {
             startService(context)
         }
 
+        /**
+         * Holds the service from the moment a chat turn is accepted, while the UI is still visible (#2000, #2293).
+         * Routing and model init run before the reply's own start, and a foreground start is refused once the screen
+         * is off. No-op until [attach] has run.
+         */
+        fun holdForAcceptedReply() {
+            appContext?.let { startVoiceHandoff(it) }
+        }
+
+        /** Records the application context for [holdForAcceptedReply]. Called once from the Application. */
+        fun attach(context: Context) {
+            appContext = context.applicationContext
+        }
+
         /** Releases a voice handoff that produced no reply, for example a local answer. */
         fun endVoiceHandoff() {
             gate.onHandoffEnd()
@@ -379,16 +405,20 @@ class InferenceGenerationService : Service() {
         /** True while a voice handoff hold is pending (see [startVoiceHandoff]). */
         fun isVoiceHandoffPending(): Boolean = gate.isHandoffPending
 
-        private fun startService(context: Context) {
-            try {
-                lifecycle.start {
-                    context.startForegroundService(
-                        Intent(context, InferenceGenerationService::class.java),
-                    )
-                }
-            } catch (e: ForegroundServiceStartNotAllowedException) {
+        private fun startService(context: Context): Boolean = try {
+            lifecycle.start {
+                context.startForegroundService(
+                    Intent(context, InferenceGenerationService::class.java),
+                )
+            }
+            true
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            if (servicePromoted) {
+                true
+            } else {
                 Log.w(TAG, "Foreground service start not allowed on this device state — " +
                     "generation may be killed if process is backgrounded", e)
+                false
             }
         }
 
@@ -430,6 +460,7 @@ class InferenceGenerationService : Service() {
         }
 
         private fun stopNow(context: Context) {
+            setServicePromoted(false)
             lifecycle.stop {
                 context.stopService(
                     Intent(context, InferenceGenerationService::class.java),

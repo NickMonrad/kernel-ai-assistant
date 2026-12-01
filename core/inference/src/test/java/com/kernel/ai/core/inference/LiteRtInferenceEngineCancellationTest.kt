@@ -42,7 +42,7 @@ class LiteRtInferenceEngineCancellationTest {
     @BeforeEach
     fun setUp() {
         mockkObject(InferenceGenerationService.Companion)
-        every { InferenceGenerationService.start(any()) } just runs
+        every { InferenceGenerationService.start(any()) } returns true
         every { InferenceGenerationService.stop(any()) } just runs
         every { InferenceGenerationService.stopAfterReply(any()) } just runs
         mockkStatic(Settings.Global::class)

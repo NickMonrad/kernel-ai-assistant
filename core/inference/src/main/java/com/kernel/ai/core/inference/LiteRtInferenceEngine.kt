@@ -1745,13 +1745,22 @@ class LiteRtInferenceEngine @Inject constructor(
         }
 
         try {
+            var replyHeld = false
             if (stream.whileActive {
-                    InferenceGenerationService.start(context)
-                    serviceStarted = true
+                    replyHeld = InferenceGenerationService.start(context)
+                    serviceStarted = replyHeld
                     _isGenerating.value = true
                 }
             ) {
-                if (debugLoadSkillProbeMode != null) {
+                if (!replyHeld) {
+                    stream.finish {
+                        close(
+                            InferenceException(
+                                "Reply could not start in the background. Open Jandal and ask again.",
+                            ),
+                        )
+                    }
+                } else if (debugLoadSkillProbeMode != null) {
                     sendMessageToConversation("synthetic_tool_callback", startEvent = "callback_start") { callback ->
                         val probeMarker =
                             if (debugLoadSkillProbeMode ==

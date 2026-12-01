@@ -34,6 +34,38 @@ class InferenceGenerationServiceTest {
     }
 
     @Test
+    fun `start reports refusal when no generation service is promoted`() {
+        val context = mockk<Context>()
+        every { context.startForegroundService(any()) } throws
+            ForegroundServiceStartNotAllowedException("background start restricted")
+
+        mockkStatic(Log::class)
+        every { Log.w(any(), any(), any<Throwable>()) } returns 0
+
+        val held = try {
+            InferenceGenerationService.start(context)
+        } finally {
+            unmockkStatic(Log::class)
+        }
+
+        assertFalse(held)
+    }
+
+    @Test
+    fun `start keeps the hold when a promoted service refuses a fresh start`() {
+        val context = mockk<Context>()
+        every { context.startForegroundService(any()) } throws
+            ForegroundServiceStartNotAllowedException("background start restricted")
+
+        InferenceGenerationService.setServicePromoted(true)
+        try {
+            assertTrue(InferenceGenerationService.start(context))
+        } finally {
+            InferenceGenerationService.setServicePromoted(false)
+        }
+    }
+
+    @Test
     fun `start surfaces unrelated security failures`() {
         val context = mockk<Context>()
         every { context.startForegroundService(any()) } throws SecurityException("invalid service type")
