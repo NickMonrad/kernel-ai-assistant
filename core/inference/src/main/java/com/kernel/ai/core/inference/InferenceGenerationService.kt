@@ -73,8 +73,7 @@ internal fun interface CancelDelayed {
  * cancels a pending linger. Speech that starts during a linger cancels it, and the speech hold then covers that speech.
  *
  * A speech hold is bounded: it is released [maxSpeechHoldMs] after the latest speech start if speech end was never
- * reported. Such a missing end happens when [FallbackVoiceOutputController] drops the old engine's SpeakingStopped on an
- * engine switch mid-speech. The cap releases only the service hold, never speech.
+ * reported, as a safety bound against a missing end. The cap releases only the service hold, never speech.
  *
  * Internal generations (chat title, meal planner, note title) never cancel a pending linger, and they do not stop
  * the service while one is pending: the linger runs to its deadline.

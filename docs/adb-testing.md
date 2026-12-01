@@ -393,17 +393,20 @@ of the DND Settings switch.
 
 ### Run locally on S21
 
+Never run a Gradle connected task on the S21: it uninstalls the debug app and clears its data. Install and run with `adb` instead (see `.docs/agents/validation.md`):
+
 ```bash
-./gradlew :app:assembleDebug
+./gradlew :app:assembleDebug :feature:settings:assembleDebugAndroidTest
 adb -s R5CR605B71K install -r app/build/outputs/apk/debug/app-debug.apk
-ANDROID_SERIAL=R5CR605B71K ./gradlew :feature:settings:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=\
-com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest \
-  -Pandroid.testInstrumentationRunnerArguments.unlock_pin=<PIN-if-locked>
+adb -s R5CR605B71K install -r feature/settings/build/outputs/apk/androidTest/debug/settings-debug-androidTest.apk
+adb -s R5CR605B71K shell pm list instrumentation   # shows the test package and runner
+adb -s R5CR605B71K shell am instrument -w \
+  -e class com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest \
+  -e unlock_pin <PIN> \
+  com.kernel.ai.feature.settings.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Omit `unlock_pin` when the S21 is already unlocked. If the device remains on the
-lock screen and no PIN is available, stop and ask Nick for ADB/unlock access.
+Omit `-e unlock_pin` when the S21 is already unlocked. If the device remains on the lock screen and no PIN is available, stop and ask Nick for ADB/unlock access.
 
 Covered smoke cases:
 
@@ -416,7 +419,9 @@ instead of creating ad hoc permission UI Automator tests.
 
 ### Generate normalized #1113 evidence
 
-After the connected test finishes:
+This applies only to Gradle connected-test XML. An `am instrument` run writes no JUnit XML, so `--results-dir` has nothing to read; report the `am instrument` summary instead and do not claim normalised evidence from it.
+
+Use only once #2310 adds XML output for phone runs; until then do not run this for `am instrument` results.
 
 ```bash
 PR_NUMBER="$(gh pr view --json number --jq .number)"
