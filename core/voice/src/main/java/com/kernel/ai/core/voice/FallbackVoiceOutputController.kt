@@ -676,8 +676,9 @@ class FallbackVoiceOutputController @Inject constructor(
     private inner class AcceptedStreamingSession(
         private val delegate: VoiceOutputStreamingSession,
         private val token: Long,
+        alreadyQueuedText: Boolean = false,
     ) : VoiceOutputStreamingSession {
-        private var sawText = false
+        private var sawText = alreadyQueuedText
 
         init {
             (delegate as? RecordedStreamingSession)?.let { recorded ->
@@ -726,7 +727,9 @@ class FallbackVoiceOutputController @Inject constructor(
         override suspend fun release(request: VoiceSpeakRequest): Boolean {
             val generation = stopGeneration.get()
             if (!delegate.release(request)) return false
-            if (stopGeneration.get() == generation) accepted = AcceptedStreamingSession(delegate, accept())
+            if (stopGeneration.get() == generation) {
+                accepted = AcceptedStreamingSession(delegate, accept(), alreadyQueuedText = true)
+            }
             return true
         }
 

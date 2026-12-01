@@ -1873,6 +1873,51 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `volume stop in the streamed release window re-arms once after generation and does not re-speak`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        every { voiceOutputController.replyAccepted } returns MutableStateFlow(true)
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
+        every { voiceHeldSession.playbackStarted } returns false
+        every { voiceHeldSession.playbackEnded } returns false
+        val generating = MutableStateFlow(false)
+        every { inferenceEngine.isGenerating } returns generating
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            generating.value = true
+            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
+            gate.await()
+            emit(GenerationResult.Token("second sentence follows after it and is spoken last."))
+            emit(GenerationResult.Complete(durationMs = 1L))
+            generating.value = false
+        }
+        val coordinator = SpeechStopCoordinator(voiceOutputController)
+        coordinator.observe(backgroundScope)
+        val viewModel = createViewModel(speechStopCoordinator = coordinator)
+        advanceUntilIdle()
+
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceHeldSession.release(any()) }
+
+        assertTrue(coordinator.requestStop())
+        advanceUntilIdle()
+        coVerify(atLeast = 1) { voiceHeldSession.cancel() }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
+        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    @Test
     fun `stop for another screen's playback does not re-arm listening here`() = runTest(dispatcher) {
         val coordinator = SpeechStopCoordinator(voiceOutputController)
         coordinator.observe(backgroundScope)
