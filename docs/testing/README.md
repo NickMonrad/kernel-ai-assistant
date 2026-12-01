@@ -44,7 +44,7 @@ as historical documentation only.
 
 ## Dashboard and `test-results` branch
 
-Moved from `.docs/agents/test-evidence-workflow.md`, which now holds only agent steps.
+Agent steps for generating and publishing evidence are in `.docs/agents/test-evidence-workflow.md`; this section covers the dashboard and the `test-results` branch.
 
 | Component | Location | Purpose |
 |-----------|----------|---------|

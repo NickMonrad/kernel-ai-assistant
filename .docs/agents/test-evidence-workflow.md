@@ -45,21 +45,21 @@ Run it when the issue, the risk policy or a review gate requires it; don't ask a
 2. Build and install: `./gradlew assembleDebug`, then `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`.
 3. Run `scripts/adb_skill_test.py` with the relevant phases or tags.
 4. Take the newest report in `scripts/test-reports/` and normalise it to the schema.
-5. Only if publication was requested: `scripts/publish_test_evidence.py --source on_device --pr <PR_NUMBER> --commit <tested-sha>` locally, then trigger **Publish test dashboard** if `gh` auth is available.
+5. Only if publication was requested: `scripts/publish_test_evidence.py --input <normalised.json> --source on_device --pr <PR_NUMBER> --commit <full 40-char tested SHA>` (or `--input-dir` for a directory) locally, then trigger **Publish test dashboard** if `gh` auth is available.
 6. Report the commands, report path, and any published path.
 
 On-device evidence never goes through the CI workflows, and CI never stands in for it.
 
 **Acoustic wake-word runs:** use `scripts/acoustic_wake_reliability_runner.py`. Publish its whole `scripts/private-acoustic-runs/<run-id>/sanitized/` directory with `publish_test_evidence.py --input-dir … --source on_device --pr <n> --commit <sha>` so relative `artifact_refs` resolve. Diagnostic, smoke, interrupted and feasibility records stay visible but never report release-gate success.
 
-**Golden-journey release evidence:** one `suite: "golden_journeys"` record of exactly ten journeys (schema extension in `test-evidence-schema.md`), each `proven`, `partial`, `blocked` or `manual_remaining`. An unrun journey is never a failure. Publish only the current run's normalised output:
+**Golden-journey release evidence:** one `suite: "golden_journeys"` record of exactly ten journeys (schema extension in `test-evidence-schema.md`), each `proven`, `partial`, `blocked` or `manual_remaining`. An unrun journey is never a failure. The record carries the artifact, tested commit, device IDs, blocker references, remaining manual checks and a recommendation. Validate the current run's normalised output before publishing:
 
 ```bash
 python3 scripts/publish_test_evidence.py --input <result.json> --source on_device \
   --release <candidate-version> --commit <tested-40-char-sha>
 ```
 
-Never publish raw logcat, private paths, serials, tracked fixtures or a prior release's result.
+Never publish raw logcat, private paths, serials, unsigned artifact contents, tracked fixtures or a prior release's result. Durable real evidence belongs only on `test-results`, never on `main`.
 
 ## Reporting
 

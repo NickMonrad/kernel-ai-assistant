@@ -6,7 +6,7 @@ For subsystem-specific guidance, see the matching section of `.docs/agents/revie
 ## Structure & Scope
 - [ ] Issue number referenced in PR body (`Closes #N`)
 - [ ] Parent epic referenced (if applicable)
-- [ ] Branch name follows `<type>/<issue>-<short-name>`
+- [ ] Branch name follows `<type>/<issue>-<short-name>` (`docs/`, `refactor/`, `chore/` may omit the issue; see CONTRIBUTING.md)
 - [ ] Scope is clear and out-of-scope items are documented
 - [ ] Risk tier is declared (Low / Medium / High)
 - [ ] No GitHub Copilot Review requested or used as merge signal
@@ -31,6 +31,11 @@ For subsystem-specific guidance, see the matching section of `.docs/agents/revie
 - [ ] Engine init stays behind `initializationMutex`
 - [ ] LiteRT session isolation verified (if applicable)
 - [ ] Permission paths covered: first-run, denied, revoked, repair (if new permission)
+- [ ] Native, model and bitmap resources released after use; Room cursors closed; coroutine scopes cancelled when a ViewModel clears
+- [ ] No Context captured in Compose code or ViewModels
+- [ ] Arctic Embed M v1.5 and Gemma-4 not held in memory together unless verified on device (OOM risk on 8 GB)
+- [ ] Quantised (INT4/INT8) model loaded, never FP32; `libOpenCL.so` declared for the GPU delegate (`app/src/main/AndroidManifest.xml`)
+- [ ] Native skills check permissions before acting
 
 ## Docs
 - [ ] ROADMAP.md reviewed / updated (if user-visible or roadmap-relevant change)
@@ -42,3 +47,8 @@ For subsystem-specific guidance, see the matching section of `.docs/agents/revie
 - [ ] Known limitations declared in PR body
 - [ ] Required follow-up issues tracked when remaining work blocks acceptance
 - [ ] Compatibility assessed where released/external consumers actually depend on changed contracts
+
+## Performance targets
+
+- Cold start < 1s (show progress past 2s). Frames ≤ 16ms; a 700ms frozen frame is critical; jank < 1% of frames.
+- Google Play Vitals: crash rate < 1.09%, ANR rate < 0.47%.

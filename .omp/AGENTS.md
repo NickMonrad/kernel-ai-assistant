@@ -5,17 +5,17 @@ Android-native, local-first AI assistant (app name "Jandal AI"). All inference i
 ## Architecture
 
 ```
-User input → QuickIntentRouter (regex + MiniLM, <5ms)
-           ↘ no match → Gemma-4 E-4B / E-2B (GPU resident)
+User input → Tier 2: QuickIntentRouter (regex + MiniLM, <5ms)
+           ↘ no match → Tier 3: Gemma-4 E-4B / E-2B (GPU resident)
 ```
 
-| Model | Role | Loading |
-|-------|------|---------|
-| Gemma-4 E-4B / E-2B | Reasoning + tool calling (~3.4GB), thinking mode | Eager, E-4B first |
-| Arctic Embed M v1.5 | 768-dim RAG embeddings, sqlite-vec cosine indexes | Lazy on first RAG query |
-| all-MiniLM-L6-v2 int8 | Zero-shot intent classifier | Lazy, null fallback |
+|Model|Role|Loading|
+|---|---|---|
+|Gemma-4 E-4B / E-2B|Reasoning + tool calling (~3.4GB), thinking mode|Eager, E-4B first|
+|Arctic Embed M v1.5|768-dim RAG embeddings, sqlite-vec cosine indexes|Lazy on first RAG query|
+|all-MiniLM-L6-v2 int8|Zero-shot intent classifier|Lazy, null fallback|
 
-Backend fallback: NPU → GPU → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache, summarised recursively at 80% capacity.
+Backend fallback: NPU → GPU (Adreno 740) → CPU. Room is the canonical memory store. Short-term memory is the LiteRT KV cache, summarised recursively at 80% capacity.
 
 Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what each holds.
 
@@ -24,6 +24,7 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 - No cloud LLM inference. User-enabled integrations may use the network only within their existing contracts.
 - Inference runs on `LlmDispatcher`, never `Dispatchers.Main`.
 - Engine init is serialised by `initializationMutex` in `LiteRtInferenceEngine`; keep every init path behind it.
+- FunctionGemma-270M is deprecated: do not load it at startup or wire new features to it.
 - `tryExecuteToolCall()`: an unknown skill or malformed JSON falls back to plain text, never a crash.
 - `safeTokenCount()` nudges powers-of-2 token counts down ~2.4% (Adreno reshape buffer bug); route token counts through it.
 - Context is managed by recursive summarisation, never truncated.
@@ -35,41 +36,32 @@ Modules: `settings.gradle.kts` is the list; `.docs/agents/repo-map.md` says what
 
 ## Agent working model
 
-Start from the issue, its acceptance criteria and the existing code. Make the smallest change that satisfies them. Proceed on settled decisions and safe, reversible steps; escalate only an unresolved decision, an inaccessible prerequisite, or a destructive action not already authorised.
+Start from the issue, its acceptance criteria and the existing code; make the smallest change that satisfies them. Proceed on settled decisions and safe, reversible steps. Escalate only an unresolved decision, an inaccessible prerequisite, or an unauthorised destructive action.
 
-Work inline by default. Delegate when the user asks, or when two or more workstreams can progress independently under a shared contract you have already defined. The active agent owns scope, design, integration, final validation, full-diff review and the PR. A session coordinating directly with the owner hands self-contained changes to OMP agents: see `.docs/agents/paseo-delegation.md`.
+Work inline by default. Delegate when the user asks, or when two or more workstreams can progress independently under a contract you have already defined. The active agent owns scope, design, integration, final validation, full-diff review and the PR. Paseo delegation: `.docs/agents/paseo-delegation.md`. Task briefs carry the objective and source issue/PR, scope, acceptance criteria, tests and device checks, and `Do not merge — wait for review.` Point at this file; don't restate it.
 
-Task briefs carry: the objective and source issue/PR, scope boundaries, acceptance criteria, the tests and device checks to run, and `Do not merge — wait for review.` Point at this file for conventions; don't restate it.
-
-OMP `task` tool: leave `effort` and model selection to the configured agent definitions and `task.agentModelOverrides` unless the user asks otherwise; no nested delegation by default. When isolated-task integration fails, recover from the retained patch or task branch (`.docs/agents/failure-handling.md`).
+OMP `task`: leave `effort` and model selection to configured agent definitions and `task.agentModelOverrides`; pass no per-call `model`; no nested delegation by default. If isolated-task integration fails, recover from the retained patch or branch (`.docs/agents/failure-handling.md`).
 
 ## Branches, commits, PRs
 
-- Work in a task worktree, never a shared `main` checkout. Check `git branch --show-current` and `git worktree list` first; create one with `git worktree add ~/.omp/wt/<task-name> <branch>` only if needed.
-- Branch from `origin/main` as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`).
-- Commit: `type(#issue): short description`, types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`.
-- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`). After opening, merge `main` in if behind and check each CI job.
-- The repo has no GitHub auto-merge. Merge only with the owner's approval. End implementation handoffs with **Do not merge — wait for review.**
-- Review path: human or ChatGPT/Claude review plus repo evidence. GitHub Copilot review is not used and not authoritative.
-- CI publishes a preview `app-debug.apk` to prerelease `pr-<number>` on every PR, and `debug-latest` from `main`. That is standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
+- Work in a task worktree, never a shared `main` checkout. Check `git branch --show-current` and `git worktree list` first; add one with `git worktree add ~/.omp/wt/<task-name> <branch>` only if needed.
+- Branch from `origin/main` as `<type>/<issue>-<short-name>` (e.g. `fix/2241-cancel-retry-voice-mode`). `docs/`, `refactor/` and `chore/` may omit the issue (see CONTRIBUTING.md).
+- Commit: `type(#issue): short description`; types `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`.
+- PR body: `Closes #N`, risk tier, evidence (`.docs/agents/evidence-manifest.md`). After opening, merge `main` if behind and check each CI job.
+- No GitHub auto-merge. Merge only with the owner's approval. End implementation handoffs with **Do not merge — wait for review.**
+- Review path: human/ChatGPT review plus repo evidence. Do not request GitHub Copilot Review; treat Copilot-generated reviews as non-authoritative.
+- CI publishes `app-debug.apk` to prerelease `pr-<number>` after each successful PR CI run (not for `ci-validation-only` PRs), and `debug-latest` from `main`. Both are standing-authorised. Production signing, release publishing and Play submission each need explicit approval.
 
 ## Build and test
 
-```bash
-./gradlew :module:testDebugUnitTest      # narrowest first; see validation.md
-./gradlew assembleDebug / lint
-adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk   # never ./gradlew installDebug
-adb -s <serial> logcat -s KernelAI
-```
-
-- Unit tests: JUnit 5 + MockK in `src/test/`; mock `InferenceEngine`. When the issue or risk tier needs real-model device validation, run it and report the model and backend tested. Coroutine tests set `Dispatchers.setMain` to a test dispatcher. Compose UI tests: `src/androidTest/`.
+- Narrowest check first: `./gradlew :module:testDebugUnitTest` (see validation.md). Install with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`, never `./gradlew installDebug`. Logs: `adb -s <serial> logcat -s KernelAI`.
+- Unit tests: JUnit 5 + MockK in `src/test/`; mock `InferenceEngine`; never make network calls. Coroutine tests set `Dispatchers.setMain`. Compose UI tests: `src/androidTest/`.
+- When the issue or risk tier needs real-model device validation, run it and report the model and backend tested.
 - CI runs lint, unit tests, debug build and an androidTest compile only: no devices, no real models.
-- Device work (serials, house rules, lock protocol): `.docs/agents/risk-based-evidence-policy.md`, Device Handling Rules. S23U is primary, S21 second; never the Honor.
-- Evidence: CI generates it. Publish to `test-results` only when asked, under the **PR** number (`gh pr view --json number --jq .number`), not the issue number. See `.docs/agents/test-evidence-workflow.md`.
-- Prefer `rtk` (`rtk test|lint|log|err|summary <cmd>`, `rtk git diff`) for output-heavy commands; use raw output when filtering hides a failure.
-- Prefer `lsp` for symbols and call sites; targeted text search otherwise. When changing shared routing, normalisation, persistence or lifecycle paths, check the existing consumers.
-
-Performance targets: cold start < 1s (show progress past 2s); frames ≤ 16ms, jank < 1%, a 700ms frozen frame is critical; Play Vitals crash < 1.09%, ANR < 0.47%.
+- Instrumented runs on a phone: follow `.docs/agents/validation.md`, not a bare `connectedDebugAndroidTest`.
+- Devices (serials, house rules, lock protocol): `.docs/agents/risk-based-evidence-policy.md`. S23U is primary, S21 second; never the Honor. Disposable local test data is allowed for an approved test; never alter unrelated personal data or remote accounts without authorisation.
+- Evidence: CI generates it. Publish to `test-results` only when asked, under the **PR** number (`gh pr view --json number --jq .number`), never the issue number. See `.docs/agents/test-evidence-workflow.md`.
+- Output and search tools (`rtk`, `lsp`): `.docs/agents/validation.md`.
 
 ## Agent memory
 
@@ -77,17 +69,15 @@ Consult `memory://root` before unfamiliar-module work when available. Store only
 
 ## On-demand docs
 
-Read a doc when its trigger applies:
+Paths are under `.docs/agents/` unless shown. Read one when its trigger applies:
 
-- **Choosing checks** before a PR: `.docs/agents/validation.md`; risk tier and device evidence: `.docs/agents/risk-based-evidence-policy.md`
-- **Reviewing** a PR: `.docs/agents/review-checklist.md`, plus the matching section of `.docs/agents/review-gates.md` (voice, LiteRT, permissions, test harness, navigation/UI, wallpaper/theme)
-- **Evidence** publishing or PR evidence: `.docs/agents/test-evidence-workflow.md`, `.docs/agents/evidence-manifest.md`
-- **Device debugging**, logs, ADB: `.docs/agents/debugging.md`
-- **Delegating** to OMP agents via Paseo: `.docs/agents/paseo-delegation.md`
-- **Blocked** or failed delegated work: `.docs/agents/failure-handling.md`
-- **Several valid approaches**: `.docs/agents/decision-heuristics.md`
-- **Finding files** by area: `.docs/agents/repo-map.md`
-- **New screen** or UI pattern: `docs/UX_PATTERNS.md`; model-facing screens: `docs/model-availability-ux-patterns.md`
-- **Skills**: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
-- **Filing issues**: `docs/agents/issue-hygiene.md`
-- **Specs and ADRs**: `docs/SPEC_INDEX.md`, `docs/adr/`; roadmap: `docs/ROADMAP.md`
+- Checks before a PR, risk tiers, devices: `validation.md`, `risk-based-evidence-policy.md`
+- Reviewing: `review-checklist.md` (includes performance targets) plus the matching section of `review-gates.md`
+- Evidence publishing: `test-evidence-workflow.md`, `evidence-manifest.md`
+- Device debugging, logs, ADB: `debugging.md`
+- Paseo delegation: `paseo-delegation.md`; blocked or failed delegated work: `failure-handling.md`
+- Several valid approaches: `decision-heuristics.md`; finding files: `repo-map.md`
+- New screen or UI pattern: `docs/UX_PATTERNS.md`; model-facing screens: `docs/model-availability-ux-patterns.md`
+- Skills: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
+- Filing issues: `docs/agents/issue-hygiene.md`
+- Specs, ADRs, roadmap: `docs/SPEC_INDEX.md`, `docs/adr/`, `docs/ROADMAP.md`

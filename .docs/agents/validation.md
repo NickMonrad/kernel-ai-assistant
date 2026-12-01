@@ -29,10 +29,11 @@ Load this when deciding how to verify a change.
 - CI **cannot** run real model inference (no GPU/NPU, models too large)
 - Inference tests use mocked `InferenceEngine` — never download models in CI
 - Compose UI / instrumented tests run only locally via `connectedDebugAndroidTest` on a device or an API 35 emulator; CI compiles them but does not run them
+- On a phone, do not run bare `connectedDebugAndroidTest`: it can uninstall the debug app and clear its data, so the next run re-downloads about 3 GB of models. Install with `adb -s <serial> install -r` and run instrumentation with `am instrument -w`; use the Gradle task on an API 35 emulator.
 
 ## Connected Compose/UI tests on a physical device
 
-The device must be listed in `adb devices`, awake and unlocked; for long runs keep it awake (Device Handling Rules in `risk-based-evidence-policy.md` cover the record-and-restore steps). `IllegalStateException: No compose hierarchies found in the app` usually means the device dozed or the screen went off: check wake/unlock state before treating it as a product or harness defect.
+The device must be listed and authorised in `adb devices`, awake and unlocked. For long runs keep it awake, and restore the prior keep-awake setting afterwards unless the operator explicitly asks to leave it enabled (record-and-restore steps: Device Handling Rules in `risk-based-evidence-policy.md`). `IllegalStateException: No compose hierarchies found in the app` usually means the device dozed or the screen went off: check wake/unlock state before treating it as a product or harness defect.
 
 ## Before opening a PR
 
@@ -43,3 +44,8 @@ The device must be listed in `adb devices`, awake and unlocked; for long runs ke
 5. After opening the PR, check each CI job's result and report every failure as a failure. CI does not replace required physical-device evidence; evidence publication stays with the requester/reviewer.
 
 A broader local `./gradlew test`, `lint`, or `assembleDebug` run is appropriate when the scope warrants it, but it is not a universal pre-PR prerequisite.
+
+## Output and search tools
+
+- `rtk` (`rtk test|lint|log|err|summary <cmd>`, `rtk git diff`) for output-heavy commands. Do not wrap short or interactive commands. Use raw output when filtering hides a failure.
+- `lsp` for symbols, definitions and call sites; targeted text search for text, configuration and resources.

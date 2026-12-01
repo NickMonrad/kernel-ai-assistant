@@ -12,7 +12,7 @@ The `paseo` CLI creates and controls agents. It's installed on the owner's PC; c
 
 ```bash
 paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main \
-  --new-branch <type>/<short-name> --mode full --title "<short title>" --no-wait "<brief>"
+  --new-branch <type>/<issue>-<short-name> --mode full --title "<short title>" --no-wait "<brief>"
 ```
 
 **Model rule (owner's standing instruction):**

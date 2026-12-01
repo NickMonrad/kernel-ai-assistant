@@ -36,7 +36,7 @@ Per-subsystem evidence and regression checks for PR review. Use the section whos
 
 **On-device:** required for warmup timing and cross-command contamination (the S21 has a known intermittent warmup timeout). Not for unit-testable logic (budget maths, schema parsing) or build/config.
 
-**Regressions:** `conversation.reset()` clears the KV cache, not just state variables; 3+ independent intents keep distinct parameters; warmup completes in the expected window.
+**Regressions:** `conversation.reset()` clears the KV cache, not just state variables; token counts go through `safeTokenCount()`; 3+ independent intents keep distinct parameters; warmup completes in the expected window.
 
 **Commands:** `./gradlew :core:inference:testDebugUnitTest`; `python3 scripts/adb_skill_test.py --tags safe_smoke` (session isolation); `--tags deterministic_core` (blank responses).
 
@@ -53,7 +53,7 @@ Per-subsystem evidence and regression checks for PR review. Use the section whos
 
 **On-device:** required for all runtime permission flows (automation cannot drive the system dialog faithfully). Not for unit-testable state or rendering logic.
 
-**Regressions:** rationale shown before the request where applicable; deny continues gracefully; "Don't ask again" routes to Settings or degrades; revoking in OS Settings while running is detected and offers repair; Settings deep-link opens the right page; no crash on revocation.
+**Regressions:** rationale shown before the request where applicable; permission requested at the right time; deny continues gracefully and re-requests only at an appropriate time; "Don't ask again" routes to Settings or degrades; revoking in OS Settings while running is detected and offers repair; repair mid-flow works without a crash; features degrade in proportion to the missing permission; Settings deep-link opens the right page; no crash on revocation.
 
 **Commands:** `adb -s <serial> shell pm grant|revoke ai.jandal.assistant.debug <permission>`; `adb -s <serial> shell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:ai.jandal.assistant.debug`. S21-bound permission suites: see the risk policy.
 
@@ -92,7 +92,7 @@ Per-subsystem evidence and regression checks for PR review. Use the section whos
 
 **Regressions:** System Back, app-bar Up and gesture nav agree; tab return keeps state; rotation loses nothing; both themes legible; large font scale doesn't clip; TalkBack order logical; 48dp targets, 8dp grid, contrast per `.omp/AGENTS.md`.
 
-**Commands:** `./gradlew :app:assembleDebug`; `ANDROID_SERIAL=<serial> ./gradlew connectedDebugAndroidTest`.
+**Commands:** `./gradlew :app:assembleDebug`. For instrumented runs on a phone, follow `.docs/agents/validation.md`; do not run bare `connectedDebugAndroidTest` there.
 
 ## Wallpaper / theme
 
