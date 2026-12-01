@@ -291,6 +291,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
             override val playbackOutcome: Deferred<StreamPlaybackOutcome> = outcome
 
+            override val playbackEnded: Boolean get() = outcome.isCompleted
+
             override suspend fun release(request: VoiceSpeakRequest): Boolean {
                 val gate = playbackGate ?: return false
                 if (!isStreamingPlaybackActive(playbackToken)) return false

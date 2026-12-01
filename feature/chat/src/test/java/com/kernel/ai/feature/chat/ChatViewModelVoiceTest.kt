@@ -746,13 +746,16 @@ class ChatViewModelVoiceTest {
         every { quickIntentRouter.route("Tell me a story") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
         coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
-        // The first pass claims an action it never ran, so the turn is generated again.
+        // The first sentence is released before the claim arrives; the claim is held back until then.
+        val claimGate = CompletableDeferred<Unit>()
         every { inferenceEngine.generate(any()) } returnsMany listOf(
-            flowOf(
-                GenerationResult.Token("The first sentence here is long enough to stand alone. I've set the timer."),
-                GenerationResult.Complete(durationMs = 1L),
-            ),
-            // The retried pass opens with the same first sentence, so only the retry discard stops that hold being released.
+            flow {
+                emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
+                claimGate.await()
+                emit(GenerationResult.Token("I've set the timer."))
+                emit(GenerationResult.Complete(durationMs = 1L))
+            },
+            // The retried pass speaks from the start on a new session: the discarded hold is not reused.
             flowOf(
                 GenerationResult.Token("The first sentence here is long enough to stand alone. Here is a short reply about kiwi birds."),
                 GenerationResult.Complete(durationMs = 1L),
@@ -765,9 +768,11 @@ class ChatViewModelVoiceTest {
         viewModel.startVoiceInput()
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
         advanceUntilIdle()
+        claimGate.complete(Unit)
+        advanceUntilIdle()
 
         coVerify(atLeast = 1) { voiceHeldSession.cancel() }
-        coVerify(exactly = 0) { voiceHeldSession.release(any()) }
+        coVerify(exactly = 1) { voiceHeldSession.release(any()) }
         assertEquals(
             listOf("The first sentence here is long enough to stand alone." to false, "Here is a short reply about kiwi birds." to true),
             streamedChunks,
@@ -781,7 +786,7 @@ class ChatViewModelVoiceTest {
         coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
         val gate = CompletableDeferred<Unit>()
         every { inferenceEngine.generate(any()) } returns flow {
-            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. "))
+            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
             gate.await()
             emit(GenerationResult.Token("The second sentence follows after it and is spoken last."))
             emit(GenerationResult.Complete(durationMs = 1L))
@@ -799,11 +804,11 @@ class ChatViewModelVoiceTest {
         coVerify(atLeast = 1) { voiceHeldSession.cancel() }
         gate.complete(Unit)
         advanceUntilIdle()
-        coVerify(exactly = 0) { voiceHeldSession.release(any()) }
+        coVerify(exactly = 1) { voiceHeldSession.release(any()) }
     }
 
     @Test
-    fun `a tool call discards the presynthesised first sentence and speaks the reply from the start`() = runTest(dispatcher) {
+    fun `a tool-query turn never holds a sentence, so no speech starts before the tool runs`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Check the weather") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Check the weather")
         coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
@@ -827,7 +832,7 @@ class ChatViewModelVoiceTest {
         toolGate.complete(Unit)
         advanceUntilIdle()
 
-        coVerify(atLeast = 1) { voiceHeldSession.cancel() }
+        coVerify(exactly = 0) { voiceOutputController.openPreSynthesisedSession(any()) }
         coVerify(exactly = 0) { voiceHeldSession.release(any()) }
         assertEquals("The first sentence here is long enough to stand alone.", streamedChunks.first().first)
     }
@@ -839,7 +844,7 @@ class ChatViewModelVoiceTest {
         coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
         val generationGate = CompletableDeferred<Unit>()
         every { inferenceEngine.generate(any()) } returns flow {
-            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. "))
+            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
             generationGate.await()
             emit(GenerationResult.Token("The second sentence follows after it and is spoken last."))
             emit(GenerationResult.Complete(durationMs = 1L))
@@ -857,7 +862,7 @@ class ChatViewModelVoiceTest {
         advanceUntilIdle()
 
         coVerify(atLeast = 1) { voiceHeldSession.cancel() }
-        coVerify(exactly = 0) { voiceHeldSession.release(any()) }
+        coVerify(exactly = 1) { voiceHeldSession.release(any()) }
         coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
         assertEquals(listOf("The first sentence here is long enough to stand alone." to false), heldChunks)
         assertEquals(emptyList<Pair<String, Boolean>>(), streamedChunks)

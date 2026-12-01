@@ -714,6 +714,8 @@ class FallbackVoiceOutputController @Inject constructor(
         /** Completes when this event ends, which also ends the acceptance of the reply that opened it (#2250). */
         val ended = CompletableDeferred<Unit>()
 
+        override val playbackEnded: Boolean get() = delegate.playbackEnded
+
         /**
          * Watches this session's playback; started before any chunk is queued so no event is missed.
          * Nullable: an outcome that is already complete ends the event before the field is assigned.

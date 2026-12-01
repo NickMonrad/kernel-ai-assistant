@@ -50,110 +50,64 @@ suspend fun speakForDebugSpeechProbe(controller: VoiceOutputController, text: St
  * so it is folded into the previous chunk. A [SpeechPause.MARKER] always ends a chunk and becomes
  * [SpeechPause.DURATION_MS] of silence.
  *
- * [presynthesised] holds this reply's chunks that were queued from the stream before it was confirmed (#1923, #2265).
- * Each one the confirmed reply starts with is skipped rather than queued again. A chunk that differs cannot be recalled
- * once queued, so it is logged and the confirmed reply's remaining chunks follow it.
+ * [presynthesised] holds the chunks the stream queued before this reply was confirmed (#1923, #2265). When the reply
+ * starts with them, they are not queued again and only the rest is. When it does not, the held session is cancelled
+ * and the reply is spoken from the start: audio already played cannot be recalled.
  */
 internal suspend fun speakInSentenceChunks(
     controller: VoiceOutputController,
     text: String,
     presynthesised: PresynthesisedSpeech? = null,
 ): VoiceOutputResult {
-    val segments = text.split(SpeechPause.MARKER).map(::normalizeChatTextForSpeech).filter { it.isNotBlank() }
-    val spokenText = segments.joinToString(" ")
-    var session: VoiceOutputStreamingSession? = presynthesised?.session
-    var streamedIndex = 0
-    var chunksAppended = 0
-    var exit = "done"
-
-    /**
-     * Appends one planned chunk. The streamed chunks are matched in order and not queued again: an equal chunk is
-     * skipped, and a chunk that extends one (a short final sentence was folded in) queues only its remainder.
-     */
-    suspend fun appendChunk(chunk: String, isFinal: Boolean): VoiceOutputResult {
-        if (chunk.isNotBlank()) chunksAppended++
-        var pending = chunk
-        val streamed = presynthesised
-        if (streamed != null && streamedIndex < streamed.streamedChunks.size) {
-            val streamedChunk = streamed.streamedChunks[streamedIndex++]
-            if (pending.startsWith(streamedChunk)) {
-                pending = pending.substring(streamedChunk.length).trim()
-            } else {
-                Log.w(
-                    VOICE_TIMING_TAG,
-                    "streamed mismatch chunk=$chunksAppended streamed=${streamedChunk.length} planned=${pending.length}",
-                )
-                streamedIndex = streamed.streamedChunks.size
-            }
-        }
-        val current = session ?: controller
-            .openStreamingSession(VoiceSpeakRequest(text = spokenText))
-            .also { session = it }
-        return when {
-            pending.isNotEmpty() -> current.append(pending, isFinal)
-            isFinal -> current.append("", isFinal = true)
-            else -> VoiceOutputResult.Spoken
+    val plan = planSpeech(text)
+    var session = presynthesised?.session
+    val streamed = presynthesised?.streamedChunks.orEmpty()
+    var steps = plan.steps
+    if (streamed.isNotEmpty()) {
+        val rest = stepsAfterStreamed(plan.steps, streamed)
+        if (rest != null) {
+            steps = rest
+        } else {
+            Log.w(VOICE_TIMING_TAG, "streamed revised chunks=${streamed.size}")
+            session?.cancel()
+            session = null
         }
     }
 
+    var pausePending = false
+    var appended = 0
+    var result: VoiceOutputResult = VoiceOutputResult.Spoken
     try {
-        var isFirst = true
-        for ((index, segment) in segments.withIndex()) {
-            val isLastSegment = index == segments.lastIndex
-            val buffer = StringBuilder(segment)
-            var isFirstInSegment = true
-            while (buffer.isNotBlank()) {
-                val minLength = when {
-                    isFirst -> VOICE_FIRST_CHUNK_MIN_LENGTH
-                    isFirstInSegment -> VOICE_AFTER_PAUSE_CHUNK_MIN_LENGTH
-                    else -> VOICE_MIN_CHUNK_LENGTH
+        for (step in steps) {
+            when (step) {
+                SpeechStep.Pause -> {
+                    val current = session
+                    if (current != null) current.appendPause(SpeechPause.DURATION_MS) else pausePending = true
                 }
-                var chunk = popNextStreamingSpeechChunk(
-                    buffer = buffer,
-                    minChunkLength = minLength,
-                    preferredChunkLength = Int.MAX_VALUE,
-                    force = buffer.length < minLength,
-                ) ?: break
-                // The whole segment is known here, so a short tail is final and is folded into this chunk.
-                val tail = buffer.toString().trim()
-                if (tail.isNotEmpty() && tail.length < VOICE_MIN_FINAL_CHUNK_LENGTH) {
-                    buffer.setLength(0)
-                    chunk = "$chunk ${finalizeChatTextForSpeech(tail)}"
-                }
-                if (isFirst) logFirstChunkQueued(chunk.length)
-                isFirst = false
-                isFirstInSegment = false
-                val isLast = isLastSegment && buffer.isBlank()
-                val result = appendChunk(chunk, isFinal = isLast)
-                if (result is VoiceOutputResult.Unavailable) {
-                    exit = "unavailable"
-                    // Close the session so the engine finishes what it already queued and still
-                    // reports SpeakingStopped; otherwise listeners wait for a final chunk forever.
-                    if (!isLast) appendChunk("", isFinal = true)
-                    return result
-                }
-                if (isLast) return VoiceOutputResult.Spoken
-            }
-            // Residual text that didn't form a clean chunk boundary.
-            if (buffer.isNotBlank()) {
-                if (isFirst) logFirstChunkQueued(buffer.length)
-                isFirst = false
-                val residual = finalizeChatTextForSpeech(buffer.toString())
-                if (isLastSegment) return appendChunk(residual, isFinal = true)
-                val result = appendChunk(residual, isFinal = false)
-                if (result is VoiceOutputResult.Unavailable) {
-                    exit = "unavailable"
-                    appendChunk("", isFinal = true)
-                    return result
+                is SpeechStep.Chunk -> {
+                    val current = session ?: controller
+                        .openStreamingSession(VoiceSpeakRequest(text = plan.spokenText))
+                        .also {
+                            session = it
+                            if (pausePending) {
+                                it.appendPause(SpeechPause.DURATION_MS)
+                                pausePending = false
+                            }
+                        }
+                    if (appended == 0 && streamed.isEmpty()) logFirstChunkQueued(step.text.length)
+                    appended++
+                    result = current.append(step.text, isFinal = step.isFinal)
+                    if (result is VoiceOutputResult.Unavailable) {
+                        // Close the session so the engine finishes what it already queued and still
+                        // reports SpeakingStopped; otherwise listeners wait for a final chunk forever.
+                        if (!step.isFinal) current.append("", isFinal = true)
+                        return result
+                    }
                 }
             }
-            if (!isLastSegment) session?.appendPause(SpeechPause.DURATION_MS)
         }
-        // Nothing to say: close the session so it still reports SpeakingStopped.
-        if (isFirst) logFirstChunkQueued(0)
-        return appendChunk(finalizeChatTextForSpeech(""), isFinal = true)
+        return result
     } catch (e: CancellationException) {
-        exit = "cancelled"
         // Close the streaming session so the controller doesn't wait forever for a final
         // chunk (stuck Speaking state / unclosed chunk channel).
         withContext(NonCancellable) {
@@ -161,16 +115,106 @@ internal suspend fun speakInSentenceChunks(
         }
         throw e
     } finally {
-        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$chunksAppended exit=$exit")
+        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended")
     }
+}
+
+/** One queued step of a planned reply: a chunk of speech, or the silence after a [SpeechPause.MARKER]. */
+internal sealed interface SpeechStep {
+    data class Chunk(val text: String, val isFinal: Boolean) : SpeechStep
+    data object Pause : SpeechStep
+}
+
+/** A reply cut into steps. [spokenText] is the reply's normalised text, the request a session opens with. */
+private class SpeechPlan(val spokenText: String, val steps: List<SpeechStep>)
+
+/**
+ * Cuts [text] into the chunks [speakInSentenceChunks] queues, in order. The cut depends only on the text, so the
+ * steps of a confirmed reply can be compared with the chunks a stream already queued.
+ */
+private fun planSpeech(text: String): SpeechPlan {
+    val segments = text.split(SpeechPause.MARKER).map(::normalizeChatTextForSpeech).filter { it.isNotBlank() }
+    val steps = mutableListOf<SpeechStep>()
+    var isFirst = true
+    segments.forEachIndexed { index, segment ->
+        val buffer = StringBuilder(segment)
+        var isFirstInSegment = true
+        while (buffer.isNotBlank()) {
+            val minLength = when {
+                isFirst -> VOICE_FIRST_CHUNK_MIN_LENGTH
+                isFirstInSegment -> VOICE_AFTER_PAUSE_CHUNK_MIN_LENGTH
+                else -> VOICE_MIN_CHUNK_LENGTH
+            }
+            var chunk = popNextStreamingSpeechChunk(
+                buffer = buffer,
+                minChunkLength = minLength,
+                preferredChunkLength = Int.MAX_VALUE,
+                force = buffer.length < minLength,
+            ) ?: break
+            // The whole segment is known here, so a short tail is final and is folded into this chunk.
+            val tail = buffer.toString().trim()
+            if (tail.isNotEmpty() && tail.length < VOICE_MIN_FINAL_CHUNK_LENGTH) {
+                buffer.setLength(0)
+                chunk = "$chunk ${finalizeChatTextForSpeech(tail)}"
+            }
+            steps += SpeechStep.Chunk(chunk, isFinal = false)
+            isFirst = false
+            isFirstInSegment = false
+        }
+        // Residual text that didn't form a clean chunk boundary.
+        if (buffer.isNotBlank()) {
+            val residual = finalizeChatTextForSpeech(buffer.toString())
+            if (residual.isNotBlank()) steps += SpeechStep.Chunk(residual, isFinal = false)
+            isFirst = false
+        }
+        if (index != segments.lastIndex) steps += SpeechStep.Pause
+    }
+    // Nothing to say still closes the session, so it reports SpeakingStopped.
+    val lastChunk = steps.indexOfLast { it is SpeechStep.Chunk }
+    if (lastChunk < 0) {
+        steps += SpeechStep.Chunk("", isFinal = true)
+    } else {
+        steps[lastChunk] = (steps[lastChunk] as SpeechStep.Chunk).copy(isFinal = true)
+    }
+    return SpeechPlan(spokenText = segments.joinToString(" "), steps = steps)
+}
+
+/**
+ * The steps still to queue once the stream has queued [streamed] chunks, which are the reply's first chunks in order.
+ * Null when the reply does not start with them. The last streamed chunk may be the start of a longer planned chunk
+ * (a short final sentence was folded in), so only its remainder is queued. A final step is kept even when it is empty,
+ * so the session still closes.
+ */
+private fun stepsAfterStreamed(steps: List<SpeechStep>, streamed: List<String>): List<SpeechStep>? {
+    // The streamed chunks come from the reply's first segment, which is the leading run of chunk steps.
+    val head = steps.takeWhile { it is SpeechStep.Chunk }.map { it as SpeechStep.Chunk }
+    if (streamed.size > head.size) return null
+    for (index in streamed.indices) {
+        val planned = head[index].text
+        val matches = if (index < streamed.lastIndex) planned == streamed[index] else planned.startsWith(streamed[index])
+        if (!matches) return null
+    }
+    val rest = mutableListOf<SpeechStep>()
+    var skipped = 0
+    for (step in steps) {
+        if (step is SpeechStep.Chunk && skipped < streamed.size) {
+            val remainder = step.text.substring(streamed[skipped].length).trim()
+            skipped++
+            if (remainder.isNotEmpty() || step.isFinal) rest += SpeechStep.Chunk(remainder, step.isFinal)
+        } else {
+            rest += step
+        }
+    }
+    return rest
 }
 
 /**
  * Chunks of a streamed reply already queued in [session] before the reply was confirmed (#1923, #2265). They are the
- * reply's first chunks, in order, so [speakInSentenceChunks] skips them when the confirmed reply starts with them.
+ * reply's first chunks, in order. [session] is null when the held playback had already ended; the rest of the reply
+ * then plays on a new session.
  */
 internal class PresynthesisedSpeech(
-    val session: VoiceOutputStreamingSession,
+    val session: VoiceOutputStreamingSession?,
     val streamedChunks: List<String>,
 )
 

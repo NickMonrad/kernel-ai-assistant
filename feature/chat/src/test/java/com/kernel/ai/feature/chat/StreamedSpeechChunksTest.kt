@@ -103,18 +103,37 @@ class StreamedSpeechChunksTest {
     }
 
     @Test
-    fun `a streamed chunk the confirmed reply does not start with is not skipped`() = runTest {
+    fun `a streamed chunk the confirmed reply does not start with cancels the stream and speaks the reply from the start`() = runTest {
         val full = mutableListOf<Pair<String, Boolean>>()
         speakInSentenceChunks(controllerReturning(recordingSession(full)), reply)
 
+        val cancels = mutableListOf<Unit>()
+        val streamedSession = object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean) = VoiceOutputResult.Spoken
+            override suspend fun cancel() {
+                cancels += Unit
+            }
+        }
         val queued = mutableListOf<Pair<String, Boolean>>()
-        val unused: VoiceOutputController = mockk()
         speakInSentenceChunks(
-            unused,
+            controllerReturning(recordingSession(queued)),
             reply,
-            PresynthesisedSpeech(recordingSession(queued), listOf("Something else entirely.")),
+            PresynthesisedSpeech(streamedSession, listOf("Something else entirely.")),
         )
 
+        assertEquals(1, cancels.size)
         assertEquals(full, queued)
+    }
+
+    @Test
+    fun `a streamed prefix whose held playback already ended speaks only the rest on a new session`() = runTest {
+        val full = mutableListOf<Pair<String, Boolean>>()
+        speakInSentenceChunks(controllerReturning(recordingSession(full)), reply)
+
+        val streamed = streamedSpeechChunks(reply.substring(0, reply.indexOf("Neap")))
+        val queued = mutableListOf<Pair<String, Boolean>>()
+        speakInSentenceChunks(controllerReturning(recordingSession(queued)), reply, PresynthesisedSpeech(null, streamed))
+
+        assertEquals(full.drop(streamed.size), queued)
     }
 }

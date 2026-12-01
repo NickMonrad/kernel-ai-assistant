@@ -46,6 +46,15 @@ internal class VoicePresynthesis(
     /** Length of the streamed text at the last chunk scan. */
     private var scannedLength = 0
 
+    /**
+     * Set when a released hold that was still playing is discarded. Its stop arrives later as a SpeakingStopped that
+     * belongs to no reply; [consumeStaleStop] takes it so it cannot end the reply that is current by then.
+     */
+    private var staleStopPending = false
+
+    /** True while the hold's first chunk has been released to play. */
+    val isReleased: Boolean get() = hold?.released == true
+
     /** Starts a new turn. A hold from an earlier turn is discarded, and this turn may hold once. */
     fun startTurn() {
         discard()
@@ -56,11 +65,12 @@ internal class VoicePresynthesis(
 
     /**
      * Called with the reply text streamed so far. Queues each newly complete chunk, and releases the held session once
-     * its first chunk is queued. A tool call, or a reply containing a raw special-token marker, ends holding for the turn.
+     * its first chunk is queued. A tool call, a reply containing a raw special-token or thinking marker, or text the
+     * final reply would reject as a raw tool call or a fabricated confirmation ends holding for the turn.
      */
     fun onStreamedText(text: String, eligible: Boolean, toolCalled: Boolean) {
         if (disabled) return
-        if (toolCalled || text.contains("<|")) {
+        if (toolCalled || text.contains("<|") || text.contains("<think")) {
             disableForTurn()
             return
         }
@@ -68,10 +78,19 @@ internal class VoicePresynthesis(
         scannedLength = text.length
         val chunks = streamedSpeechChunks(text)
         if (chunks.isEmpty()) return
+        // The final reply runs the same checks before it is spoken. They match on substrings, so a match in this
+        // prefix also matches the whole reply: a chunk is never spoken early and then rejected.
+        if (looksLikeRawToolCall(text) || looksLikeToolConfirmation(text)) {
+            disableForTurn()
+            return
+        }
         val current = hold ?: run {
             // A hold that was discarded or taken this turn is not restarted from later tokens.
             if (attempted) return
             startHold()
+        }
+        if (current.sent.isEmpty() && BuildConfig.DEBUG) {
+            Log.d(TAG, "firstStreamedChunk epochMs=${System.currentTimeMillis()} chars=${chunks.first().length}")
         }
         for (chunk in chunks.drop(current.sent.size)) {
             current.sent += chunk
@@ -90,12 +109,22 @@ internal class VoicePresynthesis(
         dropped.chunks.close()
         // A session still opening is cancelled by its worker once it opens.
         val session = dropped.session ?: return
+        if (dropped.released && !session.playbackEnded) staleStopPending = true
         scope.launch { runCatching { session.cancel() } }
+    }
+
+    /** Returns true once for the late SpeakingStopped of a released hold dropped by [discard]. */
+    fun consumeStaleStop(): Boolean {
+        val stale = staleStopPending
+        staleStopPending = false
+        return stale
     }
 
     /**
      * Gives the turn's hold to the confirmed reply once its queued chunks are in. Null when there is none, or when it
-     * cannot play. The caller owns the returned session and must close it with a final append, or cancel it.
+     * cannot play. The caller owns the returned session and must close it with a final append, or cancel it. When the
+     * held playback already ended (it failed, or it was stopped elsewhere), the session is null: the confirmed reply
+     * speaks the text after the queued chunks on a new session.
      */
     suspend fun take(): PresynthesisedSpeech? {
         val taken = hold ?: return null
@@ -110,9 +139,14 @@ internal class VoicePresynthesis(
             throw e
         }
         val session = taken.session ?: return null
-        if (taken.failed) {
+        if (taken.failed || !taken.released) {
             session.cancel()
             return null
+        }
+        if (session.playbackEnded) {
+            session.cancel()
+            Log.w(TAG, "Held speech ended before the reply was confirmed; speaking the rest of the reply")
+            return PresynthesisedSpeech(session = null, streamedChunks = taken.sent.toList())
         }
         return PresynthesisedSpeech(session, taken.sent.toList())
     }
