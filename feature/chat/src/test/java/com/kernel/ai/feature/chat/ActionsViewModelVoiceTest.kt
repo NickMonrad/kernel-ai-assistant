@@ -1910,32 +1910,32 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice FallThrough keeps the handoff hold for the chat reply`() = runTest(dispatcher) {
+    fun `voice FallThrough releases its quick-action hold at routing, and the chat turn takes its own`() = runTest(dispatcher) {
         every { quickIntentRouter.route("tell me about jandals") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
 
-        viewModel.executeAction("tell me about jandals", InputMode.Voice)
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test
-    fun `voice start_meal_planner regex match keeps the handoff hold for chat generation`() = runTest(dispatcher) {
+    fun `voice start_meal_planner regex match releases its quick-action hold at routing`() = runTest(dispatcher) {
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.RegexMatch(
                 QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
             )
 
-        viewModel.executeAction("plan my meals", InputMode.Voice)
+        viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
     @Test
-    fun `voice start_meal_planner classifier match keeps the handoff hold for chat generation`() = runTest(dispatcher) {
+    fun `voice start_meal_planner classifier match releases its quick-action hold at routing`() = runTest(dispatcher) {
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.ClassifierMatch(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
@@ -1943,10 +1943,10 @@ class ActionsViewModelVoiceTest {
                 needsConfirmation = false,
             )
 
-        viewModel.executeAction("plan my meals", InputMode.Voice)
+        viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
@@ -1966,10 +1966,10 @@ class ActionsViewModelVoiceTest {
         every { timerSkill.schema } returns SkillSchema()
         coEvery { timerSkill.execute(any()) } returns SkillResult.Success("Timer set for 5 seconds.")
 
-        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice)
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(any()) }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test
@@ -4268,14 +4268,14 @@ class ActionsViewModelVoiceTest {
         val events = mutableListOf<ActionsViewModel.UiEvent>()
         val job = launch { viewModel.events.collect { events.add(it) } }
 
-        viewModel.executeAction("lights off please", InputMode.Voice)
+        viewModel.executeAction("lights off please", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
         job.cancel()
 
         val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
         assertEquals("lights off please", nav.query)
         assertEquals(true, nav.speakResponse)
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(any()) }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test

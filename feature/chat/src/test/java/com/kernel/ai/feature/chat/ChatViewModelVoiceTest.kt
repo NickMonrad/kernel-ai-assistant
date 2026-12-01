@@ -4,9 +4,11 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.BackgroundStartRefusedException
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
 import com.kernel.ai.core.inference.download.DownloadState
@@ -79,8 +81,10 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.runs
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -153,6 +157,7 @@ class ChatViewModelVoiceTest {
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
     private val spokenResponsesEnabled = MutableStateFlow(true)
     private val streamedChunks = mutableListOf<Pair<String, Boolean>>()
+    private val turnHandoffSeq = 42
 
     @BeforeEach
     fun setUp() {
@@ -252,12 +257,16 @@ class ChatViewModelVoiceTest {
         every { nzTruthSeedingService.seedIfNeeded() } just runs
         coEvery { verboseLoggingPreferenceUseCase.loadAndApplyVerboseLoggingPreference() } just runs
         every { kernelAIToolSet.lastToolCapabilityRequired() } returns null
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.holdForAcceptedReply() } returns turnHandoffSeq
+        every { InferenceGenerationService.endVoiceHandoff(any()) } just runs
     }
 
     @AfterEach
     fun tearDown() {
         Dispatchers.resetMain()
         unmockkStatic(Log::class)
+        unmockkObject(InferenceGenerationService.Companion)
     }
 
     @Test
@@ -2685,6 +2694,85 @@ class ChatViewModelVoiceTest {
         advanceUntilIdle()
 
         assertEquals(waitingActivity, viewModel.mealPlannerActivity.value)
+    }
+
+    @Test
+    fun `typed meal planner turn releases its voice hold at turn end`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("no protein preferences") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "no protein preferences")
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation("conv-existing") } returns true
+        coEvery {
+            mealPlannerCoordinator.ingestUserMessage(
+                conversationId = "conv-existing",
+                text = "no protein preferences",
+                onPlannerMessage = any(),
+                onPlannerActivityChanged = any(),
+            )
+        } returns MealPlannerReply("Your meal plan is ready.")
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("no protein preferences")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `voice meal planner reply keeps its voice hold until its speech stops`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("no protein preferences") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "no protein preferences")
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation("conv-existing") } returns true
+        coEvery {
+            mealPlannerCoordinator.ingestUserMessage(
+                conversationId = "conv-existing",
+                text = "no protein preferences",
+                onPlannerMessage = any(),
+                onPlannerActivityChanged = any(),
+            )
+        } returns MealPlannerReply("Your meal plan is ready.")
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "no protein preferences", captureSessionId = 1L))
+        advanceUntilIdle()
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Your meal plan is ready."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `refused background start speaks the honest failure on a voice turn and releases its hold`() = runTest(dispatcher) {
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { quickIntentRouter.route("Hello there") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Hello there")
+        every { inferenceEngine.generate(any()) } returns flow<GenerationResult> { throw BackgroundStartRefusedException() }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Hello there", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            conversationRepository.addMessage(
+                "conv-existing",
+                "assistant",
+                "I couldn't finish that in the background. Ask me again with Jandal open.",
+                any(),
+                any(),
+            )
+        }
+        assertTrue(streamedChunks.joinToString(" ") { it.first }.contains("couldn't finish that in the background"))
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
     }
 
     @Test

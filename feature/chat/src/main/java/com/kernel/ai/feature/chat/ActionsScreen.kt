@@ -108,6 +108,7 @@ import com.kernel.ai.core.permissions.VoicePermissionEntryPoint
 import com.kernel.ai.core.permissions.VoicePermissionPromptFactory
 import com.kernel.ai.core.permissions.VoicePermissionPromptState
 import com.kernel.ai.core.ui.permissions.VoicePermissionPrompt
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.ui.voice.VoiceErrorAction
 import com.kernel.ai.core.voice.VoiceCaptureMode
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -135,6 +136,7 @@ fun ActionsScreen(
     autoStartVoiceCommand: Boolean = false,
     initialQuery: String? = null,
     initialQueryIsVoice: Boolean = false,
+    initialQueryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
     adbSlotReply: String? = null,
     draftQuery: String? = null,
     /** #1604: [draftQuery] came from another app; label it and never run it automatically. */
@@ -386,7 +388,7 @@ fun ActionsScreen(
     LaunchedEffect(initialQuery, initialQueryIsVoice) {
         if (!initialQuery.isNullOrBlank()) {
             val inputMode = if (initialQueryIsVoice) InputMode.Voice else InputMode.Text
-            viewModel.executeAction(initialQuery, inputMode)
+            viewModel.executeAction(initialQuery, inputMode, initialQueryHoldSeq)
             onInitialQueryConsumed()
         }
     }

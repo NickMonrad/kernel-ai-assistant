@@ -43,7 +43,6 @@ class InferenceGenerationServiceTest {
 
     @AfterEach
     fun tearDown() {
-        InferenceGenerationService.endVoiceHandoff(InferenceGenerationService.currentVoiceHandoffSeq())
         InferenceGenerationService.setServicePromoted(false)
         InferenceGenerationService.stop(context)
         unmockkStatic(ActivityManager::class)

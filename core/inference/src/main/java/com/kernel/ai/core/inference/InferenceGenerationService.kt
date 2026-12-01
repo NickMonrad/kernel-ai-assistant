@@ -105,20 +105,15 @@ internal class ReplyLingerGate(
     private var pendingLinger: CancelDelayed? = null
     private var pendingHoldCap: CancelDelayed? = null
 
-    /** True from a voice handoff start until its owner ends it with [onHandoffEnd], or its cap passes. */
-    private var handoffPending = false
-    private var pendingHandoffCap: CancelDelayed? = null
+    /** Live voice handoff holds by sequence. Each has its own cap; the service stops only when none is live (#2000). */
+    private val handoffs = HashMap<Int, CancelDelayed>()
 
-    /** Numbers each handoff start. An end or cap that names an older handoff is ignored (#2000). */
+    /** Numbers each handoff start. An end or cap that names a released seq is ignored (#2000). */
     private var handoffSeq = 0
 
-    /** True while a voice handoff hold is pending. */
+    /** True while any voice handoff hold is live. */
     val isHandoffPending: Boolean
-        get() = synchronized(lock) { handoffPending }
-
-    /** Sequence of the pending voice handoff, or 0 when none is pending. */
-    val currentHandoffSeq: Int
-        get() = synchronized(lock) { if (handoffPending) handoffSeq else 0 }
+        get() = synchronized(lock) { handoffs.isNotEmpty() }
 
     /** True while a linger is scheduled. */
     val isLingering: Boolean
@@ -165,23 +160,21 @@ internal class ReplyLingerGate(
 
     /**
      * A voice quick action or accepted voice turn reached the foreground: hold the service until its owner ends it with
-     * the returned sequence, or the cap passes. A later start supersedes this hold.
+     * the returned sequence, or its cap passes. Holds are independent: a later start does not end an earlier one.
      */
     fun onHandoffStart(): Int = synchronized(lock) {
         cancelLinger()
-        endHandoff()
-        handoffPending = true
         val seq = ++handoffSeq
-        pendingHandoffCap = schedule(handoffMs) { onHandoffCap(seq) }
+        handoffs[seq] = schedule(handoffMs) { onHandoffCap(seq) }
         log("voice handoff hold set")
         seq
     }
 
-    /** The owner of handoff [seq] ends it without a reply, or after its reply. A stale [seq] is ignored. */
+    /** The owner of handoff [seq] ends it without a reply, or after its reply. A seq that is not live is ignored. */
     fun onHandoffEnd(seq: Int) {
         synchronized(lock) {
-            if (!handoffPending || seq != handoffSeq) return
-            endHandoff()
+            val cap = handoffs.remove(seq) ?: return
+            cap.cancel()
             log("voice handoff hold released")
             if (!generationRunning && pendingLinger == null) stopIfIdle()
         }
@@ -189,18 +182,10 @@ internal class ReplyLingerGate(
 
     private fun onHandoffCap(seq: Int) {
         synchronized(lock) {
-            if (!handoffPending || seq != handoffSeq) return
-            pendingHandoffCap = null
-            handoffPending = false
+            if (handoffs.remove(seq) == null) return
             log("voice handoff hold released at cap")
             if (!generationRunning && pendingLinger == null) stopIfIdle()
         }
-    }
-
-    private fun endHandoff() {
-        handoffPending = false
-        pendingHandoffCap?.cancel()
-        pendingHandoffCap = null
     }
 
     /**
@@ -241,7 +226,7 @@ internal class ReplyLingerGate(
     }
 
     private fun stopIfIdle() {
-        if (handoffPending) {
+        if (handoffs.isNotEmpty()) {
             log("service stop deferred: voice handoff")
             return
         }
@@ -416,18 +401,15 @@ class InferenceGenerationService : Service() {
         }
 
         /**
-         * Ends voice handoff [seq] without a reply (for example a local answer), or after its reply. A [seq] that is
-         * no longer the pending hold is ignored.
+         * Ends voice handoff [seq] without a reply (for example a local answer), or after its reply. A [seq] that is not
+         * live is ignored.
          */
         fun endVoiceHandoff(seq: Int) {
             gate.onHandoffEnd(seq)
         }
 
-        /** True while a voice handoff hold is pending (see [startVoiceHandoff]). */
+        /** True while any voice handoff hold is live (see [startVoiceHandoff]). */
         fun isVoiceHandoffPending(): Boolean = gate.isHandoffPending
-
-        /** Sequence of the pending voice handoff, or [NO_HANDOFF]. For an owner releasing the hold it just set. */
-        fun currentVoiceHandoffSeq(): Int = gate.currentHandoffSeq
 
         /** True at foreground-service importance or higher: another foreground service keeps the process up. */
         internal fun isHeldAtForegroundServiceImportance(importance: Int): Boolean =

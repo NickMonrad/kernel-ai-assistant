@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.memory.entity.FavouriteShortcutEntity
 import com.kernel.ai.core.memory.entity.RecentShortcutEntity
 import com.kernel.ai.core.memory.shortcut.FavouriteShortcutRepository
@@ -161,6 +162,7 @@ private const val ARG_START_VOICE = "startVoice"
 private val LISTS_WIDGET_DEEP_LINK = Regex("^lists/\\d+$")
 private const val ARG_WIDGET_QUERY = "widgetQuery"
 private const val ARG_WIDGET_VOICE = "widgetVoice"
+private const val ARG_WIDGET_HOLD_SEQ = "widgetHoldSeq"
 private const val ARG_DRAFT_QUERY = "draftQuery"
 /** #1604: the draft came from another app, so the UI labels it as such. */
 private const val ARG_DRAFT_EXTERNAL = "draftExternal"
@@ -435,6 +437,7 @@ fun KernelNavHost(
     initialChatQuery: String? = null,
     initialQuickActionQuery: String? = null,
     initialQuickActionIsVoice: Boolean = false,
+    initialQuickActionHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
     /** Monotonic counter incremented by MainActivity on every delivery — ensures the
      *  [LaunchedEffect] re-fires even when the query text is identical to the prior one. */
     quickActionSerial: Int = 0,
@@ -482,7 +485,7 @@ fun KernelNavHost(
         if (!initialQuickActionQuery.isNullOrBlank()) {
             val encoded = encodeRouteQueryValue(initialQuickActionQuery)
             navController.navigate(
-                "$ROUTE_ACTIONS?$ARG_WIDGET_QUERY=$encoded&$ARG_WIDGET_VOICE=$initialQuickActionIsVoice"
+                "$ROUTE_ACTIONS?$ARG_WIDGET_QUERY=$encoded&$ARG_WIDGET_VOICE=$initialQuickActionIsVoice&$ARG_WIDGET_HOLD_SEQ=$initialQuickActionHoldSeq"
             ) {
                 popUpTo(ROUTE_LIST)
             }
@@ -599,7 +602,7 @@ fun KernelNavHost(
                 }
 
                 composable(
-                    route = "$ROUTE_ACTIONS?openSheet={openSheet}&$ARG_START_VOICE={$ARG_START_VOICE}&$ARG_WIDGET_QUERY={$ARG_WIDGET_QUERY}&$ARG_WIDGET_VOICE={$ARG_WIDGET_VOICE}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_DRAFT_EXTERNAL={$ARG_DRAFT_EXTERNAL}",
+                    route = "$ROUTE_ACTIONS?openSheet={openSheet}&$ARG_START_VOICE={$ARG_START_VOICE}&$ARG_WIDGET_QUERY={$ARG_WIDGET_QUERY}&$ARG_WIDGET_VOICE={$ARG_WIDGET_VOICE}&$ARG_WIDGET_HOLD_SEQ={$ARG_WIDGET_HOLD_SEQ}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_DRAFT_EXTERNAL={$ARG_DRAFT_EXTERNAL}",
                     enterTransition = {
                         val widgetQuery = targetState.arguments?.getString(ARG_WIDGET_QUERY)
                         if (isChatToWidgetActionsHandoff(initialState.destination.route, widgetQuery)) {
@@ -627,6 +630,10 @@ fun KernelNavHost(
                             type = NavType.BoolType
                             defaultValue = false
                         },
+                        navArgument(ARG_WIDGET_HOLD_SEQ) {
+                            type = NavType.IntType
+                            defaultValue = InferenceGenerationService.NO_HANDOFF
+                        },
                         navArgument(ARG_DRAFT_QUERY) {
                             type = NavType.StringType
                             defaultValue = ""
@@ -650,6 +657,9 @@ fun KernelNavHost(
                     val widgetVoice = if (widgetQuery != null) {
                         backStackEntry.arguments?.getBoolean(ARG_WIDGET_VOICE) ?: false
                     } else false
+                    val widgetHoldSeq = if (widgetQuery != null) {
+                        backStackEntry.arguments?.getInt(ARG_WIDGET_HOLD_SEQ) ?: InferenceGenerationService.NO_HANDOFF
+                    } else InferenceGenerationService.NO_HANDOFF
                     // draftQuery: baked into the route URL for Tools example prompt prefill.
                     // ActionsScreen tracks last-seen draft to prevent re-fire on recomposition.
                     val draftQuery = routeDraftForDelivery(
@@ -669,6 +679,7 @@ fun KernelNavHost(
                                 }
                             },
                             initialQueryIsVoice = widgetVoice,
+                            initialQueryHoldSeq = widgetHoldSeq,
                             adbSlotReply = initialSlotReply,
                             draftQuery = draftQuery,
                             draftFromExternalApp = draftFromExternalApp,

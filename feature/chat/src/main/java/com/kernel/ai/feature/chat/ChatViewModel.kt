@@ -504,6 +504,10 @@ class ChatViewModel @Inject constructor(
     /** Full text of the reply once confirmed. A streamed reply's SpeakingStarted reports only its first sentence (#2265). */
     private var confirmedSpeechText: String? = null
 
+    /** Voice hold of a meal-planner reply that is still speaking; released when that speech ends or fails (#2000). */
+    private var plannerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
+    /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
+    private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
     private var reopenMicAfterSpeech = false
     /** Set by a stop while generating; the re-arm waits for generation to complete (SF2). */
@@ -999,6 +1003,7 @@ class ChatViewModel @Inject constructor(
                         val shouldHandleCompletion = awaitingVoicePlaybackCompletion
                         val reopenForSlotQuestion = reopenMicAfterSpeech
                         awaitingVoicePlaybackCompletion = false
+                        releasePlannerSpeechHold()
                         reopenMicAfterSpeech = false
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -1561,7 +1566,7 @@ class ChatViewModel @Inject constructor(
         operation: String,
         error: Exception,
         endHandoff: Boolean = true,
-        handoffSeq: Int = InferenceGenerationService.currentVoiceHandoffSeq(),
+        handoffSeq: Int = activeTurnHandoffSeq,
     ) {
         // A failed init produces no reply, so the voice handoff hold must not keep the service up until its cap (#2264).
         // The watchdog passes endHandoff = false: its init is still running and may yet reply.
@@ -2428,8 +2433,9 @@ class ChatViewModel @Inject constructor(
         logTurnStage("accepted")
         // Holds the service from the accepted request, typed or spoken, until this turn ends (#2000, #2293).
         val handoffSeq = InferenceGenerationService.holdForAcceptedReply()
-        // Cleared on the meal-planner path, which speaks after this turn returns, so its hold outlives the turn.
-        var releaseHandoffAtTurnEnd = true
+        activeTurnHandoffSeq = handoffSeq
+        // Set on the meal-planner path, where a reply that is still speaking keeps the hold until its speech ends.
+        var plannerTurn = false
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -2577,9 +2583,8 @@ class ChatViewModel @Inject constructor(
                 !isLoadSkillAbortProbeFollowUp &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
-                // The planner reply is spoken after this turn returns, so its voice hold must outlive the turn. It ends at
-                // the 180 s cap or when the next voice turn supersedes it.
-                releaseHandoffAtTurnEnd = false
+                // A planner reply spoken below keeps the hold until its speech ends (see the completion handler).
+                plannerTurn = true
                 if (!inferenceEngine.isReady.value) {
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
@@ -4505,8 +4510,12 @@ class ChatViewModel @Inject constructor(
                 }
             }
         }.invokeOnCompletion {
-            // Ends this turn's voice hold once the turn is over. A sequence that a newer hold replaced is a no-op (#2000).
-            if (releaseHandoffAtTurnEnd) InferenceGenerationService.endVoiceHandoff(handoffSeq)
+            // A planner reply still speaking keeps its hold until its speech ends; other turns end it here (#2000).
+            if (plannerTurn && awaitingVoicePlaybackCompletion) {
+                holdPlannerSpeech(handoffSeq)
+            } else {
+                InferenceGenerationService.endVoiceHandoff(handoffSeq)
+            }
         }
     }
 
@@ -4518,7 +4527,7 @@ class ChatViewModel @Inject constructor(
         stopVoicePlayback()
         activeTurnCancellationRequest.set(true)
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
-        InferenceGenerationService.endVoiceHandoff(InferenceGenerationService.currentVoiceHandoffSeq())
+        InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
         val partialContent = activeStreamingContent.toString()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
@@ -4592,6 +4601,7 @@ class ChatViewModel @Inject constructor(
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
     fun stopVoicePlayback(reason: SpeechStopReason? = null) {
         awaitingVoicePlaybackCompletion = false
+        releasePlannerSpeechHold()
         reopenMicAfterSpeech = false
         pendingVoiceReply = false
         suppressVoiceOutputForCurrentResponse = true
@@ -4600,6 +4610,18 @@ class ChatViewModel @Inject constructor(
         _voicePlaybackState.value = VoicePlaybackState.Idle
         confirmedSpeechText = null
         _speakingMessageId.value = null
+    }
+
+    /** Keeps a meal-planner reply's hold until its speech ends (see [releasePlannerSpeechHold]) (#2000). */
+    private fun holdPlannerSpeech(seq: Int) {
+        releasePlannerSpeechHold()
+        plannerSpeechHoldSeq = seq
+    }
+
+    /** Releases the hold kept for a meal-planner reply's speech. Called when that speech ends, fails, or stops. */
+    private fun releasePlannerSpeechHold() {
+        InferenceGenerationService.endVoiceHandoff(plannerSpeechHoldSeq)
+        plannerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     }
 
     /** Stops speech output and cancels an in-flight chunked reply so no later chunk is queued. */
@@ -4946,6 +4968,7 @@ class ChatViewModel @Inject constructor(
             }
             if (result is VoiceOutputResult.Unavailable) {
                 awaitingVoicePlaybackCompletion = false
+                releasePlannerSpeechHold()
                 _voiceMode.value = null
                 _error.value = withVoiceSettingsHint(result.message)
                 _isSpeakingResponse.value = false

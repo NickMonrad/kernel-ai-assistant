@@ -348,7 +348,7 @@ class ReplyLingerGateTest {
     }
 
     @Test
-    fun `a newer voice handoff supersedes an older one, and the older owner's end is a no-op`() {
+    fun `a newer voice handoff does not supersede an older one, and each owner ends only its own hold`() {
         val older = gate.onHandoffStart()
         val newer = gate.onHandoffStart()
 
@@ -361,7 +361,15 @@ class ReplyLingerGateTest {
     }
 
     @Test
-    fun `a superseded voice handoff cap does not release the newer hold`() {
+    fun `ending the same voice handoff twice releases once`() {
+        val seq = gate.onHandoffStart()
+        gate.onHandoffEnd(seq)
+        gate.onHandoffEnd(seq)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `an earlier voice handoff's cap does not end a later hold`() {
         gate.onHandoffStart()
         gate.onHandoffStart()
 
