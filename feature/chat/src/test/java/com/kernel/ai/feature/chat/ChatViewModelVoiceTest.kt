@@ -56,6 +56,7 @@ import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceInputEvent
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.RETRY_PROMPT_PLAYBACK_SAFETY_MS
 import com.kernel.ai.core.voice.VoiceCaptureAdmissionController
 import com.kernel.ai.core.voice.VoiceInputStartResult
 import com.kernel.ai.core.voice.VoiceNotice
@@ -2235,6 +2236,71 @@ class ChatViewModelVoiceTest {
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    @Test
+    fun `a speaker-button reply cancels a pending silence retry so the mic stays closed`() = runTest(dispatcher) {
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Dictation) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+            }
+            VoiceOutputResult.Spoken
+        }
+        val silence = VoiceInputEvent.Error(
+            mode = VoiceCaptureMode.Dictation,
+            message = "No speech heard. Try again.",
+            captureSessionId = 1L,
+            category = NO_SPEECH_WINDOW_EXHAUSTED,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(silence)
+        runCurrent()
+        viewModel.speakMessage("assistant-1", "Hello there")
+        advanceTimeBy(RETRY_PROMPT_PLAYBACK_SAFETY_MS + 1_000)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    @Test
+    fun `typed text cancels a pending silence retry so the mic stays closed`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Hello there") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Hello there")
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Dictation) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+            }
+            VoiceOutputResult.Spoken
+        }
+        val silence = VoiceInputEvent.Error(
+            mode = VoiceCaptureMode.Dictation,
+            message = "No speech heard. Try again.",
+            captureSessionId = 1L,
+            category = NO_SPEECH_WINDOW_EXHAUSTED,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(silence)
+        runCurrent()
+        viewModel.onInputChanged("Hello there")
+        viewModel.sendMessage()
+        advanceTimeBy(RETRY_PROMPT_PLAYBACK_SAFETY_MS + 1_000)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
     }
 
     @Test

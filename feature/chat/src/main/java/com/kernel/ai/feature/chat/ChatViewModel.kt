@@ -510,6 +510,8 @@ class ChatViewModel @Inject constructor(
     private var chatVoiceNoticeJob: Job? = null
     private var chatVoiceAttemptId = 0L
     private var chatVoiceStartJob: Job? = null
+    /** True while a silent-capture retry prompt is speaking (#2241). Other speech or typed text cancels it. */
+    private var chatRetryPromptPending = false
 
     /**
      * True from the chat screen's ON_STOP until its next ON_RESUME (#1927). While set, no automatic
@@ -901,7 +903,12 @@ class ChatViewModel @Inject constructor(
                                 if (!spokenResponsesEnabled) return@launchChatVoiceAttempt null
                                 val retry = slotPrompt?.let { "Sorry, I didn't catch that. $it" }
                                     ?: "Sorry, I didn't catch that. Please try again."
-                                if (voiceOutputController.speakRetryPrompt(retry)) null else event.message
+                                chatRetryPromptPending = true
+                                try {
+                                    if (voiceOutputController.speakRetryPrompt(retry)) null else event.message
+                                } finally {
+                                    chatRetryPromptPending = false
+                                }
                             }
                         } else if (pendingPlaceDidYouMean != null) {
                             // #2079: silence past the budget drops the question. Nothing is acted on without a yes.
@@ -2194,6 +2201,7 @@ class ChatViewModel @Inject constructor(
             _voicePlaybackState.value = VoicePlaybackState.Idle
             return
         }
+        cancelPendingChatRetryPrompt()
         // New message — stop any previous speaker-button playback and start fresh
         speakMessageJob?.cancel()
         // Prevent the SpeakingStopped handler from rearming the voice loop.
@@ -2319,7 +2327,12 @@ class ChatViewModel @Inject constructor(
         Log.d(TAG, "TTFT_STAGE commandId=$activeTurnCommandId stage=first_answer_token_visible t_ms=$elapsedMs")
     }
 
+    private fun cancelPendingChatRetryPrompt() {
+        if (chatRetryPromptPending) clearChatVoiceCapture(discard = true)
+    }
+
     private fun sendMessage(submitMode: SubmitMode) {
+        if (submitMode == SubmitMode.Text) cancelPendingChatRetryPrompt()
         val submittedText = _inputText.value.trim()
         val loadSkillAbortProbe = BuildConfig.DEBUG &&
             submittedText == LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND

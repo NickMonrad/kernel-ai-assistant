@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.TtsFailure
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,11 @@ class FallbackVoiceOutputController @Inject constructor(
     @Volatile private var liveStream: RecordedStreamingSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Forwards engine events with no dispatch hop, so the upstream is subscribed before any speech starts (#2241). */
-    private val eventsScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val eventsScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, error ->
+            Log.e(TAG, "Voice output event forwarding failed", error)
+        },
+    )
 
     override val events: Flow<VoiceOutputEvent> = activeController.flatMapLatest { it.events }
         .shareIn(eventsScope, SharingStarted.Eagerly)
