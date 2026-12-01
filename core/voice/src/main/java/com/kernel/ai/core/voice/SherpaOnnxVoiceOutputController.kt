@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -27,7 +28,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -464,8 +464,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         outcome: CompletableDeferred<StreamPlaybackOutcome>,
         playbackGate: CompletableDeferred<VoiceSpeakRequest?>?,
     ) {
-        val tts = ttsInstance ?: return
-        val genMethod = generateMethod ?: return
+        val tts = ttsInstance ?: run {
+            Log.w(VOICE_TIMING_LOG_TAG, "streamEnd token=$playbackToken reason=noEngine")
+            return
+        }
+        val genMethod = generateMethod ?: run {
+            Log.w(VOICE_TIMING_LOG_TAG, "streamEnd token=$playbackToken reason=noGenerateMethod")
+            return
+        }
         val genWithCallback = generateWithCallbackMethod(tts.javaClass)
         // Sherpa runs a chunk one sentence at a time and calls this after each; 0 stops it there. A
         // native generate() cannot be interrupted, so without this a superseded chunk kept synthesising
@@ -487,19 +493,22 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         var synthesisFailed = false
         var playedToEnd = false
         // Per-reply end state for the streamEnd line: where chunks stopped when a reply ends early (#2262).
-        val chunksReceived = AtomicInteger()
-        val chunksPlayed = AtomicInteger()
-        var synthEnd = "closed"
-        var playEnd = "closed"
+        // Plain vars: each count has one writer, and coroutineScope joins before the finally reads them.
+        var chunksReceived = 0
+        var chunksPlayed = 0
+        // "cancelled" survives only when a loop is cancelled mid-suspension; a normal exit resets it to "closed".
+        var synthEnd = "cancelled"
+        var playEnd = "cancelled"
         try {
             coroutineScope {
                 // ── Synthesis producer ────────────────────────────────────────────────────
                 val synthJob = launch {
                     try {
                         for (chunk in chunks) {
-                            chunksReceived.incrementAndGet()
-                            if (stopped || !isStreamingPlaybackActive(playbackToken)) {
-                                synthEnd = if (stopped) "stopped" else "inactive"
+                            if (chunk.pauseMs == 0L) chunksReceived++
+                            val stoppedNow = stopped
+                            if (stoppedNow || !isStreamingPlaybackActive(playbackToken)) {
+                                synthEnd = if (stoppedNow) "stopped" else "inactive"
                                 break
                             }
                             if (chunk.pauseMs > 0L) {
@@ -508,6 +517,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             }
                             val synthStart = System.currentTimeMillis()
                             val spokenText = SherpaSpeechText.prepare(chunk.text, chunkEnd = chunk.isFinal)
+                            timing?.synthStarted(spokenText.length, synthStart)
                             val audioResult = try {
                                 if (genWithCallback != null) {
                                     genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
@@ -540,6 +550,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                                 break
                             }
                         }
+                        if (synthEnd == "cancelled" && isActive) synthEnd = "closed"
                     } finally {
                         // A held session that fails to synthesise must not be released into silence.
                         playbackGate?.complete(null)
@@ -554,11 +565,12 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     // null when synthesis ended first.
                     val releasedRequest = if (playbackGate == null) request else playbackGate.await()
                     for (chunk in audioQueue) {
-                        if (releasedRequest == null || stopped || !isStreamingPlaybackActive(playbackToken)) {
+                        val stoppedNow = stopped
+                        if (releasedRequest == null || stoppedNow || !isStreamingPlaybackActive(playbackToken)) {
                             stoppedEarly = true
                             playEnd = when {
                                 releasedRequest == null -> "unreleased"
-                                stopped -> "stopped"
+                                stoppedNow -> "stopped"
                                 else -> "inactive"
                             }
                             break
@@ -589,8 +601,9 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                         timing?.playStarted(chunk)
                         playOnAudioTrack(chunk.samples, chunk.sampleRate, playbackToken = playbackToken)
                         timing?.playEnded(chunk)
-                        chunksPlayed.incrementAndGet()
+                        if (!stopped && isStreamingPlaybackActive(playbackToken)) chunksPlayed++
                     }
+                    if (playEnd == "cancelled" && isActive) playEnd = "closed"
                     playedToEnd = !stoppedEarly && !synthesisFailed && !stopped && isStreamingPlaybackActive(playbackToken)
                     // Playback finished (or stopped early) — cancel synthesis so it doesn't
                     // keep producing chunks that will never be consumed.
@@ -614,7 +627,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             )
             Log.i(
                 VOICE_TIMING_LOG_TAG,
-                "streamEnd token=$playbackToken received=${chunksReceived.get()} played=${chunksPlayed.get()} " +
+                "streamEnd token=$playbackToken received=$chunksReceived played=$chunksPlayed " +
                     "synthEnd=$synthEnd playEnd=$playEnd synthesisFailed=$synthesisFailed playedToEnd=$playedToEnd",
             )
             if (speakingStopGate.claimStopped(playbackToken)) {
@@ -913,38 +926,39 @@ private class StreamTimingLog(private val token: Long) {
         val synthMs = end - startMs
         val rtf = synthMs.toDouble() / chunk.audioMs.coerceAtLeast(1)
         Log.i(
-            TIMING_TAG,
+            VOICE_TIMING_LOG_TAG,
             "synth token=$token chunk=$index chars=${chunk.text.length} sid=$sid startEpochMs=$startMs " +
                 "endEpochMs=$end synthMs=$synthMs audioMs=${chunk.audioMs} rtf=${"%.2f".format(java.util.Locale.ROOT, rtf)}",
         )
     }
 
     @Synchronized
+    fun synthStarted(chars: Int, startMs: Long) {
+        Log.i(VOICE_TIMING_LOG_TAG, "synthStart token=$token chunk=$synthIndex chars=$chars epochMs=$startMs")
+    }
+
+    @Synchronized
     fun discarded(chunk: SynthesizedChunk) {
-        Log.i(TIMING_TAG, "discard token=$token chunk=${indices.remove(chunk)} reason=stale")
+        Log.i(VOICE_TIMING_LOG_TAG, "discard token=$token chunk=${indices.remove(chunk)} reason=stale")
     }
 
     @Synchronized
     fun playStarted(chunk: SynthesizedChunk) {
         val now = System.currentTimeMillis()
         val gap = if (lastPlayEnd > 0L) " gapMs=${now - lastPlayEnd}" else ""
-        Log.i(TIMING_TAG, "playStart token=$token chunk=${indices[chunk]} epochMs=$now$gap")
+        Log.i(VOICE_TIMING_LOG_TAG, "playStart token=$token chunk=${indices[chunk]} epochMs=$now$gap")
     }
 
     /** An inserted pause: the next playStart's gapMs leaves it out, so gapMs stays the unintended silence. */
     @Synchronized
     fun paused(durationMs: Long) {
-        Log.i(TIMING_TAG, "pause token=$token ms=$durationMs")
+        Log.i(VOICE_TIMING_LOG_TAG, "pause token=$token ms=$durationMs")
         if (lastPlayEnd > 0L) lastPlayEnd += durationMs
     }
 
     @Synchronized
     fun playEnded(chunk: SynthesizedChunk) {
         lastPlayEnd = System.currentTimeMillis()
-        Log.i(TIMING_TAG, "playEnd token=$token chunk=${indices.remove(chunk)} epochMs=$lastPlayEnd")
-    }
-
-    private companion object {
-        const val TIMING_TAG = "VoiceTiming"
+        Log.i(VOICE_TIMING_LOG_TAG, "playEnd token=$token chunk=${indices.remove(chunk)} epochMs=$lastPlayEnd")
     }
 }
