@@ -1347,6 +1347,112 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `openStreamingSession delegates playbackEnded playbackStarted and release to the engine session`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+            val request = VoiceSpeakRequest("Kia ora.")
+            val session = mockk<VoiceOutputStreamingSession>(relaxed = true)
+            every { session.playbackEnded } returns true
+            every { session.playbackStarted } returns true
+            coEvery { session.release(request) } returns true
+            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.openStreamingSession(request) } returns session
+
+            val streamed = buildController().openStreamingSession(request)
+
+            assertTrue(streamed.playbackEnded)
+            assertTrue(streamed.playbackStarted)
+            assertTrue(streamed.release(request))
+        }
+
+    @Test
+    fun `a streamed open stopped by the user reports its session ended and never started`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        val request = VoiceSpeakRequest("Kia ora.")
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        coEvery { sherpa.openStreamingSession(request) } coAnswers {
+            controller.stop(SpeechStopReason.USER)
+            mockk<VoiceOutputStreamingSession>(relaxed = true)
+        }
+
+        val streamed = controller.openStreamingSession(request)
+
+        assertTrue(streamed.playbackEnded)
+        assertFalse(streamed.playbackStarted)
+    }
+
+    @Test
+    fun `a held Sherpa reply is accepted from its release until its audio stops`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        coEvery { held.release(any()) } returns true
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
+        val controller = buildController()
+
+        val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
+        assertFalse(controller.replyAccepted.value)
+        assertTrue(session.release(VoiceSpeakRequest("Kia ora.")))
+        assertTrue(controller.replyAccepted.value)
+
+        sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("Kia ora."))
+        sherpaEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertFalse(controller.replyAccepted.value)
+    }
+
+    @Test
+    fun `a held Sherpa reply whose release fails is not accepted`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        coEvery { held.release(any()) } returns false
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
+        val controller = buildController()
+
+        val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
+
+        assertFalse(session.release(VoiceSpeakRequest("Kia ora.")))
+        assertFalse(controller.replyAccepted.value)
+    }
+
+    @Test
+    fun `cancelling a released held Sherpa reply clears its acceptance`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        coEvery { held.release(any()) } returns true
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
+        val controller = buildController()
+        val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
+        session.release(VoiceSpeakRequest("Kia ora."))
+        assertTrue(controller.replyAccepted.value)
+
+        session.cancel()
+
+        assertFalse(controller.replyAccepted.value)
+    }
+
+    @Test
+    fun `a user stop during a released held Sherpa reply clears its acceptance`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        coEvery { held.release(any()) } returns true
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
+        val controller = buildController()
+        val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
+        session.release(VoiceSpeakRequest("Kia ora."))
+        assertTrue(controller.replyAccepted.value)
+
+        controller.stop(SpeechStopReason.USER)
+        advanceUntilIdle()
+
+        assertFalse(controller.replyAccepted.value)
+    }
+
+    @Test
     fun `a streamed reply with no text is not left accepted`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.AndroidTts
         val session = mockk<VoiceOutputStreamingSession>()

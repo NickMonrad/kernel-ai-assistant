@@ -50,8 +50,8 @@ interface VoiceOutputStreamingSession {
     suspend fun release(request: VoiceSpeakRequest): Boolean = false
 
     /**
-     * True once a held session's playback has ended (it finished, failed, or was stopped), so queued text may
-     * never play. A session that never plays reports false. Default: false.
+     * True once a held session's playback has ended (it finished, failed, or was stopped), or the session was stopped
+     * before it played: either way its queued text will never play. Default: false.
      */
     val playbackEnded: Boolean get() = false
 
