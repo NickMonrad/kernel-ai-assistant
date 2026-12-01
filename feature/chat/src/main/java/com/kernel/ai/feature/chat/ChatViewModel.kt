@@ -2328,7 +2328,9 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun cancelPendingChatRetryPrompt() {
-        if (chatRetryPromptPending) clearChatVoiceCapture(discard = true)
+        if (!chatRetryPromptPending) return
+        clearChatVoiceCapture(discard = true)
+        _voiceMode.value = null
     }
 
     private fun sendMessage(submitMode: SubmitMode) {
