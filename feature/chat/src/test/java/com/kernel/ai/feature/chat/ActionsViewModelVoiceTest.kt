@@ -243,6 +243,215 @@ class ActionsViewModelVoiceTest {
         assertEquals(ActionsViewModel.VoicePlaybackState.Idle, viewModel.voicePlaybackState.value)
     }
 
+    @Test
+    fun `a cancelled Actions reply's own late SpeakingStarted is stopped`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.stopVoiceOutput()
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        runCurrent()
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a cancelled Actions reply's late SpeakingStarted is stopped after a second cancel`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.stopVoiceOutput()
+        runCurrent()
+        // The engine reports the stop as SpeakingStopped, then the screen's own cancel runs (#2240 handoff path).
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        viewModel.pauseTransientVoiceUi("lifecycleOnStop")
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        runCurrent()
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `foreign speech that starts after a cancelled Actions reply is not stopped`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.stopVoiceOutput()
+        advanceUntilIdle()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Chat reply about dinner."))
+        advanceUntilIdle()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `chat reply that starts after navigating to chat keeps speaking`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.pauseTransientVoiceUi("navigateToChat")
+        advanceUntilIdle()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Chat LLM reply about the weather."))
+        advanceUntilIdle()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `card speaker keeps speaking when its reply starts`() = runTest(dispatcher) {
+        viewModel.toggleSpeakAction("card-a", "First reply.")
+        advanceUntilIdle()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("First reply."))
+        advanceUntilIdle()
+
+        assertEquals("card-a", viewModel.speakingActionId.value)
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `speech that starts after the Actions screen stops is not stopped`() = runTest(dispatcher) {
+        advanceUntilIdle()
+        viewModel.onScreenStopped(screenOff = false)
+        advanceUntilIdle()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Voice Settings sample."))
+        advanceUntilIdle()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    /** A reply is queued, then cancelled before its start; the engine reports [engineStart] for it. */
+    private suspend fun TestScope.assertCancelledCardReplyStartStopped(reply: String, engineStart: String) {
+        viewModel.toggleSpeakAction("card-a", reply)
+        advanceUntilIdle()
+        viewModel.onScreenStopped(screenOff = false)
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(engineStart))
+        runCurrent()
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a cancelled reply's start ten minutes later is not stopped`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.stopVoiceOutput()
+        advanceTimeBy(10 * 60 * 1000L)
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        runCurrent()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a short foreign start does not stop a cancelled reply`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.stopVoiceOutput()
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That"))
+        runCurrent()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `a foreign start flushes a cancelled reply so its own later start is not stopped`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        viewModel.stopVoiceOutput()
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Chat reply about dinner."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        runCurrent()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `command retry prompt cancelled by leaving the screen is not stopped two minutes later`() = runTest(dispatcher) {
+        val playbackEnds = CompletableDeferred<Unit>()
+        startCommandRetryPrompt(playbackEnds)
+        viewModel.onScreenStopped(screenOff = false)
+        runCurrent()
+        advanceTimeBy(2 * 60 * 1000L)
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `cancelled reply is stopped when the engine adds a full stop to its start`() = runTest(dispatcher) {
+        assertCancelledCardReplyStartStopped("It's 3:15 PM", "It's 3:15 PM.")
+    }
+
+    @Test
+    fun `cancelled timer reply is stopped when the engine adds a full stop to its start`() = runTest(dispatcher) {
+        assertCancelledCardReplyStartStopped("Timer set for 5 minutes", "Timer set for 5 minutes.")
+    }
+
+    @Test
+    fun `cancelled weather reply is stopped when the engine adds a full stop to its start`() = runTest(dispatcher) {
+        assertCancelledCardReplyStartStopped(
+            "Weather. 22 degrees, sunny. High 25. Low 12",
+            "Weather. 22 degrees, sunny. High 25. Low 12.",
+        )
+    }
+
+    @Test
+    fun `cancelled list reply is stopped when the engine adds a full stop to its start`() = runTest(dispatcher) {
+        assertCancelledCardReplyStartStopped("Here's your list. milk. eggs. bread", "Here's your list. milk. eggs. bread.")
+    }
+
+    @Test
+    fun `a stale SpeakingStopped does not hide a queued reply's own late start`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice)
+        advanceUntilIdle()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        viewModel.stopVoiceOutput()
+        runCurrent()
+        clearMocks(voiceOutputController, answers = false)
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("That didn't work. Check the action history for details."))
+        runCurrent()
+
+        verify(exactly = 1) { voiceOutputController.stop() }
+    }
+
 
     @Test
     fun `executeAction in voice mode speaks slot prompt for NeedsSlot`() = runTest(dispatcher) {
