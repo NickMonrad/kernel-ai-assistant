@@ -2304,6 +2304,37 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `speaker-button reply ends a pending Chat loop retry and clears voice mode`() = runTest(dispatcher) {
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Dictation) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+            }
+            VoiceOutputResult.Spoken
+        }
+        val silence = VoiceInputEvent.Error(
+            mode = VoiceCaptureMode.Dictation,
+            message = "No speech heard. Try again.",
+            captureSessionId = 1L,
+            category = NO_SPEECH_WINDOW_EXHAUSTED,
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startBackAndForthVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(silence)
+        runCurrent()
+        assertEquals(ChatViewModel.VoiceMode.BackAndForth, viewModel.voiceMode.value)
+        viewModel.speakMessage("assistant-1", "Hello there")
+        advanceUntilIdle()
+
+        assertNull(viewModel.voiceMode.value, "a cancelled retry must not leave Chat Loop armed")
+    }
+
+    @Test
     fun `a completed back-and-forth turn resets the silence retry budget`() = runTest(dispatcher) {
         every { slotFillerManager.pendingRequestFor(any()) } returns null
         every { quickIntentRouter.route("Hello loop") } returns
