@@ -12,7 +12,12 @@ import io.mockk.mockkConstructor
 import io.mockk.slot
 import io.mockk.unmockkConstructor
 import io.mockk.verify
+import java.lang.management.ManagementFactory
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -27,6 +32,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -453,6 +459,117 @@ class AndroidTextToSpeechControllerTest {
         runCurrent()
         assertEquals(2, events.count { it == VoiceOutputEvent.SpeakingStopped })
     }
+
+    @Test
+    fun `a stop issued before the next speak does not end the next reply`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "first reply", locale = Locale.US))
+        runCurrent()
+        controller.stop()
+        // Undispatched: the next speak registers its reply before any work queued by stop() can run.
+        val second = async(start = CoroutineStart.UNDISPATCHED) {
+            controller.speak(VoiceSpeakRequest(text = "second reply", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent()
+
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+        assertEquals(2, ids.size)
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+        assertEquals(false, second.isCompleted)
+
+        listener.captured.onDone(ids[1])
+        runCurrent()
+        assertEquals(VoiceOutputResult.Spoken, second.await())
+        assertEquals(2, events.count { it == VoiceOutputEvent.SpeakingStopped })
+    }
+
+    @Test
+    fun `a collector that stops the controller during delivery keeps order and does not deadlock`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(Dispatchers.Unconfined) {
+            controller.events.collect { event ->
+                events += event
+                if (event is VoiceOutputEvent.SpeakingStarted) controller.stop()
+            }
+        }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "first reply", locale = Locale.US))
+        runCurrent()
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+
+        listener.captured.onStart(ids[0])
+
+        assertEquals(2, events.size)
+        assertTrue(events[0] is VoiceOutputEvent.SpeakingStarted)
+        assertEquals(VoiceOutputEvent.SpeakingStopped, events[1])
+    }
+
+    @Test
+    fun `a stop from a thread holding a lock the collector takes does not deadlock delivery`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val lock = Any()
+        val events = Collections.synchronizedList(mutableListOf<VoiceOutputEvent>())
+        val collectorEntered = CountDownLatch(1)
+        backgroundScope.launch(Dispatchers.Unconfined) {
+            controller.events.collect { event ->
+                events += event
+                if (event is VoiceOutputEvent.SpeakingStarted) {
+                    collectorEntered.countDown()
+                    synchronized(lock) { }
+                }
+            }
+        }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "first reply", locale = Locale.US))
+        runCurrent()
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+
+        // Real threads: the caller holds [lock] and stops; the emitter is inside the collector, waiting for [lock].
+        val callerHoldsLock = CountDownLatch(1)
+        val caller = daemonThread {
+            synchronized(lock) {
+                callerHoldsLock.countDown()
+                collectorEntered.await(5, TimeUnit.SECONDS)
+                controller.stop()
+            }
+        }
+        val emitter = daemonThread { listener.captured.onStart(ids[0]) }
+        caller.start()
+        assertTrue(callerHoldsLock.await(5, TimeUnit.SECONDS))
+        emitter.start()
+        caller.join(5_000)
+        emitter.join(5_000)
+
+        if (caller.isAlive || emitter.isAlive) {
+            val mx = ManagementFactory.getThreadMXBean()
+            val deadlocked = mx.findDeadlockedThreads()?.let { ids -> mx.getThreadInfo(ids).map { it.threadName } }
+            fail<Unit>("delivery deadlocked: callerAlive=${caller.isAlive} emitterAlive=${emitter.isAlive} threads=$deadlocked")
+        }
+        assertEquals(2, events.size)
+        assertTrue(events[0] is VoiceOutputEvent.SpeakingStarted)
+        assertEquals(VoiceOutputEvent.SpeakingStopped, events[1])
+    }
+
+    private fun daemonThread(block: () -> Unit): Thread = Thread { block() }.apply { isDaemon = true }
 
     @Test
     fun `a single long utterance is not stopped while its engine is still speaking`() = runTest(dispatcher) {
