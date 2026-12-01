@@ -1591,7 +1591,7 @@ When adding dependencies or features that span multiple modules (especially feat
 ./gradlew assembleDebug              # Build debug APK
 ./gradlew test                       # Unit tests (JUnit 5 + MockK)
 ./gradlew testDebugUnitTest          # Unit tests, debug variant only
-./gradlew connectedDebugAndroidTest  # Compose UI tests (requires connected device)
+./gradlew connectedDebugAndroidTest  # Compose UI tests (API 35 emulator only; phones: .docs/agents/validation.md)
 ./gradlew lint                       # Android lint
 ./gradlew assembleDebug                # Build debug APK; install: adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :core:inference:test       # Single-module test
