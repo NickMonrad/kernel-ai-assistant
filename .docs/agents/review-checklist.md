@@ -1,19 +1,19 @@
 # Review Checklist
 
 Load this during code review. Select the applicable items — not all items apply to every review.
-For subsystem-specific guidance, see the individual review gates (`.docs/agents/review-gates-*.md`).
+For subsystem-specific guidance, see the matching section of `.docs/agents/review-gates.md`.
 
 ## Structure & Scope
 - [ ] Issue number referenced in PR body (`Closes #N`)
 - [ ] Parent epic referenced (if applicable)
-- [ ] Branch name follows convention (`feature/`, `fix/`, `docs/`, `chore/`)
+- [ ] Branch name follows `<type>/<issue>-<short-name>` (`docs/`, `refactor/`, `chore/` may omit the issue; see CONTRIBUTING.md)
 - [ ] Scope is clear and out-of-scope items are documented
 - [ ] Risk tier is declared (Low / Medium / High)
 - [ ] No GitHub Copilot Review requested or used as merge signal
 
 ## Build & Code Quality
 - [ ] Applicable checks from `.docs/agents/validation.md` and the risk policy pass (docs-only changes do not require Android builds)
-- [ ] Build, lint and unit-test CI step outcomes inspected individually when CI runs (`continue-on-error` may hide failures)
+- [ ] Each CI job's result checked
 - [ ] No new lint warnings or deprecations introduced
 - [ ] No broad formatting-only diffs
 - [ ] No secrets, credentials, or hardcoded tokens
@@ -26,12 +26,16 @@ For subsystem-specific guidance, see the individual review gates (`.docs/agents/
 - [ ] Regex changes use only Android ICU-compatible syntax (no `(?U)`/`(?U:…)` or `Pattern.UNICODE_CHARACTER_CLASS`) and are covered by an androidTest that compiles and runs the pattern, executed with `connectedDebugAndroidTest` because CI only compiles it (#1968)
 
 ## Security & Memory Safety
-- [ ] No generic `fetch()` in Wasm skills
 - [ ] SMS/email composers preserve safe, user-mediated `ACTION_SENDTO` behaviour
-- [ ] No `Dispatchers.Main` for inference
-- [ ] No concurrent E4B init (holds `gemma4InitMutex`)
+- [ ] Inference on `LlmDispatcher`, not `Dispatchers.Main`
+- [ ] Engine init stays behind `initializationMutex`
 - [ ] LiteRT session isolation verified (if applicable)
 - [ ] Permission paths covered: first-run, denied, revoked, repair (if new permission)
+- [ ] Native, model and bitmap resources released after use; Room cursors closed; coroutine scopes cancelled when a ViewModel clears
+- [ ] No Context captured in Compose code or ViewModels
+- [ ] Arctic Embed M v1.5 and Gemma-4 not held in memory together unless verified on device (OOM risk on 8 GB)
+- [ ] Quantised (INT4/INT8) model loaded, never FP32; `libOpenCL.so` declared for the GPU delegate (`app/src/main/AndroidManifest.xml`)
+- [ ] Native skills check permissions before acting
 
 ## Docs
 - [ ] ROADMAP.md reviewed / updated (if user-visible or roadmap-relevant change)
@@ -43,3 +47,8 @@ For subsystem-specific guidance, see the individual review gates (`.docs/agents/
 - [ ] Known limitations declared in PR body
 - [ ] Required follow-up issues tracked when remaining work blocks acceptance
 - [ ] Compatibility assessed where released/external consumers actually depend on changed contracts
+
+## Performance targets
+
+- Cold start < 1s (show progress past 2s). Frames ≤ 16ms; a 700ms frozen frame is critical; jank < 1% of frames.
+- Google Play Vitals: crash rate < 1.09%, ANR rate < 0.47%.

@@ -41,14 +41,7 @@ Optional expanded brief for genuinely independent delegated work. For one cohere
 <!-- If applicable: open issues, device-specific gotchas, pending upstream changes -->
 
 ## Subsystem Review Gates
-<!-- If this touches a fragile subsystem, load the relevant gate:
-     .docs/agents/review-gates-voice.md
-     .docs/agents/review-gates-litert.md
-     .docs/agents/review-gates-permissions.md
-     .docs/agents/review-gates-test-harness.md
-     .docs/agents/review-gates-navigation-ui.md
-     .docs/agents/review-gates-wallpaper-theme.md
--->
+<!-- If this touches a fragile subsystem, load the matching section of .docs/agents/review-gates.md -->
 
 ## Copilot Review
 <!-- Do NOT request GitHub Copilot Review. Human/ChatGPT review plus repo evidence is the expected review path. -->

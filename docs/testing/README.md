@@ -42,6 +42,26 @@ as historical documentation only.
 | [`PR-72-settings-model-info-selection.md`](./PR-72-settings-model-info-selection.md) | #72, #74 | Settings: model info display and manual E-2B/E-4B selection |
 | [`PR-95-100-101-102-testing.md`](./PR-95-100-101-102-testing.md) | #95, #100, #101, #102 | Complex LaTeX rendering, onboarding, system prompt, Gemini Flash fallback |
 
+## Dashboard and `test-results` branch
+
+Agent steps for generating and publishing evidence are in `.docs/agents/test-evidence-workflow.md`; this section covers the dashboard and the `test-results` branch.
+
+| Component | Location | Purpose |
+|-----------|----------|---------|
+| Evidence storage | `test-results` branch | Durable evidence snapshots by source/PR/release |
+| Dashboard builder | `scripts/build_test_dashboard.py` | Static site from `test-results/results/` |
+| Dashboard deployment | GitHub Pages (`github-pages` env) | Published by `publish-test-dashboard.yml` |
+| Evidence publisher | `scripts/publish_test_evidence.py` | Validates and writes evidence to `test-results` |
+| Manual publish workflow | `.github/workflows/publish-test-evidence.yml` | Dispatch → publish → dashboard rebuild |
+| PR-number-first workflow | `.github/workflows/publish-pr-test-evidence.yml` | PR number → resolve run/artifact → publish → rebuild |
+| Dashboard workflow | `.github/workflows/publish-test-dashboard.yml` | Manual dispatch, push to main, or `repository_dispatch` |
+
+The dashboard workflow requires `test-results/results/`. A missing or unreadable branch, or a checkout without `results/`, fails before Pages packaging and is never replaced with an empty directory. An existing empty `results/` renders an intentionally empty dashboard; the local builder enforces the same rule.
+
+The `test-results` branch needs deletion and force-push protection, with no required status checks or PR reviews, so publishers can append directly. If admin permissions don't allow setting it via API: **Settings → Rules → Rulesets → New branch ruleset**, target `test-results`, enable **Restrict deletions** and **Block force pushes**, leave merge/status requirements off.
+
+Non-goals: evidence is not a merge gate; no auto-publish on every push; no external analytics or client-side telemetry; no PR comments from the pipeline; no self-hosted device runner; local/on-device publishes don't refresh the dashboard by themselves.
+
 ## Related issues
 
 - [#1118](https://github.com/NickMonrad/kernel-ai-assistant/issues/1118) — This documentation update

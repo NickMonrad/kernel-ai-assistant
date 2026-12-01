@@ -11,8 +11,8 @@ This guide covers how to delegate. For when, follow `.omp/AGENTS.md`, "Agent wor
 The `paseo` CLI creates and controls agents. It's installed on the owner's PC; check that `paseo` is on `PATH` before relying on it.
 
 ```bash
-paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base main \
-  --new-branch <type>/<short-name> --mode full --title "<short title>" --no-wait "<brief>"
+paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main \
+  --new-branch <type>/<issue>-<short-name> --mode full --title "<short title>" --no-wait "<brief>"
 ```
 
 **Model rule (owner's standing instruction):**
@@ -39,7 +39,7 @@ Review example (read-only, Claude Opus 5.5):
 paseo run --provider omp/anthropic/claude-opus-5-5 --thinking high --mode full --new-workspace worktree --worktree-mode checkout-pr --pr-number <N> --title "Review PR #<N>" --no-wait "<brief>"
 ```
 
-Always give a new agent its own worktree (`--new-workspace worktree --base main` for new work, `--worktree-mode checkout-pr` for an existing PR), so it never edits another agent's checkout.
+Always give a new agent its own worktree (`--new-workspace worktree --base origin/main` for new work; local `main` can be stale, `--worktree-mode checkout-pr` for an existing PR), so it never edits another agent's checkout.
 
 OMP agents can run their own subagents. `.omp/AGENTS.md` discourages nested delegation by default. Grant it in the brief only when the task has genuinely independent parts.
 

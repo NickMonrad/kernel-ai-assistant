@@ -233,7 +233,7 @@ class RelevantDocsExistTest(unittest.TestCase):
 
     def test_voice_area_doc_updated(self) -> None:
         """Voice area triggered → voice gate doc updated → docs exist."""
-        files = ["core/voice/Engine.kt", ".docs/agents/review-gates-voice.md"]
+        files = ["core/voice/Engine.kt", ".docs/agents/review-gates.md"]
         areas = cdd.classify_changed_files(files)
         self.assertTrue(cdd.relevant_docs_exist(files, areas))
 
@@ -415,7 +415,7 @@ class MainIntegrationTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Documentation Drift Warning", output)
         self.assertIn("Voice / STT", output)
-        self.assertIn("review-gates-voice.md", output)
+        self.assertIn("review-gates.md", output)
 
     def test_multiple_areas_all_listed(self) -> None:
         """Multiple areas → all listed in warning."""

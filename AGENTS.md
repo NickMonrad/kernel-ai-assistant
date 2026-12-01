@@ -1,5 +1,3 @@
 # AGENTS.md
 
-`.omp/AGENTS.md` is the canonical source for repository constraints and agent workflow. OMP loads it automatically; other coding agents should read it before making changes.
-
-Load only task-relevant references from `.docs/agents/` rather than the entire directory. To delegate work to a separate agent, read `.docs/agents/paseo-delegation.md`: prefer OMP agents started with the Paseo CLI. Role-specific configuration lives in `.opencode/agents/`. Do not duplicate the canonical instructions here.
+Read `.omp/AGENTS.md` before making changes: it holds this repo's hard constraints and workflow. OMP loads it automatically; Claude Code loads it through `CLAUDE.md`. Its "On-demand docs" list says which `.docs/agents/` file to read for each task.

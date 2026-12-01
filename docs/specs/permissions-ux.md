@@ -4,7 +4,7 @@
 >
 > **Status:** First-cut subsystem behaviour spec for issue #1333.
 >
-> **Related review gate:** `.docs/agents/review-gates-permissions.md` defines minimum evidence for PRs that touch permission flows.
+> **Related review gate:** `.docs/agents/review-gates.md` (Permissions) defines minimum evidence for PRs that touch permission flows.
 
 ---
 
@@ -182,7 +182,7 @@ All microphone and wake-word code paths should handle permission failure as a re
 
 ## Evidence expectations
 
-For PRs that touch permission behaviour, use `.docs/agents/review-gates-permissions.md` and include evidence proportional to risk.
+For PRs that touch permission behaviour, use `.docs/agents/review-gates.md` (Permissions) and include evidence proportional to risk.
 
 Minimum evidence for microphone or wake-word permission changes:
 
@@ -203,5 +203,5 @@ Manual on-device testing is required for runtime permission flows because Androi
 
 - `docs/SPEC_INDEX.md` — spec authority and update rules.
 - `docs/UX_PATTERNS.md` — app-wide UX patterns.
-- `.docs/agents/review-gates-permissions.md` — review gate and evidence checklist.
+- `.docs/agents/review-gates.md` (Permissions) — review gate and evidence checklist.
 - `.docs/agents/risk-based-evidence-policy.md` — risk tiers and device evidence policy.
