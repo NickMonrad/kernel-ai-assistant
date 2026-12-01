@@ -421,7 +421,7 @@ instead of creating ad hoc permission UI Automator tests.
 
 This applies only to Gradle connected-test XML. An `am instrument` run writes no JUnit XML, so `--results-dir` has nothing to read; report the `am instrument` summary instead and do not claim normalised evidence from it.
 
-Not available for phone runs (no JUnit XML from `am instrument`); report the `am instrument -w` summary and serial instead.
+Use only once #2310 adds XML output for phone runs; until then do not run this for `am instrument` results.
 
 ```bash
 PR_NUMBER="$(gh pr view --json number --jq .number)"

@@ -559,7 +559,7 @@ document is wired into a single runnable repo command yet.
 | Item | Status | Issue/PR |
 |------|--------|----------|
 | False-positive / negative-routing ADB suite (§2 of test spec) | Implemented as `false_positives` phase (16 cases) | [#1272](https://github.com/NickMonrad/kernel-ai-assistant/issues/1272) |
-| Contextual permission-flow connected suite | Implemented as S21-first `permission_flows` UI Automator smoke tests plus #1113 evidence generator | [#1157](https://github.com/NickMonrad/kernel-ai-assistant/issues/1157) |
+| Contextual permission-flow instrumented suite | Implemented as S21-first `permission_flows` UI Automator smoke tests plus #1113 evidence generator | [#1157](https://github.com/NickMonrad/kernel-ai-assistant/issues/1157) |
 
 Treat this file as the "what exists today" index, and the detailed testing specification as
 the "where we want to grow next" design document.
