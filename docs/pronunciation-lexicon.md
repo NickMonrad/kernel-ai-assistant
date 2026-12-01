@@ -21,7 +21,7 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 - `say`: the respelling the voice reads. Must be non-blank.
 - `verify`: `true` marks an entry the owner has not listened to yet. It is still applied.
 - `engine`: `"piper"` or `"kokoro"`. Absent means both. Use it where the two voices need different spellings.
-- `accent`: `"gb"` or `"us"`. Absent means both. Matched against the Kokoro voice's locale: Emma and Daniel are `en-gb`, Heart is `en-us`. Piper has no accent, so an accent entry never applies to Piper. Rounds 5-6 use `us` for Heart only. Round 8 (#2226) adds `us` phonemes for Heart on Jandal, Jandals, Rotorua, Tokoroa and whānau, and a `gb` phonemes entry for Tokoroa. Round 9 (#2226) adds `gb` phonemes on Jandal, Jandals, Taumarunui and whānau: gb (Emma and Daniel; picked on Emma). Round 10 (#2226, 2026-12-01) adds tēnā and koe: untagged `say` for Piper (te-nah, kweh) plus `us` and `gb` phonemes (`tˈenɑː`, `kwˈe`) for Kokoro, taken from eSpeak NG `-v mi` IPA (eː to e, aː to ɑː). Katoa and koutou are not in the lexicon.
+- `accent`: `"gb"` or `"us"`. Absent means both. Matched against the Kokoro voice's locale: Emma and Daniel are `en-gb`, Heart is `en-us`. Piper has no accent, so an accent entry never applies to Piper. Rounds 5-6 use `us` for Heart only. Round 8 (#2226) adds `us` phonemes for Heart on Jandal, Jandals, Rotorua, Tokoroa and whānau, and a `gb` phonemes entry for Tokoroa. Round 9 (#2226) adds `gb` phonemes on Jandal, Jandals, Taumarunui and whānau: gb (Emma and Daniel; picked on Emma). Round 10 (#2226, 2026-12-01) adds tēnā and koe: untagged `say` for Piper (te-nah, kweh) plus `us` and `gb` phonemes (`tˈenɑː`, `kwˈe`) for Kokoro, taken from eSpeak NG `-v mi` IPA (eː to e, aː to ɑː). Round 11 and round 14 (#2226, 2026-12-01) add katoa and koutou: untagged `say` for Piper (kah-taw-ah, koh-toh) plus `us` and `gb` phonemes for Kokoro: Heart koutou `kˈOtO` and katoa `kɑtˈoːə` (round 14 take 3); Emma koutou `kˈQtQ` and katoa `kɑːtˈɔːə` (round 11 take 4).
 - An unknown `engine` or `accent` value fails the whole file, as a missing `say` does: the lexicon is empty and speech falls back to the written words.
 - When entries for the same word and voice differ in specificity, the most specific wins: an entry with `accent` beats one with `engine`, which beats an untagged entry. For Kokoro, a `phonemes` entry counts as `engine`; for Piper it ranks as untagged, so its `say` competes like any other entry. Two entries of the same rank: the first in file order wins.
 - `"engine": "piper"` together with `"accent"` is rejected: accent is Kokoro-only. The file fails like an unknown value.
@@ -45,8 +45,7 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
 
 All NZ place-name entries are owner picks and `verify: false`. The 2026-11-14 set was picked by ear. The 2026-11-29 set (#2193) was picked by ear on the S23U with Kokoro Emma, one rendered sentence per name, and supersedes the candidate doc in #2200. Rounds 5-6 (#2193, same date) changed Hokitika, Aotearoa, Rotorua and Ruapehu for both voices, and added Heart (`us`) entries for Aotearoa, Invercargill, Kāpiti, Matamata, Ruapehu and Whakatāne. `Jandal` and `Jandals` (#1942) follow the 2026-11-29 pick, `Jandle` and `Jandles`. Round 7 (#2226, 2026-11-30) picked Tamra-nwee for Taumarunui on Kokoro (Heart and Emma); Piper keeps Toe-mah-ruh-noo-ee. Round 8 (#2226): Heart phonemes for Jandal, Jandals, Rotorua, Tokoroa and whānau; Emma phonemes for Tokoroa. Round 9 (#2226, 2026-11-30): Emma phonemes for Jandal, Jandals, Taumarunui and whānau (macron and plain); the gb entries also apply to Daniel (`en-gb`), picked on Emma. Rotorua stays as it was for Emma, and Heart keeps Tamra-nwee for Taumarunui.
 
-**Policy for future entries:** use common NZ English pronunciations, not attempted Māori
-pronunciations. Set `verify: true` only for an entry with no owner pick yet. Candidate clips are in `nz-names-audio/`, `round2/` and `round3/`.
+**Policy for future place-name entries:** use common NZ English pronunciations, not attempted Māori pronunciations. The full method for any entry, including te reo words, is in [Method](#method), step 1. Set `verify: true` only for an entry with no owner pick yet. Candidate clips are in `nz-names-audio/`, `round2/` and `round3/`.
 
 | Name | Say | verify | Basis |
 |---|---|---|---|
@@ -115,13 +114,56 @@ Not in the lexicon: Waikanae (not listened to yet). Invercargill is spoken as wr
 
 The ten names above have two engine entries: `engine: "piper"` keeps the Piper spelling (Matamata, Petone, Porirua, Pūkekohe, Taumarunui, Taupō, Tauranga, Te Awamutu, Waikato, Whakatāne), and `engine: "kokoro"` carries the table's say. Matamata and Whakatāne also have an `accent: "us"` entry for Heart, and Aotearoa, Kāpiti and Ruapehu have one beside their untagged entry. Round 8 adds `accent` phonemes entries for Jandal, Jandals, Rotorua, Tokoroa and whānau. Round 9 adds `accent: "gb"` phonemes entries for Jandal, Jandals, Taumarunui and whānau. The `gb` entries from rounds 8 and 9 apply to Daniel too: gb (Emma and Daniel; picked on Emma). The table shows the Emma say, with Heart's say in brackets where it differs.
 
-## Adding an entry
+## Method
 
-1. Confirm the name is wrong: render it with eSpeak (`espeak-ng -v en-gb-x-rp --ipa "<name>"`)
-   and listen on the Cori or Kokoro voice.
-2. Cite a readable source for the respelling and add the entry with `"verify": true`.
-3. The owner listens and flips `verify` to `false`, or the entry is removed.
-4. Add a test if the entry exercises new matching behaviour.
+Use this to add or fix a spoken pronunciation. Steps 1-3 and 6 are edits; 4-5 are owner listening; 7 gates merge.
+
+1. **Set the target form and record it** in the issue or PR before rendering.
+   - Place names: common NZ English form (owner policy, 14 Nov 2026, #1852 / PR #1882).
+   - Te reo Māori words and phrases (greetings such as `tēnā koe`, `tēnā koutou katoa`; words such as `whānau`): te reo pronunciation for Kokoro, judged by ear (owner, 30 Nov 2026).
+   - Piper and Inflect cannot take phonemes, so they get the nearest NZ English respelling.
+2. **Get a reference before guessing**, in this order:
+   - Te Aka Māori Dictionary audio (maoridictionary.co.nz), to hear the word.
+   - `espeak-ng -v mi -q --ipa "<text>"` for a te reo IPA baseline. Example: `tēnā koe` gives `tˈeːnaː kwˈe`.
+   - Wikipedia "Māori phonology" and Wiktionary IPA for the sound rules: long vowels, `wh` = f, tapped r, `ng`, diphthongs, stress.
+   - Never invent a pronunciation with no reference.
+3. **Map IPA to Kokoro symbols, per voice.** Heart is accent `us`; Emma and Daniel are `gb`. Kokoro is English-trained, so use the nearest symbol the voice's vocabulary has. Check every string against `KokoroTts` VOCAB: the lexicon loader rejects symbols that are not sounds, and Kokoro silently drops any symbol outside its vocabulary. The vocabulary includes `ɾ` (U+027E) and `ː` (U+02D0). Mapping used so far (from the #2273 entries):
+
+   | Reference sound | Kokoro symbol | Voice | Used in |
+   |---|---|---|---|
+   | "oh" diphthong | `O` | Heart (us) | Rotorua, Tokoroa |
+   | "oh" diphthong | `Q` | Emma, Daniel (gb) | Tokoroa, whānau |
+   | "oh" as two sounds | `oʊ` | Heart (us) | whānau |
+   | long a /ɑː/ | `ɑː` | both | whānau, Taumarunui |
+   | trap vowel /æ/ | `æ` | Heart (us) | Jandal, Jandals |
+   | trap vowel | `a` | Emma, Daniel (gb) | Jandal, Jandals |
+   | tapped r | `ɾ` | Heart (us) | Rotorua only; picked for Heart's Rotorua and no other word |
+   | r | `ɹ` | both | Rotorua, Tokoroa, Taumarunui |
+   | long u /uː/ | `uː` | Heart, Emma | Rotorua, Taumarunui |
+   | schwa | `ə` | both | Jandal, Rotorua, Tokoroa, Taumarunui |
+   | schwa (gb) | `ɐ` | Emma, Daniel (gb) | Tokoroa |
+   | short i /ɪ/ | `ɪ` | Emma, Daniel (gb) | Taumarunui |
+   | stress | `ˈ`, `ˌ` | both | all |
+   | long e /eː/ (eSpeak) | `e` | both | tēnā (round 10) |
+   | long a /aː/ (eSpeak) | `ɑː` | both | tēnā (round 10) |
+
+   - Round 10 (#2226): the eSpeak baseline won for `tēnā`; see the worked example below. `katoa` has no accepted take yet (round 11).
+4. **Render candidates on a device.** Take 1 is the current shipped pronunciation. Add 3-5 exact phoneme takes, and for te reo words one "eSpeak Māori baseline" take from step 2. Render the carrier sentence on the S23U first, under the device rules and lock protocol in `.docs/agents/risk-based-evidence-policy.md`. Confirm each override reached the Kokoro chunk log: the `<label>.json` report from `KokoroChunkWavReceiver` records the `lexicon` extra, and the override phonemes must appear in its chunks.
+5. **Owner picks by ear.** Ask the owner for the private Voice Trials page link (one section per round; Pick buttons save to the page's db). Never put audio in git, PRs or issue comments; it stays under `~/private-acoustic-fixtures/`.
+6. **Add the pick to `core/voice/src/lexicon/assets/pronunciation_lexicon.json`:**
+   - Kokoro entry: `word`, `say` (required and non-blank; the respelling the voices outside this entry's scope speak), `phonemes`, `accent`, `"verify": false`, and a `source` naming the round, the owner and the date, e.g. `#2226 round 9: owner pick by ear, 2026-11-30 (Kokoro Emma)`.
+   - Piper and Inflect entry: the nearest NZ English respelling in `say`, with `"engine": "piper"` and no `accent` or `phonemes`. Accent-tagged entries never reach Piper.
+   - Add unit tests for the new entry and for any new matching behaviour.
+7. **Final check before merge.** Render the shipped build on the S23U and the S21. Publish a "Final check before merge" section on the Voice Trials page (ask the owner for the link). The owner marks each voice right or not right; the agent never marks a voice. Merge only when the owner has marked every changed voice right.
+
+### Worked example: tēnā koe (round 10)
+
+- Reference (step 2): `espeak-ng -v mi -q --ipa "tēnā koe"` gives `tˈeːnaː kwˈe`.
+- Substitutions (step 3): `eː` → `e`, `aː` → `ɑː`; `koe` unchanged. Result: `tēnā` → `tˈenɑː`, `koe` → `kwˈe`.
+- Takes (step 4): on Heart, take 1 is the current pronunciation, takes 2-6 are hand-made respellings (`te-NAH kway`, `te-NAH kweh`, `TEN-ah kway`, `te-NAH kwuh`, run together as `tenakwe`), and take 7 is the eSpeak Māori baseline. All hand-made respellings lost.
+- Owner pick (round 10): take 7, the eSpeak Māori baseline, for both Heart and Emma.
+- This supports step 2: the reference, not a guessed respelling, won.
+- `tēnā koutou katoa`: no take accepted. `katoa` needs a longer vowel closer to "car door"; round 11 pending.
 
 ## Not done here
 

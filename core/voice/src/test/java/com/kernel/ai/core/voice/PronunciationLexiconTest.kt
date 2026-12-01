@@ -466,7 +466,7 @@ class PronunciationLexiconTest {
         val entries = PronunciationLexicon.parse(shippedAsset())
         val several = entries.groupBy { it.word }.filterValues { it.size > 1 }
         assertEquals(
-            pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe"),
+            pipedSplit.keys + setOf("Aotearoa", "Ruapehu", "Kāpiti", "Jandal", "Jandals", "Rotorua", "Tokoroa", "whānau", "tēnā", "koe", "katoa", "koutou"),
             several.keys,
         )
         several.forEach { (word, group) ->
@@ -726,6 +726,10 @@ class PronunciationLexiconTest {
         PhonemePick("tēnā", Accent.GB, "te-nah", "tˈenɑː"),
         PhonemePick("koe", Accent.US, "kweh", "kwˈe"),
         PhonemePick("koe", Accent.GB, "kweh", "kwˈe"),
+        PhonemePick("katoa", Accent.US, "kah-taw-ah", "kɑtˈoːə"),
+        PhonemePick("katoa", Accent.GB, "kah-taw-ah", "kɑːtˈɔːə"),
+        PhonemePick("koutou", Accent.US, "koh-toh", "kˈOtO"),
+        PhonemePick("koutou", Accent.GB, "koh-toh", "kˈQtQ"),
     )
 
     private fun hasOwnerPhonemes(word: String, accent: Accent) =
@@ -787,5 +791,21 @@ class PronunciationLexiconTest {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         assertEquals("Tēnā koe, welcome to Jandal.", kokoroUs("Tēnā koe, welcome to Jandal."))
         assertEquals("Tēnā koe, welcome to Jandal.", kokoroGb("Tēnā koe, welcome to Jandal."))
+    }
+
+    @Test
+    fun `koutou and katoa are respelled for Piper as koh-toh and kah-taw-ah, as whole words only`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("te-nah koh-toh kah-taw-ah", piper("tēnā koutou katoa"))
+        assertEquals("koutoukou", piper("koutoukou"))
+        assertEquals("katoas", piper("katoas"))
+    }
+
+    @Test
+    fun `koutou and katoa stay in the Kokoro text for both accents so phonemis can locate them`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        val text = "Tēnā koutou, tēnā koutou, tēnā koutou katoa."
+        assertEquals(text, kokoroUs(text))
+        assertEquals(text, kokoroGb(text))
     }
 }
