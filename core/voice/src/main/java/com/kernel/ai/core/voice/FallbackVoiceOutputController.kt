@@ -159,6 +159,8 @@ class FallbackVoiceOutputController @Inject constructor(
         // A one-shot reply is not accepted: a stop during its warm-up is not honoured, so the volume press must fall through (#2250).
         // A one-shot reply (slot prompt, widget) replaces a streamed one that is still playing.
         endLiveStream(SpeakEndReason.REPLACED)
+        // Clear the replaced streamed reply's acceptance: Android, Kokoro and Inflect never clear it themselves (L4).
+        synchronized(forwardLock) { accepted.value = false }
         val engine = voiceOutputPreferences.selectedEngine.first()
         JandalEvents.record("tts", "engine_select", "engine" to engine)
         return when (engine) {

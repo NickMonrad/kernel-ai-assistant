@@ -1347,6 +1347,28 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `a one-shot that replaces an unstarted streamed reply is not accepted`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>()
+        coEvery { session.append(any(), any()) } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.openStreamingSession(any()) } returns session
+        coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        controller.openStreamingSession(VoiceSpeakRequest("Kia ora."))
+        assertTrue(controller.replyAccepted.first())
+        var acceptedDuringSpeak: Boolean? = null
+        coEvery { androidTts.speak(any()) } coAnswers {
+            acceptedDuringSpeak = controller.replyAccepted.value
+            VoiceOutputResult.Spoken
+        }
+
+        controller.speak(VoiceSpeakRequest("Slot prompt."))
+
+        assertEquals(false, acceptedDuringSpeak)
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
     fun `openStreamingSession delegates playbackEnded playbackStarted and release to the engine session`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
