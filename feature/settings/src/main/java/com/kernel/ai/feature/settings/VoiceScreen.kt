@@ -744,10 +744,10 @@ private fun VoiceScreenContent(
             )
 
             ListItem(
-                headlineContent = { Text("Auto-speak chat replies") },
+                headlineContent = { Text("Speak replies to voice questions") },
                 supportingContent = {
                     Text(
-                        text = "Automatically speak assistant replies in voice mode.",
+                        text = "Replies to questions you ask by voice are read aloud. Typed questions stay silent. Tap Speak message on any reply to hear it.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 },
