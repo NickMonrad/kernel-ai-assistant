@@ -4,6 +4,7 @@ import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.TtsFailure
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -13,11 +14,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,6 +47,14 @@ class FallbackVoiceOutputController @Inject constructor(
     private val kokoro: KokoroVoiceOutputController,
 ) : VoiceOutputController, StopReasonAwareVoiceOutput {
     private val activeController = MutableStateFlow<VoiceOutputController>(androidTts)
+    /** Set when a streamed reply opens, until its audio stops or it fails before any audio (#2250). Written under [forwardLock]. */
+    private val accepted = MutableStateFlow(false)
+    /** Bumped by every user stop, so a streamed open that a user stop overlapped can tell it was stopped (#2250). */
+    private val stopGeneration = AtomicLong(0)
+    /** Replies accepted so far; a reply's accept token is the count it got. Guarded by [forwardLock]. */
+    private var acceptCount = 0L
+    /** Accept token of the reply whose SpeakingStarted was forwarded last. Guarded by [forwardLock]. */
+    private var startedAccept = 0L
     @Volatile private var liveStream: RecordedStreamingSession? = null
     /** Engines with a speak attempt in progress, and how many. A stop they emit is held until the attempts return (#2295). Guarded by [forwardLock]. */
     private val speakAttempts = mutableMapOf<VoiceOutputController, Int>()
@@ -94,8 +106,9 @@ class FallbackVoiceOutputController @Inject constructor(
             when (event) {
                 is VoiceOutputEvent.SpeakingStarted -> if (isActive) {
                     // A stop still held for this engine ends the reply that this start supersedes (#2295).
-                    if (heldStops.remove(controller)) forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
+                    if (heldStops.remove(controller)) emitStopped()
                     speechOwner = controller
+                    startedAccept = acceptCount
                     forwardedEvents.tryEmit(event)
                 }
 
@@ -104,12 +117,36 @@ class FallbackVoiceOutputController @Inject constructor(
                         heldStops += controller
                     } else {
                         speechOwner = null
-                        forwardedEvents.tryEmit(event)
+                        emitStopped()
                     }
                 }
             }
         }
     }
+
+    /**
+     * A stop that ends the reply also ends its acceptance, so a volume key after it falls through to the system (#2250).
+     * A stop that ends an earlier reply leaves a newer accepted reply alone: it ends only if no reply was accepted since
+     * the reply that started last. Guarded by [forwardLock].
+     */
+    private fun emitStopped() {
+        if (acceptCount == startedAccept) accepted.value = false
+        forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
+    }
+
+    /** Accepts a streamed reply and returns its token: the number of replies accepted so far (#2250). */
+    private fun accept(): Long = synchronized(forwardLock) {
+        acceptCount++
+        accepted.value = true
+        acceptCount
+    }
+
+    /** Ends a reply's acceptance, unless a reply accepted after it has been accepted since (#2250). */
+    private fun clearAccepted(token: Long) = synchronized(forwardLock) {
+        if (acceptCount == token) accepted.value = false
+    }
+
+    override val replyAccepted: StateFlow<Boolean> = accepted.asStateFlow()
 
     override suspend fun warmUp(): VoiceOutputResult = when (voiceOutputPreferences.selectedEngine.first()) {
         VoiceOutputEngine.AndroidTts -> warmUpAndroidTts()
@@ -119,6 +156,7 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     override suspend fun speak(request: VoiceSpeakRequest): VoiceOutputResult {
+        // A one-shot reply is not accepted: a stop during its warm-up is not honoured, so the volume press must fall through (#2250).
         // A one-shot reply (slot prompt, widget) replaces a streamed one that is still playing.
         endLiveStream(SpeakEndReason.REPLACED)
         val engine = voiceOutputPreferences.selectedEngine.first()
@@ -154,6 +192,30 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     override suspend fun openStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession {
+        // Read before accepting, so a stop that lands in between still counts as overlapping this open (#2250).
+        val generation = stopGeneration.get()
+        val token = accept()
+        val session = try {
+            openEngineStreamingSession(request)
+        } catch (error: Throwable) {
+            clearAccepted(token)
+            throw error
+        }
+        // A user stop during warm-up found nothing to cancel yet (#2250). The session has played nothing: its text is only appended later.
+        if (stopGeneration.get() != generation) {
+            clearAccepted(token)
+            session.cancel()
+            return StoppedStreamingSession
+        }
+        return AcceptedStreamingSession(session, token)
+    }
+
+    /** Stands in for a streamed reply that a stop cancelled while its engine was still opening: the text is dropped. */
+    private object StoppedStreamingSession : VoiceOutputStreamingSession {
+        override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = VoiceOutputResult.Spoken
+    }
+
+    private suspend fun openEngineStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession {
         val engine = voiceOutputPreferences.selectedEngine.first()
         JandalEvents.record("tts", "engine_select", "engine" to engine)
         return when (engine) {
@@ -182,6 +244,9 @@ class FallbackVoiceOutputController @Inject constructor(
     override fun stop(reason: SpeechStopReason) = stopWith(reason.toEndReason())
 
     private fun stopWith(reason: SpeakEndReason) {
+        synchronized(forwardLock) { accepted.value = false }
+        // Only a user stop cancels a streamed open. A plain stop must not drop an unrelated reply that is still warming up (#2250).
+        if (reason == SpeakEndReason.STOPPED_BY_USER) stopGeneration.incrementAndGet()
         endLiveStream(reason)
         // An explicit stop has no hand-off to wait for, so the running attempts stop holding their engine's stops (#2295).
         synchronized(forwardLock) { releasedAttempts += speakAttempts.keys }
@@ -579,7 +644,7 @@ class FallbackVoiceOutputController @Inject constructor(
             releasedAttempts.remove(controller)
             if (!heldStops.remove(controller) || speechOwner !== controller) return
             speechOwner = null
-            if (!handedOff) forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            if (!handedOff) emitStopped()
         }
     }
 
@@ -594,6 +659,39 @@ class FallbackVoiceOutputController @Inject constructor(
     private fun endLiveStream(reason: SpeakEndReason) {
         liveStream?.abandon(reason)
         liveStream = null
+    }
+
+    /**
+     * Keeps a streamed reply accepted until its audio stops (#2250). A failed append, or a final append with no text
+     * to say, clears it at once: no SpeakingStopped follows. A session the controller records directly (Sherpa) clears it
+     * when its playback ends ([RecordedStreamingSession.ended]). Any other reply that plays nothing is cleared by the next
+     * stop, so one volume press after it is swallowed.
+     */
+    private inner class AcceptedStreamingSession(
+        private val delegate: VoiceOutputStreamingSession,
+        private val token: Long,
+    ) : VoiceOutputStreamingSession {
+        private var sawText = false
+
+        init {
+            (delegate as? RecordedStreamingSession)?.let { recorded ->
+                scope.launch { recorded.ended.await(); clearAccepted(token) }
+            }
+        }
+
+        override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
+            if (text.isNotBlank()) sawText = true
+            val result = delegate.append(text, isFinal)
+            if (result is VoiceOutputResult.Unavailable || (isFinal && !sawText)) clearAccepted(token)
+            return result
+        }
+
+        override suspend fun appendPause(durationMs: Long) = delegate.appendPause(durationMs)
+
+        override suspend fun cancel() {
+            clearAccepted(token)
+            delegate.cancel()
+        }
     }
 
     /**
@@ -612,6 +710,9 @@ class FallbackVoiceOutputController @Inject constructor(
     ) : VoiceOutputStreamingSession {
         private val open = AtomicBoolean(true)
         private val outcome = (delegate as? ReportsStreamPlaybackOutcome)?.playbackOutcome
+
+        /** Completes when this event ends, which also ends the acceptance of the reply that opened it (#2250). */
+        val ended = CompletableDeferred<Unit>()
 
         /**
          * Watches this session's playback; started before any chunk is queued so no event is missed.
@@ -666,6 +767,7 @@ class FallbackVoiceOutputController @Inject constructor(
                 JandalEvents.record("tts", "speak_end", "engine" to engine, "spoken" to spoken, "reason" to reason)
             }
             playbackWatcher?.cancel()
+            ended.complete(Unit)
         }
     }
 

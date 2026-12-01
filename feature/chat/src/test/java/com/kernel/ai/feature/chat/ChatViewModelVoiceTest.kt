@@ -1751,6 +1751,30 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `back-and-forth volume-key stop before the reply starts re-arms listening exactly once`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Hello early stop") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Hello early stop")
+        every { voiceOutputController.replyAccepted } returns MutableStateFlow(true)
+        val coordinator = SpeechStopCoordinator(voiceOutputController)
+        coordinator.observe(backgroundScope)
+
+        val viewModel = createViewModel(speechStopCoordinator = coordinator)
+        advanceUntilIdle()
+
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Hello early stop", captureSessionId = 1L))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.openStreamingSession(any()) }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+
+        assertTrue(coordinator.requestStop())
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+        assertEquals(ChatViewModel.VoiceCaptureState.Listening(), viewModel.voiceCaptureState.value)
+    }
+
+    @Test
     fun `stop during generation re-arms only after generation completes`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Hello generating") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Hello generating")

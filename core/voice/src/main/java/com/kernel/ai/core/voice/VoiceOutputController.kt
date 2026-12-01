@@ -3,7 +3,12 @@ package com.kernel.ai.core.voice
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+
+private val notAccepted: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 
 data class VoiceSpeakRequest(
     val text: String,
@@ -87,6 +92,12 @@ private class BufferedVoiceOutputStreamingSession(
 
 interface VoiceOutputController {
     val events: Flow<VoiceOutputEvent> get() = emptyFlow()
+
+    /**
+     * True from the moment a reply is accepted until its audio stops or it fails before any audio plays (#2250).
+     * Lets a stop request from a volume key land in the window before [VoiceOutputEvent.SpeakingStarted].
+     */
+    val replyAccepted: StateFlow<Boolean> get() = notAccepted
 
     suspend fun warmUp(): VoiceOutputResult = VoiceOutputResult.Spoken
 
