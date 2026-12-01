@@ -75,9 +75,9 @@ Paths are under `.docs/agents/` unless shown. Read one when its trigger applies:
 - Reviewing: `review-checklist.md` (includes performance targets) plus the matching section of `review-gates.md`
 - Evidence publishing: `test-evidence-workflow.md`, `evidence-manifest.md`
 - Device debugging, logs, ADB: `debugging.md`
-- Paseo delegation: `paseo-delegation.md`; blocked or failed delegated work: `failure-handling.md`
+- Paseo delegation (a coordinating session hands self-contained changes to OMP agents): `paseo-delegation.md`; blocked or failed delegated work: `failure-handling.md`
 - Several valid approaches: `decision-heuristics.md`; finding files: `repo-map.md`
 - New screen or UI pattern: `docs/UX_PATTERNS.md`; model-facing screens: `docs/model-availability-ux-patterns.md`
 - Skills: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
-- Filing issues: `docs/agents/issue-hygiene.md`
+- Filing issues: `docs/agents/issue-hygiene.md`; domain terms: `GLOSSARY.md` (use these names in issues and docs)
 - Specs, ADRs, roadmap: `docs/SPEC_INDEX.md`, `docs/adr/`, `docs/ROADMAP.md`

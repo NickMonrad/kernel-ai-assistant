@@ -138,7 +138,7 @@ Needs decision.
         self.assertIsNotNone(violation)
         messages = "\n".join(violation.messages) if violation else ""
         self.assertNotIn("missing milestone", messages)
-        self.assertIn("Acceptance criteria", messages)
+        self.assertIn("Done when", messages)
         self.assertIn("testing/device", messages)
 
     def test_epic_does_not_need_parent_marker(self) -> None:
@@ -153,6 +153,105 @@ Parent tracker for a workstream.
 ## Testing
 - [ ] Child issues define test evidence.
 """,
+        )
+
+        self.assertIsNone(cih.validate_issue(issue))
+
+    def test_standard_done_when_and_standalone_pass(self) -> None:
+        issue = _issue(
+            labels=["type:docs", "size:S", "priority:low", "launch:post", "documentation"],
+            body="""Standalone.
+
+## Done when
+- [ ] Filing standard links the checker.
+
+## Testing
+- [ ] Unit tests: scripts/tests/test_check_issue_hygiene.py.
+""",
+        )
+
+        self.assertIsNone(cih.validate_issue(issue))
+
+    def test_done_when_without_checklist_is_flagged(self) -> None:
+        issue = _issue(
+            labels=["type:chore", "size:S", "priority:low", "launch:post", "documentation"],
+            body="""Parent epic: #1
+
+## Done when
+Works.
+
+## Testing
+Unit tests pass.
+""",
+        )
+
+        violation = cih.validate_issue(issue)
+
+        self.assertIsNotNone(violation)
+        messages = "\n".join(violation.messages) if violation else ""
+        self.assertIn("Done when", messages)
+
+    def test_standard_type_labels_are_accepted(self) -> None:
+        for label in ("type:docs", "type:refactor", "type:test"):
+            with self.subTest(label=label):
+                issue = _issue(labels=[label, "size:S", "priority:low", "launch:post", "documentation"])
+
+                self.assertIsNone(cih.validate_issue(issue))
+
+    def test_epic_exit_criteria_passes(self) -> None:
+        issue = _issue(
+            labels=["type:epic", "size:XL", "priority:medium", "launch:post", "skills"],
+            body="""## Goal
+Lists reminders work offline and show on the lock screen.
+
+## Non-goals
+- Sync to other services.
+
+## Child issues
+- [ ] #NNNN lock-screen snooze action
+- [ ] #NNNN offline due-date store
+
+## Decisions
+- 30 Nov 2026: reminders stay on the app-owned alarm path (ADR-0019).
+
+## Exit criteria
+- [ ] Both child issues closed and verified on the primary test device.
+
+## Milestones
+- Tech Debt & Research
+""",
+        )
+
+        self.assertIsNone(cih.validate_issue(issue))
+
+    def test_template_comments_do_not_satisfy_parent_check(self) -> None:
+        template = (SCRIPT_DIR.parent / "docs/agents/agent-issue-body.md").read_text(encoding="utf-8")
+        issue = _issue(labels=["type:feature", "size:S", "priority:medium", "launch:post", "testing"], body=template)
+
+        violation = cih.validate_issue(issue)
+
+        self.assertIsNotNone(violation)
+        messages = "\n".join(violation.messages) if violation else ""
+        self.assertIn("parent epic", messages)
+
+    def test_prose_containing_standalone_does_not_satisfy_parent_check(self) -> None:
+        for prose in ("This is not standalone.", "Standalone mode crashes."):
+            with self.subTest(prose=prose):
+                issue = _issue(
+                    labels=["type:feature", "size:S", "priority:medium", "launch:post", "testing"],
+                    body=f"{prose}\n\n## Done when\n- [ ] Works.\n\n## Testing\n- [ ] Unit tests pass.\n",
+                )
+
+                violation = cih.validate_issue(issue)
+
+                self.assertIsNotNone(violation)
+                messages = "\n".join(violation.messages) if violation else ""
+                self.assertIn("parent epic", messages)
+
+    def test_refs_standalone_line_passes(self) -> None:
+        issue = _issue(
+            labels=["type:feature", "size:S", "priority:medium", "launch:post", "testing"],
+            body="## Done when\n- [ ] Works.\n\n## Testing\n- [ ] Unit tests pass.\n\n## Refs\nRefs: standalone\n",
         )
 
         self.assertIsNone(cih.validate_issue(issue))

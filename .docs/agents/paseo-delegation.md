@@ -33,7 +33,7 @@ paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --b
 
 `paseo run --help` lists the model, thinking and mode options.
 
-Review example (read-only, Claude Opus 5.5):
+Review (read-only, Claude Opus 5.5 with high thinking). Use the review brief template below as `<brief>`:
 
 ```bash
 paseo run --provider omp/anthropic/claude-opus-5-5 --thinking high --mode full --new-workspace worktree --worktree-mode checkout-pr --pr-number <N> --title "Review PR #<N>" --no-wait "<brief>"
@@ -65,6 +65,42 @@ The agent knows only what the brief says. Include:
 6. Secrets: never read, print or copy `keystore.properties`, the upload keystore or the Play service-account key.
 7. Scope boundaries: what the agent must not touch.
 8. End the brief with: Do not merge — wait for review.
+
+## Review brief template
+
+Every code-review agent gets this brief, whatever tool runs it. Fill the placeholders and paste the block as `<brief>`.
+
+```text
+Review PR #<N> (<owner/repo>) at head <sha>. Linked issue: #<issue>. Acceptance criteria: <paste from the issue>.
+Re-review: <no | yes: previous findings with IDs; scope = those findings plus commits after <previous sha>>.
+Risks from the coordinator: <one per line, PR-specific>.
+Gates: <gate names from the key below that the diff touches>.
+
+Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. Run as Claude Opus 5.5 with high thinking; if you cannot confirm that, say so under Not verified. Check every claim against a primary source (code file:line, AOSP or platform docs, CI logs) and cite it.
+
+Report three axes separately:
+1. Standards: apply .docs/agents/review-checklist.md and each matching section of .docs/agents/review-gates.md.
+2. Spec: check the diff against the linked issue's acceptance criteria and, on re-review, against each previous finding.
+3. Failure modes: for each risk above, say how it fails in production, on real devices, and with real install sources (Play, adb install -r, sideload).
+
+Output, in this order:
+**Verdict:** merge | fix first | don't merge
+**Findings:** ranked Critical > High > Medium > Low; each with file:line, the problem and the exact fix.
+**Standards:** per-item results.
+**Spec:** per-criterion results.
+**Failure modes:** per-risk results.
+**Not verified:** what you could not check, and why.
+
+Do not merge — wait for review.
+```
+
+Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touches):
+- `voice` → "Voice (STT / TTS / VAD / wake-word)": STT, TTS, VAD, wake word, audio focus, voice mode
+- `litert` → "LiteRT / model handling": LiteRT engine or session, model load/warmup, backend fallback, `safeTokenCount`
+- `permissions` → "Permissions": runtime permission prompts, repair or revocation, Settings bridges
+- `test-harness` → "Test harness": `scripts/adb_skill_test.py`, evidence scripts and schema, pre-flight oracle
+- `navigation-ui` → "Navigation / UI": navigation graph, settings flows, dialogs and sheets, back stack, layout or theme
+- `wallpaper-theme` → "Wallpaper / theme": wallpaper picker, save/restore/delete, dynamic colour, dark mode, theme persistence
 
 ## Fallback
 

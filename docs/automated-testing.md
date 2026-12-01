@@ -9,7 +9,7 @@ and the device setup guide in [`docs/adb-testing.md`](./adb-testing.md).
 | Layer | Tooling | What it covers | Entry point |
 |-------|---------|----------------|-------------|
 | Unit tests | Gradle + JUnit 5 + MockK | Core Kotlin logic, routing, parsing, repositories, presenters | `./gradlew testDebugUnitTest` |
-| Instrumented UI tests | Gradle + Compose/AndroidX test | Compose UI and connected-device Android tests, including S21 `permission_flows` | `./gradlew connectedDebugAndroidTest` |
+| Instrumented UI tests | Gradle + Compose/AndroidX test | Compose UI and connected-device Android tests, including S21 `permission_flows` | Emulator: `./gradlew connectedDebugAndroidTest`. Phones: `adb install -r` + `adb shell am instrument -w` (see `adb-testing.md`) |
 | Device regression harness | `adb` + Python | End-to-end intent routing, profile extraction, and on-device chat/action flows | `python3 scripts/adb_skill_test.py` |
 | Permission scenario runner | `adb` + Python | Physical-device permission journeys, functional Chat submission/response checks, paired acoustic voice stimulus, step traces, screenshots, focused logcat, and UX-friction counters | `python3 scripts/run_permission_scenarios.py --device-id s21-exynos --scenarios …` |
 | Permission report publisher | Python + `gh` | Explicitly publish an existing permission report bundle to `test-results` and one sticky PR comment | `python3 scripts/publish_permission_scenario_report.py --report-dir … --pr … --commit … --device-id s21-exynos` |
@@ -559,7 +559,7 @@ document is wired into a single runnable repo command yet.
 | Item | Status | Issue/PR |
 |------|--------|----------|
 | False-positive / negative-routing ADB suite (§2 of test spec) | Implemented as `false_positives` phase (16 cases) | [#1272](https://github.com/NickMonrad/kernel-ai-assistant/issues/1272) |
-| Contextual permission-flow connected suite | Implemented as S21-first `permission_flows` UI Automator smoke tests plus #1113 evidence generator | [#1157](https://github.com/NickMonrad/kernel-ai-assistant/issues/1157) |
+| Contextual permission-flow instrumented suite | Implemented as S21-first `permission_flows` UI Automator smoke tests plus #1113 evidence generator | [#1157](https://github.com/NickMonrad/kernel-ai-assistant/issues/1157) |
 
 Treat this file as the "what exists today" index, and the detailed testing specification as
 the "where we want to grow next" design document.
