@@ -69,4 +69,11 @@ object VoiceOutputTrace {
         val testSink = startSink
         if (testSink != null) testSink(line) else Log.i("KernelAI", line)
     }
+
+    /** Epoch-stamped `KernelAI` log when playback stops (#2241). Engine name only, never text. */
+    fun logSpeakingStopped(engine: String) {
+        val line = "SpeakingStopped engine=$engine epochMs=${System.currentTimeMillis()}"
+        val testSink = startSink
+        if (testSink != null) testSink(line) else Log.i("KernelAI", line)
+    }
 }

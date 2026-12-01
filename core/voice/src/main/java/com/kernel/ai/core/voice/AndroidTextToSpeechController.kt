@@ -262,6 +262,7 @@ class AndroidTextToSpeechController @Inject constructor(
             textToSpeech?.stop()
             releaseAudioFocus()
             if (hadActivePlayback) {
+                VoiceOutputTrace.logSpeakingStopped("android_tts")
                 _events.emit(VoiceOutputEvent.SpeakingStopped)
             }
         }
@@ -626,6 +627,7 @@ class AndroidTextToSpeechController @Inject constructor(
         }
         if (shouldEmitStopped) {
             releaseAudioFocus()
+            VoiceOutputTrace.logSpeakingStopped("android_tts")
             _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
             JandalEvents.record("tts", "speak_end")
         }
@@ -708,6 +710,7 @@ class AndroidTextToSpeechController @Inject constructor(
             }
             if (shouldEmit) {
                 releaseAudioFocus()
+                VoiceOutputTrace.logSpeakingStopped("android_tts")
                 _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
             }
         }

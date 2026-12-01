@@ -413,7 +413,10 @@ class KokoroVoiceOutputController @Inject constructor(
             // Once per reply, on every exit path including stop(). The gate pairs the stop with this reply's
             // SpeakingStarted, so a stale unwind cannot end a newer reply's speech.
             if (playbackGeneration.get() == generation) releaseAudioFocus()
-            if (speakingStopGate.claimStopped(generation)) eventsFlow.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            if (speakingStopGate.claimStopped(generation)) {
+                VoiceOutputTrace.logSpeakingStopped("kokoro")
+                eventsFlow.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            }
         }
     }
 

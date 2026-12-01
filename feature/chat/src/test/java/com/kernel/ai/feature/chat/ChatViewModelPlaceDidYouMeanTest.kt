@@ -211,6 +211,15 @@ class ChatViewModelPlaceDidYouMeanTest {
         coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
         every { voiceOutputController.events } returns voiceOutputEvents
         coEvery { voiceOutputController.warmUp() } returns VoiceOutputResult.Spoken
+        // #2241: a re-prompt reports its own start and stop, so the mic reopens only after it has played.
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            val text = firstArg<VoiceSpeakRequest>().text
+            if (text.startsWith("Sorry, I didn't catch that.")) {
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(text))
+                voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            }
+            VoiceOutputResult.Spoken
+        }
 
         // Only "Porirwa" is a near miss; everything else gets no question.
         every { suggester.suggest(any()) } returns null
