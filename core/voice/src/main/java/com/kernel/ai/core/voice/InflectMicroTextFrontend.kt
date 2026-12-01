@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import java.text.Normalizer
+import java.util.concurrent.TimeoutException
 import kotlin.math.abs
 
 /**
@@ -182,6 +183,8 @@ object InflectMicroTextFrontend {
                 phonemizeChunks(speechChunk, phonemize = phonemize)
             } catch (error: Exception) {
                 onSkip(error)
+                // A phonemizer call past its budget (#2257) ends the reply here, not one budget per later chunk.
+                if (error is TimeoutException) return@sequence
                 continue
             }
             yieldAll(pieces)
