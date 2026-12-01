@@ -715,6 +715,7 @@ class FallbackVoiceOutputController @Inject constructor(
         val ended = CompletableDeferred<Unit>()
 
         override val playbackEnded: Boolean get() = delegate.playbackEnded
+        override val playbackStarted: Boolean get() = delegate.playbackStarted
 
         /**
          * Watches this session's playback; started before any chunk is queued so no event is missed.

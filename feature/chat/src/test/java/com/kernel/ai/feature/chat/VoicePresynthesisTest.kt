@@ -38,6 +38,7 @@ class VoicePresynthesisTest {
     private val queued = mutableListOf<String>()
     private val releases = mutableListOf<String>()
     private var heldPlaybackEnded = false
+    private var heldPlaybackStarted = false
     private var cancels = 0
     private val held = object : VoiceOutputStreamingSession {
         override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
@@ -51,6 +52,7 @@ class VoicePresynthesisTest {
         }
 
         override val playbackEnded: Boolean get() = heldPlaybackEnded
+        override val playbackStarted: Boolean get() = heldPlaybackStarted
 
         override suspend fun cancel() {
             cancels++
@@ -143,6 +145,7 @@ class VoicePresynthesisTest {
         presynthesis.startTurn()
         presynthesis.onStreamedText("$first Sun", eligible = true, toolCalled = false)
         advanceUntilIdle()
+        heldPlaybackStarted = true
 
         presynthesis.discard()
 
@@ -160,6 +163,35 @@ class VoicePresynthesisTest {
 
         presynthesis.discard()
 
+        assertFalse(presynthesis.consumeStaleStop())
+    }
+
+    @Test
+    fun `dropping a released hold that never started playing flags no stop`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        presynthesis.startTurn()
+        presynthesis.onStreamedText("$first Sun", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        presynthesis.discard()
+        advanceUntilIdle()
+
+        assertFalse(presynthesis.consumeStaleStop())
+    }
+
+    @Test
+    fun `cancelling a taken session that is still playing flags its late stop once`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this)
+        presynthesis.startTurn()
+        presynthesis.onStreamedText("$first Sun", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+        heldPlaybackStarted = true
+
+        val taken = presynthesis.take()
+        presynthesis.cancelTaken(checkNotNull(taken?.session))
+
+        assertEquals(1, cancels)
+        assertTrue(presynthesis.consumeStaleStop())
         assertFalse(presynthesis.consumeStaleStop())
     }
 

@@ -35,6 +35,8 @@ internal fun logFirstChunkQueued(chars: Int) {
 suspend fun speakForDebugSpeechProbe(controller: VoiceOutputController, text: String): VoiceOutputResult =
     speakInSentenceChunks(controller, text)
 
+private suspend fun cancelHeldSession(session: VoiceOutputStreamingSession) = session.cancel()
+
 /**
  * Speaks [text] through a streaming session, one sentence-sized chunk at a time, so the first
  * chunk starts playing while the next is synthesised. Slow local voices (Piper/Cori) otherwise
@@ -53,23 +55,29 @@ suspend fun speakForDebugSpeechProbe(controller: VoiceOutputController, text: St
  * [presynthesised] holds the chunks the stream queued before this reply was confirmed (#1923, #2265). When the reply
  * starts with them, they are not queued again and only the rest is. When it does not, the held session is cancelled
  * and the reply is spoken from the start: audio already played cannot be recalled.
+ * [dropHeld] cancels a released session the reply stops speaking. The ViewModel passes VoicePresynthesis.cancelTaken,
+ * which flags the late stop of a session that was still playing.
  */
 internal suspend fun speakInSentenceChunks(
     controller: VoiceOutputController,
     text: String,
     presynthesised: PresynthesisedSpeech? = null,
+    dropHeld: suspend (VoiceOutputStreamingSession) -> Unit = ::cancelHeldSession,
 ): VoiceOutputResult {
     val plan = planSpeech(text)
     var session = presynthesised?.session
+    val held = session
     val streamed = presynthesised?.streamedChunks.orEmpty()
     var steps = plan.steps
+    var exit = "done"
     if (streamed.isNotEmpty()) {
         val rest = stepsAfterStreamed(plan.steps, streamed)
         if (rest != null) {
             steps = rest
         } else {
             Log.w(VOICE_TIMING_TAG, "streamed revised chunks=${streamed.size}")
-            session?.cancel()
+            exit = "revised"
+            session?.let { dropHeld(it) }
             session = null
         }
     }
@@ -98,6 +106,7 @@ internal suspend fun speakInSentenceChunks(
                     appended++
                     result = current.append(step.text, isFinal = step.isFinal)
                     if (result is VoiceOutputResult.Unavailable) {
+                        exit = "unavailable"
                         // Close the session so the engine finishes what it already queued and still
                         // reports SpeakingStopped; otherwise listeners wait for a final chunk forever.
                         if (!step.isFinal) current.append("", isFinal = true)
@@ -108,14 +117,18 @@ internal suspend fun speakInSentenceChunks(
         }
         return result
     } catch (e: CancellationException) {
+        exit = "cancelled"
         // Close the streaming session so the controller doesn't wait forever for a final
         // chunk (stuck Speaking state / unclosed chunk channel).
         withContext(NonCancellable) {
-            runCatching { session?.cancel() }
+            runCatching {
+                val current = session
+                if (current != null && current === held) dropHeld(current) else current?.cancel()
+            }
         }
         throw e
     } finally {
-        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended")
+        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended exit=$exit")
     }
 }
 

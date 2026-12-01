@@ -59,7 +59,7 @@ internal class VoicePresynthesis(
     fun startTurn() {
         discard()
         attempted = false
-        disabled = false
+        disabled = BuildConfig.DEBUG && !StreamedSpeechDebugSwitch.enabled
         scannedLength = 0
     }
 
@@ -70,7 +70,8 @@ internal class VoicePresynthesis(
      */
     fun onStreamedText(text: String, eligible: Boolean, toolCalled: Boolean) {
         if (disabled) return
-        if (toolCalled || text.contains("<|") || text.contains("<think")) {
+        if (toolCalled || text.contains("<|") || text.contains("<think") || text.contains("<thought") ||
+            SPECIAL_MARKUP.containsMatchIn(text)) {
             disableForTurn()
             return
         }
@@ -109,7 +110,7 @@ internal class VoicePresynthesis(
         dropped.chunks.close()
         // A session still opening is cancelled by its worker once it opens.
         val session = dropped.session ?: return
-        if (dropped.released && !session.playbackEnded) staleStopPending = true
+        markStaleStop(session, dropped.released)
         scope.launch { runCatching { session.cancel() } }
     }
 
@@ -118,6 +119,22 @@ internal class VoicePresynthesis(
         val stale = staleStopPending
         staleStopPending = false
         return stale
+    }
+
+    /**
+     * Cancels a session the turn no longer speaks. A released session that is still playing leaves a late stop that
+     * [consumeStaleStop] takes, so every released cancel goes through here (#2265).
+     */
+    private suspend fun cancelDropped(session: VoiceOutputStreamingSession, released: Boolean) {
+        markStaleStop(session, released)
+        session.cancel()
+    }
+
+    /** ChunkedSpeech cancels a taken session whose streamed chunks the confirmed reply does not start with. */
+    suspend fun cancelTaken(session: VoiceOutputStreamingSession) = cancelDropped(session, released = true)
+
+    private fun markStaleStop(session: VoiceOutputStreamingSession, released: Boolean) {
+        if (released && session.playbackStarted && !session.playbackEnded) staleStopPending = true
     }
 
     /**
@@ -135,16 +152,16 @@ internal class VoicePresynthesis(
             taken.worker?.join()
         } catch (e: CancellationException) {
             taken.discarded = true
-            withContext(NonCancellable) { runCatching { taken.session?.cancel() } }
+            withContext(NonCancellable) { runCatching { taken.session?.let { cancelDropped(it, taken.released) } } }
             throw e
         }
         val session = taken.session ?: return null
         if (taken.failed || !taken.released) {
-            session.cancel()
+            cancelDropped(session, taken.released)
             return null
         }
         if (session.playbackEnded) {
-            session.cancel()
+            cancelDropped(session, released = true)
             Log.w(TAG, "Held speech ended before the reply was confirmed; speaking the rest of the reply")
             return PresynthesisedSpeech(session = null, streamedChunks = taken.sent.toList())
         }
@@ -207,5 +224,12 @@ internal class VoicePresynthesis(
     private companion object {
         const val TAG = "VoicePresynthesis"
         const val SENTENCE_ENDS = ".!?\n"
+        private val SPECIAL_MARKUP = Regex("<[a-z]+_[a-z_]*>")
     }
+}
+
+/** Debug builds only (N4): `enabled = false` turns streamed speech off, so a before/after run compares on one build. */
+object StreamedSpeechDebugSwitch {
+    @Volatile
+    var enabled: Boolean = true
 }

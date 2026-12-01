@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -259,6 +260,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
         ensureActive()
         val playbackToken = allocatePlaybackToken()
+        val playbackStartedFlag = AtomicBoolean(false)
         stopped = true
         clearStreamingPlayback()
         stopped = false
@@ -274,6 +276,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 activeSid = activeSid,
                 outcome = outcome,
                 playbackGate = playbackGate,
+                playbackStartedFlag = playbackStartedFlag,
             )
         }
         // A worker cancelled before it ran, or one that returned early, still reports an outcome.
@@ -292,6 +295,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             override val playbackOutcome: Deferred<StreamPlaybackOutcome> = outcome
 
             override val playbackEnded: Boolean get() = outcome.isCompleted
+            override val playbackStarted: Boolean get() = playbackStartedFlag.get()
 
             override suspend fun release(request: VoiceSpeakRequest): Boolean {
                 val gate = playbackGate ?: return false
@@ -500,6 +504,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         activeSid: Int,
         outcome: CompletableDeferred<StreamPlaybackOutcome>,
         playbackGate: CompletableDeferred<VoiceSpeakRequest?>?,
+        playbackStartedFlag: AtomicBoolean,
     ) {
         val tts = ttsInstance ?: run {
             Log.w(VOICE_TIMING_LOG_TAG, "streamEnd token=$playbackToken reason=noEngine")
@@ -637,6 +642,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                                 "sherpa",
                                 chunk.text.length,
                             )
+                            playbackStartedFlag.set(true)
                             speakingStopGate.markStarted(playbackToken)
                             _events.emit(VoiceOutputEvent.SpeakingStarted(releasedRequest.text))
                             emittedStarted = true

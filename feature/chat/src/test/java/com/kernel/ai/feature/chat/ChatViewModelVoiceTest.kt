@@ -777,6 +777,15 @@ class ChatViewModelVoiceTest {
             listOf("The first sentence here is long enough to stand alone." to false, "Here is a short reply about kiwi birds." to true),
             streamedChunks,
         )
+
+        // The retried reply plays and stops. The dropped hold never started playing, so it sends no stop that could be
+        // taken for this one (#2265, N1): this stop must end the reply.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Here is a short reply about kiwi birds."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertEquals(ChatViewModel.VoicePlaybackState.Idle, viewModel.voicePlaybackState.value)
+        assertNull(viewModel.voiceMode.value)
     }
 
     @Test

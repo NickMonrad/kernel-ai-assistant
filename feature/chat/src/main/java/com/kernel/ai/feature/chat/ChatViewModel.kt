@@ -963,6 +963,9 @@ class ChatViewModel @Inject constructor(
             voiceOutputController.events.collect { event ->
                 when (event) {
                     is VoiceOutputEvent.SpeakingStarted -> {
+                        // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
+                        // flag is spent here; a later stop belongs to this reply.
+                        voicePresynthesis.consumeStaleStop()
                         _isSpeakingResponse.value = true
                         if (
                             _voiceCaptureState.value !is VoiceCaptureState.Preparing &&
@@ -976,6 +979,7 @@ class ChatViewModel @Inject constructor(
                         if (voicePresynthesis.consumeStaleStop()) {
                             // A dropped streamed hold reports its stop late. A reply that is already speaking keeps its state.
                             if (!awaitingVoicePlaybackCompletion) {
+                                confirmedSpeechText = null
                                 _isSpeakingResponse.value = false
                                 _voicePlaybackState.value = VoicePlaybackState.Idle
                             }
@@ -4573,6 +4577,7 @@ class ChatViewModel @Inject constructor(
         stopChatSpeech(reason)
         _isSpeakingResponse.value = false
         _voicePlaybackState.value = VoicePlaybackState.Idle
+        confirmedSpeechText = null
         _speakingMessageId.value = null
     }
 
@@ -4902,13 +4907,16 @@ class ChatViewModel @Inject constructor(
             val result = try {
                 val presynthesised = voicePresynthesis.take()
                 // A streamed reply's SpeakingStarted reports only its first sentence: the subtitle shows the whole reply.
-                if (presynthesised != null) {
-                    confirmedSpeechText = spokenText
-                    if (_voicePlaybackState.value is VoicePlaybackState.Speaking) {
-                        _voicePlaybackState.value = VoicePlaybackState.Speaking(spokenText)
-                    }
+                confirmedSpeechText = presynthesised?.let { spokenText }
+                if (presynthesised != null && _voicePlaybackState.value is VoicePlaybackState.Speaking) {
+                    _voicePlaybackState.value = VoicePlaybackState.Speaking(spokenText)
                 }
-                speakInSentenceChunks(voiceOutputController, spokenText, presynthesised)
+                speakInSentenceChunks(
+                    voiceOutputController,
+                    spokenText,
+                    presynthesised,
+                    dropHeld = voicePresynthesis::cancelTaken,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

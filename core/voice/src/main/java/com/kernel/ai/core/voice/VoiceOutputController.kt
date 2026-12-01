@@ -54,6 +54,12 @@ interface VoiceOutputStreamingSession {
      * never play. A session that never plays reports false. Default: false.
      */
     val playbackEnded: Boolean get() = false
+
+    /**
+     * True once a held session's first chunk has started playing. A session dropped after that still emits a late
+     * SpeakingStopped; one dropped before it started emits none. Default: false.
+     */
+    val playbackStarted: Boolean get() = false
 }
 
 sealed interface VoiceOutputResult {

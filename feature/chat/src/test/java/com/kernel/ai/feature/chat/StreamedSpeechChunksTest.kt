@@ -126,6 +126,25 @@ class StreamedSpeechChunksTest {
     }
 
     @Test
+    fun `a revised streamed prefix hands its held session to dropHeld`() = runTest {
+        val full = mutableListOf<Pair<String, Boolean>>()
+        speakInSentenceChunks(controllerReturning(recordingSession(full)), reply)
+
+        val streamedSession = recordingSession(mutableListOf())
+        val dropped = mutableListOf<VoiceOutputStreamingSession>()
+        val queued = mutableListOf<Pair<String, Boolean>>()
+        speakInSentenceChunks(
+            controllerReturning(recordingSession(queued)),
+            reply,
+            PresynthesisedSpeech(streamedSession, listOf("Something else entirely.")),
+            dropHeld = { dropped += it },
+        )
+
+        assertEquals(listOf(streamedSession), dropped)
+        assertEquals(full, queued)
+    }
+
+    @Test
     fun `a streamed prefix whose held playback already ended speaks only the rest on a new session`() = runTest {
         val full = mutableListOf<Pair<String, Boolean>>()
         speakInSentenceChunks(controllerReturning(recordingSession(full)), reply)
