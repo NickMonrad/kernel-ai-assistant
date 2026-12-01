@@ -9,10 +9,12 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -20,6 +22,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.BeforeEach
@@ -41,6 +44,9 @@ class FallbackVoiceOutputControllerTest {
     private val inflectEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
     private val androidEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
     private val kokoroEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+    private val sherpaModel = EngineModel(sherpaEvents)
+    private val inflectModel = EngineModel(inflectEvents)
+    private val kokoroModel = EngineModel(kokoroEvents)
     @BeforeEach
     fun setup() {
         every { voiceOutputPreferences.selectedEngine } returns selectedEngine
@@ -381,9 +387,100 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
-    fun `engine switch mid-speech delivers the old engine's SpeakingStopped`() = runTest(dispatcher) {
-        // The real Sherpa controller emits SpeakingStopped from stop(); the mock stands in for that.
-        every { sherpa.stop() } answers { sherpaEvents.tryEmit(VoiceOutputEvent.SpeakingStopped) }
+    fun `engine switch mid-speech delivers the outgoing Sherpa SpeakingStopped, emitted after the switch`() =
+        runTest(dispatcher) {
+            val testScope = this
+            every { sherpa.stop() } answers { sherpaModel.stopLater(testScope) }
+            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+            val controller = buildController()
+            val coordinator = SpeechStopCoordinator(controller)
+            coordinator.observe(CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)))
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+            controller.speak(VoiceSpeakRequest("First reply."))
+            sherpaModel.start("First reply.")
+            runCurrent()
+            assertTrue(coordinator.isSpeaking.value)
+
+            selectedEngine.value = VoiceOutputEngine.AndroidTts
+            controller.speak(VoiceSpeakRequest("Second reply."))
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(VoiceOutputEvent.SpeakingStarted("First reply."), VoiceOutputEvent.SpeakingStopped),
+                received,
+            )
+            assertFalse(coordinator.isSpeaking.value)
+        }
+
+    @Test
+    fun `engine switch mid-speech delivers the outgoing Kokoro SpeakingStopped, emitted after the switch`() =
+        runTest(dispatcher) {
+            val testScope = this
+            every { kokoro.stop() } answers { kokoroModel.stopLater(testScope) }
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.speakWithRemainder(any(), any()) } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            controller.speak(VoiceSpeakRequest("First reply."))
+            kokoroModel.start("First reply.")
+            runCurrent()
+
+            selectedEngine.value = VoiceOutputEngine.AndroidTts
+            controller.speak(VoiceSpeakRequest("Second reply."))
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(VoiceOutputEvent.SpeakingStarted("First reply."), VoiceOutputEvent.SpeakingStopped),
+                received,
+            )
+        }
+
+    @Test
+    fun `engine switch mid-speech delivers the outgoing Inflect SpeakingStopped, emitted after the switch`() =
+        runTest(dispatcher) {
+            val testScope = this
+            every { inflect.stop() } answers { inflectModel.stopLater(testScope) }
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.speak(any()) } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            selectedEngine.value = VoiceOutputEngine.InflectMicroExperimental
+            controller.speak(VoiceSpeakRequest("First reply."))
+            inflectModel.start("First reply.")
+            runCurrent()
+
+            selectedEngine.value = VoiceOutputEngine.AndroidTts
+            controller.speak(VoiceSpeakRequest("Second reply."))
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(VoiceOutputEvent.SpeakingStarted("First reply."), VoiceOutputEvent.SpeakingStopped),
+                received,
+            )
+        }
+
+    @Test
+    fun `a late outgoing SpeakingStopped after the new engine started is dropped`() = runTest(dispatcher) {
+        val testScope = this
+        every { sherpa.stop() } answers { sherpaModel.stopLater(testScope) }
         coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
@@ -395,17 +492,88 @@ class FallbackVoiceOutputControllerTest {
 
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         controller.speak(VoiceSpeakRequest("First reply."))
-        sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First reply."))
+        sherpaModel.start("First reply.")
         runCurrent()
 
         selectedEngine.value = VoiceOutputEngine.AndroidTts
         controller.speak(VoiceSpeakRequest("Second reply."))
+        androidEvents.emit(VoiceOutputEvent.SpeakingStarted("Second reply."))
+        // Sherpa's unwind lands after Android TTS has started the new reply: it must not end that reply.
+        advanceUntilIdle()
+        assertEquals(
+            listOf(VoiceOutputEvent.SpeakingStarted("First reply."), VoiceOutputEvent.SpeakingStarted("Second reply.")),
+            received,
+        )
+
+        androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        assertEquals(
+            listOf(
+                VoiceOutputEvent.SpeakingStarted("First reply."),
+                VoiceOutputEvent.SpeakingStarted("Second reply."),
+                VoiceOutputEvent.SpeakingStopped,
+            ),
+            received,
+        )
+    }
+
+    @Test
+    fun `an idle engine's stop between replies adds no SpeakingStopped`() = runTest(dispatcher) {
+        val testScope = this
+        every { sherpa.stop() } answers { sherpaModel.stopLater(testScope) }
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        val received = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+        runCurrent()
+
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        controller.speak(VoiceSpeakRequest("First reply."))
+        sherpaModel.start("First reply.")
+        sherpaModel.finish()
+        runCurrent()
+
+        // Sherpa is idle when the switch stops it: its stop() emits nothing.
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        controller.speak(VoiceSpeakRequest("Second reply."))
+        advanceUntilIdle()
+        androidEvents.emit(VoiceOutputEvent.SpeakingStarted("Second reply."))
+        androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
         runCurrent()
 
         assertEquals(
-            listOf(VoiceOutputEvent.SpeakingStarted("First reply."), VoiceOutputEvent.SpeakingStopped),
+            listOf(
+                VoiceOutputEvent.SpeakingStarted("First reply."),
+                VoiceOutputEvent.SpeakingStopped,
+                VoiceOutputEvent.SpeakingStarted("Second reply."),
+                VoiceOutputEvent.SpeakingStopped,
+            ),
             received,
         )
+    }
+
+    @Test
+    fun `an outgoing Android stop for a reply that never started is dropped`() = runTest(dispatcher) {
+        coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        val received = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+        runCurrent()
+
+        // Android TTS reports SpeakingStopped for chunks that were queued but never started.
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        controller.speak(VoiceSpeakRequest("Queued only."))
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        controller.speak(VoiceSpeakRequest("Next reply."))
+        androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+
+        assertEquals(emptyList<VoiceOutputEvent>(), received)
     }
 
     @Test
@@ -805,4 +973,36 @@ class FallbackVoiceOutputControllerTest {
         kokoro = kokoro,
         androidTts = androidTts,
     )
+
+    /**
+     * Stands in for a real engine (#2239). [stopLater] models stop(): a playing engine unwinds its playback on another
+     * coroutine and reports SpeakingStopped only then, after stop() has returned. An idle engine emits nothing.
+     */
+    private class EngineModel(private val events: MutableSharedFlow<VoiceOutputEvent>) {
+        private var playing = false
+
+        suspend fun start(text: String) {
+            playing = true
+            events.emit(VoiceOutputEvent.SpeakingStarted(text))
+        }
+
+        /** The reply finishes on its own, so the engine is idle again. */
+        suspend fun finish() {
+            playing = false
+            events.emit(VoiceOutputEvent.SpeakingStopped)
+        }
+
+        fun stopLater(scope: CoroutineScope) {
+            if (!playing) return
+            playing = false
+            scope.launch {
+                delay(UNWIND_DELAY_MS)
+                events.emit(VoiceOutputEvent.SpeakingStopped)
+            }
+        }
+
+        private companion object {
+            const val UNWIND_DELAY_MS = 10L
+        }
+    }
 }
