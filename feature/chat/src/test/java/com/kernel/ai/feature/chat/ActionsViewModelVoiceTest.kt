@@ -147,6 +147,7 @@ class ActionsViewModelVoiceTest {
             }
         }
         every { voiceOutputController.events } returns voiceOutputEvents
+        every { voiceOutputController.replyAccepted } returns MutableStateFlow(false)
         every { voiceOutputController.stop() } just Runs
         every { voiceOutputPreferences.spokenResponsesEnabled } returns spokenResponsesEnabled
         every { voiceOutputPreferences.autoSpeak } returns flowOf(true)
@@ -5694,6 +5695,7 @@ class ActionsViewModelVoiceTest {
     fun `volume-key stop while an Actions reply plays stops output and resets speaking state`() = runTest(dispatcher) {
         advanceUntilIdle()
         speechStopCoordinator.observe(backgroundScope)
+        runCurrent()
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Reply in progress"))
         advanceUntilIdle()
         assertEquals(

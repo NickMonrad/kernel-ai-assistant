@@ -13,11 +13,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -43,6 +46,10 @@ class FallbackVoiceOutputController @Inject constructor(
     private val kokoro: KokoroVoiceOutputController,
 ) : VoiceOutputController, StopReasonAwareVoiceOutput {
     private val activeController = MutableStateFlow<VoiceOutputController>(androidTts)
+    /** Set from a reply's first speak call until its audio stops or it fails before any audio (#2250). */
+    private val accepted = MutableStateFlow(false)
+    /** Bumped by every stop, so a streamed open that a stop overlapped can tell it was stopped (#2250). */
+    private val stopGeneration = AtomicLong(0)
     @Volatile private var liveStream: RecordedStreamingSession? = null
     /** Engines with a speak attempt in progress, and how many. A stop they emit is held until the attempts return (#2295). Guarded by [forwardLock]. */
     private val speakAttempts = mutableMapOf<VoiceOutputController, Int>()
@@ -94,7 +101,7 @@ class FallbackVoiceOutputController @Inject constructor(
             when (event) {
                 is VoiceOutputEvent.SpeakingStarted -> if (isActive) {
                     // A stop still held for this engine ends the reply that this start supersedes (#2295).
-                    if (heldStops.remove(controller)) forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
+                    if (heldStops.remove(controller)) emitStopped()
                     speechOwner = controller
                     forwardedEvents.tryEmit(event)
                 }
@@ -104,12 +111,20 @@ class FallbackVoiceOutputController @Inject constructor(
                         heldStops += controller
                     } else {
                         speechOwner = null
-                        forwardedEvents.tryEmit(event)
+                        emitStopped()
                     }
                 }
             }
         }
     }
+
+    /** A stop that ends the reply also ends its acceptance, so a volume key after it falls through to the system (#2250). */
+    private fun emitStopped() {
+        accepted.value = false
+        forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
+    }
+
+    override val replyAccepted: StateFlow<Boolean> = accepted.asStateFlow()
 
     override suspend fun warmUp(): VoiceOutputResult = when (voiceOutputPreferences.selectedEngine.first()) {
         VoiceOutputEngine.AndroidTts -> warmUpAndroidTts()
@@ -119,6 +134,16 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     override suspend fun speak(request: VoiceSpeakRequest): VoiceOutputResult {
+        // Accepted before the engine starts so a stop during synthesis lands before SpeakingStarted (#2250).
+        accepted.value = true
+        try {
+            return speakOnEngine(request)
+        } finally {
+            accepted.value = false
+        }
+    }
+
+    private suspend fun speakOnEngine(request: VoiceSpeakRequest): VoiceOutputResult {
         // A one-shot reply (slot prompt, widget) replaces a streamed one that is still playing.
         endLiveStream(SpeakEndReason.REPLACED)
         val engine = voiceOutputPreferences.selectedEngine.first()
@@ -154,6 +179,28 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     override suspend fun openStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession {
+        accepted.value = true
+        val generation = stopGeneration.get()
+        val session = try {
+            openEngineStreamingSession(request)
+        } catch (error: Throwable) {
+            accepted.value = false
+            throw error
+        }
+        // A stop during warm-up found nothing to cancel yet (#2250). The session has played nothing: its text is only appended later.
+        if (stopGeneration.get() != generation) {
+            session.cancel()
+            return StoppedStreamingSession
+        }
+        return AcceptedStreamingSession(session)
+    }
+
+    /** Stands in for a streamed reply that a stop cancelled while its engine was still opening: the text is dropped. */
+    private object StoppedStreamingSession : VoiceOutputStreamingSession {
+        override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = VoiceOutputResult.Spoken
+    }
+
+    private suspend fun openEngineStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession {
         val engine = voiceOutputPreferences.selectedEngine.first()
         JandalEvents.record("tts", "engine_select", "engine" to engine)
         return when (engine) {
@@ -182,6 +229,8 @@ class FallbackVoiceOutputController @Inject constructor(
     override fun stop(reason: SpeechStopReason) = stopWith(reason.toEndReason())
 
     private fun stopWith(reason: SpeakEndReason) {
+        accepted.value = false
+        stopGeneration.incrementAndGet()
         endLiveStream(reason)
         // An explicit stop has no hand-off to wait for, so the running attempts stop holding their engine's stops (#2295).
         synchronized(forwardLock) { releasedAttempts += speakAttempts.keys }
@@ -579,7 +628,7 @@ class FallbackVoiceOutputController @Inject constructor(
             releasedAttempts.remove(controller)
             if (!heldStops.remove(controller) || speechOwner !== controller) return
             speechOwner = null
-            if (!handedOff) forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            if (!handedOff) emitStopped()
         }
     }
 
@@ -594,6 +643,30 @@ class FallbackVoiceOutputController @Inject constructor(
     private fun endLiveStream(reason: SpeakEndReason) {
         liveStream?.abandon(reason)
         liveStream = null
+    }
+
+    /**
+     * Keeps a streamed reply accepted until its audio stops (#2250). A failed append, or a final append with no text
+     * to say, clears it at once: no SpeakingStopped follows. A spoken-but-silent reply is cleared by the next stop.
+     */
+    private inner class AcceptedStreamingSession(
+        private val delegate: VoiceOutputStreamingSession,
+    ) : VoiceOutputStreamingSession {
+        private var sawText = false
+
+        override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
+            if (text.isNotBlank()) sawText = true
+            val result = delegate.append(text, isFinal)
+            if (result is VoiceOutputResult.Unavailable || (isFinal && !sawText)) accepted.value = false
+            return result
+        }
+
+        override suspend fun appendPause(durationMs: Long) = delegate.appendPause(durationMs)
+
+        override suspend fun cancel() {
+            accepted.value = false
+            delegate.cancel()
+        }
     }
 
     /**

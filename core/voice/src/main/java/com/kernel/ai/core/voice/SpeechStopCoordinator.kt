@@ -17,7 +17,8 @@ import kotlinx.coroutines.launch
  * (#1873) used by the volume-key session and the media session Stop control.
  *
  * [isSpeaking] mirrors [VoiceOutputEvent.SpeakingStarted]/[VoiceOutputEvent.SpeakingStopped].
- * [requestStop] only acts while speaking. When a screen collects [stopRequests] it owns the stop
+ * [requestStop] acts while speaking, or while a reply is accepted but its audio has not started yet (#2250).
+ * When a screen collects [stopRequests] it owns the stop
  * (it must also stop output and update its UI state); with no collector, [requestStop] calls
  * [VoiceOutputController.stop] directly.
  */
@@ -26,6 +27,7 @@ class SpeechStopCoordinator @Inject constructor(
     private val voiceOutputController: VoiceOutputController,
 ) {
     private val speaking = MutableStateFlow(false)
+    private val lock = Any()
     val isSpeaking: StateFlow<Boolean> = speaking.asStateFlow()
 
     private val stopEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -33,21 +35,25 @@ class SpeechStopCoordinator @Inject constructor(
     /** Emits once per accepted stop request while a screen is collecting. */
     val stopRequests: SharedFlow<Unit> = stopEvents.asSharedFlow()
 
-    /** Starts mirroring controller events into [isSpeaking] on [scope]. */
+    /** Starts mirroring controller events into this coordinator on [scope]. */
     fun observe(scope: CoroutineScope): Job = scope.launch {
         voiceOutputController.events.collect { event -> onEvent(event) }
     }
 
     internal fun onEvent(event: VoiceOutputEvent) {
-        speaking.value = event is VoiceOutputEvent.SpeakingStarted
+        synchronized(lock) { speaking.value = event is VoiceOutputEvent.SpeakingStarted }
     }
 
     /**
-     * Stops current speech. Returns false (and does nothing) when Jandal isn't speaking, so the
-     * caller can let the key or action fall through.
+     * Stops current speech. Returns false (and does nothing) when Jandal is neither speaking nor accepting a reply,
+     * so the caller can let the key or action fall through. Reads the controller's accepted state directly: a mirror
+     * updated by a collector lagged a key press on a cold start (#2250).
      */
     fun requestStop(): Boolean {
-        if (!speaking.compareAndSet(expect = true, update = false)) return false
+        synchronized(lock) {
+            if (!speaking.value && !voiceOutputController.replyAccepted.value) return false
+            speaking.value = false
+        }
         if (stopEvents.subscriptionCount.value == 0) {
             voiceOutputController.stopFor(SpeechStopReason.USER)
         } else {
