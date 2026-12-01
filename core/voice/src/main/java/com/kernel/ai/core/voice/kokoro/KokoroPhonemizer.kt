@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice.kokoro
 
+import com.kernel.ai.core.voice.PronunciationLexicon
 import java.io.Closeable
 
 /** Turns English text into the IPA phoneme string Kokoro's token table reads. */
@@ -9,6 +10,9 @@ internal interface KokoroPhonemizer : Closeable {
      * fills those in before Kokoro sees the string.
      */
     fun phonemize(text: String): PhonemizedText
+
+    /** The accent of the voice this phonemiser speaks. Phoneme overrides (#2226) match on it; null means no accent. */
+    val accent: PronunciationLexicon.Accent? get() = null
 }
 
 /**

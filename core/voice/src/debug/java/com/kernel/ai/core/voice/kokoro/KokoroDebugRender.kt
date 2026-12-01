@@ -17,7 +17,10 @@ import kotlinx.coroutines.coroutineScope
 object KokoroDebugRender {
     const val SAMPLE_RATE_HZ = KokoroTts.SAMPLE_RATE_HZ
 
-    /** Returns the phoneme chunks in order. Throws when the models are missing or the reply fails. */
+    /**
+     * Returns the phoneme chunks in order. Throws when the models are missing or the reply fails. [lexiconJson] (#2226,
+     * debug listening only) adds lexicon entries ahead of the shipped ones for this render, then restores them.
+     */
     suspend fun render(
         context: Context,
         voice: KokoroVoice,
@@ -25,6 +28,7 @@ object KokoroDebugRender {
         sink: VoicePcmSink,
         gain: Float,
         pitch: Float,
+        lexiconJson: String? = null,
     ): List<String> {
         KokoroModelFiles.firstMissing(context, voice)?.let { missing ->
             error("Kokoro model missing: ${missing.displayName}")
@@ -40,7 +44,9 @@ object KokoroDebugRender {
             synthesizerFile = KokoroModelFiles.synthesizerFile(context),
             phonemizer = phonemizer,
         )
+        val baseEntries = PronunciationLexicon.installed()
         try {
+            lexiconJson?.let { PronunciationLexicon.install(PronunciationLexicon.parse(it) + baseEntries) }
             engine.initialize(KokoroModelFiles.voiceFile(context, voice))
             val chunks = mutableListOf<String>()
             coroutineScope {
@@ -74,6 +80,7 @@ object KokoroDebugRender {
         } finally {
             engine.close()
             phonemizer.close()
+            PronunciationLexicon.install(baseEntries)
         }
     }
 
