@@ -77,18 +77,19 @@ private sealed class MarkdownBlock {
 // ── System tag stripping ───────────────────────────────────────────────────────
 
 /**
- * Strips model routing artefacts such as `<think>…</think>`, `<tool_call>…</tool_call>`,
- * `<function_call>…</function_call>`, and any other `<snake_case_tag>…</snake_case_tag>` pair
- * as well as self-closing variants like `<tag_name/>`.
+ * Strips model routing artefacts whose content must not reach the bubble: `<think>…</think>`,
+ * `<thought>…</thought>`, and any `<snake_case_tag>…</snake_case_tag>` pair such as
+ * `<tool_call>…</tool_call>` or `<function_call>…</function_call>`. The open and close names must
+ * match. Ordinary markup such as `<i>and</i>` is not a routing artefact and its words stay visible.
  */
 private val SYSTEM_TAG_PAIRED_REGEX = Regex(
-    "<[a-z][a-z_]*(?:\\s[^>]*)?>.*?</[a-z][a-z_]*>",
+    "<(think|thought|thinking|[a-z]+_[a-z_]*)(?:\\s[^>]*)?>.*?</\\1>",
     setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
 )
 
 private val SYSTEM_TAG_SELF_CLOSING_REGEX = Regex("<[a-z][a-z_]*/?>")
 
-private fun stripSystemTags(text: String): String =
+internal fun stripSystemTags(text: String): String =
     text.replace(SYSTEM_TAG_PAIRED_REGEX, "")
         .replace(SYSTEM_TAG_SELF_CLOSING_REGEX, "")
         .trim()
