@@ -37,4 +37,71 @@ class MarkdownSystemTagStripDeviceTest {
         assertEquals("List<String>", stripSystemTags("List<String>"))
         assertEquals("2 < 3 and 5 > 4", stripSystemTags("2 < 3 and 5 > 4"))
     }
+
+    @Test
+    fun code_spans_and_fences_keep_their_tags_on_android_regex() {
+        assertEquals("Use `</div>` to close", stripSystemTags("Use `</div>` to close"))
+        assertEquals("`</think>` ends reasoning", stripSystemTags("`</think>` ends reasoning"))
+        assertEquals("``a `</b>` c``", stripSystemTags("``a `</b>` c``"))
+        val block = "```html\n<div>\n  <b>hi</b>\n</div>\n```"
+        assertEquals(block, stripSystemTags(block))
+        assertEquals("```\n<b>x</b>", stripSystemTags("```\n<b>x</b>"))
+    }
+
+    @Test
+    fun routing_tags_outside_code_are_removed_on_android_regex() {
+        assertEquals("Use `<br>` here.", stripSystemTags("<think>plan</think>Use `<br>` here."))
+        assertEquals("Done.", stripSystemTags("<tool_call>call `x`</tool_call>Done."))
+        assertEquals(
+            "```\n</div>\n```",
+            stripSystemTags("<think>plan</think>\n```\n</div>\n```\n<thought>x</thought>"),
+        )
+    }
+
+    @Test
+    fun routing_blocks_with_code_inside_are_removed_on_android_regex() {
+        assertEquals("Answer with `x`.", stripSystemTags("<think>use ` for code</think>Answer with `x`."))
+        assertEquals("Answer", stripSystemTags("<think>\n```\ndraft\n</think>Answer"))
+        assertEquals(
+            "Para `one\n\nPara two  `x`",
+            stripSystemTags("Para `one\n\nPara two <think>s</think> `x`"),
+        )
+    }
+
+    @Test
+    fun private_use_sentinels_in_model_text_are_shown_unchanged_on_android_regex() {
+        assertEquals("a \uE0007\uE001 b", stripSystemTags("a \uE0007\uE001 b"))
+        assertEquals("\uE00099999999999\uE001", stripSystemTags("\uE00099999999999\uE001"))
+        assertEquals("`code` \uE0000\uE001", stripSystemTags("`code` \uE0000\uE001"))
+    }
+
+    @Test
+    fun fence_and_span_edge_cases_on_android_regex() {
+        assertEquals(
+            "```\n```\nDone\n```\nx\n```",
+            stripSystemTags("```\n```\n<think>secret</think>Done\n```\nx\n```"),
+        )
+        assertEquals(
+            "````\n```\n<b>x</b>\n````\nHi",
+            stripSystemTags("````\n```\n<b>x</b>\n````\n<think>s</think>Hi"),
+        )
+        assertEquals(
+            "```<b>``` is bold html\nAnswer",
+            stripSystemTags("```<b>``` is bold html\n<think>secret</think>Answer"),
+        )
+        assertEquals("```\ncode", stripSystemTags("```\ncode\n\n  "))
+    }
+
+    @Test
+    fun fence_closer_and_opener_follow_renderer_fence_rules_on_android_regex() {
+        val infoCloser = "```\na\n```kotlin\n<think>secret</think>\n```\nAnswer"
+        assertEquals(infoCloser, stripSystemTags(infoCloser))
+        assertEquals("```\na\n```  \nAnswer", stripSystemTags("```\na\n```  \n<think>secret</think>Answer"))
+        assertEquals(
+            "``` is how a fence starts\nAnswer",
+            stripSystemTags("    ``` is how a fence starts\n<think>secret</think>Answer"),
+        )
+        val indentedWordOpener = "- item\n  ```kotlin\n<think>secret</think>\n  ```\nAnswer"
+        assertEquals(indentedWordOpener, stripSystemTags(indentedWordOpener))
+    }
 }
