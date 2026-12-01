@@ -4785,9 +4785,9 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * Speaks the final reply once, when the turn is complete (#1892). Speech starts only here: speaking
-     * during generation is removed, because a tool call or a retry can change the reply after a sentence
-     * was queued. Live speech is tracked as #1923.
+     * Confirms the final reply and speaks it once the turn is complete (#1892). A streamed hold (#2265) may already be
+     * speaking the reply's first sentences: [speakAssistantReplyIfNeeded] takes that hold, or speaks the whole reply from
+     * the start when the streamed text does not match.
      */
     private fun finalizeVoicePlaybackForResponse(spokenText: String) {
         if (!autoSpeakEnabled || suppressVoiceOutputForCurrentResponse) {
@@ -4927,6 +4927,9 @@ class ChatViewModel @Inject constructor(
                 awaitingVoicePlaybackCompletion = false
                 _voiceMode.value = null
                 _error.value = withVoiceSettingsHint(result.message)
+                _isSpeakingResponse.value = false
+                _voicePlaybackState.value = VoicePlaybackState.Idle
+                confirmedSpeechText = null
             }
         }
     }

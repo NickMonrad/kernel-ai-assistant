@@ -789,6 +789,61 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `a stale stop from a cancelled held sentence leaves the replacement reply speaking with the mic closed`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        // A 16-token window fails the 75% budget, so the claim is not retried and the final text is the C1 failure
+        // line. That line does not start with the streamed first sentence, so the ViewModel cancels the held session
+        // through dropHeld (voicePresynthesis::cancelTaken), which flags its late stop (#2265, M-a).
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(16)
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
+        every { voiceHeldSession.playbackStarted } returns true
+        every { voiceHeldSession.playbackEnded } returns false
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
+            gate.await()
+            // No sentence end follows the claim, so the streamed prefix is not re-checked and the hold is not discarded.
+            emit(GenerationResult.Token("I've set the timer"))
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startBackAndForthVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        // The held first sentence is playing while the claim is still being generated.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("The first sentence here is long enough to stand alone."))
+        advanceUntilIdle()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) { voiceHeldSession.cancel() }
+        coVerify(exactly = 1) { voiceOutputController.openStreamingSession(any()) }
+        clearMocks(voiceInputController, answers = false)
+
+        // The held session's late stop is not the replacement reply's completion: the reply keeps speaking and the mic stays closed.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.voicePlaybackState.value is ChatViewModel.VoicePlaybackState.Speaking)
+        assertEquals(ChatViewModel.VoiceMode.BackAndForth, viewModel.voiceMode.value)
+        coVerify(exactly = 0) { voiceInputController.startListening(any()) }
+
+        // The replacement reply's own start and stop end the turn and re-arm the mic once.
+        voiceOutputEvents.emit(
+            VoiceOutputEvent.SpeakingStarted("I wasn't able to complete that action — please try again, or try phrasing it differently."),
+        )
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        assertEquals(ChatViewModel.VoicePlaybackState.Idle, viewModel.voicePlaybackState.value)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Dictation) }
+    }
+
+    @Test
     fun `a voice error mid-reply discards the presynthesised first sentence before the reply ends`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me a story") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
