@@ -11,7 +11,7 @@ PR: #1237
 >
 > **Current run commands:** [`../automated-testing.md`](../automated-testing.md)
 >
-> **Review gate:** [`.docs/agents/review-gates-test-harness.md`](../../.docs/agents/review-gates-test-harness.md)
+> **Review gate:** [`.docs/agents/review-gates.md`](../../.docs/agents/review-gates.md) (Test harness)
 
 ---
 

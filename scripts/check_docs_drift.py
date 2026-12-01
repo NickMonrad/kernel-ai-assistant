@@ -61,7 +61,7 @@ AREAS: List[Area] = [
         "docs": [
             "docs/SPECIFICATION.md",
             "docs/UX_PATTERNS.md",
-            ".docs/agents/review-gates-permissions.md",
+            ".docs/agents/review-gates.md",
         ],
     },
     {
@@ -71,7 +71,7 @@ AREAS: List[Area] = [
         ],
         "docs": [
             "docs/SPECIFICATION.md",
-            ".docs/agents/review-gates-voice.md",
+            ".docs/agents/review-gates.md",
         ],
     },
     {
@@ -82,7 +82,7 @@ AREAS: List[Area] = [
         ],
         "docs": [
             "docs/SPECIFICATION.md",
-            ".docs/agents/review-gates-litert.md",
+            ".docs/agents/review-gates.md",
             "docs/model-availability-ux-patterns.md",
         ],
     },
@@ -100,7 +100,7 @@ AREAS: List[Area] = [
             "docs/automated-testing.md",
             ".docs/agents/test-evidence-workflow.md",
             ".docs/agents/evidence-manifest.md",
-            ".docs/agents/review-gates-test-harness.md",
+            ".docs/agents/review-gates.md",
             "docs/testing/",
         ],
     },

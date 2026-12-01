@@ -77,12 +77,7 @@ Review gates define evidence and review expectations for PRs. They are not produ
 
 | Path | Scope |
 |---|---|
-| `.docs/agents/review-gates-permissions.md` | Permission PR evidence and review checklist. |
-| `.docs/agents/review-gates-test-harness.md` | Test harness PR review and evidence checklist. It is not the runbook or evidence schema source of truth. |
-| `.docs/agents/review-gates-navigation-ui.md` | Navigation and UI PR checklist. |
-| `.docs/agents/review-gates-voice.md` | Voice, STT, TTS, VAD, and wake-word review gate. |
-| `.docs/agents/review-gates-litert.md` | LiteRT and model-runtime review gate. |
-| `.docs/agents/review-gates-wallpaper-theme.md` | Wallpaper and theme review gate. |
+| `.docs/agents/review-gates.md` | Per-subsystem PR evidence and review checks: voice, LiteRT, permissions, test harness (not the runbook or schema source of truth), navigation/UI, wallpaper/theme. |
 
 ### Research and design drafts
 

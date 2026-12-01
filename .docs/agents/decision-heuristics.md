@@ -14,7 +14,6 @@ Load this when multiple valid approaches exist.
 
 - Prefer `android` CLI when available; fall back to Gradle + `adb`
 - For SMS/email composers, preserve the app's user-mediated `ACTION_SENDTO` + `smsto:`/`mailto:` handling; avoid unsafe broad broadcasts or silent sending
-- Prefer dedicated LLM dispatcher — never `Dispatchers.Main` for inference
 - Prefer Material 3 components over custom Compose implementations
 - Prefer Room entities over raw SQL where possible
 
@@ -24,11 +23,9 @@ Load this when multiple valid approaches exist.
 - Prefer `safeTokenCount()` guard for all token count operations
 - Verify quantization before assuming OOM is a memory issue
 
-## Wasm-specific heuristics
+## Wasm-specific heuristics (Wasm is deferred, ADR-0018)
 
-- Wasm modules never receive direct OS capabilities
-- All capabilities via explicit Kotlin host bridge functions only
-- Domain-scoped HTTP bridge functions with URL allowlist — never generic `fetch()`
+- HTTP bridge functions are domain-scoped with a URL allowlist
 - Every skill needs `SkillSchema` JSON schema before logic implementation
 
 ## Documentation heuristics
