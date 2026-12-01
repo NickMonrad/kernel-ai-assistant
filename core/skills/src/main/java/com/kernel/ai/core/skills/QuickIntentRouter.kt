@@ -1573,7 +1573,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+off(?:[\s,]+(?:please|now|right\s+now|thanks|thank\s+you|cheers|mate|for\s+now|again))*[\s.!?]*$""",
+                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+off(?:[\s,]+(?:please|now|right\s+now|thanks|thank\s+you|cheers|mate|for\s+now|again))*[\s.!]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1581,7 +1581,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+on(?:[\s,]+(?:please|now|right\s+now|thanks|thank\s+you|cheers|mate|for\s+now|again))*[\s.!?]*$""",
+                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+on(?:[\s,]+(?:please|now|right\s+now|thanks|thank\s+you|cheers|mate|for\s+now|again))*[\s.!]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1590,7 +1590,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?(?!(?:(?!\b(?:until|till|for|when|while|at)\b)[^.?!])*\boff\b)""",
+                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?(?!(?:(?!\b(?:until|till|for|when|while|at|and|then|but)\b)[^.?!])*\boff\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1600,7 +1600,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """\bun(?:mute|silence)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)\b(?![^.?!]*\b(?:call|mic|microphone)\b)""",
+                """\bun(?:mute|silence)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)\b(?![^.?!]*\b(?:calls?|mics?|microphones?)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -2937,7 +2937,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "set_volume",
             regex = Regex(
-                """(?:mute|unmute)\s+(?:the\s+)?(?:phone|device|sound|volume)(?![^.?!]*\b(?:call|mic|microphone)\b)""",
+                """(?:mute|unmute)\s+(?:the\s+)?(?:phone|device|sound|volume)(?![^.?!]*\b(?:calls?|mics?|microphones?)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, input ->
@@ -5713,7 +5713,7 @@ class QuickIntentRouter(
          */
         private val DIRECTIONAL_CLASSIFIER_INTENTS = setOf("next_track", "previous_track", "toggle_dnd_on", "toggle_dnd_off")
         private val DND_TOGGLE_INTENTS = setOf("toggle_dnd_on", "toggle_dnd_off")
-        private val CALL_OR_MIC_RE = Regex("""\b(?:call|mic|microphone)\b""", RegexOption.IGNORE_CASE)
+        private val CALL_OR_MIC_RE = Regex("""\b(?:calls?|mics?|microphones?)\b""", RegexOption.IGNORE_CASE)
 
         /**
          * "light" alone is ambiguous between a flashlight and smart home lights. A classifier flashlight match that does

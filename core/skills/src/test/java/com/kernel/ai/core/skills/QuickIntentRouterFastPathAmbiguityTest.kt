@@ -149,7 +149,7 @@ class QuickIntentRouterFastPathAmbiguityTest {
 
     @Test
     fun `scheduled and question DND wordings are not DND by regex`() {
-        listOf("do not disturb on weekends", "silent mode off at 7am", "quiet mode on or off").forEach {
+        listOf("do not disturb on weekends", "silent mode off at 7am", "quiet mode on or off", "do not disturb on?").forEach {
             val result = route(it, null)
             assertTrue(
                 result !is QuickIntentRouter.RouteResult.RegexMatch ||
@@ -167,6 +167,27 @@ class QuickIntentRouterFastPathAmbiguityTest {
     @Test
     fun `turn on quiet mode until I turn it off is DND on by regex`() {
         assertRegexMatch("toggle_dnd_on", route("turn on quiet mode until I turn it off", "toggle_dnd_off", 0.90f))
+    }
+
+    @Test
+    fun `compound requests that turn DND on and something else off stay DND on by regex`() {
+        listOf("turn quiet mode on and the lights off", "switch quiet mode on and switch the tv off").forEach {
+            assertRegexMatch("toggle_dnd_on", route(it, "toggle_dnd_off", 0.90f))
+        }
+    }
+
+    @Test
+    fun `self-corrections that end on off stay DND off by regex`() {
+        listOf("turn quiet mode on, no wait, off", "put dnd on, actually off").forEach {
+            assertRegexMatch("toggle_dnd_off", route(it, "toggle_dnd_on", 0.90f))
+        }
+    }
+
+    @Test
+    fun `plural call and mic wordings do not turn DND off, even when the classifier says so`() {
+        listOf("unmute phone calls", "unmute my phone during calls").forEach {
+            assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, "toggle_dnd_off", 0.90f))
+        }
     }
 
     @Test
