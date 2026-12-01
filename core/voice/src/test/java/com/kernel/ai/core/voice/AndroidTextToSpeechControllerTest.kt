@@ -13,6 +13,7 @@ import io.mockk.slot
 import io.mockk.unmockkConstructor
 import io.mockk.verify
 import java.util.Locale
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -451,6 +452,37 @@ class AndroidTextToSpeechControllerTest {
 
         advanceTimeBy(1)
         runCurrent()
+        assertEquals(2, events.count { it == VoiceOutputEvent.SpeakingStopped })
+    }
+
+    @Test
+    fun `a stop issued before the next speak does not end the next reply`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "first reply", locale = Locale.US))
+        runCurrent()
+        controller.stop()
+        // Undispatched: the next speak registers its reply before any work queued by stop() can run.
+        val second = async(start = CoroutineStart.UNDISPATCHED) {
+            controller.speak(VoiceSpeakRequest(text = "second reply", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent()
+
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+        assertEquals(2, ids.size)
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+        assertEquals(false, second.isCompleted)
+
+        listener.captured.onDone(ids[1])
+        runCurrent()
+        assertEquals(VoiceOutputResult.Spoken, second.await())
         assertEquals(2, events.count { it == VoiceOutputEvent.SpeakingStopped })
     }
 

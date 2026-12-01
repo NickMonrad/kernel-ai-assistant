@@ -101,7 +101,10 @@ class AndroidTextToSpeechController @Inject constructor(
         var firstChunkText: String? = null,
         var finalChunkQueued: Boolean = false,
         var startLogged: Boolean = false,
-        /** Completed when this playback leaves [activePlayback]; awaited by speak(awaitPlayback = true) (#2295). */
+        /**
+         * Completed when this playback leaves [activePlayback], after its SpeakingStopped has been emitted (#2313).
+         * Awaited by speak(awaitPlayback = true) (#2295).
+         */
         val finished: CompletableDeferred<Unit> = CompletableDeferred(),
     )
 
@@ -113,7 +116,17 @@ class AndroidTextToSpeechController @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _events = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = _events.asSharedFlow()
+    /**
+     * Guards playback state and [pendingEvents]. Never held across binder IPC or event delivery. Lock order:
+     * [engineLock] before [playbackLock]; [deliveryLock] may wrap [playbackLock], never the reverse.
+     */
     private val playbackLock = Any()
+    /** Orders engine speak/stop calls with the playback decisions they belong to (#2313). Never taken by a TTS callback. */
+    private val engineLock = Any()
+    /** Decided events not yet emitted, in decision order. Guarded by [playbackLock]. */
+    private val pendingEvents = ArrayDeque<VoiceOutputEvent>()
+    /** Serialises emission so [pendingEvents] reaches [_events] in decision order. */
+    private val deliveryLock = Any()
     private val activeUtterances = mutableMapOf<String, ActiveUtterance>()
     private val audioManager by lazy {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -264,24 +277,26 @@ class AndroidTextToSpeechController @Inject constructor(
     }
 
     override fun stop() {
-        scope.launch {
-            var stopped: ActivePlayback? = null
+        var stopped: ActivePlayback? = null
+        synchronized(engineLock) {
+            // Decided now, against the reply playing at this call, so a speak() that follows cannot be ended by it (#2313).
             synchronized(playbackLock) {
                 cancelPlaybackTimeout()
                 val hadPlayback = activePlayback != null || activeUtterances.isNotEmpty()
                 stopped = activePlayback
                 activePlayback = null
                 activeUtterances.clear()
-                // Emitted under playbackLock, so a newer reply's SpeakingStarted cannot overtake this stop (#2313).
-                textToSpeech?.stop()
-                releaseAudioFocus()
                 if (hadPlayback) {
                     VoiceOutputTrace.logSpeakingStopped("android_tts")
-                    _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+                    pendingEvents += VoiceOutputEvent.SpeakingStopped
                 }
             }
-            stopped?.finished?.complete(Unit)
+            // Under engineLock, so a speak() cannot record and enqueue its reply between this decision and the stop.
+            textToSpeech?.stop()
+            releaseAudioFocus()
         }
+        deliverPendingEvents()
+        stopped?.finished?.complete(Unit)
     }
 
     private suspend fun enqueuePlaybackChunk(
@@ -332,27 +347,30 @@ class AndroidTextToSpeechController @Inject constructor(
         engine.language = resolvedLocale
         requestAudioFocus()
         val resolvedUtteranceId = utteranceId ?: "kernel-voice-${System.nanoTime()}"
-        synchronized(playbackLock) {
-            val playback = activePlayback?.takeIf { it.token == playbackToken }
-                ?: ActivePlayback(token = playbackToken).also { activePlayback = it }
-            playback.utteranceIds += resolvedUtteranceId
-            if (playback.firstChunkText == null) {
-                playback.firstChunkText = text
+        // Recorded and spoken under engineLock: a stop decided before this record reaches the engine before the speak.
+        val result = synchronized(engineLock) {
+            synchronized(playbackLock) {
+                val playback = activePlayback?.takeIf { it.token == playbackToken }
+                    ?: ActivePlayback(token = playbackToken).also { activePlayback = it }
+                playback.utteranceIds += resolvedUtteranceId
+                if (playback.firstChunkText == null) {
+                    playback.firstChunkText = text
+                }
+                if (isFinal) {
+                    playback.finalChunkQueued = true
+                }
+                activeUtterances[resolvedUtteranceId] = ActiveUtterance(
+                    playbackToken = playbackToken,
+                    text = text,
+                )
             }
-            if (isFinal) {
-                playback.finalChunkQueued = true
-            }
-            activeUtterances[resolvedUtteranceId] = ActiveUtterance(
-                playbackToken = playbackToken,
-                text = text,
+            engine.speak(
+                text,
+                queueMode,
+                Bundle(),
+                resolvedUtteranceId,
             )
         }
-        val result = engine.speak(
-            text,
-            queueMode,
-            Bundle(),
-            resolvedUtteranceId,
-        )
         if (result != TextToSpeech.ERROR) return VoiceOutputResult.Spoken
 
         synchronized(playbackLock) {
@@ -550,12 +568,13 @@ class AndroidTextToSpeechController @Inject constructor(
                         val firstStart = !playback.startLogged
                         playback.startLogged = true
                         schedulePlaybackTimeoutFor(meta.playbackToken)
-                        // Emitted under playbackLock, so a stop decided for an earlier reply cannot be overtaken (#2313).
+                        // Decided under playbackLock; delivered after it is released, in decision order (#2313).
                         // The trace wants the chunk that is starting now, not the first one.
                         VoiceOutputTrace.speakingStarted("android_tts", meta.text)
                         if (firstStart) VoiceOutputTrace.logSpeakingStarted("android_tts", meta.text.length)
-                        _events.tryEmit(VoiceOutputEvent.SpeakingStarted(playback.firstChunkText ?: meta.text))
+                        pendingEvents += VoiceOutputEvent.SpeakingStarted(playback.firstChunkText ?: meta.text)
                     }
+                    deliverPendingEvents()
                 }
 
                 override fun onDone(utteranceId: String?) {
@@ -634,12 +653,12 @@ class AndroidTextToSpeechController @Inject constructor(
             if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) return@synchronized null
             activePlayback = null
             cancelPlaybackTimeout()
-            releaseAudioFocus()
-            // Emitted under playbackLock, so a newer reply's SpeakingStarted cannot overtake this stop (#2313).
             VoiceOutputTrace.logSpeakingStopped("android_tts")
-            _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            pendingEvents += VoiceOutputEvent.SpeakingStopped
             playback
         } ?: return
+        releaseAudioFocus()
+        deliverPendingEvents()
         drained.finished.complete(Unit)
         JandalEvents.record("tts", "speak_end")
     }
@@ -647,6 +666,19 @@ class AndroidTextToSpeechController @Inject constructor(
     private fun nextPlaybackToken(): Long = synchronized(playbackLock) {
         nextPlaybackToken += 1L
         nextPlaybackToken
+    }
+
+    /**
+     * Emits decided events in decision order, outside [playbackLock]. Collectors run under [deliveryLock], so callers
+     * must not hold [engineLock] here. [deliveryLock] keeps a later drain from overtaking an earlier one.
+     */
+    private fun deliverPendingEvents() {
+        synchronized(deliveryLock) {
+            while (true) {
+                val event = synchronized(playbackLock) { pendingEvents.removeFirstOrNull() } ?: return
+                _events.tryEmit(event)
+            }
+        }
     }
 
     private fun requestAudioFocus() {
@@ -714,16 +746,19 @@ class AndroidTextToSpeechController @Inject constructor(
                     )
                     activePlayback = null
                     activeUtterances.clear()
-                    releaseAudioFocus()
-                    // Emitted under playbackLock, so a newer reply's SpeakingStarted cannot overtake this stop (#2313).
+                    // Decided under playbackLock; released and emitted below, outside it (#2313).
                     VoiceOutputTrace.logSpeakingStopped("android_tts")
-                    _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+                    pendingEvents += VoiceOutputEvent.SpeakingStopped
                     pb
                 } else {
                     null
                 }
             }
-            timedOut?.finished?.complete(Unit)
+            timedOut?.let {
+                releaseAudioFocus()
+                deliverPendingEvents()
+                it.finished.complete(Unit)
+            }
         }
     }
 
