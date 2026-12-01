@@ -6,7 +6,7 @@ Load this when deciding how to verify a change.
 
 1. **Targeted unit tests** — `./gradlew :module:test` or `./gradlew :module:testDebugUnitTest`
 2. **Module-level build** — `./gradlew :module:assembleDebug`
-3. **Feature-specific instrumentation tests** — `./gradlew connectedDebugAndroidTest` (requires device)
+3. **Feature-specific instrumentation tests** — `./gradlew connectedDebugAndroidTest` (emulator; on a phone see the rule below)
 4. **Full app build** — `./gradlew assembleDebug` (only for cross-cutting changes)
 
 ## When to use each level
@@ -20,7 +20,7 @@ Load this when deciding how to verify a change.
 | Skill logic | Unit test; manual device test for voice-driven skill interaction |
 | Build config / Gradle | Full `assembleDebug` |
 | Cross-module refactor | Full `assembleDebug` + `lint` |
-| Regex or text patterns (lexicons, normalisers, routers) | Unit tests **plus** an androidTest that compiles and runs the pattern, executed with `connectedDebugAndroidTest` on a device (CI only compiles it). Android's regex engine is ICU-backed: it rejects some constructs the desktop JVM accepts (for example `(?U:…)`) and gives `\s`/`\w`/`\d`/`\b` Unicode meanings, so JVM unit tests can pass while the app crashes or matches differently (#1968). |
+| Regex or text patterns (lexicons, normalisers, routers) | Unit tests **plus** an androidTest that compiles and runs the pattern, executed on a device (phone: `adb install -r` + `am instrument -w`; emulator: `connectedDebugAndroidTest`) (CI only compiles it). Android's regex engine is ICU-backed: it rejects some constructs the desktop JVM accepts (for example `(?U:…)`) and gives `\s`/`\w`/`\d`/`\b` Unicode meanings, so JVM unit tests can pass while the app crashes or matches differently (#1968). |
 
 ## CI constraints
 
@@ -28,12 +28,31 @@ Load this when deciding how to verify a change.
 - CI unit tests run on the desktop JVM, so they cannot catch Android-only runtime differences such as ICU regex syntax (#1968)
 - CI **cannot** run real model inference (no GPU/NPU, models too large)
 - Inference tests use mocked `InferenceEngine` — never download models in CI
-- Compose UI / instrumented tests run only locally via `connectedDebugAndroidTest` on a device or an API 35 emulator; CI compiles them but does not run them
+- Compose UI / instrumented tests run only locally: `connectedDebugAndroidTest` on an API 35 emulator, or `adb install -r` + `am instrument -w` on a phone; CI compiles them but does not run them
 - On a phone, do not run bare `connectedDebugAndroidTest`: it can uninstall the debug app and clear its data, so the next run re-downloads about 3 GB of models. Install with `adb -s <serial> install -r` and run instrumentation with `am instrument -w`; use the Gradle task on an API 35 emulator.
 
 ## Connected Compose/UI tests on a physical device
 
 The device must be listed and authorised in `adb devices`, awake and unlocked. For long runs keep it awake, and restore the prior keep-awake setting afterwards unless the operator explicitly asks to leave it enabled (record-and-restore steps: Device Handling Rules in `risk-based-evidence-policy.md`). `IllegalStateException: No compose hierarchies found in the app` usually means the device dozed or the screen went off: check wake/unlock state before treating it as a product or harness defect.
+
+### Running instrumented tests on a phone
+
+Use `adb`, not a Gradle connected task (see the rule above). Worked example for `:app`; `<serial>` is the phone. The target `ai.jandal.assistant.debug.test/…` is the AGP default `.test` package, not yet confirmed on a device: check it with `adb -s <serial> shell pm list instrumentation`:
+
+```bash
+SERIAL=<serial>
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PversionCode=<greater than the installed versionCode>
+adb -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s "$SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s "$SERIAL" shell am instrument -w \
+  -e class <fully.qualified.TestClass> \
+  ai.jandal.assistant.debug.test/com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner
+```
+
+- Other modules: build `:feature:settings:assembleDebugAndroidTest`, install `feature/settings/build/outputs/apk/androidTest/debug/settings-debug-androidTest.apk`, then run `adb -s <serial> shell pm list instrumentation` to get its runner.
+- `install -r` refuses a lower versionCode (`INSTALL_FAILED_VERSION_DOWNGRADE`): raise `-PversionCode`.
+- Judge the result by the `am instrument` summary: only `OK (N tests)` is a pass. `FAILURES!!!`, `Process crashed` or no summary is a failure; do not rely on the exit code alone.
+- Keep the phone awake and unlocked (above), and report the serial and the summary.
 
 ## Before opening a PR
 

@@ -33,7 +33,7 @@ paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --b
 
 `paseo run --help` lists the model, thinking and mode options.
 
-Review example (read-only, Claude Opus 5.5):
+Review (read-only, Claude Opus 5.5 with high thinking). Use the review brief template below as `<brief>`:
 
 ```bash
 paseo run --provider omp/anthropic/claude-opus-5-5 --thinking high --mode full --new-workspace worktree --worktree-mode checkout-pr --pr-number <N> --title "Review PR #<N>" --no-wait "<brief>"
@@ -66,6 +66,59 @@ The agent knows only what the brief says. Include:
 7. Scope boundaries: what the agent must not touch.
 8. End the brief with: Do not merge — wait for review.
 
+## Review brief template
+
+Every code-review agent gets this brief, whatever tool runs it. Fill the placeholders and paste the block as `<brief>`.
+
+```text
+Review PR #<N> (<owner/repo>) at head <sha>. Linked issue: #<issue>. Acceptance criteria: <paste from the issue>.
+Re-review: <no | yes: previous findings with IDs; scope = those findings plus commits after <previous sha>>.
+Risks from the coordinator: <one per line, PR-specific>.
+Gates: <gate names from the key below that the diff touches>.
+
+Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. Run as Claude Opus 5.5 with high thinking; if you cannot confirm that, say so under Not verified. Check every claim against a primary source (code file:line, AOSP or platform docs, CI logs) and cite it.
+
+Report three axes separately:
+1. Standards: apply .docs/agents/review-checklist.md and each matching section of .docs/agents/review-gates.md.
+2. Spec: check the diff against the linked issue's acceptance criteria and, on re-review, against each previous finding.
+3. Failure modes: for each risk above, say how it fails in production, on real devices, and with real install sources (Play, adb install -r, sideload).
+
+Output, in this order:
+**Verdict:** merge | fix first | don't merge
+**Findings:** ranked Critical > High > Medium > Low; each with file:line, the problem and the exact fix.
+**Standards:** per-item results.
+**Spec:** per-criterion results.
+**Failure modes:** per-risk results.
+**Not verified:** what you could not check, and why.
+
+Do not merge — wait for review.
+```
+
+Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touches):
+- `voice` → "Voice (STT / TTS / VAD / wake-word)": STT, TTS, VAD, wake word, audio focus, voice mode
+- `litert` → "LiteRT / model handling": LiteRT engine or session, model load/warmup, backend fallback, `safeTokenCount`
+- `permissions` → "Permissions": runtime permission prompts, repair or revocation, Settings bridges
+- `test-harness` → "Test harness": `scripts/adb_skill_test.py`, evidence scripts and schema, pre-flight oracle
+- `navigation-ui` → "Navigation / UI": navigation graph, settings flows, dialogs and sheets, back stack, layout or theme
+- `wallpaper-theme` → "Wallpaper / theme": wallpaper picker, save/restore/delete, dynamic colour, dark mode, theme persistence
+
 ## Fallback
 
 If Paseo or OMP isn't available, use the delegating tool's own isolated background agent, such as Claude Code's Agent tool with a worktree, and say so.
+
+## After merge: clean up
+
+Abandoned worktrees filled the disk on 2 Dec 2026 (225+ worktrees, about 240 GB), which crashed agents and corrupted APK builds. Clean up as you go.
+
+**Orchestrator (whoever runs `gh pr merge`).** Right after the merge succeeds, remove that PR's worktrees: the builder's, fixers' and reviewers'.
+- Paseo workspaces: identify the PR's workspaces with `paseo workspace ls --json`. Keep only those whose `git -C <cwd> rev-parse HEAD` equals the PR's `headRefOid`, or whose branch equals `headRefName` exactly (ignore a `-N` suffix only after confirming the SHA). Don't archive the workspace you are running in until last. Run the checks below before archiving. Then run `paseo workspace archive <wks_id>`: this archives the workspace's agents (interrupting running ones) and terminals. Paseo removes the worktree directory and its git registration once no active workspace references it. Re-run `paseo workspace ls` to confirm it is gone.
+- Non-Paseo worktrees: `git -C <main checkout> worktree remove <path>`, then `git -C <main checkout> worktree prune`.
+- Closed, unmerged PRs: the same cleanup, once the owner has closed the PR.
+
+**Only a merged or closed PR makes a worktree removable.** A branch contained in `origin/main`, a clean tree, or no commits does not: a new branch with no commits looks exactly like that. Never remove a worktree that has uncommitted changes other than build output, commits not on the PR's remote branch, no PR yet, an open PR, or any agent that isn't archived (idle agents count). Report it instead.
+
+**Each agent, when its task finishes.**
+- Delete the temporary copies you made: worktrees you added with `git worktree add` (under `~/.omp/wt/` or `/tmp`, removed with `git worktree remove` then `git worktree prune`), APK copies, and scratch builds.
+- Archive finished agents with `paseo archive <agent>`.
+
+**Before any build:** the disk check in `.omp/AGENTS.md`, Build and test.
