@@ -166,6 +166,33 @@ class LiteRtInferenceEngineCancellationTest {
         verify(exactly = 0) { InferenceGenerationService.stop(context) }
     }
 
+    @Test
+    fun `refused background start fails the flow before sending and never stops the service`() = runBlocking {
+        every { InferenceGenerationService.start(any()) } returns false
+        val result = async {
+            try {
+                inferenceEngine.generate("refused request").toList()
+                null
+            } catch (throwable: Throwable) {
+                throwable
+            }
+        }
+
+        val error = withTimeout(3_000) { result.await() }
+        assertInstanceOf(BackgroundStartRefusedException::class.java, error)
+        assertFalse(inferenceEngine.isGenerating.value)
+        verify(exactly = 1) { InferenceGenerationService.start(context) }
+        verify(exactly = 0) {
+            conversation.sendMessageAsync(
+                any<com.google.ai.edge.litertlm.Contents>(),
+                any<MessageCallback>(),
+                any<Map<String, Any>>(),
+            )
+        }
+        verify(exactly = 0) { InferenceGenerationService.stop(context) }
+        verify(exactly = 0) { InferenceGenerationService.stopAfterReply(any()) }
+    }
+
     private suspend fun nextCallback(): MessageCallback = withTimeout(3_000) { callbacks.receive() }
 
     private fun setPrivateField(target: Any, fieldName: String, value: Any?) {
