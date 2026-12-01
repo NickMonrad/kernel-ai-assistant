@@ -105,3 +105,20 @@ Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touc
 ## Fallback
 
 If Paseo or OMP isn't available, use the delegating tool's own isolated background agent, such as Claude Code's Agent tool with a worktree, and say so.
+
+## After merge: clean up
+
+Abandoned worktrees filled the disk on 2 Dec 2026 (225+ worktrees, about 240 GB), which crashed agents and corrupted APK builds. Clean up as you go.
+
+**Orchestrator (whoever runs `gh pr merge`).** Right after the merge succeeds, remove that PR's worktrees: the builder's, fixers' and reviewers'.
+- Paseo workspaces: find the id with `paseo workspace ls` (match the CWD), then run `paseo workspace archive <wks_id>`. This removes the directory and the git worktree registration.
+- Non-Paseo worktrees: `git -C <main checkout> worktree remove <path>`, then `git -C <main checkout> worktree prune`.
+- Closed, unmerged PRs: the same cleanup, once the owner has closed the PR.
+
+**Never remove** a worktree that has uncommitted changes other than build output, unpushed commits, an open PR, or a running agent. Report it instead.
+
+**Each agent, when its task finishes.**
+- Delete the temporary copies you made: `git worktree add` checkouts and APK copies under `/tmp`, and scratch builds.
+- Archive finished agents with `paseo archive <agent>`.
+
+**Before any build.** Run `df -h /home`. Below ~50 GB free, stop and report rather than build.

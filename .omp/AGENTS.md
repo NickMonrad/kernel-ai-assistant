@@ -55,6 +55,7 @@ OMP `task`: leave `effort` and model selection to configured agent definitions a
 ## Build and test
 
 - Narrowest check first: `./gradlew :module:testDebugUnitTest` (see validation.md). Install with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`, never `./gradlew installDebug`. Logs: `adb -s <serial> logcat -s KernelAI`.
+- Before any build, run `df -h /home`; below ~50 GB free, stop and report rather than build.
 - Unit tests: JUnit 5 + MockK in `src/test/`; mock `InferenceEngine`; never make network calls. Coroutine tests set `Dispatchers.setMain`. Compose UI tests: `src/androidTest/`.
 - When the issue or risk tier needs real-model device validation, run it and report the model and backend tested.
 - CI runs lint, unit tests, debug build and an androidTest compile only: no devices, no real models.
@@ -75,7 +76,7 @@ Paths are under `.docs/agents/` unless shown. Read one when its trigger applies:
 - Reviewing: `review-checklist.md` (includes performance targets) plus the matching section of `review-gates.md`
 - Evidence publishing: `test-evidence-workflow.md`, `evidence-manifest.md`
 - Device debugging, logs, ADB: `debugging.md`
-- Paseo delegation (a coordinating session hands self-contained changes to OMP agents): `paseo-delegation.md`; blocked or failed delegated work: `failure-handling.md`
+- Paseo delegation (a coordinating session hands self-contained changes to OMP agents): `paseo-delegation.md` (cleanup: "After merge: clean up"); blocked or failed delegated work: `failure-handling.md`
 - Several valid approaches: `decision-heuristics.md`; finding files: `repo-map.md`
 - New screen or UI pattern: `docs/UX_PATTERNS.md`; model-facing screens: `docs/model-availability-ux-patterns.md`
 - Skills: `docs/agents/skill-reference.md`; save-memory routing: `docs/agents/save-memory-routing.md`; thinking mode: `docs/agents/thinking-mode.md`
