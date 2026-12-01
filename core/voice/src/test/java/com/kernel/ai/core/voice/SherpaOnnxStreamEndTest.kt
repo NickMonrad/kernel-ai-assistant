@@ -1,0 +1,166 @@
+package com.kernel.ai.core.voice
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.util.Log
+import io.mockk.Runs
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import java.io.IOException
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * The `streamEnd` line (#2262) that [SherpaOnnxVoiceOutputController] logs when a streamed reply ends. Drives the real
+ * streaming path with a fake Sherpa engine and a stubbed AudioTrack write, and reads the logged counts and labels.
+ */
+class SherpaOnnxStreamEndTest {
+    private val logLines = LinkedBlockingQueue<String>()
+
+    @BeforeEach
+    fun setUp() {
+        mockkStatic(Log::class)
+        every { Log.i(any<String>(), any<String>()) } answers {
+            logLines.put(secondArg())
+            0
+        }
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { Log.isLoggable(any<String>(), any()) } returns false
+        // Playback is stubbed: each chunk "plays" at once, so the reply's counts depend only on the controller.
+        mockkStatic("com.kernel.ai.core.voice.AudioTrackVoicePlaybackKt")
+        every { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) } just Runs
+    }
+
+    @AfterEach
+    fun tearDown() {
+        unmockkAll()
+    }
+
+    @Test
+    fun `received equals played when a reply has a pause`() = runBlocking {
+        val controller = newController()
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        session.append("The first sentence.", isFinal = false)
+        session.appendPause(1L)
+        session.append("The second sentence.", isFinal = true)
+
+        val end = awaitStreamEnd()
+
+        assertTrue(end.contains(" received=2 played=2 "), end)
+    }
+
+    @Test
+    fun `stream cancelled during a pause is labelled cancelled`() = runBlocking {
+        val controller = newController()
+        val firstChunkPlayed = CompletableDeferred<Unit>()
+        every { playVoicePcmOnAudioTrack(any(), any(), any(), any(), any(), any(), any()) } answers {
+            firstChunkPlayed.complete(Unit)
+        }
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        session.append("The first sentence.", isFinal = false)
+        // A 60 s pause parks playback in delay(); stop() then cancels it mid-suspension.
+        session.appendPause(60_000L)
+        withTimeout(5_000) { firstChunkPlayed.await() }
+        // Let playback reach the pause delay before stop(); otherwise it is labelled "stopped" at the loop check.
+        delay(500)
+
+        controller.stop()
+        val end = awaitStreamEnd()
+
+        assertTrue(end.contains(" playEnd=cancelled "), end)
+    }
+
+    private fun awaitStreamEnd(): String {
+        while (true) {
+            val line = logLines.poll(5, TimeUnit.SECONDS) ?: error("no streamEnd line within 5 s")
+            if (line.startsWith("streamEnd")) return line
+        }
+    }
+
+    private fun newController(): SherpaOnnxVoiceOutputController {
+        val context = mockk<Context>(relaxed = true)
+        // No lexicon asset: PronunciationLexicon falls back to an empty table, as on a missing asset.
+        every { context.assets } throws IOException("no assets in unit tests")
+        stubAudioFramework(context)
+
+        val voice = SherpaPiperVoice.entries.first()
+        val prefs = mockk<VoiceOutputPreferences>()
+        every { prefs.sherpaSpeed } returns flowOf(0.85f)
+        every { prefs.voicePitch } returns flowOf(1f)
+        every { prefs.voiceGain } returns flowOf(1f)
+        every { prefs.activeSpeakerId } returns flowOf(0)
+        every { prefs.verboseLogging } returns flowOf(false)
+        every { prefs.selectedSherpaVoice } returns flowOf(voice)
+
+        val controller = SherpaOnnxVoiceOutputController(context, prefs)
+        // Skip engine loading: mark the voice as initialised with a fake engine, so openStreamingSession
+        // reaches the streaming worker.
+        val initAvailable = controller.javaClass.declaredClasses
+            .first { it.simpleName == "InitState" }
+            .enumConstants!!
+            .first { (it as Enum<*>).name == "AVAILABLE" }
+        controller.setField("initState", initAvailable)
+        controller.setField("initializedVoice", voice)
+        controller.setField("ttsInstance", FakeOfflineTts())
+        controller.setField(
+            "generateMethod",
+            FakeOfflineTts::class.java.getMethod("generate", String::class.java, Int::class.javaPrimitiveType, Float::class.javaPrimitiveType),
+        )
+        return controller
+    }
+
+    private fun stubAudioFramework(context: Context) {
+        val audioManager = mockk<AudioManager>(relaxed = true)
+        every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
+        every { audioManager.requestAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        val audioAttributes = mockk<AudioAttributes>(relaxed = true)
+        val attributesBuilder = mockk<AudioAttributes.Builder>()
+        every { attributesBuilder.setUsage(any()) } returns attributesBuilder
+        every { attributesBuilder.setContentType(any()) } returns attributesBuilder
+        every { attributesBuilder.build() } returns audioAttributes
+        mockkConstructor(AudioAttributes.Builder::class)
+        every { anyConstructed<AudioAttributes.Builder>().setUsage(any()) } returns attributesBuilder
+        every { anyConstructed<AudioAttributes.Builder>().setContentType(any()) } returns attributesBuilder
+
+        val focusRequest = mockk<AudioFocusRequest>(relaxed = true)
+        val focusBuilder = mockk<AudioFocusRequest.Builder>()
+        every { focusBuilder.setAudioAttributes(any()) } returns focusBuilder
+        every { focusBuilder.setAcceptsDelayedFocusGain(any()) } returns focusBuilder
+        every { focusBuilder.setWillPauseWhenDucked(any()) } returns focusBuilder
+        every { focusBuilder.setOnAudioFocusChangeListener(any()) } returns focusBuilder
+        every { focusBuilder.build() } returns focusRequest
+        mockkConstructor(AudioFocusRequest.Builder::class)
+        every { anyConstructed<AudioFocusRequest.Builder>().setAudioAttributes(any()) } returns focusBuilder
+    }
+
+    private fun Any.setField(name: String, value: Any?) {
+        javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
+    }
+}
+
+/** Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. */
+internal class FakeOfflineTts {
+    fun generate(text: String, sid: Int, speed: Float): FakeGeneratedAudio =
+        FakeGeneratedAudio(FloatArray(1_600) { 0.1f }, sampleRate = 16_000)
+}
+
+/** Stands in for Sherpa's `GeneratedAudio`, read through the controller's reflection helpers. */
+internal class FakeGeneratedAudio(val samples: FloatArray, val sampleRate: Int)

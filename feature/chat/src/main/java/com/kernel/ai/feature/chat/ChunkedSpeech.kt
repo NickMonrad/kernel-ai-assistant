@@ -62,8 +62,11 @@ internal suspend fun speakInSentenceChunks(
     val spokenText = segments.joinToString(" ")
     var held = presynthesised
     var session: VoiceOutputStreamingSession? = null
+    var chunksAppended = 0
+    var exit = "done"
 
     suspend fun appendChunk(chunk: String, isFinal: Boolean): VoiceOutputResult {
+        if (chunk.isNotBlank()) chunksAppended++
         val pending = held
         held = null
         if (pending != null) {
@@ -71,6 +74,7 @@ internal suspend fun speakInSentenceChunks(
                 session = pending.session
                 return if (isFinal) pending.session.append("", isFinal = true) else VoiceOutputResult.Spoken
             }
+            if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "heldChunkDiscarded matched=${chunk == pending.firstChunk}")
             pending.session.cancel()
         }
         val current = session ?: controller
@@ -109,6 +113,7 @@ internal suspend fun speakInSentenceChunks(
                 val isLast = isLastSegment && buffer.isBlank()
                 val result = appendChunk(chunk, isFinal = isLast)
                 if (result is VoiceOutputResult.Unavailable) {
+                    exit = "unavailable"
                     // Close the session so the engine finishes what it already queued and still
                     // reports SpeakingStopped; otherwise listeners wait for a final chunk forever.
                     if (!isLast) appendChunk("", isFinal = true)
@@ -124,6 +129,7 @@ internal suspend fun speakInSentenceChunks(
                 if (isLastSegment) return appendChunk(residual, isFinal = true)
                 val result = appendChunk(residual, isFinal = false)
                 if (result is VoiceOutputResult.Unavailable) {
+                    exit = "unavailable"
                     appendChunk("", isFinal = true)
                     return result
                 }
@@ -134,6 +140,7 @@ internal suspend fun speakInSentenceChunks(
         if (isFirst) logFirstChunkQueued(0)
         return appendChunk(finalizeChatTextForSpeech(""), isFinal = true)
     } catch (e: CancellationException) {
+        exit = "cancelled"
         // Close the streaming session so the controller doesn't wait forever for a final
         // chunk (stuck Speaking state / unclosed chunk channel).
         withContext(NonCancellable) {
@@ -141,6 +148,8 @@ internal suspend fun speakInSentenceChunks(
             runCatching { session?.cancel() }
         }
         throw e
+    } finally {
+        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$chunksAppended exit=$exit")
     }
 }
 
