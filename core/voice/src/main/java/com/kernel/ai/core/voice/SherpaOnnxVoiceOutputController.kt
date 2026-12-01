@@ -105,6 +105,12 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Reflected handle to `OfflineTts` instance; non-null iff [initState] == AVAILABLE. */
     @Volatile private var ttsInstance: Any? = null
 
+    /** Set when a native call outlived its budget (#2257): that instance may still run, so Sherpa stays off until the voice changes or the app restarts. */
+    @Volatile private var wedged = false
+
+    /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
+    internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
+
     /** Reflected `generate(String, Int, Float): GeneratedAudio` method. */
     @Volatile private var generateMethod: java.lang.reflect.Method? = null
 
@@ -173,7 +179,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 // only emit SpeakingStarted once audio is ready and playback is about to begin.
                 val synthStart = System.currentTimeMillis()
                 val spokenText = SherpaSpeechText.prepare(request.text)
-                val audioResult = genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                val audioResult = withNativeSynthesisWatchdog(
+                    "Sherpa",
+                    synthesisBudgetMs(spokenText.length),
+                    onStuck = { markStuck() },
+                    awaitNativeOnCancel = false,
+                ) {
+                    genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                }
                     ?: return@withContext VoiceOutputResult.Unavailable("Sherpa returned null audio.")
                 if (verboseLoggingEnabled.value) Log.d(
                     TAG,
@@ -201,16 +214,25 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     _events.emit(VoiceOutputEvent.SpeakingStopped)
                 }
                 VoiceOutputResult.Spoken
+            } catch (e: CancellationException) {
+                // A cancelled reply is not a generate() failure (#2257); its speech still ends below.
+                endNonStreamingSpeech(stopToken)
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Sherpa generate() failed", e)
-                releaseAudioFocus()
-                if (speakingStopGate.claimStopped(stopToken)) {
-                    VoiceOutputTrace.logSpeakingStopped("sherpa")
-                    _events.emit(VoiceOutputEvent.SpeakingStopped)
-                }
+                endNonStreamingSpeech(stopToken)
                 VoiceOutputResult.Unavailable("Sherpa generate failed: ${e.message}")
             }
         }
+
+    /** Ends a non-streaming reply's speech: releases audio focus and emits SpeakingStopped if it had started. */
+    private fun endNonStreamingSpeech(stopToken: Long) {
+        releaseAudioFocus()
+        if (speakingStopGate.claimStopped(stopToken)) {
+            VoiceOutputTrace.logSpeakingStopped("sherpa")
+            _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+        }
+    }
 
     override suspend fun openStreamingSession(
         request: VoiceSpeakRequest,
@@ -348,6 +370,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         if (initializedVoice != voice) {
             resetForVoice(voice)
         }
+        if (wedged) return VoiceOutputResult.Unavailable("Sherpa stopped responding; it stays off until the voice changes or the app restarts.")
         // If init previously failed only because the voice pack was missing, retry now that
         // it may have been downloaded since. JNI/AAR failures stay permanently cached.
         if (initState == InitState.UNAVAILABLE && voice.isDownloaded(context)) {
@@ -427,7 +450,10 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             )
             // Always use Sherpa's file-backed native path. Both downloaded packs and legacy
             // asset packs are normalised onto the real filesystem before init.
-            val instance = ctor.newInstance(null, config)
+            // Native model load, not a synthesis call; it is bounded by the base budget so a hung load cannot block init.
+            val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0), onStuck = { markStuck() }) {
+                ctor.newInstance(null, config)
+            }
             // Cache reflected generate() — signature: generate(String, int, float)
             val gen = ttsClass.getDeclaredMethod(
                 "generate",
@@ -450,9 +476,18 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private fun resetForVoice(voice: SherpaPiperVoice) {
         clearStreamingPlayback()
         ttsInstance = null
+        wedged = false
         generateMethod = null
         initState = InitState.UNINITIALIZED
         initializedVoice = voice
+    }
+
+    /** A native call outlived its budget (#2257). The instance may still be running, so it is dropped and never reused. */
+    private fun markStuck() {
+        Log.e(TAG, "Sherpa native call stopped responding; Sherpa stays off until the voice changes or the app restarts")
+        wedged = true
+        ttsInstance = null
+        initState = InitState.UNAVAILABLE
     }
 
     private suspend fun runStreamingPlayback(
@@ -519,11 +554,21 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             val spokenText = SherpaSpeechText.prepare(chunk.text, chunkEnd = chunk.isFinal)
                             timing?.synthStarted(spokenText.length, synthStart)
                             val audioResult = try {
-                                if (genWithCallback != null) {
-                                    genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
-                                } else {
-                                    genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                                withNativeSynthesisWatchdog(
+                                    "Sherpa",
+                                    synthesisBudgetMs(spokenText.length),
+                                    onStuck = { markStuck() },
+                                    awaitNativeOnCancel = false,
+                                ) {
+                                    if (genWithCallback != null) {
+                                        genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
+                                    } else {
+                                        genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                                    }
                                 }
+                            } catch (e: CancellationException) {
+                                // A cancelled stream is not a failed chunk (#2257); the outer handling ends the speech.
+                                throw e
                             } catch (e: Exception) {
                                 Log.e(TAG, "Sherpa streaming generate() failed", e)
                                 null
@@ -845,7 +890,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * using the newly extracted files — without requiring a voice-selection change.
      */
     fun markVoiceAvailable(voice: SherpaPiperVoice) {
-        if (initState == InitState.UNAVAILABLE && (initializedVoice == voice || initializedVoice == null)) {
+        if (!wedged && initState == InitState.UNAVAILABLE && (initializedVoice == voice || initializedVoice == null)) {
             Log.i(TAG, "Voice pack available for ${voice.displayName} — resetting init state for retry.")
             resetForVoice(voice)
         }

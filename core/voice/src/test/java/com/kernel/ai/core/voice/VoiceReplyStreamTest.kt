@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -304,6 +305,43 @@ class VoiceReplyStreamTest {
         val track = sink.tracks.single()
         assertEquals(listOf(1f, 3f), track.writes)
         assertTrue(track.drained)
+    }
+
+    @Test
+    fun `a synthesis timeout ends the reply so later chunks are never synthesized`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+        h.synthesizer = {
+            if (it.contains("Broken")) throw TimeoutException("Inflect native synthesis did not finish within 30000ms")
+            h.synthCalls.get().toFloat()
+        }
+
+        val result = h.stream.append(threeChunks, isFinal = true)
+        h.stream.awaitPlayback()
+
+        // Chunk 1 plays; chunk 2 timed out and chunk 3 is never reached, so the stuck engine gets no second budget.
+        assertEquals(VoiceOutputResult.Spoken, result)
+        assertEquals(listOf(1f), sink.tracks.single().writes)
+        assertEquals(2, h.synthCalls.get())
+    }
+
+    @Test
+    fun `a phonemizer timeout ends the reply so later sentences are never phonemized`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+        var phonemizeCalls = 0
+        h.phonemizer = {
+            phonemizeCalls++
+            if (it.contains("Broken")) throw TimeoutException("Inflect phonemizer did not finish within 30000ms")
+            it
+        }
+
+        val result = h.stream.append(threeChunks, isFinal = true)
+        h.stream.awaitPlayback()
+
+        assertEquals(VoiceOutputResult.Spoken, result)
+        assertEquals(listOf(1f), sink.tracks.single().writes)
+        assertEquals(2, phonemizeCalls)
     }
 
     @Test

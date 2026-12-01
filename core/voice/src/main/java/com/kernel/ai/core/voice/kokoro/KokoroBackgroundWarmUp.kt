@@ -143,5 +143,8 @@ internal const val KOKORO_LOAD_MIN_AVAILABLE_BYTES = 1_280L * 1024 * 1024
 /** Shown only for a memory-short check; the card adds which voice stays selected. */
 internal const val KOKORO_LOW_MEMORY_MESSAGE = "This phone doesn't have enough free memory for Kokoro right now."
 
+/** Shown once a native call outlived its budget (#2257); Kokoro stays off until the app restarts. */
+const val KOKORO_WEDGED_MESSAGE = "Kokoro stopped responding; it stays off until the app restarts."
+
 internal fun kokoroHasHeadroom(snapshot: KokoroMemorySnapshot, minAvailableBytes: Long): Boolean =
     !snapshot.lowMemory && snapshot.decisionBytes >= minAvailableBytes

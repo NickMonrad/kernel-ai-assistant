@@ -11,6 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Plays one reply's waveforms. [AudioTrackVoicePcmSink] implements it over AudioTrack; tests and debug recorders fake it. */
@@ -129,7 +130,7 @@ class VoiceReplyStream<T>(
             closeAudio()
             return
         }
-        val units = chunker(text) { error -> skipChunk(error) }.iterator()
+        val units = chunker(text) { error -> unitFailed(error) }.iterator()
         while (!closed.get() && units.hasNext()) {
             val unit = units.next()
             if (closed.get()) return
@@ -140,7 +141,7 @@ class VoiceReplyStream<T>(
                 if (isCurrent()) throw error
                 return
             } catch (error: Throwable) {
-                skipChunk(error)
+                unitFailed(error)
                 continue
             }
             if (!enqueue(finishChunkEdges(waveform, sampleRate))) return
@@ -148,10 +149,18 @@ class VoiceReplyStream<T>(
         }
     }
 
-    /** Logs one failed unit; the reply continues with the next one. */
-    private fun skipChunk(error: Throwable) {
-        Log.e(TAG, "$engine chunk failed; skipping it and continuing the reply", error)
+    /**
+     * Logs one failed unit; the reply continues with the next one. A timeout ends the whole reply (#2257): the native
+     * call may still hold its engine, so each later unit would wait another full budget.
+     */
+    private fun unitFailed(error: Throwable) {
         lastSynthesisError = "$engine synthesis failed: ${error.message}"
+        if (error is TimeoutException) {
+            Log.e(TAG, "$engine chunk stopped responding; ending the reply", error)
+            closeAudio()
+        } else {
+            Log.e(TAG, "$engine chunk failed; skipping it and continuing the reply", error)
+        }
     }
 
     /** Sends one waveform and starts playback. False when the reply was aborted or its playback failed. */

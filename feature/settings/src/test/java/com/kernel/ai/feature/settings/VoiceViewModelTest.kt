@@ -121,7 +121,9 @@ class VoiceViewModelTest {
     private val asr4allSwitchState = MutableStateFlow(Asr4allSwitchState())
     private val termsRecord = MutableStateFlow(TermsAcceptanceRecord())
     private val termsAcceptancePreferences: TermsAcceptancePreferences = mockk(relaxed = true)
-    private val kokoroVoiceOutputController: KokoroVoiceOutputController = mockk(relaxed = true)
+    private val kokoroVoiceOutputController: KokoroVoiceOutputController = mockk(relaxed = true) {
+        every { wedged } returns MutableStateFlow(false)
+    }
     private val chatModelLoader: ChatModelLoader = mockk<ChatModelLoader> {
         coEvery { ensureLoaded() } returns ChatModelLoadResult.Loaded
     }
