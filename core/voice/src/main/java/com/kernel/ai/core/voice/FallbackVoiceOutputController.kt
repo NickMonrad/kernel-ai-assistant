@@ -32,7 +32,7 @@ private const val TAG = "KernelAI"
  * - [VoiceOutputEngine.KokoroExperimental] tries [KokoroVoiceOutputController] first, then Inflect Micro, then Android TTS.
  * - [VoiceOutputEngine.InflectMicroExperimental] tries the Inflect controller first, but
  *   still falls back to Android TTS if the model/frontend/runtime is unavailable.
- * Events are forwarded from whichever backend is active; see [events].
+ * Events are forwarded from the backend that owns the current speech; see [forward].
  */
 @Singleton
 class FallbackVoiceOutputController @Inject constructor(
@@ -44,8 +44,11 @@ class FallbackVoiceOutputController @Inject constructor(
 ) : VoiceOutputController, StopReasonAwareVoiceOutput {
     private val activeController = MutableStateFlow<VoiceOutputController>(androidTts)
     @Volatile private var liveStream: RecordedStreamingSession? = null
-    /** The engine a hand-off is leaving; its first SpeakingStopped is not forwarded (#2295). Set by [activate]. */
-    @Volatile private var handoffStopFrom: VoiceOutputController? = null
+    /**
+     * The speech owner that a hand-off is leaving. Its SpeakingStopped marks the hand-off, not the end of the reply, so
+     * [forward] drops it once (#2295). Guarded by [forwardLock].
+     */
+    private var handoffStopFrom: VoiceOutputController? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Forwards engine events with no dispatch hop, so the upstream is subscribed before any speech starts (#2241). */
     private val eventsScope = CoroutineScope(
@@ -55,18 +58,50 @@ class FallbackVoiceOutputController @Inject constructor(
     )
 
     /**
-     * Events of the active engine. Each engine is collected for the controller's lifetime, so a switch never cancels a
-     * subscription that is about to receive the outgoing engine's SpeakingStopped (#2239). See [activate].
+     * Events of the engine that owns the speech (#2239). Each engine is collected for the controller's lifetime, so a
+     * switch never cancels the subscription that is about to receive the outgoing engine's SpeakingStopped.
      */
     private val forwardedEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = forwardedEvents.asSharedFlow()
 
+    /** Makes [forward]'s decide-then-emit step atomic, so an outgoing stop cannot be emitted after a newer start. */
+    private val forwardLock = Any()
+
+    /** Engine whose forwarded SpeakingStarted is still owed a SpeakingStopped. Guarded by [forwardLock]. */
+    private var speechOwner: VoiceOutputController? = null
+
     init {
         for (controller in listOf(sherpa, kokoro, inflect, androidTts)) {
             eventsScope.launch {
-                controller.events.collect { event ->
-                    if (controller !== activeController.value) return@collect
-                    if (!consumeHandoffStop(controller, event)) forwardedEvents.tryEmit(event)
+                controller.events.collect { event -> forward(controller, event) }
+            }
+        }
+    }
+
+    /**
+     * Decides by speech ownership, not by which engine is active when the event is delivered. A playback unwinds on its
+     * own thread, so an outgoing engine's SpeakingStopped usually arrives after [activate] has switched the engine.
+     * - A start is forwarded from the active engine, which then owns the speech.
+     * - A stop is forwarded from the active engine or from the owner, and clears the owner.
+     * - A stop from the engine a hand-off left is dropped: the reply has not ended (#2295).
+     * - Any other stop is dropped: a superseded engine's stop, or a stop for a start that was never forwarded.
+     */
+    private fun forward(controller: VoiceOutputController, event: VoiceOutputEvent) {
+        synchronized(forwardLock) {
+            val isActive = controller === activeController.value
+            when (event) {
+                is VoiceOutputEvent.SpeakingStarted -> if (isActive) {
+                    speechOwner = controller
+                    forwardedEvents.tryEmit(event)
+                }
+
+                VoiceOutputEvent.SpeakingStopped -> if (isActive || controller === speechOwner) {
+                    speechOwner = null
+                    if (controller === handoffStopFrom) {
+                        handoffStopFrom = null
+                    } else {
+                        forwardedEvents.tryEmit(event)
+                    }
                 }
             }
         }
@@ -485,17 +520,13 @@ class FallbackVoiceOutputController @Inject constructor(
      */
     private fun activate(controller: VoiceOutputController, handoff: Boolean = false) {
         if (controller !== sherpa && controller !== kokoro) endLiveStream(SpeakEndReason.REPLACED)
-        handoffStopFrom = if (handoff) activeController.value.takeIf { it !== controller } else null
-        // Stop the outgoing engines while they are still active, so their SpeakingStopped reaches the forwarder (#2239).
+        synchronized(forwardLock) {
+            // A hand-off leaves the speech owner's stop unforwarded: the remainder keeps the reply going (#2295).
+            handoffStopFrom = if (handoff) speechOwner?.takeIf { it !== controller } else null
+        }
+        // Stop the outgoing engines; their SpeakingStopped is forwarded by speech ownership (see [forward], #2239).
         stopInactiveControllers(controller)
         activeController.value = controller
-    }
-
-    /** True when [event] is the hand-off's SpeakingStopped from [controller]; clears the marker so it is consumed once. */
-    private fun consumeHandoffStop(controller: VoiceOutputController, event: VoiceOutputEvent): Boolean {
-        if (event != VoiceOutputEvent.SpeakingStopped || controller !== handoffStopFrom) return false
-        handoffStopFrom = null
-        return true
     }
 
     /** Ends the live streamed reply's `speak_end` with [reason] before its playback is torn down. */
