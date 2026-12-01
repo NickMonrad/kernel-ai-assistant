@@ -2,8 +2,10 @@ package com.kernel.ai.core.voice
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Longest wait for a retry prompt to report SpeakingStarted before the mic stays closed (#2241). */
@@ -15,11 +17,12 @@ const val RETRY_PROMPT_PLAYBACK_SAFETY_MS = 15_000L
 /**
  * Speaks [prompt] and returns whether the mic may reopen (#2241).
  *
- * `speak()` can return as soon as the engine has queued the prompt (Android TTS), so the mic must not
- * reopen on its return. True once the prompt reports SpeakingStarted and then SpeakingStopped. A prompt
- * that started but never stopped still releases the mic after [RETRY_PROMPT_PLAYBACK_SAFETY_MS]. False when
- * speak does not return [VoiceOutputResult.Spoken] or the prompt does not start within
- * [RETRY_PROMPT_START_TIMEOUT_MS]. A SpeakingStopped before the prompt's own start is ignored.
+ * `speak()` can return as soon as the engine has queued the prompt (Android TTS), so the mic must not reopen on its
+ * return. True once the prompt reports SpeakingStarted and then SpeakingStopped. A prompt that started but never
+ * stopped still releases the mic after [RETRY_PROMPT_PLAYBACK_SAFETY_MS]. False when speak does not return
+ * [VoiceOutputResult.Spoken] or the prompt does not start within [RETRY_PROMPT_START_TIMEOUT_MS]. A SpeakingStopped
+ * before the prompt's own start is ignored. Speak awaits playback (#2295) in a parallel [async], so the start and
+ * safety windows are measured from the call, not from the end of playback.
  *
  * Relies on [VoiceOutputController.events] being hot: a cold flow would not deliver a start emitted before
  * the listener attaches. The listener is attached before speak, so a start emitted during speak is kept.
@@ -36,12 +39,28 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
             }
         }
     }
+    val playback = async(start = CoroutineStart.UNDISPATCHED) {
+        speak(VoiceSpeakRequest(prompt, awaitPlayback = true))
+    }
     try {
-        if (speak(VoiceSpeakRequest(prompt, awaitPlayback = true)) !is VoiceOutputResult.Spoken) return@coroutineScope false
-        if (withTimeoutOrNull(RETRY_PROMPT_START_TIMEOUT_MS) { started.await() } == null) return@coroutineScope false
+        val startedInTime = withTimeoutOrNull(RETRY_PROMPT_START_TIMEOUT_MS) {
+            select {
+                started.onAwait { true }
+                playback.onAwait { result ->
+                    if (result is VoiceOutputResult.Spoken) {
+                        started.await()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        }
+        if (startedInTime != true) return@coroutineScope false
         if (withTimeoutOrNull(RETRY_PROMPT_PLAYBACK_SAFETY_MS) { stopped.await() } == null) stop()
         true
     } finally {
+        playback.cancel()
         listener.cancel()
     }
 }

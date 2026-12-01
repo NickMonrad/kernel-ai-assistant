@@ -558,12 +558,12 @@ class FallbackVoiceOutputControllerTest {
     @Test
     fun `a Sherpa failure after start keeps the reply's SpeakingStopped until the Android remainder stops`() =
         runTest(dispatcher) {
-            // The real Sherpa controller emits SpeakingStopped from stop(); the mock stands in for that.
-            every { sherpa.stop() } answers { sherpaEvents.tryEmit(VoiceOutputEvent.SpeakingStopped) }
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            // The real Sherpa controller emits SpeakingStopped inside its failed speak, before it returns Unavailable.
             coEvery { sherpa.speak(any()) } coAnswers {
                 sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
+                sherpaEvents.emit(VoiceOutputEvent.SpeakingStopped)
                 VoiceOutputResult.Unavailable("generation failed")
             }
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
@@ -593,12 +593,13 @@ class FallbackVoiceOutputControllerTest {
     @Test
     fun `a Kokoro hand-off to Android TTS keeps the reply's SpeakingStopped until the remainder stops`() =
         runTest(dispatcher) {
-            every { kokoro.stop() } answers { kokoroEvents.tryEmit(VoiceOutputEvent.SpeakingStopped) }
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("not installed")
+            // The real Kokoro controller emits SpeakingStopped when its playback ends, before it hands the remainder on.
             coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped)
                 arg<suspend (String) -> VoiceOutputResult>(1).invoke("Rest of reply.")
             }
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
@@ -621,6 +622,31 @@ class FallbackVoiceOutputControllerTest {
                     VoiceOutputEvent.SpeakingStarted("Rest of reply."),
                     VoiceOutputEvent.SpeakingStopped,
                 ),
+                received,
+            )
+        }
+
+    @Test
+    fun `a hand-off target that stays unavailable still delivers the reply's SpeakingStopped once`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.speak(any()) } coAnswers {
+                sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
+                sherpaEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                VoiceOutputResult.Unavailable("generation failed")
+            }
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Unavailable("no engine")
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            controller.speak(VoiceSpeakRequest("First part. Rest of reply."))
+            runCurrent()
+
+            assertEquals(
+                listOf(VoiceOutputEvent.SpeakingStarted("First part."), VoiceOutputEvent.SpeakingStopped),
                 received,
             )
         }
