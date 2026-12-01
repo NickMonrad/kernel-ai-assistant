@@ -104,7 +104,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 chunker = { text, onSkip ->
                     InflectMicroTextFrontend.speechPieces(text, DateTimeDisplaySettings.current().twentyFourHour, onSkip) { chunkText ->
                         InflectMicroTextFrontend.applyPhonemeOverrides(
-                            InflectPhonemizer.phonemize(chunkText, checkNotNull(prepared).dataDirectory),
+                            withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length)) {
+                                InflectPhonemizer.phonemize(chunkText, checkNotNull(prepared).dataDirectory)
+                            },
                         )
                     }
                 },
@@ -141,10 +143,24 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 prepared.runner.resetCancellation()
                 // stop() bumps the generation before cancelling, so a stop racing the reset is caught here.
                 if (!isCurrent(generation)) null else {
-                    withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(phonemes.length)) { prepared.runner.synthesize(phonemes) }.waveform
+                    withNativeSynthesisWatchdog(
+                        "Inflect",
+                        nativeSynthesisBudgetMs(phonemes.length),
+                        onStuck = { abandonRunner(prepared.runner) },
+                    ) { prepared.runner.synthesize(phonemes) }.waveform
                 }
             }
         }
+
+    /**
+     * The runner's native call outlived its budget (#2257). Cancels it in case it still progresses, then drops the
+     * runner so the next reply loads a fresh one. The stuck runner is not closed: its native call may still be running.
+     */
+    private fun abandonRunner(stuck: InflectMicroOnnxRunner) {
+        Log.e(TAG, "Inflect synthesis stopped responding; the next reply loads a new runner")
+        stuck.cancel()
+        if (runner === stuck) runner = null
+    }
 
     private suspend fun prepare(): VoiceOutputResult {
         val models = InflectMicroModelSpec.requiredModels
@@ -182,7 +198,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
             try {
                 // This call verifies that the installed AAR contains the narrow JNI symbol before
                 // the user selects the engine; it does not synthesize or allocate model tensors.
-                InflectPhonemizer.phonemize("test", dataDirectory)
+                withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs("test".length)) {
+                    InflectPhonemizer.phonemize("test", dataDirectory)
+                }
             } catch (error: Exception) {
                 return VoiceOutputResult.Unavailable(error.message ?: "Inflect phonemizer unavailable.")
             }

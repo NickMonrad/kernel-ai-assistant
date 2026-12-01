@@ -12,12 +12,17 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
@@ -31,6 +36,7 @@ import org.junit.jupiter.api.Test
  */
 class SherpaOnnxStreamEndTest {
     private val logLines = LinkedBlockingQueue<String>()
+    private lateinit var audioManager: AudioManager
 
     @BeforeEach
     fun setUp() {
@@ -42,6 +48,7 @@ class SherpaOnnxStreamEndTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { Log.isLoggable(any<String>(), any()) } returns false
         // Playback is stubbed: each chunk "plays" at once, so the reply's counts depend only on the controller.
         mockkStatic("com.kernel.ai.core.voice.AudioTrackVoicePlaybackKt")
@@ -87,6 +94,59 @@ class SherpaOnnxStreamEndTest {
         assertTrue(end.contains(" playEnd=cancelled "), end)
     }
 
+    @Test
+    fun `a native chunk that never returns ends streamed speech within its budget and releases audio focus`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val controller = newController(FakeOfflineTts(stuckFrom = 2, stuck = release))
+            controller.synthesisBudgetMs = { 300L }
+            val started = CompletableDeferred<Unit>()
+            val stopped = CompletableDeferred<Unit>()
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                controller.events.collect { event ->
+                    when (event) {
+                        is VoiceOutputEvent.SpeakingStarted -> started.complete(Unit)
+                        VoiceOutputEvent.SpeakingStopped -> stopped.complete(Unit)
+                        else -> Unit
+                    }
+                }
+            }
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = false)
+            session.append("The second sentence.", isFinal = true)
+
+            withTimeout(5_000) { started.await() }
+            // Chunk 2 blocks in native code. The watchdog must end the reply, not wait for the call.
+            withTimeout(10_000) { stopped.await() }
+            verify(atLeast = 1) { audioManager.abandonAudioFocusRequest(any()) }
+            val end = awaitStreamEnd()
+            assertTrue(end.contains(" synthEnd=failed "), end)
+            collector.cancel()
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `stop during a native chunk ends the reply without counting a failed synthesis`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val controller = newController(FakeOfflineTts(stuckFrom = 1, stuck = release))
+            controller.synthesisBudgetMs = { 60_000L }
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = true)
+            // Let the first chunk reach the blocked native call before stop() cancels it.
+            delay(500)
+
+            controller.stop()
+            val end = awaitStreamEnd()
+
+            assertTrue(end.contains(" synthesisFailed=false "), end)
+        } finally {
+            release.countDown()
+        }
+    }
+
     private fun awaitStreamEnd(): String {
         while (true) {
             val line = logLines.poll(5, TimeUnit.SECONDS) ?: error("no streamEnd line within 5 s")
@@ -94,7 +154,7 @@ class SherpaOnnxStreamEndTest {
         }
     }
 
-    private fun newController(): SherpaOnnxVoiceOutputController {
+    private fun newController(tts: FakeOfflineTts = FakeOfflineTts()): SherpaOnnxVoiceOutputController {
         val context = mockk<Context>(relaxed = true)
         // No lexicon asset: PronunciationLexicon falls back to an empty table, as on a missing asset.
         every { context.assets } throws IOException("no assets in unit tests")
@@ -118,7 +178,7 @@ class SherpaOnnxStreamEndTest {
             .first { (it as Enum<*>).name == "AVAILABLE" }
         controller.setField("initState", initAvailable)
         controller.setField("initializedVoice", voice)
-        controller.setField("ttsInstance", FakeOfflineTts())
+        controller.setField("ttsInstance", tts)
         controller.setField(
             "generateMethod",
             FakeOfflineTts::class.java.getMethod("generate", String::class.java, Int::class.javaPrimitiveType, Float::class.javaPrimitiveType),
@@ -127,7 +187,7 @@ class SherpaOnnxStreamEndTest {
     }
 
     private fun stubAudioFramework(context: Context) {
-        val audioManager = mockk<AudioManager>(relaxed = true)
+        audioManager = mockk<AudioManager>(relaxed = true)
         every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
         every { audioManager.requestAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
 
@@ -156,10 +216,20 @@ class SherpaOnnxStreamEndTest {
     }
 }
 
-/** Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. */
-internal class FakeOfflineTts {
-    fun generate(text: String, sid: Int, speed: Float): FakeGeneratedAudio =
-        FakeGeneratedAudio(FloatArray(1_600) { 0.1f }, sampleRate = 16_000)
+/**
+ * Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. From call [stuckFrom] (1-based) it blocks
+ * on [stuck] instead, which stands in for a native call that never returns.
+ */
+internal class FakeOfflineTts(
+    private val stuckFrom: Int? = null,
+    private val stuck: CountDownLatch? = null,
+) {
+    private val calls = AtomicInteger()
+
+    fun generate(text: String, sid: Int, speed: Float): FakeGeneratedAudio {
+        if (calls.incrementAndGet() == stuckFrom) stuck?.await()
+        return FakeGeneratedAudio(FloatArray(1_600) { 0.1f }, sampleRate = 16_000)
+    }
 }
 
 /** Stands in for Sherpa's `GeneratedAudio`, read through the controller's reflection helpers. */

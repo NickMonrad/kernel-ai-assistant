@@ -105,6 +105,9 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Reflected handle to `OfflineTts` instance; non-null iff [initState] == AVAILABLE. */
     @Volatile private var ttsInstance: Any? = null
 
+    /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
+    internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
+
     /** Reflected `generate(String, Int, Float): GeneratedAudio` method. */
     @Volatile private var generateMethod: java.lang.reflect.Method? = null
 
@@ -173,7 +176,11 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 // only emit SpeakingStarted once audio is ready and playback is about to begin.
                 val synthStart = System.currentTimeMillis()
                 val spokenText = SherpaSpeechText.prepare(request.text)
-                val audioResult = withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(spokenText.length)) {
+                val audioResult = withNativeSynthesisWatchdog(
+                    "Sherpa",
+                    synthesisBudgetMs(spokenText.length),
+                    awaitNativeOnCancel = false,
+                ) {
                     genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
                 }
                     ?: return@withContext VoiceOutputResult.Unavailable("Sherpa returned null audio.")
@@ -203,16 +210,25 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     _events.emit(VoiceOutputEvent.SpeakingStopped)
                 }
                 VoiceOutputResult.Spoken
+            } catch (e: CancellationException) {
+                // A cancelled reply is not a generate() failure (#2257); its speech still ends below.
+                endNonStreamingSpeech(stopToken)
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Sherpa generate() failed", e)
-                releaseAudioFocus()
-                if (speakingStopGate.claimStopped(stopToken)) {
-                    VoiceOutputTrace.logSpeakingStopped("sherpa")
-                    _events.emit(VoiceOutputEvent.SpeakingStopped)
-                }
+                endNonStreamingSpeech(stopToken)
                 VoiceOutputResult.Unavailable("Sherpa generate failed: ${e.message}")
             }
         }
+
+    /** Ends a non-streaming reply's speech: releases audio focus and emits SpeakingStopped if it had started. */
+    private fun endNonStreamingSpeech(stopToken: Long) {
+        releaseAudioFocus()
+        if (speakingStopGate.claimStopped(stopToken)) {
+            VoiceOutputTrace.logSpeakingStopped("sherpa")
+            _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+        }
+    }
 
     override suspend fun openStreamingSession(
         request: VoiceSpeakRequest,
@@ -429,7 +445,10 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             )
             // Always use Sherpa's file-backed native path. Both downloaded packs and legacy
             // asset packs are normalised onto the real filesystem before init.
-            val instance = ctor.newInstance(null, config)
+            // Native model load, not a synthesis call; it is bounded by the base budget so a hung load cannot block init.
+            val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0)) {
+                ctor.newInstance(null, config)
+            }
             // Cache reflected generate() — signature: generate(String, int, float)
             val gen = ttsClass.getDeclaredMethod(
                 "generate",
@@ -521,13 +540,20 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             val spokenText = SherpaSpeechText.prepare(chunk.text, chunkEnd = chunk.isFinal)
                             timing?.synthStarted(spokenText.length, synthStart)
                             val audioResult = try {
-                                withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(spokenText.length)) {
+                                withNativeSynthesisWatchdog(
+                                    "Sherpa",
+                                    synthesisBudgetMs(spokenText.length),
+                                    awaitNativeOnCancel = false,
+                                ) {
                                     if (genWithCallback != null) {
                                         genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
                                     } else {
                                         genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
                                     }
                                 }
+                            } catch (e: CancellationException) {
+                                // A cancelled stream is not a failed chunk (#2257); the outer handling ends the speech.
+                                throw e
                             } catch (e: Exception) {
                                 Log.e(TAG, "Sherpa streaming generate() failed", e)
                                 null
