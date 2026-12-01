@@ -100,6 +100,8 @@ class AndroidTextToSpeechController @Inject constructor(
         var firstChunkText: String? = null,
         var finalChunkQueued: Boolean = false,
         var startLogged: Boolean = false,
+        /** Completed when this playback leaves [activePlayback]; awaited by speak(awaitPlayback = true) (#2295). */
+        val finished: CompletableDeferred<Unit> = CompletableDeferred(),
     )
 
     private data class ActiveUtterance(
@@ -180,9 +182,14 @@ class AndroidTextToSpeechController @Inject constructor(
         if (text.isBlank()) return VoiceOutputResult.Spoken
         JandalEvents.record("tts", "speak_start", "chars" to text.length)
         val playbackToken = nextPlaybackToken()
-        synchronized(playbackLock) {
-            activePlayback = ActivePlayback(token = playbackToken)
+        val playback = ActivePlayback(token = playbackToken)
+        val superseded = synchronized(playbackLock) {
+            val previous = activePlayback
+            activePlayback = playback
+            previous
         }
+        // A new speech supersedes one still playing. Completed outside the lock: a waiter may resume inline.
+        superseded?.finished?.complete(Unit)
         val result = enqueuePlaybackChunk(
             playbackToken = playbackToken,
             text = text,
@@ -194,6 +201,7 @@ class AndroidTextToSpeechController @Inject constructor(
         if (result is VoiceOutputResult.Spoken) {
             schedulePlaybackTimeoutFor(playbackToken)
         }
+        if (request.awaitPlayback && result is VoiceOutputResult.Spoken) playback.finished.await()
         return result
     }
 
@@ -224,12 +232,16 @@ class AndroidTextToSpeechController @Inject constructor(
                     return VoiceOutputResult.Spoken
                 }
 
-                synchronized(playbackLock) {
+                val superseded = synchronized(playbackLock) {
                     val playback = activePlayback
-                    if (playback?.token != playbackToken) {
+                    if (playback?.token == playbackToken) {
+                        null
+                    } else {
                         activePlayback = ActivePlayback(token = playbackToken)
+                        playback
                     }
                 }
+                superseded?.finished?.complete(Unit)
                 val result = enqueuePlaybackChunk(
                     playbackToken = playbackToken,
                     text = normalized,
@@ -252,13 +264,16 @@ class AndroidTextToSpeechController @Inject constructor(
 
     override fun stop() {
         scope.launch {
+            var stopped: ActivePlayback? = null
             val hadActivePlayback = synchronized(playbackLock) {
                 cancelPlaybackTimeout()
                 val hadPlayback = activePlayback != null || activeUtterances.isNotEmpty()
+                stopped = activePlayback
                 activePlayback = null
                 activeUtterances.clear()
                 hadPlayback
             }
+            stopped?.finished?.complete(Unit)
             textToSpeech?.stop()
             releaseAudioFocus()
             if (hadActivePlayback) {
@@ -616,21 +631,18 @@ class AndroidTextToSpeechController @Inject constructor(
     }
 
     private fun completePlaybackIfDrained(playbackToken: Long) {
-        val shouldEmitStopped = synchronized(playbackLock) {
-            val playback = activePlayback?.takeIf { it.token == playbackToken } ?: return@synchronized false
-            if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) {
-                return@synchronized false
-            }
+        val drained = synchronized(playbackLock) {
+            val playback = activePlayback?.takeIf { it.token == playbackToken } ?: return@synchronized null
+            if (!playback.finalChunkQueued || playback.utteranceIds.isNotEmpty()) return@synchronized null
             activePlayback = null
             cancelPlaybackTimeout()
-            true
-        }
-        if (shouldEmitStopped) {
-            releaseAudioFocus()
-            VoiceOutputTrace.logSpeakingStopped("android_tts")
-            _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
-            JandalEvents.record("tts", "speak_end")
-        }
+            playback
+        } ?: return
+        drained.finished.complete(Unit)
+        releaseAudioFocus()
+        VoiceOutputTrace.logSpeakingStopped("android_tts")
+        _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+        JandalEvents.record("tts", "speak_end")
     }
 
     private fun nextPlaybackToken(): Long = synchronized(playbackLock) {
@@ -692,9 +704,9 @@ class AndroidTextToSpeechController @Inject constructor(
         val generation = playbackTimeoutGeneration
         playbackTimeoutJob = scope.launch {
             delay(delayMs)
-            val shouldEmit = synchronized(playbackLock) {
-                if (generation != playbackTimeoutGeneration) return@synchronized false
-                val pb = activePlayback?.takeIf { it.token == playbackToken } ?: return@synchronized false
+            val timedOut = synchronized(playbackLock) {
+                if (generation != playbackTimeoutGeneration) return@synchronized null
+                val pb = activePlayback?.takeIf { it.token == playbackToken } ?: return@synchronized null
                 if (pb.finalChunkQueued && pb.utteranceIds.isNotEmpty()) {
                     Log.w(
                         TAG,
@@ -703,12 +715,13 @@ class AndroidTextToSpeechController @Inject constructor(
                     )
                     activePlayback = null
                     activeUtterances.clear()
-                    true
+                    pb
                 } else {
-                    false
+                    null
                 }
             }
-            if (shouldEmit) {
+            if (timedOut != null) {
+                timedOut.finished.complete(Unit)
                 releaseAudioFocus()
                 VoiceOutputTrace.logSpeakingStopped("android_tts")
                 _events.tryEmit(VoiceOutputEvent.SpeakingStopped)

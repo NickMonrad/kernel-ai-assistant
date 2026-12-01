@@ -6,6 +6,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
 import io.mockk.verify
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -90,5 +91,29 @@ class RetryPromptPlaybackTest {
 
         assertTrue(controller.speakRetryPrompt(prompt))
         verify(exactly = 1) { controller.stop() }
+    }
+
+    @Test
+    fun `a prompt whose speak blocks through playback reopens the mic 15 s after it starts, with one stop`() = runTest {
+        coEvery { controller.speak(any()) } coAnswers {
+            outputEvents.emit(VoiceOutputEvent.SpeakingStarted(prompt))
+            delay(39_000)
+            VoiceOutputResult.Spoken
+        }
+
+        assertTrue(controller.speakRetryPrompt(prompt))
+        assertEquals(RETRY_PROMPT_PLAYBACK_SAFETY_MS, testScheduler.currentTime)
+        verify(exactly = 1) { controller.stop() }
+    }
+
+    @Test
+    fun `a prompt whose speak blocks and never starts gives up after the start timeout`() = runTest {
+        coEvery { controller.speak(any()) } coAnswers {
+            delay(49_000)
+            VoiceOutputResult.Spoken
+        }
+
+        assertFalse(controller.speakRetryPrompt(prompt))
+        assertEquals(RETRY_PROMPT_START_TIMEOUT_MS, testScheduler.currentTime)
     }
 }
