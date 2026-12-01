@@ -48,6 +48,8 @@ class FallbackVoiceOutputController @Inject constructor(
     private val speakAttempts = mutableMapOf<VoiceOutputController, Int>()
     /** Engines whose speech owner emitted SpeakingStopped during an attempt; decided when the attempt returns. Guarded by [forwardLock]. */
     private val heldStops = mutableSetOf<VoiceOutputController>()
+    /** Engines whose running attempts were released by an explicit stop: their stops are forwarded at once. Guarded by [forwardLock]. */
+    private val releasedAttempts = mutableSetOf<VoiceOutputController>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Forwards engine events with no dispatch hop, so the upstream is subscribed before any speech starts (#2241). */
     private val eventsScope = CoroutineScope(
@@ -82,7 +84,8 @@ class FallbackVoiceOutputController @Inject constructor(
      * own thread, so an outgoing engine's SpeakingStopped usually arrives after [activate] has switched the engine.
      * - A start is forwarded from the active engine, which then owns the speech.
      * - A stop is forwarded from the active engine or from the owner, and clears the owner.
-     * - A stop from the owner during a speak attempt is held until the attempt returns (see [speakAttempt], #2295).
+     * - A stop from the owner during a speak attempt is held until the attempt returns (see [speakAttempt], #2295),
+     *   unless an explicit stop released that attempt (see [stopWith]).
      * - Any other stop is dropped: a superseded engine's stop, or a stop for a start that was never forwarded.
      */
     private fun forward(controller: VoiceOutputController, event: VoiceOutputEvent) {
@@ -90,12 +93,14 @@ class FallbackVoiceOutputController @Inject constructor(
             val isActive = controller === activeController.value
             when (event) {
                 is VoiceOutputEvent.SpeakingStarted -> if (isActive) {
+                    // A stop still held for this engine ends the reply that this start supersedes (#2295).
+                    if (heldStops.remove(controller)) forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)
                     speechOwner = controller
                     forwardedEvents.tryEmit(event)
                 }
 
                 VoiceOutputEvent.SpeakingStopped -> if (isActive || controller === speechOwner) {
-                    if (controller === speechOwner && controller in speakAttempts) {
+                    if (controller === speechOwner && controller in speakAttempts && controller !in releasedAttempts) {
                         heldStops += controller
                     } else {
                         speechOwner = null
@@ -178,6 +183,8 @@ class FallbackVoiceOutputController @Inject constructor(
 
     private fun stopWith(reason: SpeakEndReason) {
         endLiveStream(reason)
+        // An explicit stop has no hand-off to wait for, so the running attempts stop holding their engine's stops (#2295).
+        synchronized(forwardLock) { releasedAttempts += speakAttempts.keys }
         sherpa.stop()
         kokoro.stop()
         inflect.stop()
@@ -302,7 +309,7 @@ class FallbackVoiceOutputController @Inject constructor(
         override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
             if (isClosed) return VoiceOutputResult.Spoken
             buffer.add(text)
-            if (!isFinal) return speakAttempt(kokoro, handOff) { kokoroSession.append(text, isFinal = false) }
+            if (!isFinal) return kokoroSession.append(text, isFinal = false)
 
             isClosed = true
             val kokoroResult = speakAttempt(kokoro, handOff) { kokoroSession.append(text, isFinal = true) }
@@ -569,6 +576,7 @@ class FallbackVoiceOutputController @Inject constructor(
                 return
             }
             speakAttempts.remove(controller)
+            releasedAttempts.remove(controller)
             if (!heldStops.remove(controller) || speechOwner !== controller) return
             speechOwner = null
             if (!handedOff) forwardedEvents.tryEmit(VoiceOutputEvent.SpeakingStopped)

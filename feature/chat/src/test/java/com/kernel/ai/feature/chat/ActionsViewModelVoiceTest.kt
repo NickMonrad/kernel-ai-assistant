@@ -14,6 +14,7 @@ import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.voice.RETRY_PROMPT_START_TIMEOUT_MS
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.ASR4ALL_START_NOTICE
@@ -1086,7 +1087,9 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
-        advanceUntilIdle()
+        // The mocked speak never starts: stop the clock just before the start window closes, so the retry is still waiting.
+        advanceTimeBy(RETRY_PROMPT_START_TIMEOUT_MS - 1)
+        runCurrent()
         viewModel.stopVoiceOutput()
         advanceUntilIdle()
         coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }

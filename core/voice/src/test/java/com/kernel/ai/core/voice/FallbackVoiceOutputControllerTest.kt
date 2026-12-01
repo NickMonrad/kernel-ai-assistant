@@ -8,6 +8,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.runs
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -1061,6 +1063,233 @@ class FallbackVoiceOutputControllerTest {
 
         verify(exactly = 0) { androidTts.stop() }
     }
+
+    @Test
+    fun `a streamed reply's stop that unwinds during the next reply's first append is forwarded before that reply starts`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            val request = VoiceSpeakRequest(text = "")
+            val oldReply = mockk<VoiceOutputStreamingSession>()
+            val newReply = mockk<VoiceOutputStreamingSession>()
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returnsMany listOf(oldReply, newReply)
+            coEvery { oldReply.append("Old reply.", false) } coAnswers {
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Old reply."))
+                VoiceOutputResult.Spoken
+            }
+            coEvery { newReply.append("New reply.", false) } coAnswers {
+                delay(100)
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped) // the old reply unwinds
+                delay(200)
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("New reply."))
+                VoiceOutputResult.Spoken
+            }
+            coEvery { newReply.append("Done.", true) } coAnswers {
+                delay(3400)
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                VoiceOutputResult.Spoken
+            }
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            controller.openStreamingSession(request).append("Old reply.", isFinal = false)
+            val session = controller.openStreamingSession(request)
+            session.append("New reply.", isFinal = false)
+            session.append("Done.", isFinal = true)
+
+            assertEquals(
+                listOf(
+                    VoiceOutputEvent.SpeakingStarted("Old reply."),
+                    VoiceOutputEvent.SpeakingStopped,
+                    VoiceOutputEvent.SpeakingStarted("New reply."),
+                    VoiceOutputEvent.SpeakingStopped,
+                ),
+                received,
+            )
+        }
+
+    @Test
+    fun `a one-shot Kokoro speak that replaces a playing stream pairs each start with its own stop`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        val request = VoiceSpeakRequest(text = "")
+        val oldReply = mockk<VoiceOutputStreamingSession>()
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns oldReply
+        coEvery { oldReply.append("Old reply.", false) } coAnswers {
+            kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Old reply."))
+            VoiceOutputResult.Spoken
+        }
+        coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
+            kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped) // openReply() stops the playing stream inside the attempt
+            delay(300)
+            kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("New reply."))
+            delay(1000)
+            kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            VoiceOutputResult.Spoken
+        }
+        val controller = buildController()
+        val received = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+        runCurrent()
+
+        controller.openStreamingSession(request).append("Old reply.", isFinal = false)
+        controller.speak(VoiceSpeakRequest("New reply."))
+
+        assertEquals(
+            listOf(
+                VoiceOutputEvent.SpeakingStarted("Old reply."),
+                VoiceOutputEvent.SpeakingStopped,
+                VoiceOutputEvent.SpeakingStarted("New reply."),
+                VoiceOutputEvent.SpeakingStopped,
+            ),
+            received,
+        )
+    }
+
+    @Test
+    fun `a Sherpa failure hands the rest to Android TTS, whose events arrive after speak returns`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.speak(any()) } coAnswers {
+            sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
+            sherpaEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            VoiceOutputResult.Unavailable("generation failed")
+        }
+        coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        val received = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest("First part. Rest of reply."))
+        backgroundScope.launch {
+            delay(50)
+            androidEvents.emit(VoiceOutputEvent.SpeakingStarted("Rest of reply."))
+            delay(1000)
+            androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        }
+        advanceTimeBy(1100)
+        runCurrent()
+
+        assertEquals(
+            listOf(
+                VoiceOutputEvent.SpeakingStarted("First part."),
+                VoiceOutputEvent.SpeakingStarted("Rest of reply."),
+                VoiceOutputEvent.SpeakingStopped,
+            ),
+            received,
+        )
+    }
+
+    @Test
+    fun `a Kokoro hand-off to Inflect Micro, whose events arrive later, ends with one stop after the rest`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped) // playback of the first part ends
+                arg<suspend (String) -> VoiceOutputResult>(1).invoke("Rest of reply.")
+            }
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.speak(any()) } coAnswers {
+                delay(500)
+                inflectEvents.emit(VoiceOutputEvent.SpeakingStarted("Rest of reply."))
+                delay(700)
+                inflectEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                VoiceOutputResult.Spoken
+            }
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            controller.speak(VoiceSpeakRequest("First part. Rest of reply."))
+
+            assertEquals(
+                listOf(
+                    VoiceOutputEvent.SpeakingStarted("First part."),
+                    VoiceOutputEvent.SpeakingStarted("Rest of reply."),
+                    VoiceOutputEvent.SpeakingStopped,
+                ),
+                received,
+            )
+        }
+
+    @Test
+    fun `a streamed Kokoro reply handed to Android TTS in its final append ends with one stop after the rest`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            val request = VoiceSpeakRequest(text = "")
+            val kokoroSession = mockk<VoiceOutputStreamingSession>()
+            val remainder = slot<suspend (String) -> VoiceOutputResult>()
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.openStreamingSessionWithRemainder(request, capture(remainder)) } returns kokoroSession
+            coEvery { kokoroSession.append("First part.", false) } coAnswers {
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
+                VoiceOutputResult.Spoken
+            }
+            coEvery { kokoroSession.append("Rest of reply.", true) } coAnswers {
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped) // playback of the first part ends before the hand-off
+                remainder.captured("Rest of reply.")
+            }
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("not installed")
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.speak(request.copy(text = "Rest of reply.")) } coAnswers {
+                delay(550)
+                androidEvents.emit(VoiceOutputEvent.SpeakingStarted("Rest of reply."))
+                delay(800)
+                androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                VoiceOutputResult.Spoken
+            }
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            val session = controller.openStreamingSession(request)
+            session.append("First part.", isFinal = false)
+            session.append("Rest of reply.", isFinal = true)
+
+            assertEquals(
+                listOf(
+                    VoiceOutputEvent.SpeakingStarted("First part."),
+                    VoiceOutputEvent.SpeakingStarted("Rest of reply."),
+                    VoiceOutputEvent.SpeakingStopped,
+                ),
+                received,
+            )
+        }
+
+    @Test
+    fun `a user stop during a one-shot Kokoro speak is forwarded at once, not after the attempt returns`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            every { kokoro.stop() } answers { kokoroEvents.tryEmit(VoiceOutputEvent.SpeakingStopped) }
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
+                kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Long reply."))
+                delay(800)
+                VoiceOutputResult.Spoken
+            }
+            val controller = buildController()
+            val received = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { controller.events.collect { received += it } }
+            runCurrent()
+
+            launch { controller.speak(VoiceSpeakRequest("Long reply.")) }
+            advanceTimeBy(100)
+            controller.stop()
+            runCurrent()
+
+            assertEquals(
+                listOf(VoiceOutputEvent.SpeakingStarted("Long reply."), VoiceOutputEvent.SpeakingStopped),
+                received,
+            )
+        }
 
     private fun buildController() = FallbackVoiceOutputController(
         voiceOutputPreferences = voiceOutputPreferences,

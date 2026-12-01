@@ -19,10 +19,10 @@ const val RETRY_PROMPT_PLAYBACK_SAFETY_MS = 15_000L
  *
  * `speak()` can return as soon as the engine has queued the prompt (Android TTS), so the mic must not reopen on its
  * return. True once the prompt reports SpeakingStarted and then SpeakingStopped. A prompt that started but never
- * stopped still releases the mic after [RETRY_PROMPT_PLAYBACK_SAFETY_MS]. False when speak does not return
- * [VoiceOutputResult.Spoken] or the prompt does not start within [RETRY_PROMPT_START_TIMEOUT_MS]. A SpeakingStopped
- * before the prompt's own start is ignored. Speak awaits playback (#2295) in a parallel [async], so the start and
- * safety windows are measured from the call, not from the end of playback.
+ * stopped still releases the mic [RETRY_PROMPT_PLAYBACK_SAFETY_MS] after it started. False when speak returns a
+ * non-Spoken result before the prompt starts, or the prompt does not start within [RETRY_PROMPT_START_TIMEOUT_MS] of
+ * the call. A SpeakingStopped before the prompt's own start is ignored. Speak runs in a parallel [async] (it awaits
+ * playback, #2295), so a speak that blocks through playback does not delay the start window.
  *
  * Relies on [VoiceOutputController.events] being hot: a cold flow would not deliver a start emitted before
  * the listener attaches. The listener is attached before speak, so a start emitted during speak is kept.
