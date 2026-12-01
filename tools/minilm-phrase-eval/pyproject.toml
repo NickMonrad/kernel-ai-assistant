@@ -1,0 +1,14 @@
+[project]
+name = "jandal-minilm-phrase-eval"
+version = "0.1.0"
+description = "Host leave-one-out measurement of MiniLM fast-path phrase labels (#2256)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "ai-edge-litert==2.4.1",
+    "numpy==2.5.5",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8,<10",
+]

@@ -4044,6 +4044,28 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
+    fun `voice classifier match that needs confirmation hands to chat instead of running in place`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("lights off please") } returns
+            QuickIntentRouter.RouteResult.ClassifierMatch(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_off", params = emptyMap()),
+                confidence = 0.884f,
+                needsConfirmation = true,
+            )
+
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val job = launch { viewModel.events.collect { events.add(it) } }
+
+        viewModel.executeAction("lights off please", InputMode.Voice)
+        advanceUntilIdle()
+        job.cancel()
+
+        val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
+        assertEquals("lights off please", nav.query)
+        assertEquals(true, nav.speakResponse)
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+    }
+
+    @Test
     fun `weather location capability required sets weather location state`() = runTest(dispatcher) {
         val runIntentSkill = mockk<Skill>()
         every { quickIntentRouter.route("weather") } returns

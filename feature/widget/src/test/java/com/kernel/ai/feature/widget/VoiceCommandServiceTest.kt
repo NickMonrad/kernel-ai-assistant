@@ -103,6 +103,21 @@ class VoiceCommandServiceTest {
     }
 
     @Test
+    fun `ClassifierMatch that needs confirmation goes to chat and runs nothing in place`() = runTest {
+        val transcript = "lights off please"
+        every { quickIntentRouter.route(transcript) } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent("toggle_flashlight_off", emptyMap()),
+            confidence = 0.884f,
+            needsConfirmation = true,
+        )
+
+        handler.handle(transcript, context)
+
+        verify { navigator.navigateToChat(context, transcript) }
+        coVerify(exactly = 0) { quickActionDao.insert(any()) }
+    }
+
+    @Test
     fun `NeedsSlot fires navigateToActions with transcript`() = runTest {
         val transcript = "call"
         val matchedIntent = QuickIntentRouter.MatchedIntent("make_call", emptyMap())

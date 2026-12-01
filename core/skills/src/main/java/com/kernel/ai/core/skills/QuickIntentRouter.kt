@@ -1568,11 +1568,39 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
         ),
+        // Verbless "quiet mode off" / "silent mode on" (#2279 review). The verb rules below need turn/switch/enable/put,
+        // so these wordings fell through or matched the ON rule. Anchored so they cannot match inside a longer utterance.
+        IntentPattern(
+            intentName = "toggle_dnd_off",
+            regex = Regex(
+                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+off(?:[\s,]+(?:please|now|right\s+now|thanks|thank\s+you|cheers|mate|for\s+now|again))*[\s.!]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
+        IntentPattern(
+            intentName = "toggle_dnd_on",
+            regex = Regex(
+                """^(?:(?:the|my)\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)\s+on(?:[\s,]+(?:please|now|right\s+now|thanks|thank\s+you|cheers|mate|for\s+now|again))*[\s.!]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
         // ── Do Not Disturb ──
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?""",
+                """(?:turn|switch|enable|put)\s+(?:on\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+on)?(?!(?:(?!\b(?:until|till|for|when|while|at|and|then|but)\b)[^.?!])*\boff\b)""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
+        // "unmute/unsilence my phone/notifications" → toggle_dnd_off. Must come before the ON rules below, which match
+        // the "mute"/"silence" substring of these phrases (#2279 review).
+        IntentPattern(
+            intentName = "toggle_dnd_off",
+            regex = Regex(
+                """\bun(?:mute|silence)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)\b(?![^.?!]*\b(?:calls?|mics?|microphones?)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1581,7 +1609,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:silence|mute|hush)\s+(?:my\s+)?(?:phone|notifications?)""",
+                """\b(?:silence|mute|hush)\s+(?:my\s+)?(?:phone|notifications?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1589,7 +1617,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:silence|quieten?|mute)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)""",
+                """\b(?:silence|quieten?|mute)\s+(?:my\s+)?(?:phone|notifications?|ringer|sounds?)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1597,7 +1625,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """(?:turn|switch|disable|put)\s+(?:off\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+off)?""",
+                """(?:turn|switch|disable|deactivate|put)\s+(?:off\s+)?(?:do\s+not\s+disturb|dnd|silent\s+mode|quiet\s+mode)(?:\s+off)?""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -2909,7 +2937,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "set_volume",
             regex = Regex(
-                """(?:mute|unmute)\s+(?:the\s+)?(?:phone|device|sound|volume)""",
+                """(?:mute|unmute)\s+(?:the\s+)?(?:phone|device|sound|volume)(?![^.?!]*\b(?:calls?|mics?|microphones?)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, input ->
@@ -3547,7 +3575,16 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "previous_track",
             regex = Regex(
-                """\b(?:previous|last|back)\s+(?:song|track|one)\b""",
+                """\b(?:previous|last|back)\s+(?:a\s+)?(?:song|track|one)\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { _, _ -> emptyMap() },
+        ),
+        // "skip back", "skip backwards", "skip back one" (#2279 review). Anchored: a bare "skip" means next track.
+        IntentPattern(
+            intentName = "previous_track",
+            regex = Regex(
+                """^skip\s+back(?:wards?)?$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -5430,6 +5467,11 @@ class QuickIntentRouter(
             ) {
                 return RouteResult.FallThrough(input = trimmed)
             }
+            // #2256 round 3 — a DND toggle never runs on a call or mic request. "unmute phone call" reaches DND-off through
+            // the classifier at 0.879; the regex stage now falls through for it too.
+            if (result != null && result.intentName in DND_TOGGLE_INTENTS && CALL_OR_MIC_RE.containsMatchIn(apostropheNormalized)) {
+                return RouteResult.FallThrough(input = trimmed)
+            }
             if (result != null && result.confidence >= similarityThreshold) {
                 val isFastPath = result.intentName in FAST_PATH_INTENTS
                 return RouteResult.ClassifierMatch(
@@ -5439,7 +5481,9 @@ class QuickIntentRouter(
                         source = "classifier",
                     ),
                     confidence = result.confidence,
-                    needsConfirmation = !isFastPath && result.confidence < 0.90f,
+                    needsConfirmation = result.intentName in DIRECTIONAL_CLASSIFIER_INTENTS ||
+                        (result.intentName in FLASHLIGHT_INTENTS && !FLASHLIGHT_WORD_RE.containsMatchIn(apostropheNormalized)) ||
+                        (!isFastPath && result.confidence < 0.90f),
                 )
             }
             // Below threshold — report as fallthrough with best guess
@@ -5660,6 +5704,23 @@ class QuickIntentRouter(
                 .trim()
             return temporalCandidate.isEmpty() || ALARM_LABEL_TEMPORAL_ONLY_REGEX.matches(temporalCandidate)
         }
+
+        /**
+         * Track and DND direction are classifier guesses: "skip a track", "skip forward a track" and "skip back" sit close
+         * together in MiniLM space, and "quiet mode off" sits near "quiet mode on". A classifier match for these intents
+         * always confirms. The unambiguous phrasings ("previous track", "skip back", "quiet mode off please") are caught by
+         * regexes and run without confirmation.
+         */
+        private val DIRECTIONAL_CLASSIFIER_INTENTS = setOf("next_track", "previous_track", "toggle_dnd_on", "toggle_dnd_off")
+        private val DND_TOGGLE_INTENTS = setOf("toggle_dnd_on", "toggle_dnd_off")
+        private val CALL_OR_MIC_RE = Regex("""\b(?:calls?|mics?|microphones?)\b""", RegexOption.IGNORE_CASE)
+
+        /**
+         * "light" alone is ambiguous between a flashlight and smart home lights. A classifier flashlight match that does
+         * not name a torch or flashlight confirms before it runs.
+         */
+        private val FLASHLIGHT_INTENTS = setOf("toggle_flashlight_on", "toggle_flashlight_off")
+        private val FLASHLIGHT_WORD_RE = Regex("""\b(?:torch|flash\s*light|flashlight|flash)\b""", RegexOption.IGNORE_CASE)
 
         /**
          * Intent names that carry no user-supplied parameters and are safe to execute
