@@ -193,12 +193,18 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     playOnAudioTrack(samples, sampleRate, myGeneration)
                 }
                 releaseAudioFocus()
-                if (speakingStopGate.claimStopped(stopToken)) _events.emit(VoiceOutputEvent.SpeakingStopped)
+                if (speakingStopGate.claimStopped(stopToken)) {
+                    VoiceOutputTrace.logSpeakingStopped("sherpa")
+                    _events.emit(VoiceOutputEvent.SpeakingStopped)
+                }
                 VoiceOutputResult.Spoken
             } catch (e: Exception) {
                 Log.e(TAG, "Sherpa generate() failed", e)
                 releaseAudioFocus()
-                if (speakingStopGate.claimStopped(stopToken)) _events.emit(VoiceOutputEvent.SpeakingStopped)
+                if (speakingStopGate.claimStopped(stopToken)) {
+                    VoiceOutputTrace.logSpeakingStopped("sherpa")
+                    _events.emit(VoiceOutputEvent.SpeakingStopped)
+                }
                 VoiceOutputResult.Unavailable("Sherpa generate failed: ${e.message}")
             }
         }
@@ -570,7 +576,10 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     else -> StreamPlaybackOutcome.CANCELLED
                 },
             )
-            if (speakingStopGate.claimStopped(playbackToken)) _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            if (speakingStopGate.claimStopped(playbackToken)) {
+                VoiceOutputTrace.logSpeakingStopped("sherpa")
+                _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
+            }
         }
     }
 

@@ -161,7 +161,7 @@ class MiniLMPhraseVectorAssetGeneratorTest {
                 }
             }
             val parityElapsedMs = android.os.SystemClock.elapsedRealtime() - parityStarted
-            assertEquals(515, phraseIndex)
+            assertEquals(538, phraseIndex)
             Log.i(
                 TAG,
                 "Compared $assetSource vectors=$phraseIndex bytes=${assetBytes.size}; " +

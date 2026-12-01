@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -14,8 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -700,6 +704,69 @@ class FallbackVoiceOutputControllerTest {
 
         assertEquals(listOf(VoiceOutputEvent.SpeakingStopped), received)
         collectJob.cancel()
+    }
+
+    @Test
+    fun `speakRetryPrompt returns on Android TTS start and stop, before the start timeout`() = runTest(dispatcher) {
+        val prompt = "Did you mean Porirua?"
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        controller.warmUp()
+        advanceUntilIdle()
+
+        // Active is Sherpa before the prompt, so a cold events flow would miss the Android start.
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { androidTts.speak(any()) } coAnswers {
+            androidEvents.emit(VoiceOutputEvent.SpeakingStarted(prompt))
+            androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+            VoiceOutputResult.Spoken
+        }
+
+        clearMocks(androidTts, answers = false)
+        val ok = controller.speakRetryPrompt(prompt)
+
+        assertTrue(ok)
+        assertTrue(currentTime < RETRY_PROMPT_PLAYBACK_SAFETY_MS)
+        verify(exactly = 0) { androidTts.stop() }
+    }
+
+    @Test
+    fun `speakRetryPrompt returns after a Sherpa failure switches to Android TTS and it stops`() =
+        runTest(dispatcher) {
+            val prompt = "Which Porirua?"
+            selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Unavailable("generation failed")
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.speak(any()) } coAnswers {
+                androidEvents.emit(VoiceOutputEvent.SpeakingStarted(prompt))
+                androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+                VoiceOutputResult.Spoken
+            }
+
+            val ok = buildController().speakRetryPrompt(prompt)
+
+            assertTrue(ok)
+            assertTrue(currentTime < RETRY_PROMPT_PLAYBACK_SAFETY_MS)
+        }
+
+    @Test
+    fun `cancelling speakRetryPrompt while it waits for stop never calls stop`() = runTest(dispatcher) {
+        val prompt = "Which one?"
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { androidTts.speak(any()) } coAnswers {
+            androidEvents.emit(VoiceOutputEvent.SpeakingStarted(prompt))
+            VoiceOutputResult.Spoken
+        }
+        val controller = buildController()
+
+        val job = launch { controller.speakRetryPrompt(prompt) }
+        runCurrent()
+        job.cancel()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { androidTts.stop() }
     }
 
     private fun buildController() = FallbackVoiceOutputController(

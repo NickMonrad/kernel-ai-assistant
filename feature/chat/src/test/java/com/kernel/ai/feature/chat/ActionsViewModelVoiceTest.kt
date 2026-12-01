@@ -1026,10 +1026,51 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         assertTrue(journalLinesAfter(mark).none { "reprompt_skip" in it })
     }
+
+    @Test
+    fun `a command retry whose prompt never starts keeps the mic closed and shows the error`() = runTest(dispatcher) {
+        val mark = startJournalMark()
+        coEvery { voiceInputPreferences.recordMicUseStarted() } returns 1
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+        // The re-prompt is queued but never reports SpeakingStarted: the start timeout closes the gate.
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals("Didn't hear anything.", viewModel.error.value)
+        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        assertTrue(journalLinesAfter(mark).any { "reprompt_skip" in it && "NOT_SPOKEN" in it })
+    }
+
+    @Test
+    fun `a command retry whose prompt starts but never stops reopens the mic after the playback safety timeout`() =
+        runTest(dispatcher) {
+            coEvery { voiceInputPreferences.recordMicUseStarted() } returns 1
+            coEvery {
+                voiceInputController.startListening(VoiceCaptureMode.Command)
+            } returns VoiceInputStartResult.Started(1L)
+            viewModel.startVoiceCommand()
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+            runCurrent()
+            voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+            runCurrent()
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+            // No SpeakingStopped: the playback safety timeout releases the mic.
+            advanceUntilIdle()
+            coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        }
 
     @Test
     fun `stopping a command retry that is still waiting journals a skipped re-prompt`() = runTest(dispatcher) {
@@ -1088,6 +1129,10 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         coVerifyOrder {
@@ -1254,6 +1299,9 @@ class ActionsViewModelVoiceTest {
         val playbackEnds = CompletableDeferred<Unit>()
         startCommandRetryPrompt(playbackEnds)
 
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         playbackEnds.complete(Unit)
         advanceUntilIdle()
 
@@ -3479,6 +3527,10 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(
             VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L),
         )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
 
         // After retry, the view model is Preparing/Listening again (not showing error).
@@ -3519,11 +3571,17 @@ class ActionsViewModelVoiceTest {
                 category = NO_SPEECH_WINDOW_EXHAUSTED,
             ),
         )
-        advanceUntilIdle()
+        runCurrent()
 
         coVerify(exactly = 1) {
             voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. Please try again." })
         }
+        // The re-prompt is queued but not yet played: the mic stays closed until its SpeakingStopped.
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         assertEquals(null, viewModel.error.value)
 
@@ -3543,6 +3601,40 @@ class ActionsViewModelVoiceTest {
         assertEquals("No speech heard. Try again.", viewModel.error.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    /**
+     * #2241: Android TTS returns from speak() once the re-prompt is queued, while it is still playing. The
+     * retry mic must open only on the prompt's own SpeakingStopped, not on speak()'s return.
+     */
+    @Test
+    fun `command retry mic waits for the re-prompt to stop when speak returns once queued`() = runTest(dispatcher) {
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.Command)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.startVoiceCommand()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Didn't hear anything.", captureSessionId = 1L))
+        runCurrent()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. Please try again." })
+        }
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        // A stop from earlier speech is not the re-prompt's end: the mic still waits for the re-prompt's own start.
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+        assertEquals(ActionsViewModel.VoiceCaptureState.Listening(VoiceCaptureMode.Command), viewModel.voiceCaptureState.value)
     }
 
     @Test
@@ -3732,6 +3824,10 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 1", captureSessionId = 1L))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
@@ -3745,6 +3841,10 @@ class ActionsViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.Command, "Error 3", captureSessionId = 1L))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Sorry, I didn't catch that. Please try again."))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
 
         // Retry should have kicked in (no error shown yet after the fresh press).
@@ -3941,6 +4041,28 @@ class ActionsViewModelVoiceTest {
         val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
         assertEquals("convert 100 aud to nzd", nav.query)
         assertEquals(false, nav.speakResponse)
+    }
+
+    @Test
+    fun `voice classifier match that needs confirmation hands to chat instead of running in place`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("lights off please") } returns
+            QuickIntentRouter.RouteResult.ClassifierMatch(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_off", params = emptyMap()),
+                confidence = 0.884f,
+                needsConfirmation = true,
+            )
+
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val job = launch { viewModel.events.collect { events.add(it) } }
+
+        viewModel.executeAction("lights off please", InputMode.Voice)
+        advanceUntilIdle()
+        job.cancel()
+
+        val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
+        assertEquals("lights off please", nav.query)
+        assertEquals(true, nav.speakResponse)
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
     }
 
     @Test

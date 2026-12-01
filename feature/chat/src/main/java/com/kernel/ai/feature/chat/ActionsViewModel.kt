@@ -58,6 +58,7 @@ import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.stopListening
@@ -95,6 +96,8 @@ private const val VOICE_COMMAND_DUPLICATE_WINDOW_MS = 2_000L
 /** UI-side bound on one command-style capture (#2078). Above the controller's 30 s wall limit plus its 3 s join bound. */
 private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 private val VOICE_ESCAPE_PHRASES = setOf("stop", "cancel", "stop that")
+/** Spoken and shown after a silent or unrecognised command capture (#790). */
+private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
 
 /** Input modality for an action. Carried through slot-fill state for voice-readiness (#350/#588). */
 enum class InputMode { Text, Voice }
@@ -607,21 +610,27 @@ class ActionsViewModel @Inject constructor(
                                             "$commandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES",
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    // The mic reopens only after the re-prompt has been spoken. Spoken responses off
-                                    // or a prompt that does not play leave the mic closed and the error visible (#2078).
+                                    // The mic reopens only after the re-prompt has played (#2241): speak() may return as
+                                    // soon as the engine queues it. A prompt that never starts, or spoken responses off,
+                                    // leaves the mic closed and the error visible (#2078, #2241).
+                                    // The prompt is a new reply: a cancelled earlier reply must not hide its SpeechStarted.
+                                    voiceSpeechCancelled = false
                                     pendingVoiceSpeechJob = viewModelScope.launch {
-                                        val spoken = spokenResponsesEnabled &&
-                                            voiceOutputController.speak(
-                                                VoiceSpeakRequest("Sorry, I didn't catch that. Please try again.")
-                                            ) is VoiceOutputResult.Spoken
-                                        // speak() returns when playback ends or is stopped, which may be
-                                        // after ON_STOP: the background-paused gate keeps the mic closed.
+                                        val played = spokenResponsesEnabled &&
+                                            voiceOutputController.speakRetryPrompt(COMMAND_RETRY_PROMPT)
                                         // The retry is no longer pending once it reopens the mic; clear it first so
                                         // the mic's own speech cancel does not journal a skipped re-prompt.
                                         pendingVoiceRetryJob = null
-                                        if (spoken) {
+                                        if (played) {
                                             startVoiceCapture(VoiceCaptureMode.Command, userInitiated = false)
                                         } else {
+                                            if (spokenResponsesEnabled) {
+                                                JandalEvents.record(
+                                                    "voice",
+                                                    "reprompt_skip",
+                                                    "reason" to RepromptSkipReason.NOT_SPOKEN,
+                                                )
+                                            }
                                             _error.value = event.message
                                         }
                                     }.also { pendingVoiceRetryJob = it }
@@ -1786,13 +1795,14 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
-                // Keeps the hold for FallThrough and start_meal_planner (#2264 finding 2): model init needs the held
-                // service, and the planner turn generates nothing, so the hold lasts until the next reply starts or the
-                // cap. Local answers and NeedsSlot release it here.
+                // Keeps the hold for FallThrough, start_meal_planner and a ClassifierMatch that asks for confirmation: the
+                // confirmation turn is an LLM reply that needs the held service (#2264 finding 2; round 3). Local answers and
+                // NeedsSlot release it here.
                 val handsOffToChat = when (routeResult) {
                     is QuickIntentRouter.RouteResult.FallThrough -> true
                     is QuickIntentRouter.RouteResult.RegexMatch -> routeResult.intent.intentName == "start_meal_planner"
-                    is QuickIntentRouter.RouteResult.ClassifierMatch -> routeResult.intent.intentName == "start_meal_planner"
+                    is QuickIntentRouter.RouteResult.ClassifierMatch ->
+                        routeResult.needsConfirmation || routeResult.intent.intentName == "start_meal_planner"
                     is QuickIntentRouter.RouteResult.NeedsSlot -> false
                 }
                 if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff()
@@ -1828,7 +1838,10 @@ class ActionsViewModel @Inject constructor(
                         }
                     }
                     is QuickIntentRouter.RouteResult.ClassifierMatch -> {
-                        if (routeResult.intent.intentName == "start_meal_planner") {
+                        if (routeResult.needsConfirmation) {
+                            // Classifier matches that need confirmation go to chat, which asks first (#2279 review).
+                            handoffToChatForModel(normalizedQuery, inputMode)
+                        } else if (routeResult.intent.intentName == "start_meal_planner") {
                             handoffMealPlannerToChat(normalizedQuery, inputMode)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             executeRoutedIntent(normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_CLASSIFIER)

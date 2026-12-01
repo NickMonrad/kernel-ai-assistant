@@ -5,6 +5,7 @@ import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.TtsFailure
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
@@ -44,8 +47,15 @@ class FallbackVoiceOutputController @Inject constructor(
     private val activeController = MutableStateFlow<VoiceOutputController>(androidTts)
     @Volatile private var liveStream: RecordedStreamingSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Forwards engine events with no dispatch hop, so the upstream is subscribed before any speech starts (#2241). */
+    private val eventsScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, error ->
+            Log.e(TAG, "Voice output event forwarding failed", error)
+        },
+    )
 
     override val events: Flow<VoiceOutputEvent> = activeController.flatMapLatest { it.events }
+        .shareIn(eventsScope, SharingStarted.Eagerly)
 
     override suspend fun warmUp(): VoiceOutputResult = when (voiceOutputPreferences.selectedEngine.first()) {
         VoiceOutputEngine.AndroidTts -> warmUpAndroidTts()
