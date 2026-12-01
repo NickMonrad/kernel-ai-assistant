@@ -373,6 +373,29 @@ class ReplyLingerGateTest {
     }
 
     @Test
+    fun `ending the newer voice handoff first keeps the older one live`() {
+        val older = gate.onHandoffStart()
+        val newer = gate.onHandoffStart()
+
+        gate.onHandoffEnd(newer)
+        assertEquals(0, stops)
+        assertTrue(gate.isHandoffPending)
+
+        gate.onHandoffEnd(older)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `a later voice handoff's cap does not end an earlier hold`() {
+        gate.onHandoffStart()
+        gate.onHandoffStart()
+
+        delays.fireLive(HANDOFF_MS)
+        assertEquals(0, stops)
+        assertTrue(gate.isHandoffPending)
+    }
+
+    @Test
     fun `ending the same voice handoff twice releases once`() {
         val seq = gate.onHandoffStart()
         gate.onHandoffEnd(seq)

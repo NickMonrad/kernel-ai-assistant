@@ -1967,7 +1967,7 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice local regex answer releases the handoff hold`() = runTest(dispatcher) {
+    fun `voice local regex answer keeps its handoff hold until its speech stops`() = runTest(dispatcher) {
         val timerSkill = mockk<Skill>()
         every { quickIntentRouter.route("set a timer for 5 seconds") } returns
             QuickIntentRouter.RouteResult.RegexMatch(
@@ -1981,6 +1981,70 @@ class ActionsViewModelVoiceTest {
         every { timerSkill.description } returns "Set timer"
         every { timerSkill.schema } returns SkillSchema()
         coEvery { timerSkill.execute(any()) } returns SkillResult.Success("Timer set for 5 seconds.")
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        // A spoken local answer keeps the quick action's hold until its speech stops (#2000).
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Timer set for 5 seconds."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    /** Stubs `set_timer` as a successful local skill. */
+    private fun stubSetTimerSkill(): Skill {
+        val timerSkill = mockk<Skill>()
+        every { skillRegistry.get("set_timer") } returns timerSkill
+        every { timerSkill.name } returns "set_timer"
+        every { timerSkill.description } returns "Set timer"
+        every { timerSkill.schema } returns SkillSchema()
+        coEvery { timerSkill.execute(any()) } returns SkillResult.Success("Timer set.")
+        return timerSkill
+    }
+
+    private fun timerRoute(seconds: String) = QuickIntentRouter.RouteResult.RegexMatch(
+        QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = mapOf("duration_seconds" to seconds)),
+    )
+
+    @Test
+    fun `a new voice query stops the previous local answer's speech and releases its hold`() = runTest(dispatcher) {
+        stubSetTimerSkill()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns timerRoute("5")
+        every { quickIntentRouter.route("set a timer for 10 seconds") } returns timerRoute("10")
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        viewModel.executeAction("set a timer for 10 seconds", InputMode.Voice, holdSeq = 8)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(8) }
+    }
+
+    @Test
+    fun `a local answer whose speech fails releases its hold`() = runTest(dispatcher) {
+        stubSetTimerSkill()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns timerRoute("5")
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean) =
+                VoiceOutputResult.Unavailable("Voice playback failed to start.")
+        }
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    @Test
+    fun `a local answer with spoken replies off releases its hold at routing`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        advanceUntilIdle()
+        stubSetTimerSkill()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns timerRoute("5")
 
         viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
