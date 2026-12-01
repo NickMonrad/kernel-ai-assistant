@@ -1786,13 +1786,14 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
-                // Keeps the hold for FallThrough and start_meal_planner (#2264 finding 2): model init needs the held
-                // service, and the planner turn generates nothing, so the hold lasts until the next reply starts or the
-                // cap. Local answers and NeedsSlot release it here.
+                // Keeps the hold for FallThrough, start_meal_planner and a ClassifierMatch that asks for confirmation: the
+                // confirmation turn is an LLM reply that needs the held service (#2264 finding 2; round 3). Local answers and
+                // NeedsSlot release it here.
                 val handsOffToChat = when (routeResult) {
                     is QuickIntentRouter.RouteResult.FallThrough -> true
                     is QuickIntentRouter.RouteResult.RegexMatch -> routeResult.intent.intentName == "start_meal_planner"
-                    is QuickIntentRouter.RouteResult.ClassifierMatch -> routeResult.intent.intentName == "start_meal_planner"
+                    is QuickIntentRouter.RouteResult.ClassifierMatch ->
+                        routeResult.needsConfirmation || routeResult.intent.intentName == "start_meal_planner"
                     is QuickIntentRouter.RouteResult.NeedsSlot -> false
                 }
                 if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff()
@@ -1828,7 +1829,10 @@ class ActionsViewModel @Inject constructor(
                         }
                     }
                     is QuickIntentRouter.RouteResult.ClassifierMatch -> {
-                        if (routeResult.intent.intentName == "start_meal_planner") {
+                        if (routeResult.needsConfirmation) {
+                            // Classifier matches that need confirmation go to chat, which asks first (#2279 review).
+                            handoffToChatForModel(normalizedQuery, inputMode)
+                        } else if (routeResult.intent.intentName == "start_meal_planner") {
                             handoffMealPlannerToChat(normalizedQuery, inputMode)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
                             executeRoutedIntent(normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_CLASSIFIER)

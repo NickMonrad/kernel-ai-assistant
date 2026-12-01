@@ -199,6 +199,8 @@
     },
     "next_track": {
       "phrases": [
+        "skip now",
+        "skip please",
         "skip this song",
         "next track",
         "play the next one",
@@ -231,11 +233,11 @@
     },
     "pause_media": {
       "phrases": [
+        "pause the playback",
         "pause the music",
         "pause playback",
         "pause this song",
         "hold on",
-        "stop the music",
         "pause",
         "hold on pause",
         "could you pause",
@@ -489,6 +491,8 @@
     },
     "smart_home_off": {
       "phrases": [
+        "kill all the lights",
+        "switch off the room lights",
         "turn off the bedroom lights",
         "switch off the kitchen light",
         "turn off the TV",
@@ -521,6 +525,9 @@
     },
     "stop_media": {
       "phrases": [
+        "stop the music",
+        "stop the sound",
+        "stop music playback",
         "stop playing",
         "stop playback",
         "stop the audio",
@@ -569,6 +576,9 @@
     },
     "toggle_dnd_off": {
       "phrases": [
+        "switch off silent mode",
+        "disable do not disturb",
+        "turn off do not disturb mode",
         "turn off do not disturb",
         "disable DND",
         "turn off silent mode",
@@ -585,6 +595,11 @@
     },
     "toggle_dnd_on": {
       "phrases": [
+        "activate quiet mode",
+        "turn on quiet mode",
+        "enable do not disturb",
+        "activate silent mode",
+        "turn on do not disturb mode",
         "turn on do not disturb",
         "enable DND mode",
         "silence my phone",
@@ -601,6 +616,10 @@
     },
     "toggle_flashlight_off": {
       "phrases": [
+        "deactivate the torch",
+        "turn flashlight off",
+        "disable the illumination",
+        "turn the illumination off",
         "turn off the flashlight",
         "switch off the torch",
         "flashlight off",
@@ -622,6 +641,10 @@
     },
     "toggle_flashlight_on": {
       "phrases": [
+        "enable the flashlight",
+        "turn flashlight on",
+        "activate the torch",
+        "switch on the flashlight",
         "turn on the flashlight",
         "turn the torch on",
         "switch on the light",
