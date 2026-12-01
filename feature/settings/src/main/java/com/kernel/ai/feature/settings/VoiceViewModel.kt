@@ -21,6 +21,7 @@ import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.KOKORO_SELECT_MAX_MEDIAN_RTF
 import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
+import com.kernel.ai.core.voice.kokoro.KOKORO_WEDGED_MESSAGE
 import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
@@ -392,6 +393,12 @@ class VoiceViewModel @Inject constructor(
 
 
     init {
+        viewModelScope.launch {
+            // A native call outlived its budget (#2257): show it on the Kokoro card instead of a silent fallback.
+            kokoroVoiceOutputController.wedged.collect { wedged ->
+                if (wedged) _uiState.update { it.copy(kokoroSpeed = KokoroSpeedUiState.CannotRun(KOKORO_WEDGED_MESSAGE)) }
+            }
+        }
         viewModelScope.launch {
             termsAcceptancePreferences.record.collect { record ->
                 _uiState.update { it.copy(termsAccepted = record.isAccepted()) }

@@ -105,6 +105,9 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Reflected handle to `OfflineTts` instance; non-null iff [initState] == AVAILABLE. */
     @Volatile private var ttsInstance: Any? = null
 
+    /** Set when a native call outlived its budget (#2257): that instance may still run, so Sherpa stays off until the voice changes or the app restarts. */
+    @Volatile private var wedged = false
+
     /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
     internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
 
@@ -179,6 +182,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 val audioResult = withNativeSynthesisWatchdog(
                     "Sherpa",
                     synthesisBudgetMs(spokenText.length),
+                    onStuck = { markStuck() },
                     awaitNativeOnCancel = false,
                 ) {
                     genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
@@ -366,6 +370,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         if (initializedVoice != voice) {
             resetForVoice(voice)
         }
+        if (wedged) return VoiceOutputResult.Unavailable("Sherpa stopped responding; it stays off until the voice changes or the app restarts.")
         // If init previously failed only because the voice pack was missing, retry now that
         // it may have been downloaded since. JNI/AAR failures stay permanently cached.
         if (initState == InitState.UNAVAILABLE && voice.isDownloaded(context)) {
@@ -446,7 +451,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             // Always use Sherpa's file-backed native path. Both downloaded packs and legacy
             // asset packs are normalised onto the real filesystem before init.
             // Native model load, not a synthesis call; it is bounded by the base budget so a hung load cannot block init.
-            val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0)) {
+            val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0), onStuck = { markStuck() }) {
                 ctor.newInstance(null, config)
             }
             // Cache reflected generate() — signature: generate(String, int, float)
@@ -471,9 +476,18 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private fun resetForVoice(voice: SherpaPiperVoice) {
         clearStreamingPlayback()
         ttsInstance = null
+        wedged = false
         generateMethod = null
         initState = InitState.UNINITIALIZED
         initializedVoice = voice
+    }
+
+    /** A native call outlived its budget (#2257). The instance may still be running, so it is dropped and never reused. */
+    private fun markStuck() {
+        Log.e(TAG, "Sherpa native call stopped responding; Sherpa stays off until the voice changes or the app restarts")
+        wedged = true
+        ttsInstance = null
+        initState = InitState.UNAVAILABLE
     }
 
     private suspend fun runStreamingPlayback(
@@ -543,6 +557,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                                 withNativeSynthesisWatchdog(
                                     "Sherpa",
                                     synthesisBudgetMs(spokenText.length),
+                                    onStuck = { markStuck() },
                                     awaitNativeOnCancel = false,
                                 ) {
                                     if (genWithCallback != null) {
@@ -875,7 +890,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * using the newly extracted files — without requiring a voice-selection change.
      */
     fun markVoiceAvailable(voice: SherpaPiperVoice) {
-        if (initState == InitState.UNAVAILABLE && (initializedVoice == voice || initializedVoice == null)) {
+        if (!wedged && initState == InitState.UNAVAILABLE && (initializedVoice == voice || initializedVoice == null)) {
             Log.i(TAG, "Voice pack available for ${voice.displayName} — resetting init state for retry.")
             resetForVoice(voice)
         }

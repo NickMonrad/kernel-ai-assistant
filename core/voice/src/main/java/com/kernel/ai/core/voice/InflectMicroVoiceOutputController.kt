@@ -43,6 +43,10 @@ class InflectMicroVoiceOutputController @Inject constructor(
     @Volatile private var runner: InflectMicroOnnxRunner? = null
     @Volatile private var runnerDirectory: File? = null
     @Volatile private var frontendDataDirectory: File? = null
+    /** A native call outlived its budget (#2257): that runner may still run, so Inflect stays off until the app restarts. */
+    @Volatile private var runnerWedged = false
+    /** The eSpeak phonemiser's call outlived its budget; [InflectPhonemizer] is shared, so Inflect stays off until restart. */
+    @Volatile private var phonemizerWedged = false
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     private val speakingStopGate = SpeakingStopGate()
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
@@ -104,7 +108,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 chunker = { text, onSkip ->
                     InflectMicroTextFrontend.speechPieces(text, DateTimeDisplaySettings.current().twentyFourHour, onSkip) { chunkText ->
                         InflectMicroTextFrontend.applyPhonemeOverrides(
-                            withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length)) {
+                            withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
                                 InflectPhonemizer.phonemize(chunkText, checkNotNull(prepared).dataDirectory)
                             },
                         )
@@ -153,16 +157,25 @@ class InflectMicroVoiceOutputController @Inject constructor(
         }
 
     /**
-     * The runner's native call outlived its budget (#2257). Cancels it in case it still progresses, then drops the
-     * runner so the next reply loads a fresh one. The stuck runner is not closed: its native call may still be running.
+     * The runner's native call outlived its budget (#2257). Cancels it in case it still progresses, then drops it. The
+     * stuck runner is not closed and Inflect stays off until the app restarts, so one stuck runner is the most ever leaked.
      */
     private fun abandonRunner(stuck: InflectMicroOnnxRunner) {
-        Log.e(TAG, "Inflect synthesis stopped responding; the next reply loads a new runner")
+        Log.e(TAG, "Inflect synthesis stopped responding; Inflect stays off until the app restarts")
         stuck.cancel()
         if (runner === stuck) runner = null
+        runnerWedged = true
+    }
+
+    /** The phonemiser call outlived its budget (#2257). The eSpeak phonemiser is shared, so Inflect stays off until restart. */
+    private fun markPhonemizerWedged() {
+        Log.e(TAG, "Inflect phonemizer stopped responding; Inflect stays off until the app restarts")
+        phonemizerWedged = true
+        frontendDataDirectory = null
     }
 
     private suspend fun prepare(): VoiceOutputResult {
+        if (runnerWedged || phonemizerWedged) return VoiceOutputResult.Unavailable("Inflect stopped responding; it stays off until the app restarts.")
         val models = InflectMicroModelSpec.requiredModels
         val missingModel = models.firstOrNull { model ->
             val file = InflectMicroModelSpec.modelFile(context, model)
@@ -198,7 +211,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             try {
                 // This call verifies that the installed AAR contains the narrow JNI symbol before
                 // the user selects the engine; it does not synthesize or allocate model tensors.
-                withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs("test".length)) {
+                withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs("test".length), onStuck = { markPhonemizerWedged() }) {
                     InflectPhonemizer.phonemize("test", dataDirectory)
                 }
             } catch (error: Exception) {

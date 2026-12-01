@@ -154,9 +154,13 @@ class VoiceReplyStream<T>(
      * call may still hold its engine, so each later unit would wait another full budget.
      */
     private fun unitFailed(error: Throwable) {
-        Log.e(TAG, "$engine chunk failed; skipping it and continuing the reply", error)
         lastSynthesisError = "$engine synthesis failed: ${error.message}"
-        if (error is TimeoutException) closeAudio()
+        if (error is TimeoutException) {
+            Log.e(TAG, "$engine chunk stopped responding; ending the reply", error)
+            closeAudio()
+        } else {
+            Log.e(TAG, "$engine chunk failed; skipping it and continuing the reply", error)
+        }
     }
 
     /** Sends one waveform and starts playback. False when the reply was aborted or its playback failed. */
