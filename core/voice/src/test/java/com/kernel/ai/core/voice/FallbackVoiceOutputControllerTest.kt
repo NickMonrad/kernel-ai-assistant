@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -687,7 +688,9 @@ class FallbackVoiceOutputControllerTest {
             val controller = buildController()
             val result = controller.openStreamingSession(request)
 
-            assertEquals(session, result)
+            coEvery { session.append("Fallback stream", isFinal = true) } returns VoiceOutputResult.Spoken
+            assertEquals(VoiceOutputResult.Spoken, result.append("Fallback stream", isFinal = true))
+            coVerify(exactly = 1) { session.append("Fallback stream", isFinal = true) }
             coVerify(exactly = 1) { sherpa.warmUp() }
             coVerify(exactly = 1) { androidTts.warmUp() }
             coVerify(exactly = 1) { androidTts.openStreamingSession(request) }
@@ -880,7 +883,9 @@ class FallbackVoiceOutputControllerTest {
 
         val result = buildController().openStreamingSession(request)
 
-        assertEquals(androidSession, result)
+        coEvery { androidSession.append("Fallback stream", isFinal = true) } returns VoiceOutputResult.Spoken
+        assertEquals(VoiceOutputResult.Spoken, result.append("Fallback stream", isFinal = true))
+        coVerify(exactly = 1) { androidSession.append("Fallback stream", isFinal = true) }
         coVerify(exactly = 1) { androidTts.warmUp() }
         coVerify(exactly = 1) { androidTts.openStreamingSession(request) }
         coVerify(exactly = 0) { inflect.openStreamingSession(any()) }
@@ -1290,6 +1295,191 @@ class FallbackVoiceOutputControllerTest {
                 received,
             )
         }
+
+    @Test
+    fun `a one-shot reply is not accepted, so an early volume press falls through to the system`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val controller = buildController()
+        var acceptedWhileSpeaking = true
+        coEvery { androidTts.speak(any()) } coAnswers {
+            acceptedWhileSpeaking = controller.replyAccepted.first()
+            VoiceOutputResult.Spoken
+        }
+
+        controller.speak(VoiceSpeakRequest("Kia ora."))
+
+        assertFalse(acceptedWhileSpeaking)
+    }
+
+    @Test
+    fun `a one-shot Sherpa warm-up is not accepted, so a volume press during it falls through`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.SherpaExperimental
+        val controller = buildController()
+        var acceptedDuringWarmUp = true
+        coEvery { sherpa.warmUp() } coAnswers {
+            acceptedDuringWarmUp = controller.replyAccepted.value
+            VoiceOutputResult.Spoken
+        }
+        coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
+
+        controller.speak(VoiceSpeakRequest("Kia ora."))
+
+        assertFalse(acceptedDuringWarmUp)
+    }
+
+    @Test
+    fun `a streamed reply stays accepted before its audio starts and until the engine reports SpeakingStopped`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>()
+        coEvery { session.append(any(), any()) } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.openStreamingSession(any()) } returns session
+        val controller = buildController()
+
+        val streamed = controller.openStreamingSession(VoiceSpeakRequest("Kia ora."))
+        assertTrue(controller.replyAccepted.first())
+        streamed.append("Kia ora.", isFinal = true)
+        assertTrue(controller.replyAccepted.first())
+
+        androidEvents.emit(VoiceOutputEvent.SpeakingStarted("Kia ora."))
+        androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `a streamed reply with no text is not left accepted`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>()
+        coEvery { session.append(any(), any()) } returns VoiceOutputResult.Spoken
+        coEvery { androidTts.openStreamingSession(any()) } returns session
+        val controller = buildController()
+
+        controller.openStreamingSession(VoiceSpeakRequest("")).append("", isFinal = true)
+
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `a failed streamed append clears the accepted reply`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>()
+        coEvery { session.append(any(), any()) } returns VoiceOutputResult.Unavailable("engine failed")
+        coEvery { androidTts.openStreamingSession(any()) } returns session
+        val controller = buildController()
+
+        controller.openStreamingSession(VoiceSpeakRequest("Kia ora.")).append("Kia ora.", isFinal = true)
+
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `stop clears a streamed reply that has not started`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        coEvery { androidTts.openStreamingSession(any()) } returns session
+        val controller = buildController()
+        controller.openStreamingSession(VoiceSpeakRequest("Kia ora."))
+
+        controller.stop()
+
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `a stop during streamed open cancels the reply before any text reaches the engine`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        val controller = buildController()
+        coEvery { androidTts.openStreamingSession(any()) } coAnswers {
+            controller.stop(SpeechStopReason.USER)
+            session
+        }
+
+        val streamed = controller.openStreamingSession(VoiceSpeakRequest("Kia ora."))
+        assertEquals(VoiceOutputResult.Spoken, streamed.append("Kia ora.", isFinal = true))
+
+        coVerify(exactly = 1) { session.cancel() }
+        coVerify(exactly = 0) { session.append(any(), any()) }
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `a plain stop during a streamed open leaves the reply live`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        val session = mockk<VoiceOutputStreamingSession>(relaxed = true)
+        coEvery { session.append(any(), any()) } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+        coEvery { androidTts.openStreamingSession(any()) } coAnswers {
+            controller.stop()
+            session
+        }
+
+        val streamed = controller.openStreamingSession(VoiceSpeakRequest("Kia ora."))
+        assertEquals(VoiceOutputResult.Spoken, streamed.append("Kia ora.", isFinal = true))
+
+        coVerify(exactly = 0) { session.cancel() }
+        coVerify(exactly = 1) { session.append("Kia ora.", true) }
+    }
+
+    @Test
+    fun `a late stop of an earlier reply does not clear a newer accepted reply`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { androidTts.openStreamingSession(any()) } returns mockk<VoiceOutputStreamingSession>(relaxed = true)
+        val controller = buildController()
+        controller.openStreamingSession(VoiceSpeakRequest("First."))
+        androidEvents.emit(VoiceOutputEvent.SpeakingStarted("First."))
+        controller.openStreamingSession(VoiceSpeakRequest("Second."))
+
+        androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertTrue(controller.replyAccepted.first())
+
+        androidEvents.emit(VoiceOutputEvent.SpeakingStarted("Second."))
+        androidEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `a streamed Kokoro reply is accepted until its audio stops`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        val request = VoiceSpeakRequest("Kia ora.")
+        val kokoroSession = mockk<VoiceOutputStreamingSession>()
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
+        coEvery { kokoroSession.append(any(), any()) } returns VoiceOutputResult.Spoken
+        val controller = buildController()
+
+        val streamed = controller.openStreamingSession(request)
+        assertTrue(controller.replyAccepted.first())
+        streamed.append("Kia ora.", isFinal = true)
+        kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Kia ora."))
+        assertTrue(controller.replyAccepted.first())
+        kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertFalse(controller.replyAccepted.first())
+    }
+
+    @Test
+    fun `a Sherpa reply that plays nothing is not left accepted once its playback ends`() = runTest(dispatcher) {
+        val controller = buildController()
+        val (stream, session) = openSherpaStream(controller)
+        stream.append("Kia ora.", isFinal = true)
+        assertTrue(controller.replyAccepted.value)
+
+        session.playbackOutcome.complete(StreamPlaybackOutcome.FAILED)
+
+        assertTrue(awaitNotAccepted(controller), "a reply that played nothing stayed accepted")
+    }
+
+    /** The playback watcher resumes on the controller's IO scope, so wait (real time) for acceptance to end. */
+    private fun awaitNotAccepted(controller: FallbackVoiceOutputController): Boolean {
+        repeat(100) {
+            if (!controller.replyAccepted.value) return true
+            Thread.sleep(20)
+        }
+        return false
+    }
 
     private fun buildController() = FallbackVoiceOutputController(
         voiceOutputPreferences = voiceOutputPreferences,

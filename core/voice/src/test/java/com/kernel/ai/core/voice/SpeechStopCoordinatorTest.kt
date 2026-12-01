@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -21,12 +22,14 @@ import org.junit.jupiter.api.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class SpeechStopCoordinatorTest {
     private val events = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+    private val replyAccepted = MutableStateFlow(false)
     private val controller: VoiceOutputController = mockk()
     private lateinit var coordinator: SpeechStopCoordinator
 
     @BeforeEach
     fun setUp() {
         every { controller.events } returns events
+        every { controller.replyAccepted } returns replyAccepted
         every { controller.stop() } just runs
         coordinator = SpeechStopCoordinator(controller)
     }
@@ -107,5 +110,16 @@ class SpeechStopCoordinatorTest {
 
         assertEquals(1, received)
         verify(exactly = 0) { controller.stop() }
+    }
+
+    @Test
+    fun `requestStop stops a reply accepted before its audio starts`() {
+        replyAccepted.value = true
+
+        assertTrue(coordinator.requestStop())
+
+        verify(exactly = 1) { controller.stop() }
+        replyAccepted.value = false
+        assertFalse(coordinator.requestStop())
     }
 }
