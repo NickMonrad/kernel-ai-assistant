@@ -111,14 +111,14 @@ If Paseo or OMP isn't available, use the delegating tool's own isolated backgrou
 Abandoned worktrees filled the disk on 2 Dec 2026 (225+ worktrees, about 240 GB), which crashed agents and corrupted APK builds. Clean up as you go.
 
 **Orchestrator (whoever runs `gh pr merge`).** Right after the merge succeeds, remove that PR's worktrees: the builder's, fixers' and reviewers'.
-- Paseo workspaces: find the id with `paseo workspace ls` (match the CWD), then run `paseo workspace archive <wks_id>`. This removes the directory and the git worktree registration.
+- Paseo workspaces: identify the PR's workspaces with `paseo workspace ls --json`. Keep only those whose `git -C <cwd> rev-parse HEAD` equals the PR's `headRefOid`, or whose branch equals `headRefName` exactly (ignore a `-N` suffix only after confirming the SHA). Don't archive the workspace you are running in until last. Run the checks below before archiving. Then run `paseo workspace archive <wks_id>`: this archives the workspace's agents (interrupting running ones) and terminals. Paseo removes the worktree directory and its git registration once no active workspace references it. Re-run `paseo workspace ls` to confirm it is gone.
 - Non-Paseo worktrees: `git -C <main checkout> worktree remove <path>`, then `git -C <main checkout> worktree prune`.
 - Closed, unmerged PRs: the same cleanup, once the owner has closed the PR.
 
-**Never remove** a worktree that has uncommitted changes other than build output, unpushed commits, an open PR, or a running agent. Report it instead.
+**Only a merged or closed PR makes a worktree removable.** A branch contained in `origin/main`, a clean tree, or no commits does not: a new branch with no commits looks exactly like that. Never remove a worktree that has uncommitted changes other than build output, commits not on the PR's remote branch, no PR yet, an open PR, or any agent that isn't archived (idle agents count). Report it instead.
 
 **Each agent, when its task finishes.**
-- Delete the temporary copies you made: `git worktree add` checkouts and APK copies under `/tmp`, and scratch builds.
+- Delete the temporary copies you made: worktrees you added with `git worktree add` (under `~/.omp/wt/` or `/tmp`, removed with `git worktree remove` then `git worktree prune`), APK copies, and scratch builds.
 - Archive finished agents with `paseo archive <agent>`.
 
-**Before any build.** Run `df -h /home`. Below ~50 GB free, stop and report rather than build.
+**Before any build:** the disk check in `.omp/AGENTS.md`, Build and test.
