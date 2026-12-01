@@ -5,40 +5,28 @@ three-tier risk classification and the minimum evidence expected for each tier.
 
 ## Guiding Principles
 
-1. **Low-risk changes stay lightweight.** Docs, copy changes, and refactors with no
-   behaviour change do not require device testing, screenshots, or broad regression runs.
-2. **PR evidence defaults to the S23U.** The S23U (`RFCW11265XH`, Snapdragon 8 Gen 2) is the primary on-device test device for everything except the named S21-bound gates below; if it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is the second dedicated test device, used for:
-   - the named S21-bound gates listed below, which keep their existing S21 scope;
-   - parallel runs, overflow when the S23U is busy, and second-SoC comparison when a change is device-sensitive.
-   Both phones follow the same house rules in Device Handling Rules below. Explicit issue/device requirements win. (Owner decisions: 2026-11-14, "S23 should be primary test device, but we can use S21 if we need more test capacity."; 2026-11-15, the S21 is a dedicated test device, not a household device.)
-   Named S21-bound gates (existing scope, unchanged):
+1. **Low-risk changes stay lightweight.** Docs, copy and no-behaviour refactors need no device testing, screenshots or broad regression runs.
+2. **S23U (`RFCW11265XH`) is the default evidence device.** If it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is a second dedicated test device for parallel runs, overflow and second-SoC comparison. An explicit device in the issue wins. These S21-bound gates keep their S21 scope:
    - only a complete S21 `regression` run sets `release_gate_success` (`docs/automated-testing.md`);
-   - the S21 model-readiness preflight (`docs/testing/s21-model-readiness.md`) is S21-bound;
-   - the S21 `permission_flows` connected suite (`docs/adb-testing.md`) and the permission scenario runner (`scripts/run_permission_scenarios.py --device-id s21-exynos`, `docs/testing/permission-scenario-runner.md`) are S21-bound;
-   - the wake-word acoustic harness names S21 as its launch-blocking target (`docs/testing/wake-word-acoustic-reliability-harness.md`).
-   Those runs follow the Device Handling Rules below: explicit `adb -s <serial>` installs, no `./gradlew installDebug`, and the same house rules for both phones.
-3. **Manual on-device testing is reserved for high-risk or hard-to-automate changes.**
-   Do not require manual testing for every low-risk or CI-safe change.
-4. **Targeted validation is better than broad.** A focused unit test for the changed
-   function provides more signal than a full `connectedDebugAndroidTest` run.
-5. **CI evidence artifacts record results, not proof of passing.** The build, lint and
-   unit-test steps currently use `continue-on-error: true`; inspect their individual
-   outcomes before claiming validation passed. Durable publishing to `test-results`
-   is reviewer/user-controlled unless explicitly requested.
-
+   - the S21 model-readiness preflight (`docs/testing/s21-model-readiness.md`);
+   - the S21 `permission_flows` connected suite (`docs/adb-testing.md`) and `scripts/run_permission_scenarios.py --device-id s21-exynos` (`docs/testing/permission-scenario-runner.md`);
+   - the wake-word acoustic harness's launch-blocking target (`docs/testing/wake-word-acoustic-reliability-harness.md`).
+3. **Manual on-device testing is for high-risk or hard-to-automate changes.**
+4. **Targeted beats broad.** A focused unit test for the changed function gives more signal than a full `connectedDebugAndroidTest` run.
+5. **Check each CI job's result** before claiming validation passed. CI evidence artifacts record results; durable publishing to `test-results` happens only on request.
 
 ## Device Handling Rules
 
 - **Target devices explicitly.** Always use `adb -s <serial>`
   (S23U = `RFCW11265XH`, S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks take `ANDROID_SERIAL=<serial>` as a prefix.
-- **Dedicated test devices.** Both phones are owned by the project, connected to the dev machine 24/7, and eligible for testing at any time: S23 Ultra (`RFCW11265XH`, owner decision 2026-11-14) and S21 (`R5CR605B71K`, owner decision 2026-11-15). The same house rules apply to both:
+- **Dedicated test devices.** Both phones are owned by the project, connected to the dev machine 24/7, and eligible for testing at any time. The same house rules apply to both:
   - keep media and alarm volume low;
   - timers/alarms of 10 seconds or less only, and cancel everything started;
-  - never uninstall or clear `ai.jandal.assistant` (Play build) or legacy `com.kernel.ai` / `com.kernel.ai.debug`. Agents may uninstall, clear and reinstall the debug build `ai.jandal.assistant.debug` on these phones for from-scratch testing (fresh-install and first-run paths), per owner decision 2026-11-15. A cleared debug app needs its models downloaded again (about 3 GB), so prefer Wi-Fi and say so in the report;
+  - never uninstall or clear `ai.jandal.assistant` (Play build) or legacy `com.kernel.ai` / `com.kernel.ai.debug`. Agents may uninstall, clear and reinstall the debug build `ai.jandal.assistant.debug` on these phones for from-scratch testing (fresh-install and first-run paths). A cleared debug app needs its models downloaded again (about 3 GB), so prefer Wi-Fi and say so in the report;
   - between 21:00 and 06:00 `Australia/Brisbane`, full suites (including alarm-producing ones) are allowed only after the silencing protocol below; check it with `adb -s <serial> shell dumpsys audio | grep -A3 STREAM_ALARM` shows `Muted: true` before starting;
   - do not change device-wide settings, other apps' permissions, or personal data, with one exception: test-only settings may be changed for a run (`font_scale`, `accelerometer_rotation`/`user_rotation`, stay-awake via `svc power stayon`, `animator_duration_scale`/`transition_animation_scale`/`window_animation_scale`, ringer mode, and media, alarm, ring and notification volume). Record each value before the run and restore it afterwards. Jandal's own app permissions may be changed only during permission suites that need it, and must be restored to their pre-run state afterwards.
-  - silencing protocol (verified on S23U, 2026-11-15): record `adb -s <serial> shell settings get global mode_ringer` (0 silent, 1 vibrate, 2 normal), `adb -s <serial> shell settings get global zen_mode`, and `adb -s <serial> shell cmd media_session volume --stream N --get` for N=3 (media), 4 (alarm), 2 (ring), 5 (notification). Then `adb -s <serial> shell cmd audio set-ringer-mode SILENT` (uppercase; lowercase is rejected), `adb -s <serial> shell cmd media_session volume --stream N --set 0` for N=3 and N=5, and `adb -s <serial> shell cmd notification set_dnd on` (total silence; it overrides the S23U `Sleeping` DND schedule). Before starting, confirm `adb -s <serial> shell dumpsys audio | grep -A3 STREAM_ALARM` shows `Muted: true`. Afterwards run `adb -s <serial> shell cmd notification set_dnd off`, restore `zen_mode` to the recorded value, restore the ringer with `cmd audio set-ringer-mode NORMAL|VIBRATE|SILENT` to the recorded mode, and `--set <recorded>` for each stream.
-  - known limits on S23U: alarm stream (4) cannot go below 1 (`--set 0` is rejected with "invalid volume index 0 ... [1..15]"; `cmd audio set-volume 4 0` is clamped back to 1). Under total-silence DND the alarm stream reports `Muted: true`; that mute flag is the evidence used. No alarm audio was observed playing during the 2026-11-15 test, so the mute flag, not audible silence, is the basis. Ring stream (2) `--set 0` fails with a Do Not Disturb SecurityException; ring is silenced by the SILENT ringer mode instead.
+  - silencing protocol: record `adb -s <serial> shell settings get global mode_ringer` (0 silent, 1 vibrate, 2 normal), `adb -s <serial> shell settings get global zen_mode`, and `adb -s <serial> shell cmd media_session volume --stream N --get` for N=3 (media), 4 (alarm), 2 (ring), 5 (notification). Then `adb -s <serial> shell cmd audio set-ringer-mode SILENT` (uppercase; lowercase is rejected), `adb -s <serial> shell cmd media_session volume --stream N --set 0` for N=3 and N=5, and `adb -s <serial> shell cmd notification set_dnd on` (total silence; it overrides the S23U `Sleeping` DND schedule). Before starting, confirm `adb -s <serial> shell dumpsys audio | grep -A3 STREAM_ALARM` shows `Muted: true`. Afterwards run `adb -s <serial> shell cmd notification set_dnd off`, restore `zen_mode` to the recorded value, restore the ringer with `cmd audio set-ringer-mode NORMAL|VIBRATE|SILENT` to the recorded mode, and `--set <recorded>` for each stream.
+  - known limits on S23U: alarm stream (4) cannot go below 1 (`--set 0` is rejected with "invalid volume index 0 ... [1..15]"; `cmd audio set-volume 4 0` is clamped back to 1). Under total-silence DND the alarm stream reports `Muted: true`; that mute flag is the evidence used. Ring stream (2) `--set 0` fails with a Do Not Disturb SecurityException; ring is silenced by the SILENT ringer mode instead.
 - **Never touch the owner's personal Honor phone.**
 - **Device lock protocol.** One lock per phone: `/tmp/jandal-s23u.lock` (RFCW11265XH) and `/tmp/jandal-s21.lock` (R5CR605B71K). Hold a phone's lock for the whole device run.
   1. Take it atomically with `mkdir /tmp/jandal-s21.lock`. A non-zero exit means the phone is held; do not use it.
@@ -55,7 +43,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
 - **Debug install check:** after `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`, confirm with `adb -s <serial> shell dumpsys package ai.jandal.assistant.debug | grep lastUpdateTime`, then launch with `adb -s <serial> shell am start -n ai.jandal.assistant.debug/com.kernel.ai.MainActivity`.
 - **Committed screenshots must never show real names, contacts, calendar entries, birthdays, or messages.** The repo is public; use test data or redact before committing.
 
-Other documents should reference this section rather than duplicating these rules.
+This section is the single home for device rules; other docs point here.
 
 ---
 
@@ -108,7 +96,7 @@ the primary concern and interaction logic is unchanged.
 **When S23U evidence is expected:** Default — medium-risk changes that touch
 device-specific behaviour or where automated tests don't cover the full path.
 
-**When S21 use is justified:** the S21 is a second dedicated test device. Use it freely for parallel runs, overflow when the S23U is busy, and a second-SoC (Exynos) comparison when the change is device-sensitive (for example inference or GPU code). Suite-specific S21 gates (see Guiding Principle 2) still apply where tooling requires them.
+**S21:** as in Guiding Principle 2; a second-SoC comparison adds signal for inference or GPU changes.
 
 **Manual on-device testing:** Not required unless the change touches audio focus,
 STT/TTS, wake-word, or permission flows (see subsystem review gates).
@@ -157,26 +145,3 @@ evidence.
 - Build or config changes
 - Test harness changes validated by pre-flight oracle
 - Changes with clear, unambiguous automated evidence
-
----
-
-## Device Usage Summary
-
-| Device | Role | Evidence Scope |
-|--------|------|----------------|
-| S23U (SD 8 Gen 2) | Primary test device | Broad suites, baseline evidence, default for all tiers |
-| S21 (Exynos) | Second test device (dedicated) | Parallel runs, overflow when the S23U is busy, second-SoC comparison for device-sensitive changes; named S21-bound gates |
-
----
-
-## Evidence Type Reference
-
-| Evidence Type | When to Use |
-|---------------|-------------|
-| CI-only | Low-risk changes; medium-risk with full automated coverage |
-| Screenshots | UI changes where visual result is the primary concern |
-| S23U device evidence | Default for medium and high risk |
-| S21 device evidence | Second test device: parallel runs, overflow, or second-SoC comparison |
-| Both devices | Cross-device compatibility or where behaviour differs by SoC |
-| Manual on-device testing | Voice, audio, permissions, UI alignment, ambiguous evidence |
-| Review-only | Documentation, config, build, and test-only changes |

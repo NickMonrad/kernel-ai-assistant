@@ -22,7 +22,7 @@ adb exec-out screencap -p > screenshot.png
 adb devices
 
 # Launch specific activity
-adb shell am start -n ai.jandal.assistant/.MainActivity
+adb -s "$ANDROID_SERIAL" shell am start -n ai.jandal.assistant.debug/com.kernel.ai.MainActivity
 ```
 
 ## Log filtering
@@ -50,7 +50,7 @@ adb logcat -s KernelAI -v time
 ## Permission flow debugging
 
 - Use explicit activities/services for launch testing
-- Check runtime permission grants in Settings → Apps → Kernel AI Assistant → Permissions
+- Check runtime permission grants in Settings → Apps → Jandal AI → Permissions, or `adb -s "$ANDROID_SERIAL" shell dumpsys package ai.jandal.assistant.debug | grep permission`
 - Test SMS, email, flashlight, DND with real device actions
 
 ## Common issues
