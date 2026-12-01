@@ -403,7 +403,7 @@ adb -s R5CR605B71K shell pm list instrumentation   # shows the test package and 
 adb -s R5CR605B71K shell am instrument -w \
   -e class com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest \
   -e unlock_pin <PIN> \
-  <test-package>/androidx.test.runner.AndroidJUnitRunner
+  com.kernel.ai.feature.settings.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
 Omit `-e unlock_pin` when the S21 is already unlocked. If the device remains on the lock screen and no PIN is available, stop and ask Nick for ADB/unlock access.
@@ -421,7 +421,7 @@ instead of creating ad hoc permission UI Automator tests.
 
 This applies only to Gradle connected-test XML. An `am instrument` run writes no JUnit XML, so `--results-dir` has nothing to read; report the `am instrument` summary instead and do not claim normalised evidence from it.
 
-After the connected test finishes:
+Not available for phone runs (no JUnit XML from `am instrument`); report the `am instrument -w` summary and serial instead.
 
 ```bash
 PR_NUMBER="$(gh pr view --json number --jq .number)"

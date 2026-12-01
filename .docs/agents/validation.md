@@ -37,16 +37,16 @@ The device must be listed and authorised in `adb devices`, awake and unlocked. F
 
 ### Running instrumented tests on a phone
 
-Use `adb`, not a Gradle connected task (see the rule above). Worked example; `<serial>` is the phone, `<test-package>/<runner>` comes from `adb -s <serial> shell pm list instrumentation`:
+Use `adb`, not a Gradle connected task (see the rule above). Worked example for `:app`; `<serial>` is the phone. The target `ai.jandal.assistant.debug.test/…` is the AGP default `.test` package, not yet confirmed on a device: check it with `adb -s <serial> shell pm list instrumentation`:
 
 ```bash
-export ANDROID_SERIAL=<serial>
+SERIAL=<serial>
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PversionCode=<greater than the installed versionCode>
-adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
-adb -s "$ANDROID_SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s "$ANDROID_SERIAL" shell am instrument -w \
+adb -s "$SERIAL" install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s "$SERIAL" install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s "$SERIAL" shell am instrument -w \
   -e class <fully.qualified.TestClass> \
-  <test-package>/<runner>
+  ai.jandal.assistant.debug.test/com.kernel.ai.debug.inflect.InflectSpikeAndroidJUnitRunner
 ```
 
 - Other modules: build `:feature:settings:assembleDebugAndroidTest`, install `feature/settings/build/outputs/apk/androidTest/debug/settings-debug-androidTest.apk`, then run `adb -s <serial> shell pm list instrumentation` to get its runner.

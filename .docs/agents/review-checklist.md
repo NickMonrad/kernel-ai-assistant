@@ -2,6 +2,7 @@
 
 Load this during code review. Select the applicable items — not all items apply to every review.
 For subsystem-specific guidance, see the matching section of `.docs/agents/review-gates.md`.
+Review output follows the review brief template in .docs/agents/paseo-delegation.md (Review brief template).
 
 ## Structure & Scope
 - [ ] Issue number referenced in PR body (`Closes #N`)

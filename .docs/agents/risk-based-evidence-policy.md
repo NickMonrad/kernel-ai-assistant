@@ -9,7 +9,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
 2. **S23U (`RFCW11265XH`) is the default evidence device.** If it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is a second dedicated test device for parallel runs, overflow and second-SoC comparison. Explicit device requirements in the issue or conversation win. These S21-bound gates keep their S21 scope:
    - only a complete S21 `regression` run sets `release_gate_success` (`docs/automated-testing.md`);
    - the S21 model-readiness preflight (`docs/testing/s21-model-readiness.md`);
-   - the S21 `permission_flows` connected suite (`docs/adb-testing.md`) and `scripts/run_permission_scenarios.py --device-id s21-exynos` (`docs/testing/permission-scenario-runner.md`);
+   - the S21 `permission_flows` instrumented suite (run per `docs/adb-testing.md`) and `scripts/run_permission_scenarios.py --device-id s21-exynos` (`docs/testing/permission-scenario-runner.md`);
    - the wake-word acoustic harness's launch-blocking target (`docs/testing/wake-word-acoustic-reliability-harness.md`).
 3. **Manual on-device testing is for high-risk or hard-to-automate changes.**
 4. **Targeted beats broad.** A focused unit test for the changed function gives more signal than a full instrumented run.
