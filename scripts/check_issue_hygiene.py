@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -47,8 +48,14 @@ PARENT_MARKERS = (
     "parent tracker",
     "parent / launch context",
     "workstream",
-    "standalone",
+    "standalone issue",
+    "standalone:",
 )
+
+# A line that is only the standalone marker, optionally after a list bullet or "Refs:".
+STANDALONE_LINE = re.compile(r'(?im)^\s*[-*]?\s*(?:refs?:\s*)?"?standalone"?\s*\.?\s*$')
+# Comments in the issue template are guidance for the author, not content.
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 TEST_MARKERS = (
     "## testing",
@@ -97,7 +104,9 @@ def _has_parent_or_standalone_marker(body: str, labels: set[str]) -> bool:
     if "type:epic" in labels:
         return True
     lower = body.lower()
-    return any(marker in lower for marker in PARENT_MARKERS)
+    if any(marker in lower for marker in PARENT_MARKERS):
+        return True
+    return STANDALONE_LINE.search(body) is not None
 
 
 def _has_testing_expectations(body: str) -> bool:
@@ -133,7 +142,7 @@ def validate_issue(
         return None
 
     labels = _issue_labels(issue)
-    body = issue.get("body") or ""
+    body = HTML_COMMENT.sub("", issue.get("body") or "")
     body_and_comments = _body_plus_comments(body, comment_bodies)
     messages: list[str] = []
 
@@ -160,7 +169,7 @@ def validate_issue(
     if not _has_acceptance_criteria(body):
         messages.append("missing `Done when` checklist (or `Acceptance criteria` / `Exit criteria`)")
 
-    if not _has_testing_expectations(body):
+    if "type:epic" not in labels and not _has_testing_expectations(body):
         messages.append("missing testing/device validation expectations")
 
     if not messages:

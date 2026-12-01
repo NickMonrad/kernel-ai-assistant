@@ -21,8 +21,8 @@ Each open issue should also have:
 - one or more domain labels, for example `UX`, `ui`, `voice`, `wake-word`, `skills`, `lists`, `meal-planning`, `memory`, `model-management`, `testing`, `technical-debt`, `research`, or `optimisation`;
 - a milestone, unless the issue body or a comment clearly states why the issue is parked without one;
 - a parent epic/workstream reference, or an explicit note that it is standalone;
-- observable acceptance criteria as a `Done when` checklist (`Exit criteria` is also accepted for epics);
-- testing expectations, including when S21 or S23U validation is required.
+- observable acceptance criteria as a `Done when` checklist (`Exit criteria` is also accepted, mainly for epics);
+- testing expectations, including when S21 or S23U validation is required (not required on `type:epic`; child issues carry it).
 
 ## Issue readiness checklist
 
