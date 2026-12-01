@@ -98,6 +98,10 @@ private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 private val VOICE_ESCAPE_PHRASES = setOf("stop", "cancel", "stop that")
 /** Spoken and shown after a silent or unrecognised command capture (#790). */
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
+/** How long a cancelled reply's text identifies its late start (#2240). Late starts arrive within seconds. */
+private const val CANCELLED_SPEECH_TTL_MS = 10_000L
+/** Shortest identifying run of speech text; a reply shorter than this is matched whole (#2240). */
+private const val CANCELLED_MATCH_MIN_CHARS = 10
 
 /** Input modality for an action. Carried through slot-fill state for voice-readiness (#350/#588). */
 enum class InputMode { Text, Voice }
@@ -401,8 +405,16 @@ class ActionsViewModel @Inject constructor(
     private var pendingVoiceRetryJob: Job? = null
     private var captureDeadlineJob: Job? = null
     private var chunkedVoiceSpeechJob: Job? = null
-    /** Set by [cancelPendingVoiceSpeech]; cleared when the next reply starts speaking. */
+    /**
+     * Set by [cancelPendingVoiceSpeech]; cleared when the next reply starts speaking. It only gates the UI: a start
+     * after a cancel is not shown. Whether it is stopped depends on [cancelledSpeechText] (#2240).
+     */
     private var voiceSpeechCancelled = false
+    /** Text of the reply queued but not yet reported as started; its matching SpeakingStarted clears it (#2240). */
+    private var pendingSpeechText: String? = null
+    /** Identity of a reply cancelled before its start: only a matching late start is stopped. Flushed or expired (#2240). */
+    private var cancelledSpeechText: String? = null
+    private var cancelledSpeechExpiryJob: Job? = null
 
     /**
      * True from the Actions screen's ON_STOP (screen off or Home) until its next ON_RESUME (#1918).
@@ -615,9 +627,14 @@ class ActionsViewModel @Inject constructor(
                                     // leaves the mic closed and the error visible (#2078, #2241).
                                     // The prompt is a new reply: a cancelled earlier reply must not hide its SpeechStarted.
                                     voiceSpeechCancelled = false
+                                    clearCancelledSpeech()
                                     pendingVoiceSpeechJob = viewModelScope.launch {
-                                        val played = spokenResponsesEnabled &&
+                                        val played = if (spokenResponsesEnabled) {
+                                            pendingSpeechText = COMMAND_RETRY_PROMPT
                                             voiceOutputController.speakRetryPrompt(COMMAND_RETRY_PROMPT)
+                                        } else {
+                                            false
+                                        }
                                         // The retry is no longer pending once it reopens the mic; clear it first so
                                         // the mic's own speech cancel does not journal a skipped re-prompt.
                                         pendingVoiceRetryJob = null
@@ -688,16 +705,27 @@ class ActionsViewModel @Inject constructor(
                             actionSpeechAudible = true
                             actionStaleStopPending = false
                         }
-                        val slotPromptStart = isSlotPromptStart(event.text)
+                        val slotQuestionStart = isSlotQuestionStart(event.text)
                         if (voiceSpeechCancelled) {
                             // Speech the user abandoned can still report a start; no SpeakingStopped
                             // follows it on Inflect, so accepting it would leave the card on Speaking.
                             Log.d(TAG, "ActionsViewModel: ignoring SpeakingStarted after cancelled speech")
                             // The cancel flag belongs to earlier speech: the slot question still playing
                             // must count, or its SpeakingStopped never re-arms the mic (#2082).
-                            if (slotPromptStart) onSlotPromptPlaybackStarted()
+                            // The first start after a cancel spends the cancelled reply's identity, matching or not:
+                            // a foreign start flushes it, so a stale identity cannot stop later speech (#2240).
+                            val lateStart = !slotQuestionStart && isCancelledStart(event.text)
+                            clearCancelledSpeech()
+                            if (slotQuestionStart) {
+                                onSlotPromptPlaybackStarted()
+                            } else if (lateStart) {
+                                // The cancelled reply's own speech reached the engine after the cancel: stop it (#2240).
+                                Log.d(TAG, "ActionsViewModel: stopping the cancelled reply's late speech")
+                                voiceOutputController.stop()
+                            }
                             return@collect
                         }
+                        pendingSpeechText?.let { if (isSpeechStartOf(event.text, it)) pendingSpeechText = null }
                         // Re-arm job only. A start whose text is the question counts as heard. A rephrased start counts
                         // only while the question's speech job runs: any other start belongs to a stale reply (#2078).
                         pendingVoiceSlotReplyRestartJob?.cancel()
@@ -705,7 +733,7 @@ class ActionsViewModel @Inject constructor(
                         if (_speakingActionId.value == null) {
                             _voicePlaybackState.value = VoicePlaybackState.Speaking(event.text)
                         }
-                        if (slotPromptStart || (expectedSlotPromptSpeech != null && slotQuestionSpeechJob?.isActive == true)) {
+                        if (slotQuestionStart) {
                             onSlotPromptPlaybackStarted()
                         }
                     }
@@ -870,6 +898,9 @@ class ActionsViewModel @Inject constructor(
         _voicePlaybackState.value = VoicePlaybackState.Idle
         setSlotReplyAutoRearmArmed(false, "speakAction")
         if (wasSpeakingThisCard) return
+        // The card is a new reply: its SpeakingStarted must count, as in speakForVoice (#1026).
+        voiceSpeechCancelled = false
+        clearCancelledSpeech()
         // The previous card's stop may still report SpeakingStopped after this card starts.
         actionStaleStopPending = previouslySpeaking != null
         _speakingActionId.value = actionId
@@ -880,6 +911,7 @@ class ActionsViewModel @Inject constructor(
                 clearActionSpeechState()
                 return@launch
             }
+            pendingSpeechText = spoken
             val result = try {
                 speakInSentenceChunks(voiceOutputController, spoken)
             } catch (e: CancellationException) {
@@ -2653,6 +2685,7 @@ class ActionsViewModel @Inject constructor(
         cancelPendingVoiceSpeech()
         // A new reply supersedes the cancellation, so its SpeakingStarted events count again.
         voiceSpeechCancelled = false
+        clearCancelledSpeech()
         // A slot prompt must be spoken as one utterance: the slot-reply mic re-arm only trusts a
         // SpeakingStarted whose text equals expectedSlotPromptSpeech, and Android TTS streaming
         // reports the first (re-normalised) chunk instead. Slot prompts are one short question,
@@ -2662,6 +2695,7 @@ class ActionsViewModel @Inject constructor(
         pendingVoiceSpeechJob = viewModelScope.launch {
             if (delayMs > 0) delay(delayMs)
             if (!spokenResponsesEnabled) return@launch
+            pendingSpeechText = summary
             // Other replies go sentence by sentence, so long ones (e.g. weather) start sooner.
             val speechJob = currentCoroutineContext()[Job]
             val result = try {
@@ -2758,6 +2792,49 @@ class ActionsViewModel @Inject constructor(
         return text == expected || text == SpeechCardText.speakable(expected)
     }
 
+    /** True when a SpeakingStarted text is a slot question: the exact prompt, or a rephrase while its speech job runs. */
+    private fun isSlotQuestionStart(text: String): Boolean =
+        isSlotPromptStart(text) || (expectedSlotPromptSpeech != null && slotQuestionSpeechJob?.isActive == true)
+
+    /** Punctuation-insensitive form of speech text: engines add or drop terminal punctuation on a first chunk (#2240). */
+    private fun speechKey(text: String): String = normalizeChatTextForSpeech(text).trim().trimEnd('.', '!', '?', ',', ' ')
+
+    /**
+     * True when [text] is speech of [reply] as the engine reports it: a leading part of the reply, at least
+     * [CANCELLED_MATCH_MIN_CHARS] long (the whole reply when it is shorter). A short foreign start never matches (#2240).
+     */
+    private fun isSpeechStartOf(text: String, reply: String): Boolean {
+        val key = speechKey(text)
+        if (key.isEmpty()) return false
+        return listOf(reply, SpeechCardText.speakable(reply)).any { replyForm ->
+            val replyKey = speechKey(replyForm)
+            key.length >= minOf(CANCELLED_MATCH_MIN_CHARS, replyKey.length) && replyKey.startsWith(key)
+        }
+    }
+
+    /** True when a SpeakingStarted text is the cancelled reply's own late speech (#2240). */
+    private fun isCancelledStart(text: String): Boolean {
+        val reply = cancelledSpeechText ?: return false
+        return isSpeechStartOf(text, reply)
+    }
+
+    /** Makes [text] the cancelled reply's identity for [CANCELLED_SPEECH_TTL_MS]; a later cancel replaces it. */
+    private fun setCancelledSpeech(text: String) {
+        cancelledSpeechText = text
+        cancelledSpeechExpiryJob?.cancel()
+        cancelledSpeechExpiryJob = viewModelScope.launch {
+            delay(CANCELLED_SPEECH_TTL_MS)
+            cancelledSpeechText = null
+            cancelledSpeechExpiryJob = null
+        }
+    }
+
+    private fun clearCancelledSpeech() {
+        cancelledSpeechExpiryJob?.cancel()
+        cancelledSpeechExpiryJob = null
+        cancelledSpeechText = null
+    }
+
     private fun onSlotPromptPlaybackStarted() {
         _slotPromptPlaybackStarted.value = true
         Log.d(TAG, "ActionsViewModel: slot prompt playback started")
@@ -2813,6 +2890,10 @@ class ActionsViewModel @Inject constructor(
         pendingVoiceSpeechJob?.cancel()
         pendingVoiceSpeechJob = null
         voiceSpeechCancelled = true
+        // A cancel with no reply pending keeps the identity of the earlier cancelled reply. Only a reply whose start was
+        // not yet reported has an identity: a started reply is stopped by stop() and needs no late-start match (#2240).
+        pendingSpeechText?.let { setCancelledSpeech(it) }
+        pendingSpeechText = null
         if (chunkedVoiceSpeechJob != null) {
             chunkedVoiceSpeechJob = null
             // The user moved on mid-reply, so sentence chunks would keep speaking over the new
