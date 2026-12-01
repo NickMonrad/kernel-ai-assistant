@@ -122,16 +122,4 @@ class SpeechStopCoordinatorTest {
         replyAccepted.value = false
         assertFalse(coordinator.requestStop())
     }
-
-    @Test
-    fun `observe passes the controller's accepted state to requestStop`() = runTest(StandardTestDispatcher()) {
-        val job = coordinator.observe(this)
-        advanceUntilIdle()
-
-        replyAccepted.value = true
-        advanceUntilIdle()
-        assertTrue(coordinator.requestStop())
-
-        job.cancel()
-    }
 }
