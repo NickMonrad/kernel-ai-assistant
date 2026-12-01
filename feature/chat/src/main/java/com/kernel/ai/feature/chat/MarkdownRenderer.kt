@@ -81,6 +81,7 @@ private sealed class MarkdownBlock {
  * `<thought>…</thought>`, and any `<snake_case_tag>…</snake_case_tag>` pair such as
  * `<tool_call>…</tool_call>` or `<function_call>…</function_call>`. The open and close names must
  * match. Ordinary markup such as `<i>and</i>` is not a routing artefact and its words stay visible.
+ * Fenced code blocks and inline code spans are not stripped, so markup shown as code stays visible.
  */
 private val SYSTEM_TAG_PAIRED_REGEX = Regex(
     "<(think|thought|thinking|[a-z]+_[a-z_]*)(?:\\s[^>]*)?>.*?</\\1>",
@@ -89,10 +90,29 @@ private val SYSTEM_TAG_PAIRED_REGEX = Regex(
 
 private val SYSTEM_TAG_SELF_CLOSING_REGEX = Regex("</?[a-z][a-z_]*/?>")
 
-internal fun stripSystemTags(text: String): String =
-    text.replace(SYSTEM_TAG_PAIRED_REGEX, "")
+/** A fenced code block: a line starting with ``` through the next such line, or to the end while unclosed. */
+private val FENCED_CODE_REGEX = Regex("(?m)^[ \\t]*```.*(?:\\n(?:[\\s\\S]*?\\n)?[ \\t]*```.*|[\\s\\S]*)")
+
+/** A CommonMark inline code span: a backtick run closed by a run of the same length. */
+private val INLINE_CODE_SPAN_REGEX = Regex("(?<!`)(`+)(?!`)[\\s\\S]+?(?<!`)\\1(?!`)")
+
+/** Masked code is written as a private-use sentinel, the index, and a second sentinel, then restored. */
+private val CODE_SPAN_PLACEHOLDER_REGEX = Regex("\uE000(\\d+)\uE001")
+
+internal fun stripSystemTags(text: String): String {
+    val codeSpans = mutableListOf<String>()
+    val masked = FENCED_CODE_REGEX.replace(text) { maskCodeSpan(it.value, codeSpans) }
+        .let { INLINE_CODE_SPAN_REGEX.replace(it) { match -> maskCodeSpan(match.value, codeSpans) } }
+    val stripped = masked.replace(SYSTEM_TAG_PAIRED_REGEX, "")
         .replace(SYSTEM_TAG_SELF_CLOSING_REGEX, "")
         .trim()
+    return CODE_SPAN_PLACEHOLDER_REGEX.replace(stripped) { codeSpans[it.groupValues[1].toInt()] }
+}
+
+private fun maskCodeSpan(code: String, codeSpans: MutableList<String>): String {
+    codeSpans += code
+    return "\uE000${codeSpans.lastIndex}\uE001"
+}
 
 // ── LaTeX-to-Unicode conversion ────────────────────────────────────────────────
 

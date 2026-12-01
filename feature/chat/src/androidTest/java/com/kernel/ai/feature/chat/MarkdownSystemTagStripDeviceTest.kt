@@ -37,4 +37,24 @@ class MarkdownSystemTagStripDeviceTest {
         assertEquals("List<String>", stripSystemTags("List<String>"))
         assertEquals("2 < 3 and 5 > 4", stripSystemTags("2 < 3 and 5 > 4"))
     }
+
+    @Test
+    fun code_spans_and_fences_keep_their_tags_on_android_regex() {
+        assertEquals("Use `</div>` to close", stripSystemTags("Use `</div>` to close"))
+        assertEquals("`</think>` ends reasoning", stripSystemTags("`</think>` ends reasoning"))
+        assertEquals("``a `</b>` c``", stripSystemTags("``a `</b>` c``"))
+        val block = "```html\n<div>\n  <b>hi</b>\n</div>\n```"
+        assertEquals(block, stripSystemTags(block))
+        assertEquals("```\n<b>x</b>", stripSystemTags("```\n<b>x</b>"))
+    }
+
+    @Test
+    fun routing_tags_outside_code_are_removed_on_android_regex() {
+        assertEquals("Use `<br>` here.", stripSystemTags("<think>plan</think>Use `<br>` here."))
+        assertEquals("Done.", stripSystemTags("<tool_call>call `x`</tool_call>Done."))
+        assertEquals(
+            "```\n</div>\n```",
+            stripSystemTags("<think>plan</think>\n```\n</div>\n```\n<thought>x</thought>"),
+        )
+    }
 }
