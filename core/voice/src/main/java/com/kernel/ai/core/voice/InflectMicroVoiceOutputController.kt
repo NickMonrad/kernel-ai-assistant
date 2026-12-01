@@ -140,7 +140,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
             } else {
                 prepared.runner.resetCancellation()
                 // stop() bumps the generation before cancelling, so a stop racing the reset is caught here.
-                if (!isCurrent(generation)) null else prepared.runner.synthesize(phonemes).waveform
+                if (!isCurrent(generation)) null else {
+                    withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(phonemes.length)) { prepared.runner.synthesize(phonemes) }.waveform
+                }
             }
         }
 

@@ -19,6 +19,8 @@ import com.kernel.ai.core.voice.VoiceOutputTrace
 import com.kernel.ai.core.voice.VoiceReplyHooks
 import com.kernel.ai.core.voice.VoiceReplyStream
 import com.kernel.ai.core.voice.VoiceSpeakRequest
+import com.kernel.ai.core.voice.nativeSynthesisBudgetMs
+import com.kernel.ai.core.voice.withNativeSynthesisWatchdog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -277,7 +279,7 @@ class KokoroVoiceOutputController @Inject constructor(
             // of the reply goes to Inflect Micro, rather than speak it with a closed engine or a different voice.
             check(engine === loaded && engineVoice == voice) { "Kokoro engine changed mid-reply" }
             val started = System.currentTimeMillis()
-            loaded.synthesizeChunk(chunk).takeIf { isCurrent(generation) }?.also { audio ->
+            withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(chunk.length)) { loaded.synthesizeChunk(chunk) }.takeIf { isCurrent(generation) }?.also { audio ->
                 val synthMs = System.currentTimeMillis() - started
                 val audioMs = audio.size * 1000L / KokoroTts.SAMPLE_RATE_HZ
                 val rtf = synthMs.toDouble() / audioMs.coerceAtLeast(1L)

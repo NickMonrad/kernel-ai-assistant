@@ -173,7 +173,9 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 // only emit SpeakingStarted once audio is ready and playback is about to begin.
                 val synthStart = System.currentTimeMillis()
                 val spokenText = SherpaSpeechText.prepare(request.text)
-                val audioResult = genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                val audioResult = withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(spokenText.length)) {
+                    genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                }
                     ?: return@withContext VoiceOutputResult.Unavailable("Sherpa returned null audio.")
                 if (verboseLoggingEnabled.value) Log.d(
                     TAG,
@@ -519,10 +521,12 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             val spokenText = SherpaSpeechText.prepare(chunk.text, chunkEnd = chunk.isFinal)
                             timing?.synthStarted(spokenText.length, synthStart)
                             val audioResult = try {
-                                if (genWithCallback != null) {
-                                    genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
-                                } else {
-                                    genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                                withNativeSynthesisWatchdog(nativeSynthesisBudgetMs(spokenText.length)) {
+                                    if (genWithCallback != null) {
+                                        genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
+                                    } else {
+                                        genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
+                                    }
                                 }
                             } catch (e: Exception) {
                                 Log.e(TAG, "Sherpa streaming generate() failed", e)
