@@ -98,7 +98,7 @@ class SherpaOnnxStreamEndTest {
     fun `a native chunk that never returns ends streamed speech within its budget and releases audio focus`() = runBlocking {
         val release = CountDownLatch(1)
         try {
-            val controller = newController(FakeOfflineTts(stuckFrom = 2, stuck = release))
+            val controller = newController(FakeOfflineTts { call -> if (call == 2) release.await() })
             controller.synthesisBudgetMs = { 300L }
             val started = CompletableDeferred<Unit>()
             val stopped = CompletableDeferred<Unit>()
@@ -131,7 +131,7 @@ class SherpaOnnxStreamEndTest {
     fun `stop during a native chunk ends the reply without counting a failed synthesis`() = runBlocking {
         val release = CountDownLatch(1)
         try {
-            val controller = newController(FakeOfflineTts(stuckFrom = 1, stuck = release))
+            val controller = newController(FakeOfflineTts { call -> if (call == 1) release.await() })
             controller.synthesisBudgetMs = { 60_000L }
             val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
             session.append("The first sentence.", isFinal = true)
@@ -142,6 +142,52 @@ class SherpaOnnxStreamEndTest {
             val end = awaitStreamEnd()
 
             assertTrue(end.contains(" synthesisFailed=false "), end)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a call that times out and later returns fails only its reply, and the next reply still uses Sherpa`() = runBlocking {
+        val tts = FakeOfflineTts { call -> if (call == 1) Thread.sleep(800L) }
+        val controller = newController(tts)
+        controller.synthesisBudgetMs = { 300L }
+
+        val first = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        first.append("The first sentence.", isFinal = true)
+        assertTrue(awaitStreamEnd().contains(" synthEnd=failed "))
+
+        // The second reply waits for the first call to return, then synthesises on the same instance.
+        val second = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        second.append("The second sentence.", isFinal = true)
+        val end = awaitStreamEnd()
+
+        assertTrue(end.contains(" synthEnd=final "), end)
+        assertTrue(tts.callCount == 2, "calls=${tts.callCount}")
+        assertTrue(controller.getField("wedged") == false)
+    }
+
+    @Test
+    fun `a native call still running at the cap leaves Sherpa off for the session`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 1) release.await() }
+            val controller = newController(tts)
+            controller.synthesisBudgetMs = { 300L }
+            controller.synthesisCapMs = 1_000L
+
+            val first = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            first.append("The first sentence.", isFinal = true)
+            assertTrue(awaitStreamEnd().contains(" synthEnd=failed "))
+            assertTrue(controller.getField("wedged") == false)
+
+            // The second reply waits for the stuck call up to the cap, finds it still running, and marks Sherpa off.
+            val second = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            second.append("The second sentence.", isFinal = true)
+            assertTrue(awaitStreamEnd().contains(" synthEnd=failed "))
+
+            assertTrue(controller.getField("wedged") == true)
+            assertTrue(tts.callCount == 1, "calls=${tts.callCount}")
         } finally {
             release.countDown()
         }
@@ -214,20 +260,24 @@ class SherpaOnnxStreamEndTest {
     private fun Any.setField(name: String, value: Any?) {
         javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
     }
+
+    private fun Any.getField(name: String): Any? =
+        javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
 }
 
 /**
- * Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. From call [stuckFrom] (1-based) it blocks
- * on [stuck] instead, which stands in for a native call that never returns.
+ * Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. [beforeCall] runs first with the 1-based
+ * call number, on the native thread, so a test can make a call slow or stuck.
  */
 internal class FakeOfflineTts(
-    private val stuckFrom: Int? = null,
-    private val stuck: CountDownLatch? = null,
+    private val beforeCall: (callNumber: Int) -> Unit = {},
 ) {
     private val calls = AtomicInteger()
 
+    val callCount: Int get() = calls.get()
+
     fun generate(text: String, sid: Int, speed: Float): FakeGeneratedAudio {
-        if (calls.incrementAndGet() == stuckFrom) stuck?.await()
+        beforeCall(calls.incrementAndGet())
         return FakeGeneratedAudio(FloatArray(1_600) { 0.1f }, sampleRate = 16_000)
     }
 }

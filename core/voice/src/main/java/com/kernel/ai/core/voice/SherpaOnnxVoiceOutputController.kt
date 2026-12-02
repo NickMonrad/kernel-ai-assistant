@@ -106,11 +106,17 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Reflected handle to `OfflineTts` instance; non-null iff [initState] == AVAILABLE. */
     @Volatile private var ttsInstance: Any? = null
 
-    /** Set when a native call outlived its budget (#2257): that instance may still run, so Sherpa stays off until the voice changes or the app restarts. */
+    /** Set when a native call is still running past the cap (#2257, #2330): that instance may still run, so Sherpa stays off until the voice changes or the app restarts. */
     @Volatile private var wedged = false
 
-    /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
+    /** Calls of the current instance that outlived their budget (#2330); a later call waits for them before it runs. */
+    @Volatile private var callSlot = NativeCallSlot()
+
+    /** Per-call synthesis budget (#2257, #2330). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
     internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
+
+    /** The absolute cap a timed-out call may run before the engine counts as stuck (#2257). Tests shorten it. */
+    internal var synthesisCapMs: Long = NATIVE_SYNTHESIS_MAX_BUDGET_MS
 
     /** Reflected `generate(String, Int, Float): GeneratedAudio` method. */
     @Volatile private var generateMethod: java.lang.reflect.Method? = null
@@ -185,6 +191,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     synthesisBudgetMs(spokenText.length),
                     onStuck = { markStuck() },
                     awaitNativeOnCancel = false,
+                    slot = callSlot,
+                    capMs = synthesisCapMs,
                 ) {
                     genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
                 }
@@ -482,13 +490,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private fun resetForVoice(voice: SherpaPiperVoice) {
         clearStreamingPlayback()
         ttsInstance = null
+        callSlot = NativeCallSlot()
         wedged = false
         generateMethod = null
         initState = InitState.UNINITIALIZED
         initializedVoice = voice
     }
 
-    /** A native call outlived its budget (#2257). The instance may still be running, so it is dropped and never reused. */
+    /** A native call is still running past the cap (#2257, #2330). The instance may still be running, so it is dropped and never reused. */
     private fun markStuck() {
         Log.e(TAG, "Sherpa native call stopped responding; Sherpa stays off until the voice changes or the app restarts")
         wedged = true
@@ -566,6 +575,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                                     synthesisBudgetMs(spokenText.length),
                                     onStuck = { markStuck() },
                                     awaitNativeOnCancel = false,
+                                    slot = callSlot,
+                                    capMs = synthesisCapMs,
                                 ) {
                                     if (genWithCallback != null) {
                                         genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
