@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import io.mockk.Runs
+import io.mockk.clearMocks
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
@@ -303,6 +304,35 @@ class SherpaOnnxStreamEndTest {
 
             coVerify(exactly = 1) { androidTts.openStreamingSession(any()) }
             assertTrue(tts.maxConcurrentCalls.get() == 1, "concurrent=${tts.maxConcurrentCalls.get()}")
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a warm-up while an Android-routed reply plays after a stop does not stop it`() = runBlocking {
+        val release = CountDownLatch(1)
+        val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val sherpa = newController(tts)
+            sherpa.synthesisBudgetMs = { 60_000L }
+            val fallback = fallbackOver(sherpa, androidTts)
+            val first = fallback.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            first.append("The first sentence.", isFinal = false)
+            first.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+            fallback.stop()
+
+            // The blocked native call is still running, so the next reply is spoken by Android TTS.
+            fallback.openStreamingSession(VoiceSpeakRequest(text = "next reply"))
+            coVerify(exactly = 1) { androidTts.openStreamingSession(any()) }
+            clearMocks(androidTts, answers = false)
+
+            // A ViewModel warm-up while that reply plays must not switch engines and stop it (L-D).
+            fallback.warmUp()
+
+            verify(exactly = 0) { androidTts.stop() }
         } finally {
             release.countDown()
         }

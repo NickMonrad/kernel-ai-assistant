@@ -1020,8 +1020,8 @@ private class StreamTimingLog(private val token: Long) {
         Log.i(
             VOICE_TIMING_LOG_TAG,
             "synth token=$token chunk=$index chars=${chunk.text.length} sid=$sid startEpochMs=$startMs " +
-                "endEpochMs=$end synthMs=$synthMs budgetMs=$budgetMs audioMs=${chunk.audioMs} " +
-                "rtf=${"%.2f".format(java.util.Locale.ROOT, rtf)}",
+                "endEpochMs=$end synthMs=$synthMs audioMs=${chunk.audioMs} " +
+                "rtf=${"%.2f".format(java.util.Locale.ROOT, rtf)} budgetMs=$budgetMs",
         )
     }
 

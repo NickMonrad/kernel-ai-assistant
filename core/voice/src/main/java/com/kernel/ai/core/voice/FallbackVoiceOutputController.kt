@@ -270,8 +270,12 @@ class FallbackVoiceOutputController @Inject constructor(
     private suspend fun warmUpSherpaOrFallback(): VoiceOutputResult {
         val sherpaResult = sherpa.warmUp()
         return if (sherpaResult !is VoiceOutputResult.Unavailable) {
-            Log.i(TAG, "Sherpa-ONNX TTS selected as active voice output backend.")
-            activate(sherpa)
+            // L-D: a reply in progress keeps its engine. Activating Sherpa here would stop an Android-routed reply mid-sentence.
+            // The next reply's own path (speak, openStreamingSession, openPreSynthesisedSession) activates its engine.
+            if (!accepted.value) {
+                Log.i(TAG, "Sherpa-ONNX TTS selected as active voice output backend.")
+                activate(sherpa)
+            }
             sherpaResult
         } else {
             Log.i(
