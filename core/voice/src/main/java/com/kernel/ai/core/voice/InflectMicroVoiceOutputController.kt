@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -30,7 +31,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val voiceOutputPreferences: VoiceOutputPreferences,
 ) : VoiceOutputController {
-    private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+    private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
 
     private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -48,7 +49,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
     /** The eSpeak phonemiser's call outlived its budget; [InflectPhonemizer] is shared, so Inflect stays off until restart. */
     @Volatile private var phonemizerWedged = false
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
-    private val speakingStopGate = SpeakingStopGate()
+    private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sink = AudioTrackVoicePcmSink()
@@ -248,18 +249,14 @@ class InflectMicroVoiceOutputController @Inject constructor(
             requestAudioFocus()
             VoiceOutputTrace.speakingStarted("inflect", text)
             VoiceOutputTrace.logSpeakingStarted("inflect", text.length)
-            speakingStopGate.markStarted(generation)
-            eventsFlow.tryEmit(VoiceOutputEvent.SpeakingStarted(text))
+            speakingStopGate.markStarted(generation, VoiceOutputEvent.SpeakingStarted(text))
         }
 
         override fun onPlaybackEnded(generation: Long) {
             // Once per reply, on every exit path including stop(). The gate pairs the stop with this reply's
             // SpeakingStarted, so a stale unwind cannot end a newer reply's speech.
             if (playbackGeneration.get() == generation) releaseAudioFocus()
-            if (speakingStopGate.claimStopped(generation)) {
-                VoiceOutputTrace.logSpeakingStopped("inflect")
-                eventsFlow.tryEmit(VoiceOutputEvent.SpeakingStopped)
-            }
+            if (speakingStopGate.claimStopped(generation)) VoiceOutputTrace.logSpeakingStopped("inflect")
         }
     }
 
