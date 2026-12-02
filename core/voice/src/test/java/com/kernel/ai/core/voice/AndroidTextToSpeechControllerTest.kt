@@ -47,6 +47,7 @@ class AndroidTextToSpeechControllerTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val context = mockk<Context>(relaxed = true)
+    private lateinit var audioManager: AudioManager
 
     @BeforeEach
     fun setUp() {
@@ -133,7 +134,7 @@ class AndroidTextToSpeechControllerTest {
      * mock instead.
      */
     private fun stubFrameworkBuilders() {
-        val audioManager = mockk<AudioManager>(relaxed = true)
+        audioManager = mockk<AudioManager>(relaxed = true)
         every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
         every { audioManager.requestAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
 
@@ -594,15 +595,17 @@ class AndroidTextToSpeechControllerTest {
         }
         runCurrent() // suspended until the engine initialises
         controller.stop()
-        val next = async {
-            controller.speak(VoiceSpeakRequest(text = "next reply", locale = Locale.US, awaitPlayback = true))
-        }
-        runCurrent()
         factory.completeInit()
         runCurrent()
 
         assertEquals(VoiceOutputResult.Spoken, stopped.await())
+        verify(exactly = 0) { audioManager.requestAudioFocus(any()) }
         assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+        val next = async {
+            controller.speak(VoiceSpeakRequest(text = "next reply", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent()
+        verify(exactly = 1) { audioManager.requestAudioFocus(any()) }
         val engine = factory.created.single()
         val texts = mutableListOf<CharSequence>()
         val ids = mutableListOf<String>()
@@ -636,6 +639,7 @@ class AndroidTextToSpeechControllerTest {
         assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
         val engine = factory.created.single()
         verify(exactly = 0) { engine.speak(any(), any(), any(), any()) }
+        verify(exactly = 0) { audioManager.requestAudioFocus(any()) }
 
         val next = async { controller.speak(VoiceSpeakRequest(text = "next reply", locale = Locale.US)) }
         runCurrent()
