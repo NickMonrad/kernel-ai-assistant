@@ -124,7 +124,7 @@ class FallbackVoiceOutputControllerTest {
         val result = controller.speak(request)
 
         assertEquals(VoiceOutputResult.Spoken, result)
-        coVerify(exactly = 0) { sherpa.warmUp() }
+        coVerify(exactly = 0) { sherpa.readyForNewReply() }
         coVerify(exactly = 0) { sherpa.speak(any()) }
         coVerify(exactly = 1) { androidTts.speak(request) }
     }
@@ -134,14 +134,14 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             val request = VoiceSpeakRequest("Kia ora")
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.speak(request) } returns VoiceOutputResult.Spoken
 
             val controller = buildController()
             val result = controller.speak(request)
 
             assertEquals(VoiceOutputResult.Spoken, result)
-            coVerify(exactly = 1) { sherpa.warmUp() }
+            coVerify(exactly = 1) { sherpa.readyForNewReply() }
             coVerify(exactly = 1) { sherpa.speak(request) }
             coVerify(exactly = 0) { androidTts.speak(any()) }
         }
@@ -168,7 +168,7 @@ class FallbackVoiceOutputControllerTest {
     fun `speak falls back to Android TTS when Sherpa warmUp is unavailable`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val request = VoiceSpeakRequest("Lazy init")
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Unavailable("no AAR")
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Unavailable("no AAR")
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { androidTts.speak(request) } returns VoiceOutputResult.Spoken
 
@@ -176,7 +176,7 @@ class FallbackVoiceOutputControllerTest {
         val result = controller.speak(request)
 
         assertEquals(VoiceOutputResult.Spoken, result)
-        coVerify(exactly = 1) { sherpa.warmUp() }
+        coVerify(exactly = 1) { sherpa.readyForNewReply() }
         coVerify(exactly = 1) { androidTts.warmUp() }
         coVerify(exactly = 1) { androidTts.speak(request) }
     }
@@ -186,7 +186,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             val request = VoiceSpeakRequest("Fallback voice pack")
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Unavailable("Voice pack not downloaded")
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Unavailable("Voice pack not downloaded")
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(request) } returns VoiceOutputResult.Spoken
 
@@ -194,7 +194,7 @@ class FallbackVoiceOutputControllerTest {
             val result = controller.speak(request)
 
             assertEquals(VoiceOutputResult.Spoken, result)
-            coVerify(exactly = 1) { sherpa.warmUp() }
+            coVerify(exactly = 1) { sherpa.readyForNewReply() }
             coVerify(exactly = 1) { androidTts.warmUp() }
             coVerify(exactly = 1) { androidTts.speak(request) }
         }
@@ -203,7 +203,7 @@ class FallbackVoiceOutputControllerTest {
     fun `speak falls back to Android TTS when Sherpa speak fails`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val request = VoiceSpeakRequest("Fallback after Sherpa error")
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.speak(request) } returns VoiceOutputResult.Unavailable("generation failed")
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { androidTts.speak(request) } returns VoiceOutputResult.Spoken
@@ -222,7 +222,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             val request = VoiceSpeakRequest("Kia ora")
             val session = mockk<VoiceOutputStreamingSession>()
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { session.append("Kia ora", true) } returns VoiceOutputResult.Spoken
             coEvery { sherpa.openStreamingSession(request) } returns session
 
@@ -240,7 +240,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             val request = VoiceSpeakRequest("Kia ora")
             val session = mockk<VoiceOutputStreamingSession>()
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.openStreamingSession(request) } returns session
             coEvery { session.append("Kia ora", true) } returns VoiceOutputResult.Unavailable("generation failed")
             com.kernel.ai.core.inference.diagnostics.JandalEvents.install(
@@ -302,7 +302,7 @@ class FallbackVoiceOutputControllerTest {
     ): Pair<VoiceOutputStreamingSession, OutcomeSession> {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val session = OutcomeSession()
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.openStreamingSession(any()) } returns session
         return controller.openStreamingSession(VoiceSpeakRequest("You have 2 events today.")) to session
     }
@@ -394,7 +394,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             val testScope = this
             every { sherpa.stop() } answers { sherpaModel.stopLater(testScope) }
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
@@ -484,7 +484,7 @@ class FallbackVoiceOutputControllerTest {
     fun `a late outgoing SpeakingStopped after the new engine started is dropped`() = runTest(dispatcher) {
         val testScope = this
         every { sherpa.stop() } answers { sherpaModel.stopLater(testScope) }
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
@@ -524,7 +524,7 @@ class FallbackVoiceOutputControllerTest {
     fun `an idle engine's stop between replies adds no SpeakingStopped`() = runTest(dispatcher) {
         val testScope = this
         every { sherpa.stop() } answers { sherpaModel.stopLater(testScope) }
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
@@ -562,7 +562,7 @@ class FallbackVoiceOutputControllerTest {
     fun `a Sherpa failure after start keeps the reply's SpeakingStopped until the Android remainder stops`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             // The real Sherpa controller emits SpeakingStopped inside its failed speak, before it returns Unavailable.
             coEvery { sherpa.speak(any()) } coAnswers {
                 sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
@@ -633,7 +633,7 @@ class FallbackVoiceOutputControllerTest {
     fun `a hand-off target that stays unavailable still delivers the reply's SpeakingStopped once`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.speak(any()) } coAnswers {
                 sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
                 sherpaEvents.emit(VoiceOutputEvent.SpeakingStopped)
@@ -657,7 +657,7 @@ class FallbackVoiceOutputControllerTest {
     @Test
     fun `an outgoing Android stop for a reply that never started is dropped`() = runTest(dispatcher) {
         coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Spoken
         val controller = buildController()
         val received = mutableListOf<VoiceOutputEvent>()
@@ -681,7 +681,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             val request = VoiceSpeakRequest("Fallback stream")
             val session = mockk<VoiceOutputStreamingSession>()
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Unavailable("no AAR")
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Unavailable("no AAR")
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.openStreamingSession(request) } returns session
 
@@ -691,7 +691,7 @@ class FallbackVoiceOutputControllerTest {
             coEvery { session.append("Fallback stream", isFinal = true) } returns VoiceOutputResult.Spoken
             assertEquals(VoiceOutputResult.Spoken, result.append("Fallback stream", isFinal = true))
             coVerify(exactly = 1) { session.append("Fallback stream", isFinal = true) }
-            coVerify(exactly = 1) { sherpa.warmUp() }
+            coVerify(exactly = 1) { sherpa.readyForNewReply() }
             coVerify(exactly = 1) { androidTts.warmUp() }
             coVerify(exactly = 1) { androidTts.openStreamingSession(request) }
         }
@@ -1036,7 +1036,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             val prompt = "Which Porirua?"
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.speak(any()) } returns VoiceOutputResult.Unavailable("generation failed")
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(any()) } coAnswers {
@@ -1156,7 +1156,7 @@ class FallbackVoiceOutputControllerTest {
     @Test
     fun `a Sherpa failure hands the rest to Android TTS, whose events arrive after speak returns`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.speak(any()) } coAnswers {
             sherpaEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
             sherpaEvents.emit(VoiceOutputEvent.SpeakingStopped)
@@ -1316,7 +1316,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val controller = buildController()
         var acceptedDuringWarmUp = true
-        coEvery { sherpa.warmUp() } coAnswers {
+        coEvery { sherpa.readyForNewReply() } coAnswers {
             acceptedDuringWarmUp = controller.replyAccepted.value
             VoiceOutputResult.Spoken
         }
@@ -1377,7 +1377,7 @@ class FallbackVoiceOutputControllerTest {
             every { session.playbackEnded } returns true
             every { session.playbackStarted } returns true
             coEvery { session.release(request) } returns true
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.openStreamingSession(request) } returns session
 
             val streamed = buildController().openStreamingSession(request)
@@ -1391,7 +1391,7 @@ class FallbackVoiceOutputControllerTest {
     fun `a streamed open stopped by the user reports its session ended and never started`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val request = VoiceSpeakRequest("Kia ora.")
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         val controller = buildController()
         coEvery { sherpa.openStreamingSession(request) } coAnswers {
             controller.stop(SpeechStopReason.USER)
@@ -1409,7 +1409,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
         coEvery { held.release(any()) } returns true
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
         val controller = buildController()
 
@@ -1429,7 +1429,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
         coEvery { held.release(any()) } returns false
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
         val controller = buildController()
 
@@ -1444,7 +1444,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
         coEvery { held.release(any()) } returns true
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
         val controller = buildController()
         val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
@@ -1461,7 +1461,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
         coEvery { held.release(any()) } returns true
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
         val controller = buildController()
         val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
@@ -1481,7 +1481,7 @@ class FallbackVoiceOutputControllerTest {
             val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
             coEvery { held.append(any(), any()) } returns VoiceOutputResult.Spoken
             coEvery { held.release(any()) } returns true
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
             val controller = buildController()
             val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
@@ -1499,7 +1499,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.SherpaExperimental
             val held = mockk<VoiceOutputStreamingSession>(relaxed = true)
             coEvery { held.release(any()) } returns true
-            coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
             coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
             val controller = buildController()
             val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
@@ -1525,7 +1525,7 @@ class FallbackVoiceOutputControllerTest {
             controller.stop(SpeechStopReason.USER)
             true
         }
-        coEvery { sherpa.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { sherpa.readyForNewReply() } returns VoiceOutputResult.Spoken
         coEvery { sherpa.openPreSynthesisedSession(any()) } returns held
         val session = controller.openPreSynthesisedSession(VoiceSpeakRequest(text = ""))!!
 

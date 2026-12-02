@@ -84,4 +84,100 @@ class NativeSynthesisWatchdogTest {
             runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L) { error("engine failed") } }
         }
     }
+
+    @Test
+    fun `budget covers a 13 second sentence synthesised at real-time factor five`() {
+        // 195 characters at about 15 characters a second is about 13 s of audio; at RTF 5 synthesis takes 65 s.
+        assertTrue(nativeSynthesisBudgetMs(195) >= 65_000L)
+    }
+
+    @Test
+    fun `budget never drops below the 2307 floor for any length below the cap`() {
+        for (textLength in 0..2_000) {
+            val floor = minOf(30_000L + 200L * textLength, NATIVE_SYNTHESIS_MAX_BUDGET_MS)
+            assertTrue(nativeSynthesisBudgetMs(textLength) >= floor, "chars=$textLength budget=${nativeSynthesisBudgetMs(textLength)} floor=$floor")
+        }
+    }
+
+    @Test
+    fun `budget covers the 144 character chunk that stopped responding at 58_8 seconds`() {
+        assertTrue(nativeSynthesisBudgetMs(144) > 58_800L, "budget=${nativeSynthesisBudgetMs(144)}")
+    }
+
+    @Test
+    fun `a slower playback speed gets a longer budget for the same text`() {
+        assertTrue(nativeSynthesisBudgetMs(144, 0.5f) > nativeSynthesisBudgetMs(144, 1f))
+        assertTrue(nativeSynthesisBudgetMs(144, 1.5f) <= nativeSynthesisBudgetMs(144, 1f))
+    }
+
+    @Test
+    fun `budget keeps the floor for short text and the absolute cap for long text`() {
+        assertEquals(32_000L, nativeSynthesisBudgetMs(10))
+        assertEquals(180_000L, nativeSynthesisBudgetMs(100_000))
+    }
+
+    @Test
+    fun `a call that outlives its budget is not stuck before twice the budget`() {
+        val release = CountDownLatch(1)
+        val slot = NativeCallSlot()
+        val stuckCalls = AtomicInteger()
+        try {
+            assertThrows(TimeoutException::class.java) {
+                runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 300L, capMs = 300L, slot = slot) { release.await(); 0 } }
+            }
+            // About 450 ms from the call's start: past its cap of 300 ms, short of its stuck deadline of 600 ms.
+            Thread.sleep(150L)
+            runCatching {
+                runBlocking {
+                    withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, capMs = 300L, slot = slot) { 0 }
+                }
+            }
+            assertEquals(0, stuckCalls.get())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a timed-out call ends its reply, and the next call on the instance runs once the first returns`() {
+        val slot = NativeCallSlot()
+        val stuckCalls = AtomicInteger()
+        assertThrows(TimeoutException::class.java) {
+            runBlocking {
+                withNativeSynthesisWatchdog("Test", budgetMs = 100L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) {
+                    Thread.sleep(400L)
+                    0
+                }
+            }
+        }
+        // The first call is still running and inside its stuck deadline: the next call is refused, not run beside it.
+        assertThrows(NativeCallBusyException::class.java) {
+            runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) { 42 } }
+        }
+        // Once the first call returns, the next call runs.
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L)
+        while (slot.current() != null && System.nanoTime() < deadlineNs) Thread.sleep(10L)
+        assertEquals(42, runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) { 42 } })
+        assertEquals(0, stuckCalls.get())
+    }
+
+    @Test
+    fun `a timed-out call still running past its stuck deadline is reported stuck by the next call`() {
+        val neverReturns = CountDownLatch(1)
+        val slot = NativeCallSlot()
+        val stuckCalls = AtomicInteger()
+        try {
+            assertThrows(TimeoutException::class.java) {
+                runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 100L, capMs = 100L, slot = slot) { neverReturns.await(); 0 } }
+            }
+            // Stuck deadline = max(cap, 2 × budget) = 200 ms from the call's start.
+            Thread.sleep(300L)
+            assertThrows(TimeoutException::class.java) {
+                runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) { 0 } }
+            }
+            assertEquals(1, stuckCalls.get())
+        } finally {
+            neverReturns.countDown()
+        }
+    }
 }

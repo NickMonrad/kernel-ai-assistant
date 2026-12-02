@@ -106,11 +106,17 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Reflected handle to `OfflineTts` instance; non-null iff [initState] == AVAILABLE. */
     @Volatile private var ttsInstance: Any? = null
 
-    /** Set when a native call outlived its budget (#2257): that instance may still run, so Sherpa stays off until the voice changes or the app restarts. */
+    /** Set when a native call is still running past the cap (#2257, #2330): that instance may still run, so Sherpa stays off until the voice changes or the app restarts. */
     @Volatile private var wedged = false
 
-    /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
-    internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
+    /** The native call of the current instance that has not returned yet (#2330); a later call is refused while it runs. */
+    @Volatile private var callSlot = NativeCallSlot()
+
+    /** Per-call synthesis budget (#2257, #2330) at the playback speed. Tests shorten it. */
+    internal var synthesisBudgetMs: (Int) -> Long = { chars -> nativeSynthesisBudgetMs(chars, sherpaSpeed.value) }
+
+    /** The absolute cap a timed-out call may run before the engine counts as stuck (#2257). Tests shorten it. */
+    internal var synthesisCapMs: Long = NATIVE_SYNTHESIS_MAX_BUDGET_MS
 
     /** Reflected `generate(String, Int, Float): GeneratedAudio` method. */
     @Volatile private var generateMethod: java.lang.reflect.Method? = null
@@ -146,7 +152,15 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         if (speakerCount > 1) sid.coerceIn(0, speakerCount - 1) else 0
 
     override suspend fun warmUp(): VoiceOutputResult = withContext(Dispatchers.IO) {
-        initialize(voiceOutputPreferences.selectedSherpaVoice.first())
+        initialize(voiceOutputPreferences.selectedSherpaVoice.first(), refuseBusy = false)
+    }
+
+    /**
+     * Whether a new reply may start on Sherpa now: refused with BUSY while an earlier native call still runs.
+     * [warmUp] only checks that the engine is usable (#2330).
+     */
+    internal suspend fun readyForNewReply(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        initialize(voiceOutputPreferences.selectedSherpaVoice.first(), refuseBusy = true)
     }
 
     override suspend fun speak(request: VoiceSpeakRequest): VoiceOutputResult =
@@ -156,19 +170,20 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             val speakerCount: Int
             val voiceSid: Int
             val voice = request.sherpaVoice ?: voiceOutputPreferences.selectedSherpaVoice.first()
-            initResult = initialize(voice)
+            initResult = initialize(voice, refuseBusy = true)
             speakerCount = voice.speakerCount
             voiceSid = activeSpeakerId.value
-            if (initResult is VoiceOutputResult.Unavailable) return@withContext initResult
+            if (initResult is VoiceOutputResult.Unavailable) {
+                if (initResult.message == BUSY_MESSAGE) silencePreviousReply()
+                return@withContext initResult
+            }
 
             val tts = ttsInstance
                 ?: return@withContext VoiceOutputResult.Unavailable("Sherpa TTS instance missing.")
             val genMethod = generateMethod
                 ?: return@withContext VoiceOutputResult.Unavailable("Sherpa generate() not found.")
 
-            stopped = true
-            clearStreamingPlayback()
-            stopped = false
+            silencePreviousReply()
             val myGeneration = nonStreamingPlaybackGeneration.incrementAndGet()
 
             // SpeakingStopped is paired to this reply's SpeakingStarted by the gate (SpeakingStopGate).
@@ -180,11 +195,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 // only emit SpeakingStarted once audio is ready and playback is about to begin.
                 val synthStart = System.currentTimeMillis()
                 val spokenText = SherpaSpeechText.prepare(request.text)
+                val slot = callSlot
                 val audioResult = withNativeSynthesisWatchdog(
                     "Sherpa",
                     synthesisBudgetMs(spokenText.length),
-                    onStuck = { markStuck() },
+                    onStuck = { markStuck(slot) },
                     awaitNativeOnCancel = false,
+                    slot = slot,
+                    capMs = synthesisCapMs,
                 ) {
                     genMethod.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value)
                 }
@@ -215,6 +233,9 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 // A cancelled reply is not a generate() failure (#2257); its speech still ends below.
                 endNonStreamingSpeech(stopToken)
                 throw e
+            } catch (e: NativeCallBusyException) {
+                endNonStreamingSpeech(stopToken)
+                VoiceOutputResult.Unavailable(BUSY_MESSAGE)
             } catch (e: Exception) {
                 Log.e(TAG, "Sherpa generate() failed", e)
                 endNonStreamingSpeech(stopToken)
@@ -242,10 +263,11 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private suspend fun openSession(request: VoiceSpeakRequest, held: Boolean): VoiceOutputStreamingSession = withContext(Dispatchers.IO) {
         PronunciationLexicon.ensureLoaded(context)
         val voice = voiceOutputPreferences.selectedSherpaVoice.first()
-        val initResult = initialize(voice)
+        val initResult = initialize(voice, refuseBusy = true)
         val speakerCount = voice.speakerCount
         val activeSid = activeSpeakerId.value
         if (initResult is VoiceOutputResult.Unavailable) {
+            if (initResult.message == BUSY_MESSAGE) silencePreviousReply()
             return@withContext object : VoiceOutputStreamingSession {
                 override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = initResult
             }
@@ -254,9 +276,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         ensureActive()
         val playbackToken = allocatePlaybackToken()
         val playbackStartedFlag = AtomicBoolean(false)
-        stopped = true
-        clearStreamingPlayback()
-        stopped = false
+        silencePreviousReply()
         val playbackGate = if (held) CompletableDeferred<VoiceSpeakRequest?>() else null
         val chunks = Channel<StreamingChunk>(Channel.UNLIMITED)
         val outcome = CompletableDeferred<StreamPlaybackOutcome>()
@@ -355,6 +375,13 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         clearStreamingPlayback()
     }
 
+    /** Silences the previous reply's speech before a reply starts or is refused, so it never plays beside the new one (#2330). */
+    private fun silencePreviousReply() {
+        stopped = true
+        clearStreamingPlayback()
+        stopped = false
+    }
+
     // ── Initialisation ───────────────────────────────────────────────────────
 
     /**
@@ -365,11 +392,21 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * built a native OfflineTts (two "TTS initialised" lines on the S23U, #1942).
      */
     @Synchronized
-    private fun initialize(voice: SherpaPiperVoice): VoiceOutputResult {
+    private fun initialize(voice: SherpaPiperVoice, refuseBusy: Boolean): VoiceOutputResult {
         if (initializedVoice != voice) {
             resetForVoice(voice)
         }
-        if (wedged) return VoiceOutputResult.Unavailable("Sherpa stopped responding; it stays off until the voice changes or the app restarts.")
+        if (wedged) return VoiceOutputResult.Unavailable(STOPPED_MESSAGE)
+        val slot = callSlot
+        slot.current()?.let { earlier ->
+            // Past its stuck deadline the earlier call counts as stuck and Sherpa stays off. Before that it may still finish.
+            if (System.nanoTime() > earlier.stuckDeadlineNs) {
+                markStuck(slot)
+                return VoiceOutputResult.Unavailable(STOPPED_MESSAGE)
+            }
+            // A warm-up only asks whether the engine is usable; the reply that starts now must wait (#2330).
+            if (refuseBusy) return VoiceOutputResult.Unavailable(BUSY_MESSAGE)
+        }
         // If init previously failed only because the voice pack was missing, retry now that
         // it may have been downloaded since. JNI/AAR failures stay permanently cached.
         if (initState == InitState.UNAVAILABLE && voice.isDownloaded(context)) {
@@ -450,7 +487,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             // Always use Sherpa's file-backed native path. Both downloaded packs and legacy
             // asset packs are normalised onto the real filesystem before init.
             // Native model load, not a synthesis call; it is bounded by the base budget so a hung load cannot block init.
-            val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0), onStuck = { markStuck() }) {
+            val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0), onStuck = { markStuck(callSlot) }) {
                 ctor.newInstance(null, config)
             }
             // Cache reflected generate() — signature: generate(String, int, float)
@@ -475,14 +512,20 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private fun resetForVoice(voice: SherpaPiperVoice) {
         clearStreamingPlayback()
         ttsInstance = null
+        callSlot = NativeCallSlot()
         wedged = false
         generateMethod = null
         initState = InitState.UNINITIALIZED
         initializedVoice = voice
     }
 
-    /** A native call outlived its budget (#2257). The instance may still be running, so it is dropped and never reused. */
-    private fun markStuck() {
+    /**
+     * A native call is stuck past its deadline (#2257, #2330). The instance may still be running, so it is dropped and never
+     * reused. Acts only when [slot] is still the current instance's slot: a call left over from a replaced voice changes nothing.
+     */
+    @Synchronized
+    private fun markStuck(slot: NativeCallSlot) {
+        if (callSlot !== slot) return
         Log.e(TAG, "Sherpa native call stopped responding; Sherpa stays off until the voice changes or the app restarts")
         wedged = true
         ttsInstance = null
@@ -553,12 +596,16 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                             val synthStart = System.currentTimeMillis()
                             val spokenText = SherpaSpeechText.prepare(chunk.text, chunkEnd = chunk.isFinal)
                             timing?.synthStarted(spokenText.length, synthStart)
+                            val budgetMs = synthesisBudgetMs(spokenText.length)
+                            val slot = callSlot
                             val audioResult = try {
                                 withNativeSynthesisWatchdog(
                                     "Sherpa",
-                                    synthesisBudgetMs(spokenText.length),
-                                    onStuck = { markStuck() },
+                                    budgetMs,
+                                    onStuck = { markStuck(slot) },
                                     awaitNativeOnCancel = false,
+                                    slot = slot,
+                                    capMs = synthesisCapMs,
                                 ) {
                                     if (genWithCallback != null) {
                                         genWithCallback.invoke(tts, spokenText, effectiveSid, sherpaSpeed.value, continueWhileActive)
@@ -583,7 +630,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                                 reflectGetSamples(audioResult),
                                 reflectGetSampleRate(audioResult),
                             )
-                            timing?.synthesized(synthesized, synthStart, sid = effectiveSid)
+                            timing?.synthesized(synthesized, synthStart, sid = effectiveSid, budgetMs = budgetMs)
                             if (!isStreamingPlaybackActive(playbackToken)) {
                                 timing?.discarded(synthesized)
                                 synthEnd = "inactive"
@@ -886,6 +933,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * state to [InitState.UNINITIALIZED] so the next [speak] call re-initialises Sherpa
      * using the newly extracted files — without requiring a voice-selection change.
      */
+    @Synchronized
     fun markVoiceAvailable(voice: SherpaPiperVoice) {
         if (!wedged && initState == InitState.UNAVAILABLE && (initializedVoice == voice || initializedVoice == null)) {
             Log.i(TAG, "Voice pack available for ${voice.displayName} — resetting init state for retry.")
@@ -897,6 +945,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
     private companion object {
         const val TAG = "KernelAI"
+        const val BUSY_MESSAGE = "Sherpa is still finishing an earlier sentence"
+        const val STOPPED_MESSAGE = "Sherpa stopped responding; it stays off until the voice changes or the app restarts."
         // Sherpa-ONNX class names — accessed only via reflection so no AAR import required
         const val SHERPA_PKG = "com.k2fsa.sherpa.onnx"
         const val SHERPA_OFFLINE_TTS_CLASS = "$SHERPA_PKG.OfflineTts"
@@ -961,7 +1011,7 @@ private class StreamTimingLog(private val token: Long) {
     private val indices = java.util.IdentityHashMap<SynthesizedChunk, Int>()
 
     @Synchronized
-    fun synthesized(chunk: SynthesizedChunk, startMs: Long, sid: Int) {
+    fun synthesized(chunk: SynthesizedChunk, startMs: Long, sid: Int, budgetMs: Long) {
         val end = System.currentTimeMillis()
         val index = synthIndex++
         indices[chunk] = index
@@ -970,7 +1020,8 @@ private class StreamTimingLog(private val token: Long) {
         Log.i(
             VOICE_TIMING_LOG_TAG,
             "synth token=$token chunk=$index chars=${chunk.text.length} sid=$sid startEpochMs=$startMs " +
-                "endEpochMs=$end synthMs=$synthMs audioMs=${chunk.audioMs} rtf=${"%.2f".format(java.util.Locale.ROOT, rtf)}",
+                "endEpochMs=$end synthMs=$synthMs audioMs=${chunk.audioMs} " +
+                "rtf=${"%.2f".format(java.util.Locale.ROOT, rtf)} budgetMs=$budgetMs",
         )
     }
 

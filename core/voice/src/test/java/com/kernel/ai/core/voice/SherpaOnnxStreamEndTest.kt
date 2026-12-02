@@ -5,7 +5,10 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
+import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import io.mockk.Runs
+import io.mockk.clearMocks
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -26,6 +29,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -104,7 +108,7 @@ class SherpaOnnxStreamEndTest {
     fun `a native chunk that never returns ends streamed speech within its budget and releases audio focus`() = runBlocking {
         val release = CountDownLatch(1)
         try {
-            val controller = newController(FakeOfflineTts(stuckFrom = 2, stuck = release))
+            val controller = newController(FakeOfflineTts { call -> if (call == 2) release.await() })
             controller.synthesisBudgetMs = { 300L }
             val started = CompletableDeferred<Unit>()
             val stopped = CompletableDeferred<Unit>()
@@ -137,7 +141,7 @@ class SherpaOnnxStreamEndTest {
     fun `stop during a native chunk ends the reply without counting a failed synthesis`() = runBlocking {
         val release = CountDownLatch(1)
         try {
-            val controller = newController(FakeOfflineTts(stuckFrom = 1, stuck = release))
+            val controller = newController(FakeOfflineTts { call -> if (call == 1) release.await() })
             controller.synthesisBudgetMs = { 60_000L }
             val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
             session.append("The first sentence.", isFinal = true)
@@ -148,6 +152,209 @@ class SherpaOnnxStreamEndTest {
             val end = awaitStreamEnd()
 
             assertTrue(end.contains(" synthesisFailed=false "), end)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a reply that starts while a timed-out call still runs gets Unavailable, and Sherpa answers once the call returns`() = runBlocking {
+        val tts = FakeOfflineTts { call -> if (call == 1) Thread.sleep(800L) }
+        val controller = newController(tts)
+        controller.synthesisBudgetMs = { 300L }
+
+        val first = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        first.append("The first sentence.", isFinal = true)
+        assertTrue(awaitStreamEnd().contains(" synthEnd=failed "))
+
+        // The first call is still running and inside its stuck deadline: this reply goes to the fallback, not a second call.
+        val second = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        assertTrue(second.append("The second sentence.", isFinal = true) is VoiceOutputResult.Unavailable)
+        assertTrue(controller.getField("wedged") == false)
+        assertTrue(tts.callCount == 1, "calls=${tts.callCount}")
+
+        // Once the call returns, the next reply uses Sherpa again on the same instance.
+        delay(1_000L)
+        val third = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+        third.append("The third sentence.", isFinal = true)
+        val end = awaitStreamEnd()
+
+        assertTrue(end.contains(" synthEnd=final "), end)
+        assertTrue(tts.callCount == 2, "calls=${tts.callCount}")
+        assertTrue(controller.getField("wedged") == false)
+    }
+
+    @Test
+    fun `a call that outlives its budget but not twice it does not turn Sherpa off`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 1) release.await() }
+            val controller = newController(tts)
+            controller.synthesisBudgetMs = { 400L }
+            // A long chunk: its cap equals its budget. The stuck deadline is still twice the budget (#2330 review M-1).
+            controller.synthesisCapMs = 400L
+
+            val first = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            first.append("The first sentence.", isFinal = true)
+            assertTrue(awaitStreamEnd().contains(" synthEnd=failed "))
+
+            // 600 ms from the call's start: past the cap, short of the stuck deadline at 800 ms.
+            delay(200L)
+            val second = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            assertTrue(second.append("The second sentence.", isFinal = true) is VoiceOutputResult.Unavailable)
+            assertTrue(controller.getField("wedged") == false)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a native call still running past its stuck deadline leaves Sherpa off for the session`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 1) release.await() }
+            val controller = newController(tts)
+            controller.synthesisBudgetMs = { 300L }
+            // Stuck deadline = max(cap, 2 × budget) = 600 ms from the call's start.
+            controller.synthesisCapMs = 600L
+            val startedNs = System.nanoTime()
+
+            val first = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            first.append("The first sentence.", isFinal = true)
+            assertTrue(awaitStreamEnd().contains(" synthEnd=failed "))
+
+            val second = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            assertTrue(second.append("The second sentence.", isFinal = true) is VoiceOutputResult.Unavailable)
+            assertTrue(controller.getField("wedged") == false)
+
+            // Past the stuck deadline the call still runs: the next reply marks Sherpa off for the session.
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            delay((700L - elapsedMs).coerceAtLeast(0L))
+            val third = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            assertTrue(third.append("The third sentence.", isFinal = true) is VoiceOutputResult.Unavailable)
+            assertTrue(controller.getField("wedged") == true)
+            assertTrue(tts.callCount == 1, "calls=${tts.callCount}")
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `warm-up during a live reply whose next chunk is synthesising reports Sherpa usable`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val controller = newController(tts)
+            controller.synthesisBudgetMs = { 60_000L }
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = false)
+            session.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+
+            // Chunk 2 is in native code. A warm-up must not refuse: Fallback's warm-up would then stop this reply (#2330).
+            assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+            release.countDown()
+
+            assertTrue(awaitStreamEnd().contains(" playedToEnd=true"))
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `Fallback warm-up leaves a Sherpa reply playing while its next chunk synthesises`() = runBlocking {
+        val release = CountDownLatch(1)
+        val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val sherpa = newController(tts)
+            sherpa.synthesisBudgetMs = { 60_000L }
+            val fallback = fallbackOver(sherpa, androidTts)
+            val session = fallback.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = false)
+            session.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+
+            // The ViewModel's warm-up runs mid-reply (chat opened, quick action hand-off). It must not switch to Android TTS.
+            fallback.warmUp()
+            release.countDown()
+
+            assertTrue(awaitStreamEnd().contains(" playedToEnd=true"))
+            coVerify(exactly = 0) { androidTts.warmUp() }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a new Sherpa reply that finds an earlier call still running goes to Android TTS`() = runBlocking {
+        val release = CountDownLatch(1)
+        val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val sherpa = newController(tts)
+            sherpa.synthesisBudgetMs = { 60_000L }
+            val fallback = fallbackOver(sherpa, androidTts)
+            val first = fallback.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            first.append("The first sentence.", isFinal = false)
+            first.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+
+            fallback.openStreamingSession(VoiceSpeakRequest(text = "next reply"))
+
+            coVerify(exactly = 1) { androidTts.openStreamingSession(any()) }
+            assertTrue(tts.maxConcurrentCalls.get() == 1, "concurrent=${tts.maxConcurrentCalls.get()}")
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a warm-up while an Android-routed reply plays after a stop does not stop it`() = runBlocking {
+        val release = CountDownLatch(1)
+        val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val sherpa = newController(tts)
+            sherpa.synthesisBudgetMs = { 60_000L }
+            val fallback = fallbackOver(sherpa, androidTts)
+            val first = fallback.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            first.append("The first sentence.", isFinal = false)
+            first.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+            fallback.stop()
+
+            // The blocked native call is still running, so the next reply is spoken by Android TTS.
+            fallback.openStreamingSession(VoiceSpeakRequest(text = "next reply"))
+            coVerify(exactly = 1) { androidTts.openStreamingSession(any()) }
+            clearMocks(androidTts, answers = false)
+
+            // A ViewModel warm-up while that reply plays must not switch engines and stop it (L-D).
+            fallback.warmUp()
+
+            verify(exactly = 0) { androidTts.stop() }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun `a reply after a stop never starts a second native call while the first still runs`() = runBlocking {
+        val release = CountDownLatch(1)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 1) release.await() }
+            val controller = newController(tts)
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = true)
+            delay(300L)
+            assertTrue(tts.callCount == 1, "calls=${tts.callCount}")
+
+            // The stopped call is still in native code: a non-streaming reply must not run beside it.
+            controller.stop()
+            val reply = withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "reply")) }
+
+            assertTrue(reply is VoiceOutputResult.Unavailable, "reply=$reply")
+            assertTrue(tts.maxConcurrentCalls.get() == 1, "concurrent=${tts.maxConcurrentCalls.get()}")
         } finally {
             release.countDown()
         }
@@ -198,6 +405,25 @@ class SherpaOnnxStreamEndTest {
         collector.cancel()
 
         assertEquals(listOf("started:reply", "stopped"), events.toList())
+    }
+
+    /** Fallback over the real Sherpa controller, with Sherpa selected and the other engines inert. */
+    private fun fallbackOver(
+        sherpa: SherpaOnnxVoiceOutputController,
+        androidTts: AndroidTextToSpeechController,
+    ): FallbackVoiceOutputController {
+        val prefs = mockk<VoiceOutputPreferences>()
+        every { prefs.selectedEngine } returns flowOf(VoiceOutputEngine.SherpaExperimental)
+        val inflect = mockk<InflectMicroVoiceOutputController>(relaxed = true)
+        val kokoro = mockk<KokoroVoiceOutputController>(relaxed = true)
+        every { androidTts.events } returns emptyFlow()
+        every { inflect.events } returns emptyFlow()
+        every { kokoro.events } returns emptyFlow()
+        return FallbackVoiceOutputController(prefs, sherpa, inflect, androidTts, kokoro)
+    }
+
+    private suspend fun awaitCallCount(tts: FakeOfflineTts, count: Int) {
+        withTimeout(5_000) { while (tts.callCount < count) delay(10L) }
     }
 
     private fun label(event: VoiceOutputEvent): String = when (event) {
@@ -272,20 +498,34 @@ class SherpaOnnxStreamEndTest {
     private fun Any.setField(name: String, value: Any?) {
         javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
     }
+
+    private fun Any.getField(name: String): Any? =
+        javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
 }
 
 /**
- * Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. From call [stuckFrom] (1-based) it blocks
- * on [stuck] instead, which stands in for a native call that never returns.
+ * Stands in for Sherpa's `OfflineTts`: `generate` returns a short silent clip. [beforeCall] runs first with the 1-based
+ * call number, on the native thread, so a test can make a call slow or stuck.
  */
 internal class FakeOfflineTts(
-    private val stuckFrom: Int? = null,
-    private val stuck: CountDownLatch? = null,
+    private val beforeCall: (callNumber: Int) -> Unit = {},
 ) {
     private val calls = AtomicInteger()
+    private val inNative = AtomicInteger()
+
+    val callCount: Int get() = calls.get()
+
+    /** Most calls seen inside `generate` at once; one engine instance must never run two calls together (#2330). */
+    val maxConcurrentCalls = AtomicInteger()
 
     fun generate(text: String, sid: Int, speed: Float): FakeGeneratedAudio {
-        if (calls.incrementAndGet() == stuckFrom) stuck?.await()
+        val call = calls.incrementAndGet()
+        maxConcurrentCalls.accumulateAndGet(inNative.incrementAndGet(), ::maxOf)
+        try {
+            beforeCall(call)
+        } finally {
+            inNative.decrementAndGet()
+        }
         return FakeGeneratedAudio(FloatArray(1_600) { 0.1f }, sampleRate = 16_000)
     }
 }

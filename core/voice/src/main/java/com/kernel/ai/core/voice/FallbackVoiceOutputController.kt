@@ -239,7 +239,7 @@ class FallbackVoiceOutputController @Inject constructor(
     override suspend fun openPreSynthesisedSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession? {
         val engine = voiceOutputPreferences.selectedEngine.first()
         if (engine != VoiceOutputEngine.SherpaExperimental) return null
-        if (sherpa.warmUp() is VoiceOutputResult.Unavailable) return null
+        if (sherpa.readyForNewReply() is VoiceOutputResult.Unavailable) return null
         activate(sherpa)
         val held = recordedStreamSession(engine, sherpa, sherpa.openPreSynthesisedSession(request))
         return PresynthesisedStreamingSession(held)
@@ -270,8 +270,12 @@ class FallbackVoiceOutputController @Inject constructor(
     private suspend fun warmUpSherpaOrFallback(): VoiceOutputResult {
         val sherpaResult = sherpa.warmUp()
         return if (sherpaResult !is VoiceOutputResult.Unavailable) {
-            Log.i(TAG, "Sherpa-ONNX TTS selected as active voice output backend.")
-            activate(sherpa)
+            // L-D: a reply in progress keeps its engine. Activating Sherpa here would stop an Android-routed reply mid-sentence.
+            // The next reply's own path (speak, openStreamingSession, openPreSynthesisedSession) activates its engine.
+            if (!accepted.value) {
+                Log.i(TAG, "Sherpa-ONNX TTS selected as active voice output backend.")
+                activate(sherpa)
+            }
             sherpaResult
         } else {
             Log.i(
@@ -408,7 +412,7 @@ class FallbackVoiceOutputController @Inject constructor(
     private suspend fun speakWithSherpaFallback(request: VoiceSpeakRequest): VoiceOutputResult {
         val handOff = HandOff()
         return speakAttempt(sherpa, handOff) {
-            val warmUpResult = sherpa.warmUp()
+            val warmUpResult = sherpa.readyForNewReply()
             if (warmUpResult !is VoiceOutputResult.Unavailable) {
                 activate(sherpa)
                 val sherpaResult = sherpa.speak(request)
@@ -557,7 +561,7 @@ class FallbackVoiceOutputController @Inject constructor(
         request: VoiceSpeakRequest,
         engine: VoiceOutputEngine,
     ): VoiceOutputStreamingSession {
-        val warmUpResult = sherpa.warmUp()
+        val warmUpResult = sherpa.readyForNewReply()
         if (warmUpResult !is VoiceOutputResult.Unavailable) {
             activate(sherpa)
             return recordedStreamSession(engine, sherpa, sherpa.openStreamingSession(request))
