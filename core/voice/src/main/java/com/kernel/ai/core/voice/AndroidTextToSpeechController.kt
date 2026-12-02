@@ -232,9 +232,11 @@ class AndroidTextToSpeechController @Inject constructor(
     override suspend fun openStreamingSession(
         request: VoiceSpeakRequest,
     ): VoiceOutputStreamingSession {
-        val playbackToken = nextPlaybackToken()
         JandalEvents.record("tts", "speak_start", "streaming" to true)
         return object : VoiceOutputStreamingSession {
+            // Issued at the first non-blank append, under playbackLock, not at open: a stop between open and that
+            // append ends replies issued before it, not this stream (#2325).
+            private var streamToken: Long? = null
             private var hasQueuedChunk = false
             private var isClosed = false
 
@@ -245,25 +247,27 @@ class AndroidTextToSpeechController @Inject constructor(
                 if (normalized.isBlank()) {
                     if (isFinal) {
                         isClosed = true
-                        synchronized(playbackLock) {
-                            activePlayback
-                                ?.takeIf { it.token == playbackToken }
-                                ?.finalChunkQueued = true
-                        }
-                        completePlaybackIfDrained(playbackToken)
-                        schedulePlaybackTimeoutFor(playbackToken)
+                        val token = synchronized(playbackLock) {
+                            streamToken?.also { token ->
+                                activePlayback?.takeIf { it.token == token }?.finalChunkQueued = true
+                            }
+                        } ?: return VoiceOutputResult.Spoken
+                        completePlaybackIfDrained(token)
+                        schedulePlaybackTimeoutFor(token)
                     }
                     return VoiceOutputResult.Spoken
                 }
 
-                // A reply that a stop already ended never takes over the current playback (#2325).
-                val superseded = synchronized(playbackLock) {
+                // A reply that a stop already ended never takes over the current playback (#2325). The token is
+                // issued here, so a stop() before this append does not mark the stream.
+                val (playbackToken, superseded) = synchronized(playbackLock) {
+                    val token = streamToken ?: nextPlaybackToken().also { streamToken = it }
                     val playback = activePlayback
-                    if (playback?.token == playbackToken || isStopped(playbackToken)) {
-                        null
+                    if (playback?.token == token || isStopped(token)) {
+                        token to null
                     } else {
-                        activePlayback = ActivePlayback(token = playbackToken)
-                        playback
+                        activePlayback = ActivePlayback(token = token)
+                        token to playback
                     }
                 }
                 superseded?.finished?.complete(Unit)

@@ -621,7 +621,8 @@ class AndroidTextToSpeechControllerTest {
     fun `a stop during a streamed reply's warm-up means none of its chunks are spoken`() = runTest(dispatcher) {
         val factory = FakeTtsFactory(deferInit = true)
         val (controller, _) = buildController(factory)
-        backgroundScope.launch { controller.events.collect { } }
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
         runCurrent()
 
         val session = controller.openStreamingSession(VoiceSpeakRequest(text = "streamed reply", locale = Locale.US))
@@ -632,7 +633,77 @@ class AndroidTextToSpeechControllerTest {
         runCurrent()
 
         assertEquals(VoiceOutputResult.Spoken, chunk.await())
-        verify(exactly = 0) { factory.created.single().speak(any(), any(), any(), any()) }
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+        val engine = factory.created.single()
+        verify(exactly = 0) { engine.speak(any(), any(), any(), any()) }
+
+        val next = async { controller.speak(VoiceSpeakRequest(text = "next reply", locale = Locale.US)) }
+        runCurrent()
+        assertEquals(VoiceOutputResult.Spoken, next.await())
+        val texts = mutableListOf<CharSequence>()
+        verify { engine.speak(capture(texts), any(), any(), any()) }
+        assertEquals(listOf<CharSequence>("next reply"), texts)
+    }
+
+    @Test
+    fun `a stop mid-stream suppresses later chunks with one SpeakingStopped and a later speak still plays`() =
+        runTest(dispatcher) {
+            val (controller, factory) = buildController()
+            val events = mutableListOf<VoiceOutputEvent>()
+            backgroundScope.launch { controller.events.collect { events += it } }
+            runCurrent()
+
+            val session = controller.openStreamingSession(VoiceSpeakRequest(text = "", locale = Locale.US))
+            session.append("first sentence.", isFinal = false)
+            runCurrent()
+            val engine = factory.created.single()
+            val listener = slot<UtteranceProgressListener>()
+            verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+            val ids = mutableListOf<String>()
+            verify { engine.speak(any(), any(), any(), capture(ids)) }
+            listener.captured.onStart(ids.single())
+            runCurrent()
+
+            controller.stop()
+            session.append("second sentence.", isFinal = true)
+            runCurrent()
+            verify(exactly = 1) { engine.speak(any(), any(), any(), any()) }
+            assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+            controller.stop()
+            runCurrent()
+            assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+            controller.speak(VoiceSpeakRequest(text = "next reply", locale = Locale.US))
+            runCurrent()
+            verify(exactly = 2) { engine.speak(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `a stop between streamed open and its first append does not silence the stream`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "", locale = Locale.US))
+        controller.stop() // ends replies issued before it; this stream takes its token at its first append
+        val chunk = async { session.append("first sentence.", isFinal = true) }
+        runCurrent()
+        assertEquals(VoiceOutputResult.Spoken, chunk.await())
+        assertEquals(0, events.count { it == VoiceOutputEvent.SpeakingStopped })
+
+        val engine = factory.created.single()
+        val texts = mutableListOf<CharSequence>()
+        val ids = mutableListOf<String>()
+        verify { engine.speak(capture(texts), any(), any(), capture(ids)) }
+        assertEquals(listOf<CharSequence>("first sentence."), texts)
+
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        listener.captured.onDone(ids.single())
+        runCurrent()
+        assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
     }
 
     @Test
