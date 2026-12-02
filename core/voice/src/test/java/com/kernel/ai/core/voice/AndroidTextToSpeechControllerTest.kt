@@ -74,9 +74,11 @@ class AndroidTextToSpeechControllerTest {
         private val speakResults: List<Int> = listOf(0),
         private val languageStatus: ((engineIndex: Int, locale: Locale) -> Int?)? = null,
         private val engineBound: (engineIndex: Int) -> Boolean = { true },
+        private val deferInit: Boolean = false,
     ) : TextToSpeechFactory {
         val created = mutableListOf<TextToSpeech>()
         val packages = mutableListOf<String?>()
+        val pendingInits = mutableListOf<() -> Unit>()
 
         override fun create(listener: TextToSpeech.OnInitListener, enginePackage: String?): TextToSpeech {
             val engineIndex = created.size
@@ -101,8 +103,16 @@ class AndroidTextToSpeechControllerTest {
             packages += enginePackage
             // repeat the last configured status for any additional attempts
             val status = initStatuses.getOrElse(created.size - 1) { initStatuses.last() }
-            listener.onInit(status)
+            val fireInit = { listener.onInit(status) }
+            if (deferInit) pendingInits += fireInit else fireInit()
             return engine
+        }
+
+        /** Fires the init callbacks held back by [deferInit], so a warm-up can finish while the test is suspended. */
+        fun completeInit() {
+            val held = pendingInits.toList()
+            pendingInits.clear()
+            held.forEach { it() }
         }
     }
 
@@ -570,6 +580,85 @@ class AndroidTextToSpeechControllerTest {
     }
 
     private fun daemonThread(block: () -> Unit): Thread = Thread { block() }.apply { isDaemon = true }
+
+    @Test
+    fun `a stop during warm-up means none of that reply is spoken`() = runTest(dispatcher) {
+        val factory = FakeTtsFactory(deferInit = true)
+        val (controller, _) = buildController(factory)
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        val stopped = async {
+            controller.speak(VoiceSpeakRequest(text = "stopped reply", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent() // suspended until the engine initialises
+        controller.stop()
+        val next = async {
+            controller.speak(VoiceSpeakRequest(text = "next reply", locale = Locale.US, awaitPlayback = true))
+        }
+        runCurrent()
+        factory.completeInit()
+        runCurrent()
+
+        assertEquals(VoiceOutputResult.Spoken, stopped.await())
+        assertEquals(1, events.count { it == VoiceOutputEvent.SpeakingStopped })
+        val engine = factory.created.single()
+        val texts = mutableListOf<CharSequence>()
+        val ids = mutableListOf<String>()
+        verify { engine.speak(capture(texts), any(), any(), capture(ids)) }
+        assertEquals(listOf<CharSequence>("next reply"), texts)
+
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        listener.captured.onDone(ids.single())
+        runCurrent()
+        assertEquals(VoiceOutputResult.Spoken, next.await())
+        assertEquals(2, events.count { it == VoiceOutputEvent.SpeakingStopped })
+    }
+
+    @Test
+    fun `a stop during a streamed reply's warm-up means none of its chunks are spoken`() = runTest(dispatcher) {
+        val factory = FakeTtsFactory(deferInit = true)
+        val (controller, _) = buildController(factory)
+        backgroundScope.launch { controller.events.collect { } }
+        runCurrent()
+
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "streamed reply", locale = Locale.US))
+        val chunk = async { session.append("first sentence.", isFinal = true) }
+        runCurrent() // suspended until the engine initialises
+        controller.stop()
+        factory.completeInit()
+        runCurrent()
+
+        assertEquals(VoiceOutputResult.Spoken, chunk.await())
+        verify(exactly = 0) { factory.created.single().speak(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a collector that stops again on SpeakingStopped emits one SpeakingStopped and returns`() = runTest(dispatcher) {
+        val (controller, factory) = buildController()
+        val events = mutableListOf<VoiceOutputEvent>()
+        backgroundScope.launch(Dispatchers.Unconfined) {
+            controller.events.collect { event ->
+                events += event
+                if (event == VoiceOutputEvent.SpeakingStopped) controller.stop()
+            }
+        }
+        runCurrent()
+
+        controller.speak(VoiceSpeakRequest(text = "only reply", locale = Locale.US))
+        runCurrent()
+        val engine = factory.created.single()
+        val listener = slot<UtteranceProgressListener>()
+        verify { engine.setOnUtteranceProgressListener(capture(listener)) }
+        val ids = mutableListOf<String>()
+        verify { engine.speak(any(), any(), any(), capture(ids)) }
+
+        listener.captured.onDone(ids.single())
+
+        assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.SpeakingStopped), events)
+    }
 
     @Test
     fun `a single long utterance is not stopped while its engine is still speaking`() = runTest(dispatcher) {

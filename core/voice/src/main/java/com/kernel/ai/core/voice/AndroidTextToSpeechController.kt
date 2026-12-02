@@ -180,6 +180,12 @@ class AndroidTextToSpeechController @Inject constructor(
      */
     private var playbackTimeoutGeneration: Long = 0L
 
+    /**
+     * Highest playback token issued when [stop] last ran. A reply whose token is at or below it was stopped, so its
+     * text is never recorded, focused or spoken (#2325). Written under [engineLock] and [playbackLock]; read under either.
+     */
+    private var stoppedThroughToken: Long = 0L
+
     @Volatile
     private var activePlayback: ActivePlayback? = null
 
@@ -198,13 +204,14 @@ class AndroidTextToSpeechController @Inject constructor(
         val text = SpeechCardText.speakable(request.text).trim()
         if (text.isBlank()) return VoiceOutputResult.Spoken
         JandalEvents.record("tts", "speak_start", "chars" to text.length)
-        val playbackToken = nextPlaybackToken()
-        val playback = ActivePlayback(token = playbackToken)
-        val superseded = synchronized(playbackLock) {
+        val (playback, superseded) = synchronized(playbackLock) {
+            // Issued and made current under one lock, so a stop() cannot land between the two (#2325).
             val previous = activePlayback
-            activePlayback = playback
-            previous
+            val created = ActivePlayback(token = nextPlaybackToken())
+            activePlayback = created
+            created to previous
         }
+        val playbackToken = playback.token
         // A new speech supersedes one still playing. Completed outside the lock: a waiter may resume inline.
         superseded?.finished?.complete(Unit)
         val result = enqueuePlaybackChunk(
@@ -249,9 +256,10 @@ class AndroidTextToSpeechController @Inject constructor(
                     return VoiceOutputResult.Spoken
                 }
 
+                // A reply that a stop already ended never takes over the current playback (#2325).
                 val superseded = synchronized(playbackLock) {
                     val playback = activePlayback
-                    if (playback?.token == playbackToken) {
+                    if (playback?.token == playbackToken || isStopped(playbackToken)) {
                         null
                     } else {
                         activePlayback = ActivePlayback(token = playbackToken)
@@ -285,6 +293,8 @@ class AndroidTextToSpeechController @Inject constructor(
             // Decided now, against the reply playing at this call, so a speak() that follows cannot be ended by it (#2313).
             synchronized(playbackLock) {
                 cancelPlaybackTimeout()
+                // Replies issued so far are stopped; a speak() or stream opened after this stop is not (#2325).
+                stoppedThroughToken = nextPlaybackToken
                 val hadPlayback = activePlayback != null || activeUtterances.isNotEmpty()
                 stopped = activePlayback
                 activePlayback = null
@@ -347,10 +357,11 @@ class AndroidTextToSpeechController @Inject constructor(
         }
 
         engine.language = resolvedLocale
-        requestAudioFocus()
         val resolvedUtteranceId = utteranceId ?: "kernel-voice-${System.nanoTime()}"
-        // Recorded and spoken under engineLock: a stop decided before this record reaches the engine before the speak.
+        // Checked, focused, recorded and spoken under engineLock: a stop decided before this point ends the reply (#2325).
         val result = synchronized(engineLock) {
+            if (isStopped(playbackToken)) return VoiceOutputResult.Spoken
+            requestAudioFocus()
             synchronized(playbackLock) {
                 val playback = activePlayback?.takeIf { it.token == playbackToken }
                     ?: ActivePlayback(token = playbackToken).also { activePlayback = it }
@@ -668,6 +679,9 @@ class AndroidTextToSpeechController @Inject constructor(
         nextPlaybackToken += 1L
         nextPlaybackToken
     }
+
+    /** True when a stop has already ended the reply that owns [playbackToken]. Caller holds [engineLock] or [playbackLock]. */
+    private fun isStopped(playbackToken: Long): Boolean = playbackToken <= stoppedThroughToken
 
     /**
      * Emits decided events in decision order. At most one thread drains at a time: a caller that finds a drain in
