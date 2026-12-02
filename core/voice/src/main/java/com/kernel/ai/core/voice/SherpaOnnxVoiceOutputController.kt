@@ -78,7 +78,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     // ── Coroutine scope on IO — never Main ──────────────────────────────────
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _events = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+    private val _events = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = _events.asSharedFlow()
 
     /** Live speech rate from user preferences; default 0.85. Range 0.5–1.5. */
@@ -128,7 +128,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     // ── Playback cancellation ────────────────────────────────────────────────
     @Volatile private var stopped = false
     @Volatile private var nextPlaybackToken = 0L
-    private val speakingStopGate = SpeakingStopGate()
+    private val speakingStopGate = SpeakingStopGate { _events.tryEmit(it) }
     @Volatile private var activeStreamingPlayback: ActiveStreamingPlayback? = null
     private val playbackLock = Any()
 
@@ -213,15 +213,11 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                         "sherpa",
                         spokenText.length,
                     )
-                    speakingStopGate.markStarted(stopToken)
-                    _events.emit(VoiceOutputEvent.SpeakingStarted(request.text))
+                    speakingStopGate.markStarted(stopToken, VoiceOutputEvent.SpeakingStarted(request.text))
                     playOnAudioTrack(samples, sampleRate, myGeneration)
                 }
                 releaseAudioFocus()
-                if (speakingStopGate.claimStopped(stopToken)) {
-                    VoiceOutputTrace.logSpeakingStopped("sherpa")
-                    _events.emit(VoiceOutputEvent.SpeakingStopped)
-                }
+                if (speakingStopGate.claimStopped(stopToken)) VoiceOutputTrace.logSpeakingStopped("sherpa")
                 VoiceOutputResult.Spoken
             } catch (e: CancellationException) {
                 // A cancelled reply is not a generate() failure (#2257); its speech still ends below.
@@ -237,10 +233,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Ends a non-streaming reply's speech: releases audio focus and emits SpeakingStopped if it had started. */
     private fun endNonStreamingSpeech(stopToken: Long) {
         releaseAudioFocus()
-        if (speakingStopGate.claimStopped(stopToken)) {
-            VoiceOutputTrace.logSpeakingStopped("sherpa")
-            _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
-        }
+        if (speakingStopGate.claimStopped(stopToken)) VoiceOutputTrace.logSpeakingStopped("sherpa")
     }
 
     override suspend fun openStreamingSession(
@@ -654,8 +647,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                                 chunk.text.length,
                             )
                             playbackStartedFlag.set(true)
-                            speakingStopGate.markStarted(playbackToken)
-                            _events.emit(VoiceOutputEvent.SpeakingStarted(releasedRequest.text))
+                            speakingStopGate.markStarted(playbackToken, VoiceOutputEvent.SpeakingStarted(releasedRequest.text))
                             emittedStarted = true
                         }
                         if (!requestedAudioFocus) {
@@ -694,10 +686,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 "streamEnd token=$playbackToken received=$chunksReceived played=$chunksPlayed " +
                     "synthEnd=$synthEnd playEnd=$playEnd synthesisFailed=$synthesisFailed playedToEnd=$playedToEnd",
             )
-            if (speakingStopGate.claimStopped(playbackToken)) {
-                VoiceOutputTrace.logSpeakingStopped("sherpa")
-                _events.tryEmit(VoiceOutputEvent.SpeakingStopped)
-            }
+            if (speakingStopGate.claimStopped(playbackToken)) VoiceOutputTrace.logSpeakingStopped("sherpa")
         }
     }
 

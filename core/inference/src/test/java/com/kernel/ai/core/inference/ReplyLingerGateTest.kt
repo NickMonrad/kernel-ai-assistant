@@ -268,12 +268,13 @@ class ReplyLingerGateTest {
     }
 
     @Test
-    fun `voice handoff holds the service until a reply starts`() {
-        gate.onHandoffStart()
-        assertEquals(0, stops)
-
+    fun `voice handoff holds the service through a reply until its owner ends it`() {
+        val seq = gate.onHandoffStart()
         gate.onReplyStart()
         gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd(seq)
         assertEquals(1, stops)
     }
 
@@ -286,30 +287,48 @@ class ReplyLingerGateTest {
     }
 
     @Test
+    fun `service stops only when the last live voice handoff ends`() {
+        val first = gate.onHandoffStart()
+        val second = gate.onHandoffStart()
+
+        gate.onHandoffEnd(first)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd(second)
+        assertEquals(1, stops)
+    }
+
+    @Test
     fun `speech hold does not cancel a pending voice handoff`() {
-        gate.onHandoffStart()
+        val seq = gate.onHandoffStart()
         gate.onSpeechHeld(true)
         gate.onSpeechHeld(false)
         assertEquals(0, stops)
 
         gate.onReplyStart()
         gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(0, stops)
+
+        gate.onHandoffEnd(seq)
         assertEquals(1, stops)
     }
 
     @Test
     fun `ending a voice handoff without a reply stops the service`() {
-        gate.onHandoffStart()
-        gate.onHandoffEnd()
+        val seq = gate.onHandoffStart()
+        gate.onHandoffEnd(seq)
         assertEquals(1, stops)
     }
 
     @Test
-    fun `ending a voice handoff while a reply runs keeps the service up`() {
-        gate.onHandoffStart()
+    fun `ending a voice handoff while a reply runs keeps the service up until the reply ends`() {
+        val seq = gate.onHandoffStart()
         gate.onReplyStart()
-        gate.onHandoffEnd()
+        gate.onHandoffEnd(seq)
         assertEquals(0, stops)
+
+        gate.onReplyEnd(lingerAfterCompletion = false)
+        assertEquals(1, stops)
     }
 
     @Test
@@ -331,26 +350,79 @@ class ReplyLingerGateTest {
 
     @Test
     fun `reply end without completion is deferred while a voice handoff is pending`() {
-        gate.onHandoffStart()
+        val seq = gate.onHandoffStart()
 
         gate.onReplyEnd(lingerAfterCompletion = false)
         assertEquals(0, stops)
 
-        gate.onHandoffEnd()
+        gate.onHandoffEnd(seq)
         assertEquals(1, stops)
     }
 
     @Test
-    fun `voice handoff re-armed after a reply start keeps the service past that reply's end`() {
+    fun `a newer voice handoff does not supersede an older one, and each owner ends only its own hold`() {
+        val older = gate.onHandoffStart()
+        val newer = gate.onHandoffStart()
+
+        gate.onHandoffEnd(older)
+        assertEquals(0, stops)
+        assertTrue(gate.isHandoffPending)
+
+        gate.onHandoffEnd(newer)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `ending the newer voice handoff first keeps the older one live`() {
+        val older = gate.onHandoffStart()
+        val newer = gate.onHandoffStart()
+
+        gate.onHandoffEnd(newer)
+        assertEquals(0, stops)
+        assertTrue(gate.isHandoffPending)
+
+        gate.onHandoffEnd(older)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `a later voice handoff's cap does not end an earlier hold`() {
         gate.onHandoffStart()
+        gate.onHandoffStart()
+
+        delays.fireLive(HANDOFF_MS)
+        assertEquals(0, stops)
+        assertTrue(gate.isHandoffPending)
+    }
+
+    @Test
+    fun `ending the same voice handoff twice releases once`() {
+        val seq = gate.onHandoffStart()
+        gate.onHandoffEnd(seq)
+        gate.onHandoffEnd(seq)
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `an earlier voice handoff's cap does not end a later hold`() {
+        gate.onHandoffStart()
+        gate.onHandoffStart()
+
+        delays.pending[0].action()
+        assertEquals(0, stops)
+        assertTrue(gate.isHandoffPending)
+    }
+
+    @Test
+    fun `a finished turn does not release a newer voice handoff`() {
+        val turnA = gate.onHandoffStart()
         gate.onReplyStart()
         gate.onHandoffStart()
 
         gate.onReplyEnd(lingerAfterCompletion = false)
+        gate.onHandoffEnd(turnA)
         assertEquals(0, stops)
-
-        gate.onHandoffEnd()
-        assertEquals(1, stops)
+        assertTrue(gate.isHandoffPending)
     }
 
     private companion object {

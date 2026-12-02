@@ -160,7 +160,12 @@ class ActionsViewModel @Inject constructor(
     /** One-shot navigation/UI events consumed by the screen. */
     sealed interface UiEvent {
         /** Query couldn't be handled by quick actions — navigate to chat for LLM processing. */
-        data class NavigateToChat(val query: String, val speakResponse: Boolean) : UiEvent
+        data class NavigateToChat(
+            val query: String,
+            val speakResponse: Boolean,
+            /** The quick action's voice hold, which the chat turn releases once it takes its own (#2000). */
+            val holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
+        ) : UiEvent
         /** Request CALL_PHONE permission via system dialog. */
         object RequestPhonePermission : UiEvent
         /** Request RECORD_AUDIO permission via system dialog. */
@@ -402,6 +407,8 @@ class ActionsViewModel @Inject constructor(
     private var shouldAutoStartVoiceSlotReply = false
     private var pendingVoiceSlotReplyRestartJob: Job? = null
     private var pendingVoiceSpeechJob: Job? = null
+    /** Hold of a voice local answer while its speech plays; released when that speech stops, fails, or is cancelled (#2000). */
+    private var answerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     private var pendingVoiceRetryJob: Job? = null
     private var captureDeadlineJob: Job? = null
     private var chunkedVoiceSpeechJob: Job? = null
@@ -738,6 +745,7 @@ class ActionsViewModel @Inject constructor(
                         }
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
+                        endAnswerSpeechHold()
                         _voicePlaybackState.value = VoicePlaybackState.Idle
                         // Card speech shows only the card's icon, not the banner (#1026 review S4).
                         // While a stale stop from the previous card may still arrive, only an audible start clears the card.
@@ -947,6 +955,21 @@ class ActionsViewModel @Inject constructor(
     private fun stopAllVoiceOutput(reason: SpeechStopReason? = null) {
         stopActionSpeech()
         if (reason != null) voiceOutputController.stopFor(reason) else voiceOutputController.stop()
+        endAnswerSpeechHold()
+    }
+
+    /** Ends the voice local answer's hold, if one is held (#2000). */
+    private fun endAnswerSpeechHold() {
+        val seq = answerSpeechHoldSeq
+        if (seq == InferenceGenerationService.NO_HANDOFF) return
+        answerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
+        InferenceGenerationService.endVoiceHandoff(seq)
+    }
+
+    /** Takes the voice local answer's hold until its speech stops or fails (#2000). */
+    private fun holdAnswerSpeech(seq: Int) {
+        endAnswerSpeechHold()
+        answerSpeechHoldSeq = seq
     }
 
     private fun clearActionSpeechState() {
@@ -1788,24 +1811,38 @@ class ActionsViewModel @Inject constructor(
      * [onSlotReply] is called. Unrecognised queries fall through to Chat.
      *
      * @param inputMode Carried into [PendingSlotState] for voice-readiness; no-op until #350.
+     * @param holdSeq Voice quick action hold, released when the request ends unless a chat turn or a spoken local answer takes it over (#2000); [InferenceGenerationService.NO_HANDOFF] for none.
      */
-    fun executeAction(query: String, inputMode: InputMode = InputMode.Text) =
-        executeActionInternal(query, inputMode, replayOfPlaceQuestion = false)
+    fun executeAction(
+        query: String,
+        inputMode: InputMode = InputMode.Text,
+        holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    ) = executeActionInternal(query, inputMode, replayOfPlaceQuestion = false, holdSeq = holdSeq)
 
     /** [replayOfPlaceQuestion] routes the text of a yes/no answer: no duplicate check, no second place question. */
-    private fun executeActionInternal(query: String, inputMode: InputMode, replayOfPlaceQuestion: Boolean) {
+    private fun executeActionInternal(
+        query: String,
+        inputMode: InputMode,
+        replayOfPlaceQuestion: Boolean,
+        holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    ) {
         val normalizedQuery = if (inputMode == InputMode.Voice) normalizeVoiceCommand(query) else query.trim()
-        if (normalizedQuery.isBlank()) return
+        if (normalizedQuery.isBlank()) {
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
+            return
+        }
         // #2230: a typed reply answers a pending place question. Voice replies arrive through onSlotReply.
         pendingPlaceQuestion?.let { question ->
             if (!replayOfPlaceQuestion && inputMode == InputMode.Text) {
                 handlePlaceReply(normalizedQuery, question, InputMode.Text)
+                InferenceGenerationService.endVoiceHandoff(holdSeq)
                 return
             }
         }
         if (!replayOfPlaceQuestion && inputMode == InputMode.Voice && shouldSuppressDuplicateVoiceCommand(normalizedQuery)) {
             Log.w(TAG, "ActionsViewModel: suppressing duplicate rapid voice command \"$normalizedQuery\"")
             _voiceCaptureState.value = VoiceCaptureState.Idle
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
         cancelPendingVoiceSpeech()
@@ -1813,6 +1850,7 @@ class ActionsViewModel @Inject constructor(
             // A slot-fill is already in progress — ignore until the user replies or cancels.
             // Voice (#350) may want to cancel-and-proceed here instead.
             Log.w(TAG, "ActionsViewModel: executeAction called while slot-fill pending — ignoring \"$normalizedQuery\"")
+            InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
         // A new command supersedes a pending place question; a yes/no reply to that question never reaches here.
@@ -1820,6 +1858,7 @@ class ActionsViewModel @Inject constructor(
         _error.value = null
 
         viewModelScope.launch {
+            var holdPassedOn = false
             try {
                 setSlotReplyAutoRearmArmed(false, "executeAction")
                 clearExpectedSlotPromptSpeech()
@@ -1827,20 +1866,15 @@ class ActionsViewModel @Inject constructor(
                 _uiState.value = UiState.Executing
 
                 val routeResult = quickIntentRouter.route(normalizedQuery)
-                // Keeps the hold for FallThrough, start_meal_planner and a ClassifierMatch that asks for confirmation: the
-                // confirmation turn is an LLM reply that needs the held service (#2264 finding 2; round 3). Local answers and
-                // NeedsSlot release it here.
-                val handsOffToChat = when (routeResult) {
-                    is QuickIntentRouter.RouteResult.FallThrough -> true
-                    is QuickIntentRouter.RouteResult.RegexMatch -> routeResult.intent.intentName == "start_meal_planner"
-                    is QuickIntentRouter.RouteResult.ClassifierMatch ->
-                        routeResult.needsConfirmation || routeResult.intent.intentName == "start_meal_planner"
-                    is QuickIntentRouter.RouteResult.NeedsSlot -> false
-                }
-                if (!handsOffToChat) InferenceGenerationService.endVoiceHandoff()
+                // A chat hand-off passes the hold to the chat turn, which releases it only after taking its own hold on
+                // acceptance (#2000, #2264). A spoken local answer passes it to its speech (#2000). Every other route
+                // releases it when it finishes (see finally).
+                holdPassedOn = routeResult.handsOffToChat()
                 if (!replayOfPlaceQuestion && inputMode == InputMode.Voice) {
                     val question = placeDidYouMeanQuestionFor(routeResult, normalizedQuery)
                     if (question != null) {
+                        // No chat turn starts, so a hand-off hold ends here.
+                        InferenceGenerationService.endVoiceHandoff(holdSeq)
                         askPlaceQuestion(question)
                         return@launch
                     }
@@ -1848,7 +1882,7 @@ class ActionsViewModel @Inject constructor(
                 when (routeResult) {
                     is QuickIntentRouter.RouteResult.FallThrough -> {
                         Log.d(TAG, "ActionsViewModel: FallThrough for \"$normalizedQuery\" → navigating to chat")
-                        handoffToChatForModel(normalizedQuery, inputMode)
+                        handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                     }
                     is QuickIntentRouter.RouteResult.NeedsSlot -> {
                         // Pause execution — show slot prompt in a ModalBottomSheet.
@@ -1864,23 +1898,29 @@ class ActionsViewModel @Inject constructor(
                     }
                     is QuickIntentRouter.RouteResult.RegexMatch -> {
                         if (routeResult.intent.intentName == "start_meal_planner") {
-                            handoffMealPlannerToChat(normalizedQuery, inputMode)
+                            handoffMealPlannerToChat(normalizedQuery, inputMode, holdSeq)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
-                            executeRoutedIntent(normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX)
+                            holdPassedOn = executeRoutedIntent(
+                                normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_REGEX, holdSeq,
+                            )
                         }
                     }
                     is QuickIntentRouter.RouteResult.ClassifierMatch -> {
                         if (routeResult.needsConfirmation) {
                             // Classifier matches that need confirmation go to chat, which asks first (#2279 review).
-                            handoffToChatForModel(normalizedQuery, inputMode)
+                            handoffToChatForModel(normalizedQuery, inputMode, holdSeq)
                         } else if (routeResult.intent.intentName == "start_meal_planner") {
-                            handoffMealPlannerToChat(normalizedQuery, inputMode)
+                            handoffMealPlannerToChat(normalizedQuery, inputMode, holdSeq)
                         } else if (!primeInPlaceSlotIfNeeded(normalizedQuery, routeResult.intent, inputMode)) {
-                            executeRoutedIntent(normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_CLASSIFIER)
+                            holdPassedOn = executeRoutedIntent(
+                                normalizedQuery, routeResult.intent, inputMode, IntentRoute.QUICK_CLASSIFIER, holdSeq,
+                            )
                         }
                     }
                 }
             } catch (e: Exception) {
+                // No hold is passed on after a failure, so the finally below releases it.
+                holdPassedOn = false
                 Log.e(TAG, "ActionsViewModel: executeAction failed — ${e.message}", e)
                 _error.value = e.message ?: "Unknown error"
                 val entity = QuickActionEntity(
@@ -1891,6 +1931,7 @@ class ActionsViewModel @Inject constructor(
                 quickActionDao.insert(entity)
                 speakForVoice(inputMode, entity.resultText)
             } finally {
+                if (!holdPassedOn) InferenceGenerationService.endVoiceHandoff(holdSeq)
                 _voiceCaptureState.value = VoiceCaptureState.Idle
                 _uiState.value = UiState.Idle
             }
@@ -2426,29 +2467,39 @@ class ActionsViewModel @Inject constructor(
         intent: QuickIntentRouter.MatchedIntent,
         inputMode: InputMode,
         route: IntentRoute,
-    ) {
+        holdSeq: Int,
+    ): Boolean {
         // #2230: an offer left by another surface (chat) is not this command's question; drop it before running.
         placeQuestionOffers?.take()
         val result = executeIntent(query, intent.intentName, intent.params, inputMode, route)
         if (result.fallThroughToModel) {
-            handoffToChatForModel(query, inputMode)
-            return
+            handoffToChatForModel(query, inputMode, holdSeq)
+            return true
         }
         // #2230: a geocoder miss offers the closest place in place of the miss result.
         placeQuestionOffers?.take()?.let { offer ->
             offerPlaceMiss(query, offer.shapedAfter(query), inputMode)
-            return
+            return false
         }
         quickActionDao.insert(result.entity)
-        speakForVoice(
+        return speakForVoice(
             inputMode,
             result.entity.resultText,
             spokenOverride = result.spokenSummary,
             userValues = intent.params.values,
+            holdSeq = holdSeq,
         )
     }
 
-    private suspend fun handoffToChatForModel(query: String, inputMode: InputMode) {
+    /** Routes that start a chat turn: that turn inherits the quick action's hold (#2000). */
+    private fun QuickIntentRouter.RouteResult.handsOffToChat(): Boolean = when (this) {
+        is QuickIntentRouter.RouteResult.FallThrough -> true
+        is QuickIntentRouter.RouteResult.NeedsSlot -> false
+        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "start_meal_planner"
+        is QuickIntentRouter.RouteResult.ClassifierMatch -> needsConfirmation || intent.intentName == "start_meal_planner"
+    }
+
+    private suspend fun handoffToChatForModel(query: String, inputMode: InputMode, holdSeq: Int) {
         val entity = QuickActionEntity(
             userQuery = query,
             skillName = "llm_fallthrough",
@@ -2457,10 +2508,10 @@ class ActionsViewModel @Inject constructor(
         )
         quickActionDao.insert(entity)
         speakForVoice(inputMode, entity.resultText)
-        _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice))
+        _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
-    private suspend fun handoffMealPlannerToChat(query: String, inputMode: InputMode) {
+    private suspend fun handoffMealPlannerToChat(query: String, inputMode: InputMode, holdSeq: Int) {
         val entity = QuickActionEntity(
             userQuery = query,
             skillName = "meal_planner_handoff",
@@ -2469,7 +2520,7 @@ class ActionsViewModel @Inject constructor(
         )
         quickActionDao.insert(entity)
         speakForVoice(inputMode, entity.resultText)
-        _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice))
+        _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
     private fun spokenSummaryFrom(result: SkillResult, userValues: Collection<String> = emptyList()): String? = when (result) {
@@ -2674,12 +2725,13 @@ class ActionsViewModel @Inject constructor(
         delayMs: Long = 0L,
         spokenOverride: String? = null,
         userValues: Collection<String> = emptyList(),
-    ) {
-        if (inputMode != InputMode.Voice) return
-        if (!spokenResponsesEnabled) return
+        holdSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    ): Boolean {
+        if (inputMode != InputMode.Voice) return false
+        if (!spokenResponsesEnabled) return false
         val summary = spokenOverride?.takeIf { it.isNotBlank() }
             ?: normaliseUserValuesForTts(toSpokenSummary(text), userValues)
-        if (summary.isBlank()) return
+        if (summary.isBlank()) return false
         cancelPendingVoiceSlotReplyRestart()
         if (_speakingActionId.value != null) stopAllVoiceOutput(SpeechStopReason.NEW_REPLY)
         cancelPendingVoiceSpeech()
@@ -2692,9 +2744,15 @@ class ActionsViewModel @Inject constructor(
         // so chunking would gain nothing.
         val isSlotPrompt = summary == expectedSlotPromptSpeech
         if (isSlotPrompt && shouldAutoStartVoiceSlotReply) armSlotPromptWatchdog(SLOT_PROMPT_START_TIMEOUT_MS)
+        // A spoken local answer keeps the quick action's hold until its speech stops or fails (#2000). It is taken here,
+        // before the launch, so the service is still held when the speech starts.
+        if (holdSeq != InferenceGenerationService.NO_HANDOFF) holdAnswerSpeech(holdSeq)
         pendingVoiceSpeechJob = viewModelScope.launch {
             if (delayMs > 0) delay(delayMs)
-            if (!spokenResponsesEnabled) return@launch
+            if (!spokenResponsesEnabled) {
+                endAnswerSpeechHold()
+                return@launch
+            }
             pendingSpeechText = summary
             // Other replies go sentence by sentence, so long ones (e.g. weather) start sooner.
             val speechJob = currentCoroutineContext()[Job]
@@ -2717,9 +2775,13 @@ class ActionsViewModel @Inject constructor(
             }
             when (result) {
                 is VoiceOutputResult.Spoken -> Unit
-                is VoiceOutputResult.Unavailable -> _error.value = result.message
+                is VoiceOutputResult.Unavailable -> {
+                    _error.value = result.message
+                    endAnswerSpeechHold()
+                }
             }
         }
+        return holdSeq != InferenceGenerationService.NO_HANDOFF
     }
 
     private fun cancelPendingVoiceSlotReplyRestart() {
@@ -2889,6 +2951,7 @@ class ActionsViewModel @Inject constructor(
         pendingVoiceRetryJob = null
         pendingVoiceSpeechJob?.cancel()
         pendingVoiceSpeechJob = null
+        endAnswerSpeechHold()
         voiceSpeechCancelled = true
         // A cancel with no reply pending keeps the identity of the earlier cancelled reply. Only a reply whose start was
         // not yet reported has an identity: a started reply is stopped by stop() and needs no late-start match (#2240).

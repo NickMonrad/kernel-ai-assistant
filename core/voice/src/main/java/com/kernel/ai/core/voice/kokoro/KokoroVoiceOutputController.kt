@@ -33,6 +33,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -62,7 +63,7 @@ class KokoroVoiceOutputController @Inject constructor(
     private val memoryGate: KokoroWarmUpMemoryGate,
     private val inferenceEngine: InferenceEngine,
 ) : VoiceOutputController {
-    private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+    private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
 
     private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -89,7 +90,7 @@ class KokoroVoiceOutputController @Inject constructor(
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     @Volatile private var latestTiming: KokoroReplyTiming? = null
     @Volatile private var latestGeneration = -1L
-    private val speakingStopGate = SpeakingStopGate()
+    private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<KokoroReplySession?>(null)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sink = AudioTrackVoicePcmSink()
@@ -476,18 +477,14 @@ class KokoroVoiceOutputController @Inject constructor(
             requestAudioFocus()
             VoiceOutputTrace.speakingStarted("kokoro", text)
             VoiceOutputTrace.logSpeakingStarted("kokoro", text.length)
-            speakingStopGate.markStarted(generation)
-            eventsFlow.tryEmit(VoiceOutputEvent.SpeakingStarted(text))
+            speakingStopGate.markStarted(generation, VoiceOutputEvent.SpeakingStarted(text))
         }
 
         override fun onPlaybackEnded(generation: Long) {
             // Once per reply, on every exit path including stop(). The gate pairs the stop with this reply's
             // SpeakingStarted, so a stale unwind cannot end a newer reply's speech.
             if (playbackGeneration.get() == generation) releaseAudioFocus()
-            if (speakingStopGate.claimStopped(generation)) {
-                VoiceOutputTrace.logSpeakingStopped("kokoro")
-                eventsFlow.tryEmit(VoiceOutputEvent.SpeakingStopped)
-            }
+            if (speakingStopGate.claimStopped(generation)) VoiceOutputTrace.logSpeakingStopped("kokoro")
         }
     }
 

@@ -139,6 +139,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.activity.compose.rememberLauncherForActivityResult
+import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -260,6 +261,8 @@ fun ChatScreen(
     conversationId: String? = null,
     initialQuery: String? = null,
     speakInitialResponse: Boolean = false,
+    /** #2000: the voice hold of the quick action that handed this query over; the turn releases it once it holds the service. */
+    initialQueryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
     /** #1604: text from another app, placed in the composer for review; it is never auto-sent. */
     externalDraft: String? = null,
     onExternalDraftConsumed: () -> Unit = {},
@@ -329,7 +332,13 @@ fun ChatScreen(
                 viewModel.isConversationReady.first { it }
             }
             if (ready != null) {
-                viewModel.submitInitialQueryIfNeeded(initialQuery, speakResponse = speakInitialResponse)
+                viewModel.submitInitialQueryIfNeeded(
+                    initialQuery,
+                    speakResponse = speakInitialResponse,
+                    quickActionHoldSeq = initialQueryHoldSeq,
+                )
+            } else {
+                InferenceGenerationService.endVoiceHandoff(initialQueryHoldSeq)
             }
         }
     }

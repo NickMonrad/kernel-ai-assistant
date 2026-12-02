@@ -10,22 +10,28 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
 import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -191,6 +197,58 @@ class SherpaOnnxStreamEndTest {
         } finally {
             release.countDown()
         }
+    }
+
+    @Test
+    fun `a stop claimed for a superseded reply is not delivered after the next reply starts`() = runBlocking {
+        val controller = newController()
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val collector = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            controller.events.collect { events += label(it) }
+        }
+        // Reply A decides its stop, then stalls before emitting it. Reply B starts in that window (#2326).
+        val aDecidedStop = CompletableDeferred<Unit>()
+        val releaseAStop = CountDownLatch(1)
+        val firstStop = AtomicBoolean(true)
+        mockkObject(VoiceOutputTrace)
+        every { VoiceOutputTrace.logSpeakingStopped("sherpa") } answers {
+            if (firstStop.getAndSet(false)) {
+                aDecidedStop.complete(Unit)
+                releaseAStop.await(5, TimeUnit.SECONDS)
+            }
+            Unit
+        }
+        val replyA = async(Dispatchers.IO) { controller.speak(VoiceSpeakRequest(text = "reply A")) }
+        withTimeout(5_000) { aDecidedStop.await() }
+
+        assertEquals(VoiceOutputResult.Spoken, controller.speak(VoiceSpeakRequest(text = "reply B")))
+        releaseAStop.countDown()
+        assertEquals(VoiceOutputResult.Spoken, withTimeout(5_000) { replyA.await() })
+        collector.cancel()
+
+        assertEquals(listOf("started:reply A", "stopped", "started:reply B", "stopped"), events.toList())
+    }
+
+    @Test
+    fun `a collector that stops the reply from inside delivery neither deadlocks nor reorders events`() = runBlocking {
+        val controller = newController()
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val collector = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            controller.events.collect { event ->
+                events += label(event)
+                if (event is VoiceOutputEvent.SpeakingStarted) controller.stop()
+            }
+        }
+
+        assertEquals(VoiceOutputResult.Spoken, withTimeout(5_000) { controller.speak(VoiceSpeakRequest(text = "reply")) })
+        collector.cancel()
+
+        assertEquals(listOf("started:reply", "stopped"), events.toList())
+    }
+
+    private fun label(event: VoiceOutputEvent): String = when (event) {
+        is VoiceOutputEvent.SpeakingStarted -> "started:${event.text}"
+        VoiceOutputEvent.SpeakingStopped -> "stopped"
     }
 
     private fun awaitStreamEnd(): String {
