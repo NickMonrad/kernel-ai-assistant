@@ -239,7 +239,7 @@ class FallbackVoiceOutputController @Inject constructor(
     override suspend fun openPreSynthesisedSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession? {
         val engine = voiceOutputPreferences.selectedEngine.first()
         if (engine != VoiceOutputEngine.SherpaExperimental) return null
-        if (sherpa.warmUp() is VoiceOutputResult.Unavailable) return null
+        if (sherpa.readyForNewReply() is VoiceOutputResult.Unavailable) return null
         activate(sherpa)
         val held = recordedStreamSession(engine, sherpa, sherpa.openPreSynthesisedSession(request))
         return PresynthesisedStreamingSession(held)
@@ -408,7 +408,7 @@ class FallbackVoiceOutputController @Inject constructor(
     private suspend fun speakWithSherpaFallback(request: VoiceSpeakRequest): VoiceOutputResult {
         val handOff = HandOff()
         return speakAttempt(sherpa, handOff) {
-            val warmUpResult = sherpa.warmUp()
+            val warmUpResult = sherpa.readyForNewReply()
             if (warmUpResult !is VoiceOutputResult.Unavailable) {
                 activate(sherpa)
                 val sherpaResult = sherpa.speak(request)
@@ -557,7 +557,7 @@ class FallbackVoiceOutputController @Inject constructor(
         request: VoiceSpeakRequest,
         engine: VoiceOutputEngine,
     ): VoiceOutputStreamingSession {
-        val warmUpResult = sherpa.warmUp()
+        val warmUpResult = sherpa.readyForNewReply()
         if (warmUpResult !is VoiceOutputResult.Unavailable) {
             activate(sherpa)
             return recordedStreamSession(engine, sherpa, sherpa.openStreamingSession(request))
