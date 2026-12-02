@@ -82,7 +82,7 @@ class LiteRtInferenceEngineToolContinuationTest {
     @BeforeEach
     fun setUp() {
         mockkObject(InferenceGenerationService.Companion)
-        every { InferenceGenerationService.start(any()) } just runs
+        every { InferenceGenerationService.start(any()) } returns true
         every { InferenceGenerationService.stop(any()) } just runs
         every { InferenceGenerationService.startInternal(any()) } just runs
         every { InferenceGenerationService.stopInternal(any()) } just runs
