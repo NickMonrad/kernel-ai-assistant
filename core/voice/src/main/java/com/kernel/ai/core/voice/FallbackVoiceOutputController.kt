@@ -159,6 +159,8 @@ class FallbackVoiceOutputController @Inject constructor(
         // A one-shot reply is not accepted: a stop during its warm-up is not honoured, so the volume press must fall through (#2250).
         // A one-shot reply (slot prompt, widget) replaces a streamed one that is still playing.
         endLiveStream(SpeakEndReason.REPLACED)
+        // Clear the replaced streamed reply's acceptance: Android, Kokoro and Inflect never clear it themselves (L4).
+        synchronized(forwardLock) { accepted.value = false }
         val engine = voiceOutputPreferences.selectedEngine.first()
         JandalEvents.record("tts", "engine_select", "engine" to engine)
         return when (engine) {
@@ -213,6 +215,9 @@ class FallbackVoiceOutputController @Inject constructor(
     /** Stands in for a streamed reply that a stop cancelled while its engine was still opening: the text is dropped. */
     private object StoppedStreamingSession : VoiceOutputStreamingSession {
         override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult = VoiceOutputResult.Spoken
+        // Its text never plays, so the session is already ended and never started.
+        override val playbackEnded: Boolean get() = true
+        override val playbackStarted: Boolean get() = false
     }
 
     private suspend fun openEngineStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession {
@@ -236,7 +241,8 @@ class FallbackVoiceOutputController @Inject constructor(
         if (engine != VoiceOutputEngine.SherpaExperimental) return null
         if (sherpa.warmUp() is VoiceOutputResult.Unavailable) return null
         activate(sherpa)
-        return recordedStreamSession(engine, sherpa, sherpa.openPreSynthesisedSession(request))
+        val held = recordedStreamSession(engine, sherpa, sherpa.openPreSynthesisedSession(request))
+        return PresynthesisedStreamingSession(held)
     }
 
     override fun stop() = stopWith(SpeakEndReason.STOPPED)
@@ -670,8 +676,9 @@ class FallbackVoiceOutputController @Inject constructor(
     private inner class AcceptedStreamingSession(
         private val delegate: VoiceOutputStreamingSession,
         private val token: Long,
+        alreadyQueuedText: Boolean = false,
     ) : VoiceOutputStreamingSession {
-        private var sawText = false
+        private var sawText = alreadyQueuedText
 
         init {
             (delegate as? RecordedStreamingSession)?.let { recorded ->
@@ -688,9 +695,47 @@ class FallbackVoiceOutputController @Inject constructor(
 
         override suspend fun appendPause(durationMs: Long) = delegate.appendPause(durationMs)
 
+        override val playbackEnded: Boolean get() = delegate.playbackEnded
+        override val playbackStarted: Boolean get() = delegate.playbackStarted
+
+        override suspend fun release(request: VoiceSpeakRequest): Boolean = delegate.release(request)
+
         override suspend fun cancel() {
             clearAccepted(token)
             delegate.cancel()
+        }
+    }
+
+    /**
+     * A held Sherpa reply (#1923, #2265). It is not accepted while held: nothing has played. [release] accepts it
+     * from the release that starts its playback until its audio stops, so a volume press in the window before the
+     * first audio stops it (#2250). A user stop during the release does not accept it.
+     */
+    private inner class PresynthesisedStreamingSession(
+        private val delegate: VoiceOutputStreamingSession,
+    ) : VoiceOutputStreamingSession {
+        private var accepted: AcceptedStreamingSession? = null
+
+        override val playbackEnded: Boolean get() = delegate.playbackEnded
+        override val playbackStarted: Boolean get() = delegate.playbackStarted
+
+        override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult =
+            accepted?.append(text, isFinal) ?: delegate.append(text, isFinal)
+
+        override suspend fun appendPause(durationMs: Long) = (accepted ?: delegate).appendPause(durationMs)
+
+        override suspend fun release(request: VoiceSpeakRequest): Boolean {
+            val generation = stopGeneration.get()
+            if (!delegate.release(request)) return false
+            if (stopGeneration.get() == generation) {
+                accepted = AcceptedStreamingSession(delegate, accept(), alreadyQueuedText = true)
+            }
+            return true
+        }
+
+        override suspend fun cancel() {
+            val session = accepted
+            if (session != null) session.cancel() else delegate.cancel()
         }
     }
 
@@ -713,6 +758,9 @@ class FallbackVoiceOutputController @Inject constructor(
 
         /** Completes when this event ends, which also ends the acceptance of the reply that opened it (#2250). */
         val ended = CompletableDeferred<Unit>()
+
+        override val playbackEnded: Boolean get() = delegate.playbackEnded
+        override val playbackStarted: Boolean get() = delegate.playbackStarted
 
         /**
          * Watches this session's playback; started before any chunk is queued so no event is missed.

@@ -499,6 +499,10 @@ class ChatViewModel @Inject constructor(
     */
     private var chatCommandVoiceRetryCount = 0
     private var awaitingVoicePlaybackCompletion = false
+
+    /** Full text of the reply once confirmed. A streamed reply's SpeakingStarted reports only its first sentence (#2265). */
+    private var confirmedSpeechText: String? = null
+
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
     private var reopenMicAfterSpeech = false
     /** Set by a stop while generating; the re-arm waits for generation to complete (SF2). */
@@ -959,6 +963,9 @@ class ChatViewModel @Inject constructor(
             voiceOutputController.events.collect { event ->
                 when (event) {
                     is VoiceOutputEvent.SpeakingStarted -> {
+                        // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
+                        // flag is spent here; a later stop belongs to this reply.
+                        voicePresynthesis.consumeStaleStop()
                         _isSpeakingResponse.value = true
                         if (
                             _voiceCaptureState.value !is VoiceCaptureState.Preparing &&
@@ -966,9 +973,19 @@ class ChatViewModel @Inject constructor(
                         ) {
                             _voiceCaptureState.value = VoiceCaptureState.Idle
                         }
-                        _voicePlaybackState.value = VoicePlaybackState.Speaking(event.text)
+                        _voicePlaybackState.value = VoicePlaybackState.Speaking(confirmedSpeechText ?: event.text)
                     }
                     VoiceOutputEvent.SpeakingStopped -> {
+                        if (voicePresynthesis.consumeStaleStop()) {
+                            // A dropped streamed hold reports its stop late. A reply that is already speaking keeps its state.
+                            if (!awaitingVoicePlaybackCompletion) {
+                                confirmedSpeechText = null
+                                _isSpeakingResponse.value = false
+                                _voicePlaybackState.value = VoicePlaybackState.Idle
+                            }
+                            return@collect
+                        }
+                        confirmedSpeechText = null
                         _isSpeakingResponse.value = false
                         _voicePlaybackState.value = VoicePlaybackState.Idle
                         // Clear per-message speaker icon when streaming playback ends.
@@ -998,7 +1015,7 @@ class ChatViewModel @Inject constructor(
             // Volume key or media Stop (#1873). Only the screen whose reply is playing owns this stop
             // (SF2): a background chat or an Actions stop must not re-arm listening here.
             speechStopCoordinator.stopRequests.collect {
-                val ownsPlayback = awaitingVoicePlaybackCompletion
+                val ownsPlayback = awaitingVoicePlaybackCompletion || voicePresynthesis.isReleased
                 stopVoicePlayback(SpeechStopReason.USER) // clears awaitingVoicePlaybackCompletion
                 if (!ownsPlayback || _voiceMode.value != VoiceMode.BackAndForth) return@collect
                 if (inferenceEngine.isGenerating.value) {
@@ -3835,7 +3852,7 @@ class ChatViewModel @Inject constructor(
                             accumulatedContent.append(result.text)
                             voicePresynthesis.onStreamedText(
                                 text = accumulatedContent.toString(),
-                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse,
+                                eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = kernelAIToolSet.wasToolCalled(),
                             )
                             _messages.update { msgs ->
@@ -4560,6 +4577,7 @@ class ChatViewModel @Inject constructor(
         stopChatSpeech(reason)
         _isSpeakingResponse.value = false
         _voicePlaybackState.value = VoicePlaybackState.Idle
+        confirmedSpeechText = null
         _speakingMessageId.value = null
     }
 
@@ -4767,9 +4785,9 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * Speaks the final reply once, when the turn is complete (#1892). Speech starts only here: speaking
-     * during generation is removed, because a tool call or a retry can change the reply after a sentence
-     * was queued. Live speech is tracked as #1923.
+     * Confirms the final reply and speaks it once the turn is complete (#1892). A streamed hold (#2265) may already be
+     * speaking the reply's first sentences: [speakAssistantReplyIfNeeded] takes that hold, or speaks the whole reply from
+     * the start when the streamed text does not match.
      */
     private fun finalizeVoicePlaybackForResponse(spokenText: String) {
         if (!autoSpeakEnabled || suppressVoiceOutputForCurrentResponse) {
@@ -4887,7 +4905,18 @@ class ChatViewModel @Inject constructor(
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
             val result = try {
-                speakInSentenceChunks(voiceOutputController, spokenText, voicePresynthesis.take())
+                val presynthesised = voicePresynthesis.take()
+                // A streamed reply's SpeakingStarted reports only its first sentence: the subtitle shows the whole reply.
+                confirmedSpeechText = presynthesised?.let { spokenText }
+                if (presynthesised != null && _voicePlaybackState.value is VoicePlaybackState.Speaking) {
+                    _voicePlaybackState.value = VoicePlaybackState.Speaking(spokenText)
+                }
+                speakInSentenceChunks(
+                    voiceOutputController,
+                    spokenText,
+                    presynthesised,
+                    dropHeld = voicePresynthesis::cancelTaken,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -4898,6 +4927,9 @@ class ChatViewModel @Inject constructor(
                 awaitingVoicePlaybackCompletion = false
                 _voiceMode.value = null
                 _error.value = withVoiceSettingsHint(result.message)
+                _isSpeakingResponse.value = false
+                _voicePlaybackState.value = VoicePlaybackState.Idle
+                confirmedSpeechText = null
             }
         }
     }
