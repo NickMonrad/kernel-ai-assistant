@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.InferenceGenerationService
+import com.kernel.ai.core.inference.BackgroundStartRefusedException
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.BORING_MINIMAL_SYSTEM_PROMPT
@@ -503,6 +504,12 @@ class ChatViewModel @Inject constructor(
     /** Full text of the reply once confirmed. A streamed reply's SpeakingStarted reports only its first sentence (#2265). */
     private var confirmedSpeechText: String? = null
 
+    /** Voice hold of a reply still speaking after its turn ended; released when that speech ends or fails (#2000). */
+    private var replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
+    /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
+    private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
+    /** Voice hold a quick action passed in with its query; released once the turn holds the service (#2000). */
+    private var pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
     private var reopenMicAfterSpeech = false
     /** Set by a stop while generating; the re-arm waits for generation to complete (SF2). */
@@ -998,6 +1005,7 @@ class ChatViewModel @Inject constructor(
                         val shouldHandleCompletion = awaitingVoicePlaybackCompletion
                         val reopenForSlotQuestion = reopenMicAfterSpeech
                         awaitingVoicePlaybackCompletion = false
+                        releaseReplySpeechHold()
                         reopenMicAfterSpeech = false
                         if (!shouldHandleCompletion) return@collect
                         _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -1556,10 +1564,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private fun reportModelInitializationFailure(operation: String, error: Exception, endHandoff: Boolean = true) {
+    private fun reportModelInitializationFailure(
+        operation: String,
+        error: Exception,
+        endHandoff: Boolean = true,
+        handoffSeq: Int = activeTurnHandoffSeq,
+    ) {
         // A failed init produces no reply, so the voice handoff hold must not keep the service up until its cap (#2264).
         // The watchdog passes endHandoff = false: its init is still running and may yet reply.
-        if (endHandoff) InferenceGenerationService.endVoiceHandoff()
+        if (endHandoff) InferenceGenerationService.endVoiceHandoff(handoffSeq)
         Log.e(TAG, "$operation failed", error)
         val message = "Failed to load AI model: ${error.message ?: "Unknown error"}"
         if (inferenceEngine.isReady.value) {
@@ -2262,9 +2275,22 @@ class ChatViewModel @Inject constructor(
         stopChatSpeech(SpeechStopReason.USER)
     }
 
-    fun submitInitialQueryIfNeeded(initialQuery: String, speakResponse: Boolean = false) {
+    private fun takeQuickActionHoldSeq(): Int {
+        val seq = pendingQuickActionHoldSeq
+        pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
+        return seq
+    }
+
+    fun submitInitialQueryIfNeeded(
+        initialQuery: String,
+        speakResponse: Boolean = false,
+        quickActionHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    ) {
         val normalized = initialQuery.trim()
-        if (normalized.isBlank()) return
+        if (normalized.isBlank()) {
+            InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
+            return
+        }
         val alreadyPresent = _messages.value.any {
             it.role == ChatMessage.Role.USER && it.content.trim() == normalized
         }
@@ -2272,6 +2298,7 @@ class ChatViewModel @Inject constructor(
             forceMinimalContextForNextMessage = false
             savedStateHandle["minimalContext"] = false
             Log.d("ChatViewModel", "Skipping duplicate initial query after restore: $normalized")
+            InferenceGenerationService.endVoiceHandoff(quickActionHoldSeq)
             return
         }
         // Cancel any in-flight generation — don't silently drop the new command
@@ -2284,7 +2311,10 @@ class ChatViewModel @Inject constructor(
         // preventing stale KV-cache state from contaminating the new independent command (#1190)
         needsConversationReset = true
         replaceInputText(normalized)
+        pendingQuickActionHoldSeq = quickActionHoldSeq
         sendMessage(if (speakResponse && !stoppedByHome) SubmitMode.Voice else SubmitMode.Text)
+        // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
+        InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
     }
 
     fun renameConversation(newTitle: String) {
@@ -2420,6 +2450,11 @@ class ChatViewModel @Inject constructor(
             Log.d("KernelAI", "TTFT_STAGE commandId=$commandId stage=$stage t_ms=$elapsedMs")
         }
         logTurnStage("accepted")
+        // Holds the service from the accepted request, typed or spoken, until this turn ends (#2000, #2293).
+        val handoffSeq = InferenceGenerationService.holdForAcceptedReply()
+        activeTurnHandoffSeq = handoffSeq
+        // The quick action's hold ends only now, after this turn holds the service (#2000).
+        InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -3710,21 +3745,21 @@ class ChatViewModel @Inject constructor(
             }
             var incompleteChainContinuationPending = false
             var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?) {
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
                 _messages.update { msgs ->
                     msgs.map {
                         if (it.id == assistantMsgId) {
-                            it.copy(content = HONEST_ACTION_FAILURE, isStreaming = false)
+                            it.copy(content = message, isStreaming = false)
                         } else it
                     }
                 }
                 if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    conversationRepository.addMessage(convId, "assistant", HONEST_ACTION_FAILURE, thinking)
+                    conversationRepository.addMessage(convId, "assistant", message, thinking)
                     if (loadSkillAbortProbe) {
                         loadSkillAbortProbeFailurePersisted = true
                     }
                 }
-                finalizeVoicePlaybackForResponse(HONEST_ACTION_FAILURE)
+                finalizeVoicePlaybackForResponse(message)
                 activeStreamingMsgId = null
                 activeStreamingPersistenceDisabled = false
                 activeStreamingContent = StringBuilder()
@@ -4393,9 +4428,14 @@ class ChatViewModel @Inject constructor(
                 }
             } while (needsHallucinationRetry)
 
+            } catch (e: BackgroundStartRefusedException) {
+                // The OS refused the reply's background start, so the model never ran. Say so rather than fail generically,
+                // and speak it on a voice turn (#2000, #2293).
+                Log.w("KernelAI", "Reply could not start in the background", e)
+                persistHonestActionFailure(thinking = null, message = BACKGROUND_START_REFUSED_REPLY)
             } catch (e: Exception) {
                 if (!inferenceEngine.isReady.value && e !is CancellationException) {
-                    reportModelInitializationFailure("sendMessage", e)
+                    reportModelInitializationFailure("sendMessage", e, handoffSeq = handoffSeq)
                 }
 
                 Log.e("KernelAI", "Inference exception in sendMessage — generation failed", e)
@@ -4486,6 +4526,13 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
+        }.invokeOnCompletion {
+            // A voice reply still speaking keeps the turn's hold until its speech ends; other turns end it here (#2000).
+            if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {
+                holdReplySpeech(handoffSeq)
+            } else {
+                InferenceGenerationService.endVoiceHandoff(handoffSeq)
+            }
         }
     }
 
@@ -4497,7 +4544,7 @@ class ChatViewModel @Inject constructor(
         stopVoicePlayback()
         activeTurnCancellationRequest.set(true)
         // Release the voice handoff before the engine stops, or its onReplyEnd would defer the stop (#2264 finding 5).
-        InferenceGenerationService.endVoiceHandoff()
+        InferenceGenerationService.endVoiceHandoff(activeTurnHandoffSeq)
         inferenceEngine.cancelGeneration()
         val partialContent = activeStreamingContent.toString()
         val partialThinking = activeStreamingThinking.toString().takeIf { it.isNotBlank() }
@@ -4571,6 +4618,7 @@ class ChatViewModel @Inject constructor(
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
     fun stopVoicePlayback(reason: SpeechStopReason? = null) {
         awaitingVoicePlaybackCompletion = false
+        releaseReplySpeechHold()
         reopenMicAfterSpeech = false
         pendingVoiceReply = false
         suppressVoiceOutputForCurrentResponse = true
@@ -4579,6 +4627,18 @@ class ChatViewModel @Inject constructor(
         _voicePlaybackState.value = VoicePlaybackState.Idle
         confirmedSpeechText = null
         _speakingMessageId.value = null
+    }
+
+    /** Keeps a voice reply's hold until its speech ends (see [releaseReplySpeechHold]) (#2000). */
+    private fun holdReplySpeech(seq: Int) {
+        releaseReplySpeechHold()
+        replySpeechHoldSeq = seq
+    }
+
+    /** Releases the hold kept for a reply's speech. Called when that speech ends, fails, or stops. */
+    private fun releaseReplySpeechHold() {
+        InferenceGenerationService.endVoiceHandoff(replySpeechHoldSeq)
+        replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     }
 
     /** Stops speech output and cancels an in-flight chunked reply so no later chunk is queued. */
@@ -4925,6 +4985,7 @@ class ChatViewModel @Inject constructor(
             }
             if (result is VoiceOutputResult.Unavailable) {
                 awaitingVoicePlaybackCompletion = false
+                releaseReplySpeechHold()
                 _voiceMode.value = null
                 _error.value = withVoiceSettingsHint(result.message)
                 _isSpeakingResponse.value = false
@@ -5428,6 +5489,10 @@ private const val INCOMPLETE_CHAIN_CORRECTION =
  */
 private const val HONEST_ACTION_FAILURE =
     "I wasn't able to complete that action — please try again, or try phrasing it differently."
+
+/** Wording when the OS refuses the reply's background start: no model output exists (#2000, #2293). */
+private const val BACKGROUND_START_REFUSED_REPLY =
+    "I couldn't finish that in the background. Ask me again with Jandal open."
 
 /**
  * Returns true if a tool call result should be indexed in episodic RAG memory.
