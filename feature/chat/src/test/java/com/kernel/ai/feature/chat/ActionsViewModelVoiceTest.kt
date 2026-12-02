@@ -155,7 +155,7 @@ class ActionsViewModelVoiceTest {
         every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
         every { quickIntentRouter.pendingSlotFor(any(), any()) } returns null
         mockkObject(InferenceGenerationService.Companion)
-        every { InferenceGenerationService.endVoiceHandoff() } just Runs
+        every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
         viewModel = ActionsViewModel(
             quickIntentRouter = quickIntentRouter,
             skillRegistry = skillRegistry,
@@ -1910,32 +1910,48 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice FallThrough keeps the handoff hold for the chat reply`() = runTest(dispatcher) {
+    fun `voice FallThrough keeps its quick-action hold for the chat turn instead of releasing it at routing`() = runTest(dispatcher) {
         every { quickIntentRouter.route("tell me about jandals") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
 
-        viewModel.executeAction("tell me about jandals", InputMode.Voice)
-        advanceUntilIdle()
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collectJob = launch { viewModel.events.collect { events += it } }
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        collectJob.cancel()
+
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat("tell me about jandals", speakResponse = true, holdSeq = 7)),
+            events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+        )
     }
 
     @Test
-    fun `voice start_meal_planner regex match keeps the handoff hold for chat generation`() = runTest(dispatcher) {
+    fun `voice start_meal_planner regex match keeps its quick-action hold for the chat turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.RegexMatch(
                 QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
             )
 
-        viewModel.executeAction("plan my meals", InputMode.Voice)
-        advanceUntilIdle()
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        val collectJob = launch { viewModel.events.collect { events += it } }
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        collectJob.cancel()
+
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat("plan my meals", speakResponse = true, holdSeq = 7)),
+            events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+        )
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
     @Test
-    fun `voice start_meal_planner classifier match keeps the handoff hold for chat generation`() = runTest(dispatcher) {
+    fun `voice start_meal_planner classifier match keeps its quick-action hold for the chat turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.ClassifierMatch(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
@@ -1943,15 +1959,15 @@ class ActionsViewModelVoiceTest {
                 needsConfirmation = false,
             )
 
-        viewModel.executeAction("plan my meals", InputMode.Voice)
+        viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
         coVerify(exactly = 1) { quickActionDao.insert(any()) }
     }
 
     @Test
-    fun `voice local regex answer releases the handoff hold`() = runTest(dispatcher) {
+    fun `voice local regex answer keeps its handoff hold until its speech stops`() = runTest(dispatcher) {
         val timerSkill = mockk<Skill>()
         every { quickIntentRouter.route("set a timer for 5 seconds") } returns
             QuickIntentRouter.RouteResult.RegexMatch(
@@ -1966,10 +1982,131 @@ class ActionsViewModelVoiceTest {
         every { timerSkill.schema } returns SkillSchema()
         coEvery { timerSkill.execute(any()) } returns SkillResult.Success("Timer set for 5 seconds.")
 
-        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice)
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        // A spoken local answer keeps the quick action's hold until its speech stops (#2000).
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Timer set for 5 seconds."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
 
-        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff() }
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    /** Stubs `set_timer` as a successful local skill. */
+    private fun stubSetTimerSkill(): Skill {
+        val timerSkill = mockk<Skill>()
+        every { skillRegistry.get("set_timer") } returns timerSkill
+        every { timerSkill.name } returns "set_timer"
+        every { timerSkill.description } returns "Set timer"
+        every { timerSkill.schema } returns SkillSchema()
+        coEvery { timerSkill.execute(any()) } returns SkillResult.Success("Timer set.")
+        return timerSkill
+    }
+
+    private fun timerRoute(seconds: String) = QuickIntentRouter.RouteResult.RegexMatch(
+        QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = mapOf("duration_seconds" to seconds)),
+    )
+
+    @Test
+    fun `a new voice query stops the previous local answer's speech and releases its hold`() = runTest(dispatcher) {
+        stubSetTimerSkill()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns timerRoute("5")
+        every { quickIntentRouter.route("set a timer for 10 seconds") } returns timerRoute("10")
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+        viewModel.executeAction("set a timer for 10 seconds", InputMode.Voice, holdSeq = 8)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(8) }
+    }
+
+    @Test
+    fun `a local answer whose speech fails releases its hold`() = runTest(dispatcher) {
+        stubSetTimerSkill()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns timerRoute("5")
+        coEvery { voiceOutputController.openStreamingSession(any()) } returns object : VoiceOutputStreamingSession {
+            override suspend fun append(text: String, isFinal: Boolean) =
+                VoiceOutputResult.Unavailable("Voice playback failed to start.")
+        }
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    @Test
+    fun `a local answer with spoken replies off releases its hold at routing`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        advanceUntilIdle()
+        stubSetTimerSkill()
+        every { quickIntentRouter.route("set a timer for 5 seconds") } returns timerRoute("5")
+
+        viewModel.executeAction("set a timer for 5 seconds", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+    }
+
+    @Test
+    fun `voice quick action with a blank query releases its hold and starts no turn`() = runTest(dispatcher) {
+        viewModel.executeAction("   ", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { quickIntentRouter.route(any()) }
+    }
+
+    @Test
+    fun `duplicate voice quick action releases its hold and starts no second turn`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        viewModel.executeAction("tell me about jandals", InputMode.Voice)
+        advanceUntilIdle()
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 1) { quickIntentRouter.route("tell me about jandals") }
+    }
+
+    @Test
+    fun `voice quick action ignored while a slot-fill is pending releases its hold`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message to Laurelle") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(
+                    intentName = "send_message",
+                    params = mapOf("contact" to "Laurelle"),
+                ),
+                missingSlot = SlotSpec(
+                    name = "message",
+                    promptTemplate = "What would you like to say to {contact}?",
+                ),
+            )
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        viewModel.executeAction("send a message to Laurelle", InputMode.Voice)
+        advanceTimeBy(9_000)
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
+        verify(exactly = 0) { quickIntentRouter.route("tell me about jandals") }
+    }
+
+    @Test
+    fun `voice quick action whose routing throws releases its hold once`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("bad action") } throws IllegalStateException("Flashlight toggle failed")
+        viewModel.executeAction("bad action", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test
@@ -4257,7 +4394,7 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice classifier match that needs confirmation hands to chat instead of running in place`() = runTest(dispatcher) {
+    fun `voice classifier match that needs confirmation keeps its quick-action hold for the chat turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("lights off please") } returns
             QuickIntentRouter.RouteResult.ClassifierMatch(
                 intent = QuickIntentRouter.MatchedIntent(intentName = "toggle_flashlight_off", params = emptyMap()),
@@ -4268,14 +4405,15 @@ class ActionsViewModelVoiceTest {
         val events = mutableListOf<ActionsViewModel.UiEvent>()
         val job = launch { viewModel.events.collect { events.add(it) } }
 
-        viewModel.executeAction("lights off please", InputMode.Voice)
+        viewModel.executeAction("lights off please", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
         job.cancel()
 
         val nav = events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>().first()
         assertEquals("lights off please", nav.query)
         assertEquals(true, nav.speakResponse)
-        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff() }
+        assertEquals(7, nav.holdSeq)
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(7) }
     }
 
     @Test

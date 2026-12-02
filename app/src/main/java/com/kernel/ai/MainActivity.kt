@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
     /** One-shot widget/Side-key query delivered via onCreate or onNewIntent.
      *  The [serial] increments on every delivery so [LaunchedEffect] re-fires
      *  even when the query text is identical to the previous one. */
-    private data class QuickActionRequest(val query: String, val isVoice: Boolean, val serial: Int)
+    private data class QuickActionRequest(val query: String, val isVoice: Boolean, val serial: Int, val holdSeq: Int)
 
 
     /** Bridges ADB `--es quick_action_input` extras into ActionsViewModel.executeAction(). */
@@ -119,8 +119,9 @@ class MainActivity : ComponentActivity() {
         if (shouldResolvePromptExtrasOnActivityCreate(savedInstanceState != null)) {
             val delivery = resolvePromptExtras(intent, launchedFromUid)
             adbChatInput.value = delivery.chatQuery
+            val holdSeq = startVoiceHandoffIfNeeded(delivery)
             delivery.quickActionQuery?.let {
-                adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial)
+                adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
                 adbQuickActionIsVoice.value = delivery.quickActionIsVoice
             }
             intent.getStringExtra("navigation_route")?.takeIf { it.isNotBlank() }?.let { route ->
@@ -129,7 +130,6 @@ class MainActivity : ComponentActivity() {
             }
             adbSlotReplyInput.value = delivery.slotReply
             publishExternalDraft(delivery)
-            startVoiceHandoffIfNeeded(delivery)
             handleAdbProfileText(delivery.profileText)
         }
         setContent {
@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
                     initialQuickActionQuery = adbQuickActionInput.value?.query,
                     initialQuickActionIsVoice = adbQuickActionInput.value?.isVoice ?: false,
                     quickActionSerial = adbQuickActionInput.value?.serial ?: 0,
+                    initialQuickActionHoldSeq = adbQuickActionInput.value?.holdSeq ?: InferenceGenerationService.NO_HANDOFF,
                     initialNavigationRoute = adbNavigationRoute.value?.route,
                     navigationRouteSerial = adbNavigationRoute.value?.serial ?: 0,
                     initialSlotReply = adbSlotReplyInput.value,
@@ -204,13 +205,13 @@ class MainActivity : ComponentActivity() {
             adbNavigationRoute.value = NavRouteRequest(route, (prev?.serial ?: 0) + 1)
         }
         delivery.chatQuery?.let { adbChatInput.value = it }
+        val holdSeq = startVoiceHandoffIfNeeded(delivery)
         delivery.quickActionQuery?.let {
-            adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial)
+            adbQuickActionInput.value = QuickActionRequest(it, delivery.quickActionIsVoice, ++quickActionSerial, holdSeq)
             adbQuickActionIsVoice.value = delivery.quickActionIsVoice
         }
         delivery.slotReply?.let { adbSlotReplyInput.value = it }
         publishExternalDraft(delivery)
-        startVoiceHandoffIfNeeded(delivery)
         handleAdbProfileText(delivery.profileText)
         if (AuthorizationResponse.fromIntent(intent) != null ||
             AuthorizationException.fromIntent(intent) != null) {
@@ -258,11 +259,12 @@ class MainActivity : ComponentActivity() {
      * A voice quick action starts the generation hold while the activity is still foreground (#2264). A
      * foreground-service start is refused once the screen turns off, which is what stopped the reply.
      */
-    private fun startVoiceHandoffIfNeeded(delivery: ExternalPromptDelivery) {
+    private fun startVoiceHandoffIfNeeded(delivery: ExternalPromptDelivery): Int =
         if (delivery.quickActionQuery != null && delivery.quickActionIsVoice) {
             InferenceGenerationService.startVoiceHandoff(this)
+        } else {
+            InferenceGenerationService.NO_HANDOFF
         }
-    }
 
     private fun publishExternalDraft(delivery: ExternalPromptDelivery) {
         if (delivery.chatDraft == null && delivery.quickActionDraft == null && delivery.slotReplyDraft == null) return
