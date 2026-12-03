@@ -1,6 +1,6 @@
 # Jandal AI — Roadmap
 
-> **Last updated:** 2026-11-14 (added Build 6 closed-test onboarding and guidance feedback; tracked anaphoric list-add reliability in #1787)
+> **Last updated:** 2026-12-04 (planned the LFM3 bake-off restart in #2336)
 >
 > This is the living roadmap for Jandal AI. It tracks what's been built, what's next,
 > and what's planned. If you have ideas, [open an issue](https://github.com/NickMonrad/kernel-ai-assistant/issues/new)
@@ -238,9 +238,13 @@ Active follow-on model/runtime investigations now live under
 | [#692](https://github.com/NickMonrad/kernel-ai-assistant/issues/692) | Inference stalls in Boring AI Mode | ⬜ Pending | 🟡 Medium |
 | [#694](https://github.com/NickMonrad/kernel-ai-assistant/issues/694) | Thinking-mode behavior review vs Edge Gallery | ✅ Done | 🟡 Medium |
 | [#792](https://github.com/NickMonrad/kernel-ai-assistant/issues/792) | MTP speculative decoding for Gemma 4 | ✅ Done — PR #792 | 🔴 High |
-| [#699](https://github.com/NickMonrad/kernel-ai-assistant/issues/699) | Qwen 3.5 0.8B LiteRT evaluation | ⬜ Pending | 🟢 Low |
+| [#699](https://github.com/NickMonrad/kernel-ai-assistant/issues/699) | Low-memory LiteRT model comparison (Qwen, MiniCPM5, LFM2.5) | ⬜ Pending | 🟢 Low |
+| [#2336](https://github.com/NickMonrad/kernel-ai-assistant/issues/2336) | LFM3-1.7B bake-off restart: 8K builds, fixed harness, S23U re-run (after Build 14) | ⬜ Planned | 🟢 Low |
+| [#1755](https://github.com/NickMonrad/kernel-ai-assistant/issues/1755) | LFM3-1.7B on ExecuTorch, 8K, CPU (stage 4 of #2336, only if LiteRT re-run is promising) | ⬜ Blocked on #2336 | 🟢 Low |
 | [#701](https://github.com/NickMonrad/kernel-ai-assistant/issues/701) | External local-AI Android app review umbrella | ⬜ Pending | 🟢 Low |
 | [#702](https://github.com/NickMonrad/kernel-ai-assistant/issues/702) | Box borrowings + optional `llama.cpp` backend | ⬜ Pending | 🟡 Medium |
+
+> **LFM3 restart (#2336, planned after Build 14):** the 4 Nov 2026 no-go in #699 is provisional. Its faults (empty thinking output, a native crash after cancel, a state gate that tested the wrong thing) trace to the harness. The restart runs in stages, each with a stop gate: (1) host-built 8K files from the official conversion script, no phone; (2) harness fixes on the #1732 branch; (3) S23U re-run against E4B; (4) #1755 only if stage 3 is promising. Debug-only: no production model change (ADR-0004).
 
 > **Key insight (from #340 analysis):** Phase 3A delivered the current prompt/tooling shape: concise system rules, `load_skill` for on-demand full instructions, LiteRT-LM native SDK tool calling with constrained decoding, and a legacy text-extraction fallback for the cases where the model emits raw JSON instead of going through the SDK path. PR #382 (#367 + #374) further reduced prompt pressure via a slim identity prompt, YAML structured profile, and NZ knowledge split. topK is now user-configurable via #342 (PR #388).
 
