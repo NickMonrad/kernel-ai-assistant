@@ -515,6 +515,17 @@ class QuickIntentRouterTest {
             val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
             assertEquals("300", intent.params["duration_seconds"])
         }
+
+        @Test
+        fun `written-out timer durations route by regex with no label`() {
+            for ((input, seconds) in listOf("set a timer for ten minutes" to "600", "set a timer for half an hour" to "1800")) {
+                val result = regexOnlyRouter.route(input)
+                assertRegexMatch(result, "set_timer", input)
+                val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+                assertEquals(seconds, intent.params["duration_seconds"], input)
+                assertEquals(null, intent.params["label"], "'$input' must not take the duration words as a label")
+            }
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -3183,6 +3194,17 @@ class QuickIntentRouterTest {
             Arguments.of("set of 30 second time", "30"),
             Arguments.of("set a 30 second time", "30"),
             Arguments.of("set a 5 minute time", "300"),
+            Arguments.of("set a timer for ten minutes", "600"),
+            Arguments.of("set a timer for forty five seconds", "45"),
+            Arguments.of("set a timer for half an hour", "1800"),
+            Arguments.of("set a timer for eleven minutes", "660"),
+            Arguments.of("set a timer for nineteen seconds", "19"),
+            Arguments.of("set a timer for twelve minutes", "720"),
+            Arguments.of("start a timer for fifty minutes", "3000"),
+            Arguments.of("create a timer for thirty-five seconds", "35"),
+            Arguments.of("set a timer for ninety minutes", "5400"),
+            Arguments.of("set a timer for a minute", "60"),
+            Arguments.of("set a timer for two hours", "7200"),
         )
 
         @JvmStatic

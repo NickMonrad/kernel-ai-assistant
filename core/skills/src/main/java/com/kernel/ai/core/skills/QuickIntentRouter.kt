@@ -20,11 +20,17 @@ import com.kernel.ai.core.skills.intent.IntentRiskLevel
 private const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 private const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
 private const val WRITTEN_TENS_COMPOUND = """(?:$WRITTEN_TENS)(?:[\s-]+(?:$WRITTEN_UNITS))?"""
+private const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+
+/** A written-out set_timer amount: compounds first, so "forty five" is not cut to "forty". */
+private const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
 
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
     "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
-    "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "fifteen" to 15,
+    "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11,
+    "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
+    "seventeen" to 17, "eighteen" to 18, "nineteen" to 19,
     "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60,
     "seventy" to 70, "eighty" to 80, "ninety" to 90,
 )
@@ -1394,6 +1400,23 @@ class QuickIntentRouter(
                 } else {
                     emptyMap()
                 }
+            },
+        ),
+        // "set a timer for ten minutes" / "set a timer for forty five seconds" / "set a timer for half an hour":
+        // asr4all writes durations as words. Amount through writtenQuantity; "half an hour" is 1800 s with no unit word.
+        IntentPattern(
+            intentName = "set_timer",
+            regex = Regex(
+                """(?:set|start|create)\s+(?:a\s+)?timer\s+for\s+(?:(half\s+an\s+hour)|($WRITTEN_AMOUNT)\s+(hours?|hrs?|minutes?|mins?|seconds?|secs?))\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                val seconds = if (match.groupValues[1].isNotEmpty()) {
+                    1800
+                } else {
+                    writtenQuantity(match.groupValues[2])?.let { toSeconds(it, normalizeTimeUnit(match.groupValues[3])) }
+                }
+                if (seconds == null) emptyMap() else mapOf("duration_seconds" to seconds.toString())
             },
         ),
         // "set a timer" / "start a timer" (no duration given) → ask how long. The misheard forms are limited to
