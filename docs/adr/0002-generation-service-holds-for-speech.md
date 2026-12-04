@@ -21,7 +21,7 @@ silence between spoken chunks (#1959). Android may refuse to start a `mediaPlayb
 background, so `SpeechPlaybackService` may not be startable once the screen is already off. The proposal: the
 `InferenceGenerationService` started at send time (type `specialUse`) is already in the foreground, and it would
 stay up while that reply is spoken. It would no longer stop as soon as generation ends. Each speech start would
-re-arm a 5-minute cap that releases the hold if speech end is never reported. A 30 s linger after a screen-off
+re-arm a 630 s (10.5-minute) cap that releases the hold if speech end is never reported. A 30 s linger after a screen-off
 reply (PR #2119) and a 180 s voice handoff hold for a voice quick action (#2264, see Consequences) are the other time-based holds.
 
 ## Open question
@@ -57,7 +57,7 @@ the case that matters. With `SpeechPlaybackService` foreground (`isForeground=tr
   without speech. The declaration must describe that too.
 - `:core:inference` cannot depend on `:core:voice`. The app module bridges them: `SpeechStopSessionManager` calls
   `InferenceGenerationService.setSpeechHeld(context, held)`.
-- The 5-minute cap releases only the service hold, never the speech itself.
+- The 630 s cap releases only the service hold, never the speech itself. It was 5 minutes until #2327 (PR #2347) raised it: three native calls at the 180 s cap, one 60 s load step and a 30 s margin. It is a safety net for a missing speech end, not an upper bound on reply length.
 - Both cases from PR #2237 are closed by #2305: quick-action speech from a local answer keeps its hold until the speech stops or fails,
   and a spoken chat reply that ends with the screen on before its speech starts keeps the turn's hold until the speech ends.
 - The #2264 voice handoff: `startVoiceHandoff` starts the service from `MainActivity` while the voice quick action is still in the foreground, so a reply can run with the screen off. A local answer releases the quick action's hold when its skill finishes, or, if it is spoken, when its speech stops or fails, and a `NeedsSlot` route releases it when routing ends. A chat hand-off (a fall-through, a planner route, or a confirmation, including a skill miss that falls through) passes that hold to the chat turn, which takes its own hold on acceptance and only then releases it, so there is no moment without a hold. Each hold is independent and ends at a 180 s cap. A spoken chat reply, planner or not, keeps the turn's hold until its speech completes or fails, so the service is still running when the speech starts (with the screen off, the speech start can be refused without it). A typed reply, or a voice turn that speaks nothing, releases at turn end. The reply hold is not limited to the screen-off case: it runs with the screen on too, bounded by the 180 s cap and the speech length (review L-3, accepted). The cap must exceed the 150 s model init watchdog. The voice handoff is not a speech hold.

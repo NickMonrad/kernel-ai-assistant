@@ -16,6 +16,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -50,10 +51,14 @@ class SpeechStopSessionManager @Inject constructor(
     fun start(scope: CoroutineScope): Job {
         coordinator.observe(scope)
         return scope.launch(Dispatchers.Main) {
-            combine(coordinator.isSpeaking, coordinator.speechStarts) { speaking, starts -> speaking to starts }
+            speechStates(coordinator.isSpeaking, coordinator.speechStarts)
                 .collect { (speaking, starts) -> lifecycle.onSpeechState(speaking, starts) }
         }
     }
+
+    /** Pairs the speaking flag with the forwarded start count; each start changes the count, so each re-arms the hold (#2327). */
+    internal fun speechStates(speaking: Flow<Boolean>, starts: Flow<Int>): Flow<Pair<Boolean, Int>> =
+        combine(speaking, starts) { isSpeaking, count -> isSpeaking to count }
 
     internal fun open() {
         InferenceGenerationService.setSpeechHeld(context, true)

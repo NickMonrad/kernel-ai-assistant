@@ -873,6 +873,32 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `a streamed Kokoro mid-reply hand-off records the hop once and never speaks on Android`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        val request = VoiceSpeakRequest(text = "")
+        val lines = ttsLinesAfterMark()
+        val kokoroSession = mockk<VoiceOutputStreamingSession>()
+        var remainder: suspend (String) -> VoiceOutputResult = { VoiceOutputResult.Spoken }
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } coAnswers {
+            remainder = arg(1)
+            kokoroSession
+        }
+        coEvery { kokoroSession.append("Kia ora.", true) } coAnswers {
+            remainder("Rest of reply.")
+            VoiceOutputResult.Spoken
+        }
+        coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.speak(request.copy(text = "Rest of reply.")) } returns VoiceOutputResult.Spoken
+
+        val session = buildController().openStreamingSession(request)
+        session.append("Kia ora.", isFinal = true)
+
+        assertEquals(1, lines().count(::isKokoroToInflectFallback), lines().toString())
+        coVerify(exactly = 0) { androidTts.speak(any()) }
+    }
+
+    @Test
     fun `a Kokoro chunk that fails after audio hands the rest to Inflect Micro and records that hop once`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental

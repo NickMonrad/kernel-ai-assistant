@@ -122,4 +122,19 @@ class SpeechStopCoordinatorTest {
         replyAccepted.value = false
         assertFalse(coordinator.requestStop())
     }
+
+    @Test
+    fun `every forwarded speaking start counts toward speechStarts and a stop does not`() =
+        runTest(StandardTestDispatcher()) {
+            val job = coordinator.observe(this)
+            advanceUntilIdle()
+
+            events.emit(VoiceOutputEvent.SpeakingStarted("first"))
+            events.emit(VoiceOutputEvent.SpeakingStarted("second"))
+            events.emit(VoiceOutputEvent.SpeakingStopped)
+            advanceUntilIdle()
+
+            assertEquals(2, coordinator.speechStarts.value)
+            job.cancel()
+        }
 }

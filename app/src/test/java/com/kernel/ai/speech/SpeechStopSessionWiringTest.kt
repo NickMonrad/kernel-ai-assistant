@@ -10,8 +10,15 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.spyk
 import io.mockk.unmockkObject
+import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -51,5 +58,31 @@ class SpeechStopSessionWiringTest {
             InferenceGenerationService.setSpeechHeld(context, true)
             InferenceGenerationService.setSpeechHeld(context, false)
         }
+    }
+
+    @Test
+    fun `rearm sets the generation service hold again`() {
+        SpeechStopSessionManager(context, coordinator).rearm()
+
+        verify { InferenceGenerationService.setSpeechHeld(context, true) }
+    }
+
+    @Test
+    fun `speech states pass every forwarded start count through so each start re-arms the hold`() = runTest {
+        val speaking = MutableStateFlow(false)
+        val starts = MutableStateFlow(0)
+        val manager = SpeechStopSessionManager(context, coordinator)
+        val states = mutableListOf<Pair<Boolean, Int>>()
+
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.speechStates(speaking, starts).collect { states += it }
+        }
+        starts.value = 1
+        speaking.value = true
+        starts.value = 2
+        advanceUntilIdle()
+        job.cancel()
+
+        assertEquals(listOf(false to 0, false to 1, true to 1, true to 2), states)
     }
 }
