@@ -35,6 +35,9 @@ private const val ON_DEVICE_READY_TIMEOUT_MS = 1_500L
  * handing over, so allow slower on-device recognizers more time to become ready.
  */
 internal const val ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS = 5_000L
+
+/** #2030: the platform recognizer has no retry, so a session it never makes ready ends with an error after this long. */
+internal const val PLATFORM_READY_TIMEOUT_MS = 5_000L
 private const val SESSION_RESULT_TIMEOUT_MS = 6_000L
 
 /**
@@ -237,14 +240,20 @@ internal fun shouldRefreshAlertRecognizerOnNoSpeech(
 const val NO_SPEECH_WINDOW_EXHAUSTED = "no_speech_window_exhausted"
 
 /**
- * Stable categories for on-device failures that the controller can hand to another recognizer
- * (asr4all) without user action: the recognizer never became ready ([NATIVE_NOT_READY]), or
- * its watchdog expired before any speech progress ([NATIVE_STALLED]). Recognizer-reported
+ * Stable categories for Android-native failures that the controller can hand to another recognizer
+ * (asr4all) without user action: the on-device recognizer never became ready ([NATIVE_NOT_READY]), or
+ * a recognizer's watchdog expired before any speech progress ([NATIVE_STALLED]). Recognizer-reported
  * errors (no match, speech timeout, network) and stalls after speech keep a null category and
  * are surfaced as-is.
  */
 const val NATIVE_NOT_READY = "native_not_ready"
 const val NATIVE_STALLED = "native_stalled"
+
+/**
+ * #2030: the platform (online) recognizer never became ready. It has no fallback recognizer, the wake session does
+ * not retry it, and asr4all is never offered it, so the session ends with this category.
+ */
+const val PLATFORM_NOT_READY = "platform_not_ready"
 
 internal fun shouldRetryWithPlatformAfterWatchdogTimeout(
     backend: RecognizerBackend,
@@ -635,12 +644,11 @@ class NativeAndroidVoiceInputController @Inject constructor(
         backend: RecognizerBackend,
     ) {
         startupFallbackJob?.cancel()
-        if (backend != RecognizerBackend.OnDevice) {
-            startupFallbackJob = null
-            return
+        val readyTimeoutMs = when {
+            backend == RecognizerBackend.Platform -> PLATFORM_READY_TIMEOUT_MS
+            allowPlatformFallback -> ON_DEVICE_READY_TIMEOUT_MS
+            else -> ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS
         }
-        val readyTimeoutMs =
-            if (allowPlatformFallback) ON_DEVICE_READY_TIMEOUT_MS else ON_DEVICE_READY_TIMEOUT_NO_FALLBACK_MS
         startupFallbackJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate).launch {
             delay(readyTimeoutMs)
             if (activeSessionId != sessionId) return@launch
@@ -651,15 +659,19 @@ class NativeAndroidVoiceInputController @Inject constructor(
             if (!shouldRetryWithPlatformAfterStartupTimeout(backend, allowPlatformFallback)) {
                 // Online fallback not allowed: end the session instead of leaving it waiting
                 // on a recognizer that never became ready.
-                Log.w(TAG, "On-device recognizer never became ready for sessionId=$sessionId; platform fallback disabled")
+                Log.w(TAG, "$backend recognizer never became ready for sessionId=$sessionId; ending session")
                 endNotReadySession(
                     sessionId = sessionId,
                     mode = mode,
                     error = VoiceInputEvent.Error(
                         mode = mode,
                         captureSessionId = sessionId,
-                        message = "On-device speech recognition didn't start. Please try again.",
-                        category = NATIVE_NOT_READY,
+                        message = if (backend == RecognizerBackend.OnDevice) {
+                            "On-device speech recognition didn't start. Please try again."
+                        } else {
+                            "Speech recognition didn't start. Please try again."
+                        },
+                        category = if (backend == RecognizerBackend.OnDevice) NATIVE_NOT_READY else PLATFORM_NOT_READY,
                     ),
                 )
                 return@launch
@@ -984,6 +996,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
 
         override fun onBeginningOfSpeech() {
             if (sessionCompleted || activeSessionId != sessionId) return
+            cancelStartupFallback()
             heardSpeech = true
             resetSessionWatchdog()
             Log.d(TAG, "Android native STT speech began: sessionId=$sessionId mode=$mode backend=$backend")
@@ -1138,6 +1151,7 @@ class NativeAndroidVoiceInputController @Inject constructor(
             val transcript = extractBestTranscript(partialResults)
             if (transcript.isNotBlank()) {
                 sawPartialTranscript = true
+                cancelStartupFallback()
                 resetSessionWatchdog()
                 Log.d(
                     TAG,

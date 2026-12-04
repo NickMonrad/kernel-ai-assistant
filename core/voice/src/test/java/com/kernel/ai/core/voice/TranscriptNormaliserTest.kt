@@ -522,4 +522,82 @@ class TranscriptNormaliserTest {
     fun `US spelling rules leave longer words that contain the pattern alone`() {
         assertEquals("momentum and Colorado", TranscriptNormaliser.normalise("momentum and Colorado"))
     }
+
+    // ── #2167 — "set a timer" heard as "set a time" / "set a tim" / "see a timer" ──
+
+    @Test
+    fun `set a time becomes set a timer`() {
+        assertEquals("set a timer", TranscriptNormaliser.normalise("set a time"))
+    }
+
+    @Test
+    fun `set a time with a digit duration becomes set a timer`() {
+        assertEquals("set a timer for 5 minutes", TranscriptNormaliser.normalise("set a time for 5 minutes"))
+    }
+
+    @Test
+    fun `set a time with a spelled-out duration keeps the case of the opening word`() {
+        assertEquals(
+            "Set a timer for ten minutes",
+            TranscriptNormaliser.normalise("Set a time for ten minutes"),
+        )
+    }
+
+    @Test
+    fun `set a tim becomes set a timer with or without a duration`() {
+        assertEquals("set a timer", TranscriptNormaliser.normalise("set a tim"))
+        assertEquals("set a timer for 3 minutes", TranscriptNormaliser.normalise("set a tim for 3 minutes"))
+    }
+
+    @Test
+    fun `see a timer becomes set a timer`() {
+        assertEquals("set a timer", TranscriptNormaliser.normalise("see a timer"))
+        assertEquals("set a timer for 10 minutes", TranscriptNormaliser.normalise("see a timer for 10 minutes"))
+    }
+
+    @Test
+    fun `short unit abbreviations are rewritten`() {
+        assertEquals("set a timer for 5 mins", TranscriptNormaliser.normalise("set a time for 5 mins"))
+        assertEquals("set a timer for 2 hrs", TranscriptNormaliser.normalise("set a time for 2 hrs"))
+        assertEquals("set a timer for 30 secs", TranscriptNormaliser.normalise("set a time for 30 secs"))
+        assertEquals("set a timer for 10 m", TranscriptNormaliser.normalise("set a time for 10 m"))
+    }
+
+    @Test
+    fun `and-amount-unit tail is rewritten`() {
+        assertEquals(
+            "set a timer for 5 minutes and 30 seconds",
+            TranscriptNormaliser.normalise("set a time for 5 minutes and 30 seconds"),
+        )
+        assertEquals(
+            "set a timer for 1 hour 5 mins",
+            TranscriptNormaliser.normalise("set a time for 1 hour 5 mins"),
+        )
+    }
+
+    @Test
+    fun `number words eleven to nineteen forty forty five and half an hour are rewritten`() {
+        assertEquals("set a timer for eleven minutes", TranscriptNormaliser.normalise("set a time for eleven minutes"))
+        assertEquals("set a timer for nineteen seconds", TranscriptNormaliser.normalise("set a time for nineteen seconds"))
+        assertEquals("set a timer for forty minutes", TranscriptNormaliser.normalise("set a time for forty minutes"))
+        assertEquals("set a timer for forty five minutes", TranscriptNormaliser.normalise("set a time for forty five minutes"))
+        assertEquals("set a timer for forty-five minutes", TranscriptNormaliser.normalise("set a time for forty-five minutes"))
+        assertEquals("set a timer for half an hour", TranscriptNormaliser.normalise("set a time for half an hour"))
+    }
+
+    @Test
+    fun `all caps transcript keeps all caps`() {
+        assertEquals("SET A TIMER", TranscriptNormaliser.normalise("SET A TIME"))
+        assertEquals("SET A TIMER FOR 5 MINUTES", TranscriptNormaliser.normalise("SET A TIME FOR 5 MINUTES"))
+    }
+
+    @Test
+    fun `set a time rule leaves unrelated phrases alone`() {
+        assertEquals("set a timeline", TranscriptNormaliser.normalise("set a timeline"))
+        assertEquals("set a time to leave", TranscriptNormaliser.normalise("set a time to leave"))
+        assertEquals("set a time for my meeting", TranscriptNormaliser.normalise("set a time for my meeting"))
+        assertEquals("set a time for 5pm", TranscriptNormaliser.normalise("set a time for 5pm"))
+        assertEquals("set a time for 5 minutes for the meeting", TranscriptNormaliser.normalise("set a time for 5 minutes for the meeting"))
+        assertEquals("what time is it", TranscriptNormaliser.normalise("what time is it"))
+    }
 }

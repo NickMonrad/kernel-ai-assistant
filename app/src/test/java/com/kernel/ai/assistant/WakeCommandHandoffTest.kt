@@ -2,6 +2,7 @@ package com.kernel.ai.assistant
 
 import com.kernel.ai.core.voice.AcousticEventType
 import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
+import com.kernel.ai.core.voice.PLATFORM_NOT_READY
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.StartListeningCueResult
@@ -588,6 +589,90 @@ class WakeCommandHandoffTest {
         assertTrue(recorded.contains(AcousticEventType.STT_ERROR))
         assertTrue(recorded.contains(AcousticEventType.SESSION_CANCELLED))
         assertEquals(1, recorded.count { it == AcousticEventType.STT_START_REQUESTED })
+    }
+
+    @Test
+    fun `platform not-ready first attempt skips the retry (#2030)`() = runTest {
+        val order = mutableListOf<String>()
+        val detector = OrderingDetector(order)
+        val controller = RecordingController(
+            detectorReleased = { detector.released },
+            startResults = mutableListOf(
+                VoiceInputStartResult.Started(1L),
+                VoiceInputStartResult.Started(2L),
+            ),
+            sharedOrder = order,
+        )
+        val journalEvents = mutableListOf<Pair<String, Long>>()
+        var rearmCount = 0
+
+        val job = launch {
+            runWakeCommandHandoff(
+                wakeWordDetector = detector,
+                voiceInputController = controller,
+                cuePlayer = cuePlayer(),
+                generationId = 7L,
+                sessionId = 9L,
+                journal = journal(journalEvents),
+                routeTranscript = { true },
+                onSessionTerminal = { rearmCount++ },
+            )
+        }
+        runCurrent()
+        controller.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.AlertCommand, captureSessionId = 1L))
+        controller.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.AlertCommand,
+                message = "Speech recognition didn't start. Please try again.",
+                captureSessionId = 1L,
+                category = PLATFORM_NOT_READY,
+            ),
+        )
+        runCurrent()
+        job.cancel()
+        job.join()
+
+        assertEquals(listOf(1L), controller.startCalls, "no retry after a platform recognizer that never became ready")
+        assertEquals(1, journalEvents.count { it.first == AcousticEventType.STT_START_REQUESTED })
+        assertEquals(1, rearmCount)
+    }
+
+    @Test
+    fun `each attempt's capture id is reported to the hand-off (#2030)`() = runTest {
+        val order = mutableListOf<String>()
+        val detector = OrderingDetector(order)
+        val controller = RecordingController(
+            detectorReleased = { detector.released },
+            startResults = mutableListOf(
+                VoiceInputStartResult.Started(1L),
+                VoiceInputStartResult.Started(2L),
+            ),
+            sharedOrder = order,
+        )
+        val startedIds = mutableListOf<Long>()
+
+        val job = launch {
+            runWakeCommandHandoff(
+                wakeWordDetector = detector,
+                voiceInputController = controller,
+                cuePlayer = cuePlayer(),
+                generationId = 7L,
+                sessionId = 9L,
+                routeTranscript = { true },
+                onSessionTerminal = {},
+                onCaptureStarted = { startedIds += it },
+            )
+        }
+        runCurrent()
+        controller.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.AlertCommand, captureSessionId = 1L))
+        controller.emit(VoiceInputEvent.Error(VoiceCaptureMode.AlertCommand, "first attempt failed", captureSessionId = 1L))
+        runCurrent()
+        controller.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.AlertCommand, captureSessionId = 2L))
+        controller.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.AlertCommand, "what time is it", captureSessionId = 2L))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(1L, 2L), startedIds)
     }
 
     @Test

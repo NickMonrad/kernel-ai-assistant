@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.app.NotificationManager
+import android.app.SearchManager
 import com.kernel.ai.core.permissions.CapabilityKey
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -12,6 +13,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
@@ -57,8 +59,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.junit.jupiter.api.AfterEach
@@ -5776,6 +5780,35 @@ class NativeIntentHandlerTest {
                     },
                 )
             }
+        }
+    }
+
+    @Test
+    fun `play_media_album sets the SearchManager QUERY to album and artist`() {
+        val extras = captureMediaExtras("play_media_album", mapOf("album" to "Abbey Road", "artist" to "The Beatles"))
+        assertEquals("Abbey Road", extras[MediaStore.EXTRA_MEDIA_ALBUM])
+        assertEquals("Abbey Road The Beatles", extras[SearchManager.QUERY])
+    }
+
+    @Test
+    fun `play_media_playlist sets the SearchManager QUERY to the playlist name`() {
+        val extras = captureMediaExtras("play_media_playlist", mapOf("playlist" to "running"))
+        assertEquals("running", extras[SearchManager.QUERY])
+    }
+
+    private fun captureMediaExtras(intentName: String, params: Map<String, String>): Map<String, String?> {
+        val extras = mutableMapOf<String, String?>()
+        mockkConstructor(Intent::class)
+        try {
+            every { anyConstructed<Intent>().setFlags(any()) } answers { self as Intent }
+            every { anyConstructed<Intent>().putExtra(any<String>(), any<String>()) } answers {
+                extras[firstArg<String>()] = secondArg<String>()
+                self as Intent
+            }
+            handleIntent(intentName, params)
+            return extras
+        } finally {
+            unmockkConstructor(Intent::class)
         }
     }
 }

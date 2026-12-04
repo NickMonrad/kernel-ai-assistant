@@ -1279,10 +1279,13 @@ class NativeIntentHandler @Inject constructor(
                     putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/audio_albums")
                     putExtra(MediaStore.EXTRA_MEDIA_ALBUM, params["album"])
                     params["artist"]?.let { putExtra(MediaStore.EXTRA_MEDIA_ARTIST, it) }
+                    // Android's common-intents guide: QUERY is required for album search, for backward compatibility (#2292).
+                    putExtra(SearchManager.QUERY, listOfNotNull(params["album"], params["artist"]).joinToString(" "))
                 }
                 params.containsKey("playlist") -> {
                     putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/playlist")
                     putExtra(MediaStore.EXTRA_MEDIA_PLAYLIST, params["playlist"])
+                    putExtra(SearchManager.QUERY, params["playlist"])
                 }
                 else -> {
                     putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/audio")
