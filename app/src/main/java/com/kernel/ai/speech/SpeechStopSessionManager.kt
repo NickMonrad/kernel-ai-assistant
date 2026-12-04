@@ -7,6 +7,7 @@ import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.VisibleForTesting
 import com.kernel.ai.R
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.voice.SpeechStopCoordinator
@@ -73,6 +74,7 @@ class SpeechStopSessionManager @Inject constructor(
     }
 
     /** Makes the media session that carries the Stop controls. An internal var so the wiring test can set it on this instance; a spy would not reach the lifecycle's bound [open]. */
+    @VisibleForTesting
     internal var createSession: () -> MediaSession = ::buildSession
 
     private fun buildSession(): MediaSession = MediaSession(context, SESSION_TAG).apply {
