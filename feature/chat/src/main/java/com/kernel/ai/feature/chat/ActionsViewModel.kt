@@ -470,6 +470,9 @@ class ActionsViewModel @Inject constructor(
     private var recentVoiceCommandAtMs: Long = 0L
     private var spokenResponsesEnabled = true
 
+    /** Set by a voice hand-off to chat: its ON_STOP keeps the hand-off line speaking (#2290). */
+    private var handoffSpeechSurvivesNavigation = false
+
     /** #2079 experimental: place question awaiting yes/no/silence (voice only). Never acted on without a yes. */
     private var pendingPlaceQuestion: PendingPlaceDidYouMean? = null
     /** Capture session this screen started; errors and notes are shown only for it (#1853). */
@@ -988,13 +991,20 @@ class ActionsViewModel @Inject constructor(
      */
     fun onScreenStopped(screenOff: Boolean) {
         backgroundPaused = true
-        pauseTransientVoiceUi(reason = "lifecycleOnStop", keepSpeech = screenOff, stopReason = SpeechStopReason.BACKGROUND)
+        val handoffNavigation = handoffSpeechSurvivesNavigation
+        handoffSpeechSurvivesNavigation = false
+        pauseTransientVoiceUi(
+            reason = "lifecycleOnStop",
+            keepSpeech = screenOff || handoffNavigation,
+            stopReason = SpeechStopReason.BACKGROUND,
+        )
     }
 
     /** Actions screen ON_RESUME: automatic mic paths (retry, re-arm, safety net) may run again. */
     fun onScreenResumed() {
         if (backgroundPaused) Log.d(TAG, "ActionsViewModel: screen resumed, background pause cleared")
         backgroundPaused = false
+        handoffSpeechSurvivesNavigation = false
     }
 
     /**
@@ -2530,11 +2540,14 @@ class ActionsViewModel @Inject constructor(
      * so with it off the line says where the answer will be instead (#2290).
      */
     private suspend fun speakHandoffAcknowledgement(inputMode: InputMode, resultText: String) {
+        // The line plays on across the navigation to chat: the Actions screen's stop must not cut it off (#2290).
+        handoffSpeechSurvivesNavigation = inputMode == InputMode.Voice
         val autoSpeakOff = inputMode == InputMode.Voice && voiceOutputPreferences.autoSpeak.firstOrNull() == false
+        // The on-screen line ends in an ellipsis, which TTS reads as a doubled full stop; the spoken line ends in a full stop.
         speakForVoice(
             inputMode,
             resultText,
-            spokenOverride = HANDOFF_ACK_AUTO_SPEAK_OFF.takeIf { autoSpeakOff },
+            spokenOverride = if (autoSpeakOff) HANDOFF_ACK_AUTO_SPEAK_OFF else resultText.removeSuffix("…") + ".",
         )
     }
 
