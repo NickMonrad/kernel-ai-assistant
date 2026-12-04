@@ -31,6 +31,13 @@ class SttGlossaryTest {
     }
 
     @Test
+    fun `corrects the whanau mis-hearing from the Honor field report`() {
+        assertEquals("How do you pronounce whānau", glossary.apply("How do you pronounce Fano"))
+        assertEquals("whānau", glossary.apply("farno"))
+        assertEquals("fanout", glossary.apply("fanout"))
+    }
+
+    @Test
     fun `corrects Jandal words inside a sentence`() {
         assertEquals("Kia ora Jandal", glossary.apply("kyotogendo"))
         assertEquals("Can I wear my Jandals to Raglan", glossary.apply("Can I wear my jandles to Raglan"))
