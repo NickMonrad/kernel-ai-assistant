@@ -109,7 +109,8 @@ private fun VoiceInputEngine.usesAsr4all(): Boolean = this == VoiceInputEngine.A
 /**
  * Whether a terminal Android native error may be handed to asr4all for the same capture.
  *
- * Only two failures qualify: the recognizer never became ready ([NATIVE_NOT_READY]) and the
+ * Only two failures qualify: the on-device recognizer never became ready ([NATIVE_NOT_READY]; a platform
+ * recognizer that never becomes ready is [PLATFORM_NOT_READY] and never qualifies) and the
  * watchdog expired before any speech progress ([NATIVE_STALLED]; the native controller leaves
  * stalls after speech uncategorised). Recognizer-reported errors (no match, speech timeout,
  * network) are surfaced instead, because a second recognizer would only re-wait on the same

@@ -85,6 +85,7 @@ class VoiceCapabilitiesTest {
     fun `native hand-off is allowed only for not-ready and stalled categories before speech`() {
         assertTrue(isAsr4allHandoffEligible(NATIVE_NOT_READY, hadSpeechProgress = false))
         assertTrue(isAsr4allHandoffEligible(NATIVE_STALLED, hadSpeechProgress = false))
+        assertFalse(isAsr4allHandoffEligible(PLATFORM_NOT_READY, hadSpeechProgress = false))
     }
 
     @Test

@@ -54,4 +54,18 @@ internal class WakeMicYieldGate(
             else -> Unit
         }
     }
+
+    /**
+     * The wake hand-off's terminal event (#2030). Returns true when the detector may re-arm now; the caller re-arms
+     * under the mic lock. A capture the hand-off started ([handoffCaptureIds]) is over by now, so it stops holding the
+     * yield even if its Stopped never reaches the gate (a replaced capture closes quietly). Any other session holding
+     * the yield keeps the detector released, and that session's own Stopped re-arms it.
+     */
+    fun onHandoffTerminal(handoffCaptureIds: Set<Long>): Boolean {
+        val current = owner ?: return true
+        if (current !in handoffCaptureIds) return false
+        owner = null
+        onOwnSessionEnded()
+        return true
+    }
 }
