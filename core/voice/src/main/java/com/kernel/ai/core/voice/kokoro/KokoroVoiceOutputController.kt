@@ -376,12 +376,15 @@ class KokoroVoiceOutputController @Inject constructor(
         if (wedgedState.value) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
         // A native abort here cannot be caught; the marker keeps the next launch from repeating it (#1449).
         loadMarker.loading()
+        // A timed-out load keeps running natively; its late release clears the marker, not the finally below (#2327).
+        var abandoned = false
         try {
             val phonemizer = try {
-                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(null) }, onLateResult = { it.getOrNull()?.close() }) {
+                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(null) }, onLateResult = { try { it.getOrNull()?.close() } finally { loadMarker.loaded() } }) {
                     phonemizerFactory(voice)
                 }
             } catch (_: TimeoutException) {
+                abandoned = true
                 return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: LinkageError) {
                 return loadFailure("Kokoro native library is unavailable", error)
@@ -391,10 +394,11 @@ class KokoroVoiceOutputController @Inject constructor(
             timing?.mark("phonemizerReady")
             val candidate = engineFactory(phonemizer)
             try {
-                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(candidate) }, onLateResult = { candidate.close() }) {
+                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(candidate) }, onLateResult = { try { candidate.close() } finally { loadMarker.loaded() } }) {
                     candidate.initialize(KokoroModelFiles.voiceFile(context, voice))
                 }
             } catch (_: TimeoutException) {
+                abandoned = true
                 return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: Throwable) {
                 // Loading two ExecuTorch programs is the memory-heavy step (#1449); fall back instead of crashing.
@@ -408,7 +412,7 @@ class KokoroVoiceOutputController @Inject constructor(
             }
             return primeInference(candidate, voice)
         } finally {
-            loadMarker.loaded()
+            if (!abandoned) loadMarker.loaded()
         }
     }
 

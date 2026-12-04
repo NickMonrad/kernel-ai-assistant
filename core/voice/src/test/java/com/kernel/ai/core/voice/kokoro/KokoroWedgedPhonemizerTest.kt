@@ -163,6 +163,21 @@ class KokoroWedgedPhonemizerTest {
     }
 
     @Test
+    fun `a timed-out phonemiser load clears the load marker only once its late result is released`() = runBlocking {
+        writeModelFiles()
+        val markerCleared = CountDownLatch(1)
+        every { loadMarker.loaded() } answers { markerCleared.countDown() }
+        val controller = controller(KokoroVoice.EMMA).apply { phonemizerFactory = { release.await(); phonemizer } }
+
+        withTimeout(10_000) { controller.warmUp() }
+
+        verify(exactly = 0) { loadMarker.loaded() }
+        release.countDown()
+        assertTrue(markerCleared.await(5, TimeUnit.SECONDS), "the late phonemiser release never cleared the load marker")
+        verify(exactly = 1) { loadMarker.loaded() }
+    }
+
+    @Test
     fun `a model initialisation that never returns is refused within the load budget`() = runBlocking {
         writeModelFiles()
         val controller = controller(KokoroVoice.EMMA).apply {

@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice
 
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -7,6 +8,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeoutException
+
+private const val TAG = "KernelAI"
 
 private const val NATIVE_SYNTHESIS_BASE_BUDGET_MS = 30_000L
 
@@ -158,7 +161,9 @@ private fun <T> startNativeCall(engine: String, synthesize: () -> T): Completabl
 
 /** Runs [onLate] with the call's outcome once it returns, even when it returns after its caller gave up (#2327). */
 private fun <T> CompletableDeferred<T>.reportLateResult(onLate: (Result<T>) -> Unit) {
-    invokeOnCompletion { onLate(runCatching { getCompleted() }) }
+    invokeOnCompletion {
+        runCatching { onLate(runCatching { getCompleted() }) }.onFailure { Log.e(TAG, "late release failed", it) }
+    }
 }
 
 /** Wraps a value that may be null, so a timed wait can tell "finished with null" from "timed out". */
