@@ -502,6 +502,7 @@
         "switch the living room lights off",
         "turn off the heater",
         "deactivate the lights",
+        "can you turn off the light",
         "switch off my devices",
         "kill the lights"
       ]
@@ -517,6 +518,7 @@
         "switch the living room lights on",
         "turn on the heater",
         "activate the lights",
+        "can you turn on the light",
         "switch on my devices",
         "light up the room"
       ]
@@ -630,7 +632,6 @@
         "disable the flashlight",
         "I don't need the light anymore",
         "switch the light off",
-        "can you turn off the light",
         "light off",
         "lights off",
         "light out",
@@ -647,7 +648,6 @@
         "turn on the flashlight",
         "turn the torch on",
         "switch on the light",
-        "can you turn on the light",
         "flashlight on",
         "I need the torch",
         "can you light things up",
