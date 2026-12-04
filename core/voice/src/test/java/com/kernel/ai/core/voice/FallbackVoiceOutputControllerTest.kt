@@ -826,6 +826,56 @@ class FallbackVoiceOutputControllerTest {
         }
 
     @Test
+    fun `a one-shot Kokoro speak that falls back to Inflect Micro records the fallback`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        val request = VoiceSpeakRequest("Kia ora")
+        val lines = ttsLinesAfterMark()
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
+        coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.speak(request) } returns VoiceOutputResult.Spoken
+
+        buildController().speak(request)
+
+        org.junit.jupiter.api.Assertions.assertTrue(lines().any(::isKokoroToInflectFallback), lines().toString())
+    }
+
+    @Test
+    fun `opening a Kokoro stream while Kokoro is unavailable records the fallback to Inflect Micro`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            val request = VoiceSpeakRequest("Kia ora")
+            val lines = ttsLinesAfterMark()
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.openStreamingSession(any()) } returns mockk<VoiceOutputStreamingSession>(relaxed = true)
+
+            buildController().openStreamingSession(request)
+
+            org.junit.jupiter.api.Assertions.assertTrue(lines().any(::isKokoroToInflectFallback), lines().toString())
+        }
+
+    @Test
+    fun `a streamed Kokoro final failure that falls back to Inflect Micro records the fallback`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        val request = VoiceSpeakRequest(text = "")
+        val lines = ttsLinesAfterMark()
+        val kokoroSession = mockk<VoiceOutputStreamingSession>()
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
+        coEvery { kokoroSession.append("Kia ora.", true) } returns VoiceOutputResult.Unavailable("Kokoro synthesis failed")
+        coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.speak(request.copy(text = "Kia ora.")) } returns VoiceOutputResult.Spoken
+
+        val session = buildController().openStreamingSession(request)
+        session.append("Kia ora.", isFinal = true)
+
+        org.junit.jupiter.api.Assertions.assertTrue(lines().any(::isKokoroToInflectFallback), lines().toString())
+    }
+
+    private fun isKokoroToInflectFallback(line: String): Boolean =
+        " tts fallback " in line && "from=KOKORO_EXPERIMENTAL" in line && "to=INFLECT_MICRO_EXPERIMENTAL" in line
+
+    @Test
     fun `streaming Kokoro final failure uses Android TTS only when Inflect Micro is unavailable too`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental

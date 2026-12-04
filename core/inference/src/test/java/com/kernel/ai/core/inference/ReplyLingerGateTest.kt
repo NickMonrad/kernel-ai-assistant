@@ -425,9 +425,29 @@ class ReplyLingerGateTest {
         assertTrue(gate.isHandoffPending)
     }
 
+    @Test
+    fun `the production speech hold cap outlasts a reply that waits through three native calls (#2327)`() {
+        val productionDelays = FakeDelays()
+        val productionGate = ReplyLingerGate(
+            lingerMs = LINGER_MS,
+            handoffMs = HANDOFF_MS,
+            maxSpeechHoldMs = InferenceGenerationService.MAX_SPEECH_HOLD_MS,
+            isScreenOffOrLocked = { true },
+            schedule = productionDelays::schedule,
+            stopService = {},
+            log = {},
+        )
+        productionGate.onReplyStart()
+        productionGate.onSpeechHeld(true)
+
+        assertTrue(productionDelays.pending.last { !it.cancelled }.delayMs >= WORST_NATIVE_CHAIN_MS)
+    }
+
     private companion object {
         const val LINGER_MS = 30_000L
         const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
+        // Kokoro split, Inflect phonemise and Inflect synthesis, each capped at the voice module's 180 s native call cap.
+        const val WORST_NATIVE_CHAIN_MS = 3 * 180_000L
         const val HANDOFF_MS = 60_000L
     }
 }

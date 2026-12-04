@@ -294,6 +294,7 @@ class FallbackVoiceOutputController @Inject constructor(
             activate(kokoro)
             return result
         }
+        recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
         val inflectResult = inflect.warmUp()
         if (inflectResult !is VoiceOutputResult.Unavailable) {
             activate(inflect)
@@ -319,6 +320,7 @@ class FallbackVoiceOutputController @Inject constructor(
             // Once Kokoro has played audio, a hand-off's result stands: speaking the whole reply again would repeat it.
             if (handedOff || spoken !is VoiceOutputResult.Unavailable) return spoken
         }
+        recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
         return speakWithInflectOrAndroid(request)
     }
 
@@ -335,7 +337,7 @@ class FallbackVoiceOutputController @Inject constructor(
                 val spoken = inflect.speak(request)
                 if (spoken !is VoiceOutputResult.Unavailable) return@speakAttempt spoken
             }
-            recordFallback(VoiceOutputEngine.KokoroExperimental)
+            recordFallback(VoiceOutputEngine.InflectMicroExperimental)
             activate(androidTts)
             val androidResult = androidTts.warmUp()
             if (androidResult is VoiceOutputResult.Unavailable) return@speakAttempt androidResult
@@ -363,6 +365,7 @@ class FallbackVoiceOutputController @Inject constructor(
             )
             return kokoroStreamWithInflectFallback(request, kokoroSession, handOff) { handedOff }
         }
+        recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
         return openInflectStreamingSessionOrFallback(request, VoiceOutputEngine.InflectMicroExperimental)
     }
 
@@ -394,6 +397,7 @@ class FallbackVoiceOutputController @Inject constructor(
             val finalText = buffer.text()
             if (finalText.isBlank()) return kokoroResult
             Log.w(TAG, "Kokoro streaming synthesis failed (${kokoroResult.message}); routing to Inflect Micro fallback.")
+            recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
             return speakWithInflectOrAndroid(request.copy(text = finalText))
         }
 
@@ -611,9 +615,12 @@ class FallbackVoiceOutputController @Inject constructor(
         return RecordedStreamingSession(engine, delegate, controller.events, scope).also { liveStream = it }
     }
 
-    /** Android TTS fallback, recorded so the export shows which engine failed and why (#1870). */
-    private fun recordFallback(from: VoiceOutputEngine) {
-        JandalEvents.record("tts", "fallback", "from" to from, "to" to VoiceOutputEngine.AndroidTts, "reason" to TtsFailure.UNAVAILABLE)
+    /**
+     * Records a fallback from [from] to [to] (Android TTS unless stated), so the export shows which engine failed and why
+     * (#1870). A Kokoro hand-over to Inflect Micro is recorded too: otherwise a wedged Kokoro leaves only a log line (#2327).
+     */
+    private fun recordFallback(from: VoiceOutputEngine, to: VoiceOutputEngine = VoiceOutputEngine.AndroidTts) {
+        JandalEvents.record("tts", "fallback", "from" to from, "to" to to, "reason" to TtsFailure.UNAVAILABLE)
     }
 
     /** Whether a speak attempt handed the rest of its reply to another engine that spoke it (#2295). */
