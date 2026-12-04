@@ -836,7 +836,7 @@ class FallbackVoiceOutputControllerTest {
 
         buildController().speak(request)
 
-        org.junit.jupiter.api.Assertions.assertTrue(lines().any(::isKokoroToInflectFallback), lines().toString())
+        assertEquals(1, lines().count(::isKokoroToInflectFallback), lines().toString())
     }
 
     @Test
@@ -851,7 +851,7 @@ class FallbackVoiceOutputControllerTest {
 
             buildController().openStreamingSession(request)
 
-            org.junit.jupiter.api.Assertions.assertTrue(lines().any(::isKokoroToInflectFallback), lines().toString())
+            assertEquals(1, lines().count(::isKokoroToInflectFallback), lines().toString())
         }
 
     @Test
@@ -869,7 +869,60 @@ class FallbackVoiceOutputControllerTest {
         val session = buildController().openStreamingSession(request)
         session.append("Kia ora.", isFinal = true)
 
-        org.junit.jupiter.api.Assertions.assertTrue(lines().any(::isKokoroToInflectFallback), lines().toString())
+        assertEquals(1, lines().count(::isKokoroToInflectFallback), lines().toString())
+    }
+
+    @Test
+    fun `a Kokoro chunk that fails after audio hands the rest to Inflect Micro and records that hop once`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            val request = VoiceSpeakRequest("First part. Rest of reply.")
+            val lines = ttsLinesAfterMark()
+            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
+                arg<suspend (String) -> VoiceOutputResult>(1).invoke("Rest of reply.")
+            }
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.speak(request.copy(text = "Rest of reply.")) } returns VoiceOutputResult.Spoken
+
+            buildController().speak(request)
+
+            assertEquals(1, lines().count(::isKokoroToInflectFallback), lines().toString())
+            coVerify(exactly = 0) { androidTts.speak(any()) }
+        }
+
+    @Test
+    fun `an Inflect Micro fallback to Android TTS records the hop from Inflect Micro, not Kokoro`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.InflectMicroExperimental
+            val request = VoiceSpeakRequest("Kia ora")
+            val lines = ttsLinesAfterMark()
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("Inflect model missing")
+            coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { androidTts.speak(request) } returns VoiceOutputResult.Spoken
+
+            buildController().speak(request)
+
+            assertEquals(
+                1,
+                lines().count {
+                    " tts fallback " in it && "from=INFLECT_MICRO_EXPERIMENTAL" in it && "to=ANDROID_TTS" in it
+                },
+                lines().toString(),
+            )
+            assertEquals(0, lines().count { "from=KOKORO_EXPERIMENTAL" in it }, lines().toString())
+        }
+
+    @Test
+    fun `a Kokoro warm-up that falls back to Inflect Micro records no reply fallback`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        val lines = ttsLinesAfterMark()
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
+        coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+
+        buildController().warmUp()
+
+        assertEquals(0, lines().count(::isKokoroToInflectFallback), lines().toString())
     }
 
     private fun isKokoroToInflectFallback(line: String): Boolean =

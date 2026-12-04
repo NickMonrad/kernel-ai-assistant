@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import android.util.Log
+import com.kernel.ai.core.inference.NATIVE_SYNTHESIS_MAX_BUDGET_MS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -21,12 +22,6 @@ private const val CONSERVATIVE_SPEECH_CHARS_PER_SECOND = 10f
 
 /** A call may take this many times the estimated audio length before it counts as stuck: RTF up to 5 still fits (#2330). */
 private const val NATIVE_SYNTHESIS_AUDIO_FACTOR = 6L
-
-/** Absolute backstop for one call (#2257): no budget, however long the text, exceeds it. */
-internal const val NATIVE_SYNTHESIS_MAX_BUDGET_MS = 180_000L
-
-/** Wall budget for a model load (#2327). A load is not paced by audio, so this is generous and still bounded. */
-internal const val NATIVE_LOAD_BUDGET_MS = 60_000L
 
 /**
  * Wall budget for one native synthesis call of [textLength] characters at [speed] (#2255, #2330): the larger of the

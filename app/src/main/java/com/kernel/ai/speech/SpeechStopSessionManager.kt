@@ -16,6 +16,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -44,12 +45,13 @@ class SpeechStopSessionManager @Inject constructor(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var session: MediaSession? = null
     private val card = speechStopCard(context)
-    private val lifecycle = SpeechStopSessionLifecycle(open = ::open, close = ::close)
+    private val lifecycle = SpeechStopSessionLifecycle(open = ::open, rearm = ::rearm, close = ::close)
 
     fun start(scope: CoroutineScope): Job {
         coordinator.observe(scope)
         return scope.launch(Dispatchers.Main) {
-            coordinator.isSpeaking.collect { speaking -> lifecycle.onSpeakingChanged(speaking) }
+            combine(coordinator.isSpeaking, coordinator.speechStarts) { speaking, starts -> speaking to starts }
+                .collect { (speaking, starts) -> lifecycle.onSpeechState(speaking, starts) }
         }
     }
 
@@ -58,6 +60,11 @@ class SpeechStopSessionManager @Inject constructor(
         val mediaSession = createSession()
         session = mediaSession
         card.show(mediaSession.sessionToken)
+    }
+
+    /** A speech start while speech is open re-arms the hold, so its cap runs from that start (#2327). */
+    internal fun rearm() {
+        InferenceGenerationService.setSpeechHeld(context, true)
     }
 
     /** Builds the media session that carries the Stop controls. Separate from [open] so the wiring test can stub it. */
@@ -116,16 +123,31 @@ class SpeechStopSessionManager @Inject constructor(
     }
 }
 
-/** Opens the session once when speech starts and closes it once when speech stops. */
+/**
+ * Opens the session when speech starts and closes it when speech stops. Each further speech start while speech is open
+ * calls [rearm], so the speech hold's cap runs from the latest start (#2327).
+ */
 internal class SpeechStopSessionLifecycle(
     private val open: () -> Unit,
+    private val rearm: () -> Unit,
     private val close: () -> Unit,
 ) {
     private var isOpen = false
+    private var lastStartCount = 0
 
-    fun onSpeakingChanged(speaking: Boolean) {
-        if (speaking == isOpen) return
-        isOpen = speaking
-        if (speaking) open() else close()
+    /** [startCount] counts speech starts; it changes only on a start, so a stop never looks like one. */
+    fun onSpeechState(speaking: Boolean, startCount: Int) {
+        if (!speaking) {
+            if (isOpen) {
+                isOpen = false
+                close()
+            }
+        } else if (!isOpen) {
+            isOpen = true
+            open()
+        } else if (startCount != lastStartCount) {
+            rearm()
+        }
+        lastStartCount = startCount
     }
 }

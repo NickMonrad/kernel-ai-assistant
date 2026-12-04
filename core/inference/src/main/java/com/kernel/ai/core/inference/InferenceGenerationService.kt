@@ -320,12 +320,16 @@ class InferenceGenerationService : Service() {
          */
         private const val VOICE_HANDOFF_MS = 180_000L
 
+        private const val SPEECH_HOLD_MARGIN_MS = 30_000L
+
         /**
-         * Upper bound on a speech hold without a reported speech end (see [ReplyLingerGate]). Releases only the service
-         * hold; speech itself keeps playing. It must outlast the longest native chain one reply can wait through: Kokoro
-         * split, Inflect phonemise and Inflect synthesis, each capped at the voice module's 180 s native call cap (#2327).
+         * Upper bound on a speech hold without a reported speech end (see [ReplyLingerGate]). It releases only the service
+         * hold; speech keeps playing. Each speech start re-arms it, so the bound runs from the latest start. It is sized as
+         * three native calls (Kokoro split, Inflect phonemise, Inflect synthesis, each capped at
+         * [NATIVE_SYNTHESIS_MAX_BUDGET_MS]), one reply-time load step ([NATIVE_LOAD_BUDGET_MS]) and a margin (#2327).
          */
-        internal const val MAX_SPEECH_HOLD_MS = 3 * 180_000L
+        internal const val MAX_SPEECH_HOLD_MS =
+            3 * NATIVE_SYNTHESIS_MAX_BUDGET_MS + NATIVE_LOAD_BUDGET_MS + SPEECH_HOLD_MARGIN_MS
 
         /** Sequence returned when no hold was started (see [holdForAcceptedReply]). */
         const val NO_HANDOFF = 0

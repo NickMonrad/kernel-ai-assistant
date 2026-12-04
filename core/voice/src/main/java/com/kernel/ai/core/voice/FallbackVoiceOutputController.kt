@@ -294,7 +294,6 @@ class FallbackVoiceOutputController @Inject constructor(
             activate(kokoro)
             return result
         }
-        recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
         val inflectResult = inflect.warmUp()
         if (inflectResult !is VoiceOutputResult.Unavailable) {
             activate(inflect)
@@ -313,6 +312,7 @@ class FallbackVoiceOutputController @Inject constructor(
             val spoken = speakAttempt(kokoro, handOff) {
                 kokoro.speakWithRemainder(request) { text ->
                     handedOff = true
+                    recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
                     speakWithInflectOrAndroid(request.copy(text = text))
                         .also { handOff.spoken = it !is VoiceOutputResult.Unavailable }
                 }
@@ -359,6 +359,7 @@ class FallbackVoiceOutputController @Inject constructor(
                 kokoro,
                 kokoro.openStreamingSessionWithRemainder(request) { text ->
                     handedOff = true
+                    recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
                     speakWithInflectOrAndroid(request.copy(text = text))
                         .also { handOff.spoken = it !is VoiceOutputResult.Unavailable }
                 },
