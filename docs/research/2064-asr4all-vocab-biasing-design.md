@@ -6,7 +6,7 @@ Clean-room: uses only the engine's own sources, the #2093 comments and the spike
 ## Decision
 
 - Approach: **b1, post-greedy CTC phrase rescoring over the slot frames** (Opus-reviewed 23 Nov). Viterbi score per candidate with per-piece boost β = 5, compared with the greedy best path over the same frames. Runs in `finish()` only; partials are unchanged. The frozen rule is in "b1 frozen rule" below.
-- Verdict: **no default-on rewrite in Build 13; not shown to fail.** Owner decision, 4 Dec (#2093): no default-on biasing in Build 13. The held-out recording session and any build behind the off setting move to Build 14.
+- Verdict: **no default-on biasing in Build 13; not shown to fail.** Owner decision, 4 Dec (#2093): no default-on biasing in Build 13. The held-out recording session and any build behind the off setting move to Build 14.
 - Owner target, 23 Nov, unchanged: rewrite only when the strict rule is confident; otherwise "Did you mean …?"; behind a setting that starts off.
 - Rejected as the first step (reasons in "Rejected alternatives").
 
@@ -15,7 +15,7 @@ Clean-room: uses only the engine's own sources, the #2093 comments and the spike
 Binding conditions (they gate switching the feature on; none has been run or shown to fail):
 
 1. Held-out run, S23U playing into the S21 microphone, under the frozen v4/v4.1 rules. **Not run** (Build 14).
-2. S21 scoring p95 ≤ 50 ms. **Not measured on device**; see the cost table.
+2. S21 scoring p95 ≤ 50 ms. **Measured on a debug JIT build: 83.5 ms (pruned), above budget.** Not measured on a release (non-debuggable) build or on real slot audio, so not settled; see Measurement 3 caveats. The S23U 47.9 ms is at budget on the faster phone; the S21 is the binding phone.
 3. Owner switch-on decision after 1 and 2.
 
 Supporting evidence (not the v3 criteria):
@@ -54,7 +54,7 @@ Memory: the two terms that apply to b1 are the candidate asset and the retained 
 - Candidates: NZ place names (rewritable), LINZ and Australian GeoNames competitors, and impostors (world cities, common destinations, frequent words; `lexicon.py:31`). Each name gets letter-level respelling variants (`lexicon.py:55–58`), capped at `VARIANT_CAP = 12`.
 - Score: CTC Viterbi over the slot frames; score = raw span score + β·n_pieces, with β = 5.0 (`suggest_v41.py:27`).
 - Vetoes: an exact folded match of the slot text to a competitor or impostor vetoes the rewrite (`oracle.py:18–20`). Homograph veto: NZ rows whose folded name is also an AU or foreign GeoNames name (`oracle.py:318, 350`).
-- Accept: the top candidate is an NZ place with score > 0, beats the runner-up of any kind by MARGIN = 1.0 (`suggest_v41.py:28`), and its span ends at a greedy word boundary and starts at one (`oracle.py:421`).
+- Accept: the top candidate is an NZ place with score > 0, beats the runner-up of any kind by MARGIN = 1.0 (`suggest_v41.py:28`), and its span ends at a greedy word boundary and covers at most name words + 1 (`oracle.py:421–432`).
 - Decision arms: S4 = suggest_v4.decide (rewrite when confident, otherwise suggest). S5 = reported arm: S4, plus PROMPT on a margin or boundary failure when the top is rewritable (`suggest_v41.py:50–54`).
 - Pre-registration and amendments, all in `tools/asr4all-bias-oracle/` at commit `a8e35c445c` (branch `spike/2093-suggest-first`): `HELDOUT-PREREG-v3.md`, `HELDOUT-PREREG-v3-amendment-5.md` (tuning), `HELDOUT-PREREG-v3-amendment-6.md` (frozen decision), `HELDOUT-PREREG-v4.md`, `HELDOUT-PREREG-v4.1.md` (arms, criteria, Wilson bounds). The v4.1 file is authoritative for the arms; amendment 6 holds the review corrections.
 
@@ -70,17 +70,23 @@ Separate variant to measure:
 
 ## Measurements (this PR)
 
-1. **Candidate asset memory (offline, PC).** 21,248 entries, 70,617 rows, 857,861 bytes packed (858 KB). Segmented with the frozen `oracle.Entries.build` on the NZ GeoNames asset and the impostor list. In-memory Kotlin layout not measured.
-2. **`finish()` baseline, S23U: not measured.** The S23U app build takes the ANDROID_NATIVE voice route (`stt_route`, `route=ANDROID_NATIVE`), with no asr4all directory in app storage. `stt_decode_done` occurs 0 times in the 595 logged events; its emitter (`Asr4allVoiceInputController.kt:831–839`) is on the asr4all route. The review's "read it from an existing session" does not hold. A baseline needs an asr4all install plus a controller driver; no such harness exists. Build 14 item.
-3. **Scoring p95, S21 and S23U (Kotlin microbenchmark).** Kotlin port of `span_best` and the exact-bound pruning, instrumented androidTest run with `am instrument`, over the committed fixture logits, windows of 54, 75 and 101 frames (12 windows, 5 reps). Parity: top entry and scores match the Python reference; margin class matches the full scan; runner-up exact when margin < 1.0. S23U (SM-S918B), debug JIT build: full scan p50 1267 ms / p95 1717 ms; pruned p50 9.7 ms / p95 47.9 ms. S21 (SM-G991B), debug JIT build: full scan p50 2051 ms / p95 2775 ms; pruned p50 18.0 ms / p95 83.5 ms. Both: 1–2 rounds; 256–2033 rows scored. Code: `spike/2093-kotlin-span-bench` (draft PR #2351, Refs #2093), not in this PR.
+1. **Candidate asset memory (offline, PC).** 21,248 entries, 70,617 rows, 857,861 bytes packed (858 KB). Segmented with the frozen `oracle.Entries.build` on the NZ GeoNames asset and the impostor list. In-memory Kotlin layout not measured. The #2351 harness layout comes to ≈7.5 MB (derived, not measured); a production layout is not designed yet.
+2. **`finish()` baseline, S23U: not measured.** The S23U app build takes the ANDROID_NATIVE voice route (`stt_route`, `route=ANDROID_NATIVE`), with no asr4all directory in app storage. `stt_decode_done` occurs 0 times in the 595 logged events; its emitter (`Asr4allVoiceInputController.kt:831–839`) is on the asr4all route. The review's "read it from an existing session" does not hold. A baseline needs asr4all selected on the S23U (model download, owner approval) or a driver. Build 14 item.
+3. **Scoring p95, S21 and S23U (Kotlin microbenchmark).** Kotlin port of `span_best` and the exact-bound pruning, instrumented androidTest run with `am instrument`, over the committed fixture logits, windows of 54, 75 and 101 frames (12 windows, 5 reps). Parity: Full scan vs Python: top, runner-up and both scores on all 12 windows. Pruned vs full: top and its score, margin class; runner-up only when margin < 1.0. S23U (SM-S918B), debug JIT build: full scan p50 1267 ms / p95 1717 ms; pruned p50 9.7 ms / p95 47.9 ms. S21 (SM-G991B), debug JIT build: full scan p50 2051 ms / p95 2775 ms; pruned p50 18.0 ms / p95 83.5 ms. Both: 1–2 rounds; 256–2033 rows scored. Code: `spike/2093-kotlin-span-bench` (draft PR #2351, Refs #2093), not in this PR.
+
+   Workload is one LibriSpeech clip with at most 2,033 rows and 101 frames, below the PC owner-slot p95 (2,732 / 4,927 rows, 123 frames). p95 ≈ the slowest of 12 windows. Times exclude the decision step. Debuggable build with app background work running and no clock or heat control. Error direction is mixed; not a pass/fail result against 50 ms.
 
 ## Build 14 next steps
 
 1. **Held-out recording session (owner).** S23U playing into the S21 microphone; frozen v4/v4.1 rules; bare-name lines and about 30 false-boost lines per class (the 216-line set in #2127).
 2. **Held-out scoring** (about half a day): P1–P3 per arm and per size, primary slot hint; precondition offered-right ≥ 50% at both sizes.
-3. **Switch-on rule.** The setting may turn on only when the arm being shipped passes P1–P3 on the held-out run, the precondition is met, and S21 p95 is within budget on device. Default-on needs a separate owner decision.
-4. **Build behind the off setting**, Build 14 only, after steps 1–3 pass. Suggest-first first, if its precondition is met.
-5. **Verifier variant.** Whole-utterance "hey jandal" score with the clean-room rerun path above. Verifier stays Whisper until it beats the #2012 baseline.
-6. **Te reo.** Unambiguous mishearings go to the post-recognition glossary (#2285, #2063). Anything it cannot fix goes to #2093 with its measured failure.
+3. **Switch-on rule.** The setting may turn on only when the arm being shipped passes P1–P3 on the held-out run, the precondition is met, and S21 p95 ≤ 50 ms (scoring + decision, excluding `finish()`) on the built feature. Default-on needs a separate owner decision.
+4. **S21 cost gate.**
+   - Re-run the #2351 benchmark on a non-debuggable build, over owner dev slot windows that cover the PC p95 workload: hint up to ~2,700 rows, full slot up to ~4,900 rows and 123 frames.
+   - Time scoring plus the decision (vetoes, homograph check, boundary).
+   - If p95 > 50 ms: optimise (float32, no allocation per call, prefix sharing) and re-measure. If it is still over, the owner either changes the budget or shrinks the candidate set before anything is built.
+5. **Build behind the off setting**, Build 14 only, after steps 1, 2 and 4 pass (step 3 is checked on the built feature). Suggest-first first, if its precondition is met.
+6. **Verifier variant.** Whole-utterance "hey jandal" score with the clean-room rerun path above. Verifier stays Whisper until it beats the #2012 baseline.
+7. **Te reo.** Unambiguous mishearings go to the post-recognition glossary (#2285, #2063). Anything it cannot fix goes to #2093 with its measured failure.
 
 Re-open #2064 for code only after owner approval of the b1 frozen rule and the verifier variant.
