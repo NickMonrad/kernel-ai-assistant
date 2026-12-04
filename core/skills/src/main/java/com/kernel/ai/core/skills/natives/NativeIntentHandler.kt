@@ -1144,17 +1144,58 @@ class NativeIntentHandler @Inject constructor(
 
     private fun setDoNotDisturb(enabled: Boolean): SkillResult {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off"
         if (!nm.isNotificationPolicyAccessGranted) {
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.DoNotDisturbControl,
-                skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off",
+                skillName = skillName,
                 contextParams = mapOf("enabled" to enabled.toString()),
             )
         }
-        val filter = if (enabled) NotificationManager.INTERRUPTION_FILTER_NONE
+        fun modeLabel(filter: Int): String = when (filter) {
+            NotificationManager.INTERRUPTION_FILTER_NONE -> "total silence"
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "priority only"
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "alarms only"
+            else -> "unknown mode"
+        }
+        val target = if (enabled) NotificationManager.INTERRUPTION_FILTER_NONE
                      else NotificationManager.INTERRUPTION_FILTER_ALL
-        nm.setInterruptionFilter(filter)
-        return SkillResult.Success(if (enabled) "Do Not Disturb is on" else "Do Not Disturb is off")
+        val before = nm.currentInterruptionFilter
+        try {
+            nm.setInterruptionFilter(target)
+        } catch (e: SecurityException) {
+            // Access was revoked between the check above and this call.
+            return SkillResult.CapabilityRequired(
+                capabilityKey = CapabilityKey.DoNotDisturbControl,
+                skillName = skillName,
+                contextParams = mapOf("enabled" to enabled.toString()),
+            )
+        }
+        // targetSdk 35+ changes only Jandal's own implicit zen rule. DND set from Quick Settings or by
+        // another app is left as it was, so judge the state the system now holds, not the request.
+        val after = nm.currentInterruptionFilter
+        val detail = "interruptionFilter before=$before after=$after target=$target"
+        if (enabled) {
+            if (after == NotificationManager.INTERRUPTION_FILTER_NONE) return SkillResult.Success("Do Not Disturb is on")
+            if (after == NotificationManager.INTERRUPTION_FILTER_PRIORITY || after == NotificationManager.INTERRUPTION_FILTER_ALARMS) {
+                return SkillResult.Success("Do Not Disturb is on (${modeLabel(after)})")
+            }
+            Log.w(TAG, "NativeIntentHandler: Do Not Disturb on not applied: $detail")
+            val error = if (after == before) {
+                "Jandal could not turn Do Not Disturb on, so it is unchanged and still off. Open Do Not Disturb settings to change it."
+            } else {
+                "Jandal could not turn Do Not Disturb on. Open Do Not Disturb settings to change it."
+            }
+            return SkillResult.Failure(skillName, error, technicalDetail = detail)
+        }
+        if (after == NotificationManager.INTERRUPTION_FILTER_ALL) return SkillResult.Success("Do Not Disturb is off")
+        Log.w(TAG, "NativeIntentHandler: Do Not Disturb off not applied: $detail")
+        val error = if (after == before) {
+            "Do Not Disturb is still on (${modeLabel(after)}). Jandal can only turn off Do Not Disturb that it turned on itself. Open Do Not Disturb settings to change it."
+        } else {
+            "Jandal turned off its own Do Not Disturb, but another mode or schedule is still keeping it on (${modeLabel(after)}). Open Do Not Disturb settings to change it."
+        }
+        return SkillResult.Failure(skillName, error, technicalDetail = detail)
     }
 
     // ── Volume ────────────────────────────────────────────────────────────────
