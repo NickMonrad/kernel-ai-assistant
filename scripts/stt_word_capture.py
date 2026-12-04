@@ -12,9 +12,10 @@ VLC into the listener's microphone. Per trial:
 
 The engine and asr4all size come from the debug-only SttEngineProbeReceiver (DUMP, adb shell). The receiver logs
 `stt probe previous ... -> ...`; the driver aborts when that line does not appear (the installed build lacks the
-receiver, or it refused). Engine and size are restored in a finally block, and the player's /sdcard/Music/stt2285
-is removed. Selecting an asr4all size deletes the other shipped size's files (one size on disk), so --size must
-already be fully downloaded; the receiver refuses partial downloads. The transcript line is the existing
+receiver, or it refused). The engine is restored first, then the size. Selecting an asr4all size deletes the other
+shipped size's files (one size on disk), so a size change is not reversible without a re-download. --size must already be
+fully downloaded; the receiver refuses partial downloads. Each trial's route is read from its log and checked against
+--engine for fixed engines. The player's /sdcard/Music/stt2285 is removed. The transcript line is the existing
 SelectableVoiceInputController log.
 
 Results are private: they hold heard text and are written under --out (never into git or issues). Publish only the
@@ -41,6 +42,8 @@ PKG = "ai.jandal.assistant.debug"
 PROBE = f"{PKG}/com.kernel.ai.debug.stt.SttEngineProbeReceiver"
 FINAL = re.compile(r'STT glossary raw="(.*)" corrected="(.*)"$')
 PROBE_LOG = re.compile(r"stt probe previous engine=(\S+) size=(\S+) -> engine=(\S+) size=(\S+)")
+ROUTE_AUTO = re.compile(r"Auto STT route=(\S+)")
+EXPECTED_ROUTE = {"AndroidNative": "native", "Asr4all": "asr4all"}
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
@@ -59,7 +62,7 @@ class Logcat:
         self.pids: set[int] = set()
         self.proc = subprocess.Popen(
             ["adb", "-s", serial, "logcat", "-v", "epoch", "-T", f"{since_epoch:.3f}",
-             "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "*:S"],
+             "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "NativeVoiceInput:V", "*:S"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -170,6 +173,23 @@ def normalise(text: str) -> str:
     return " ".join(s.split())
 
 
+
+def observed_route(lines: list[str]) -> str | None:
+    """The route a trial's log window shows: the Auto decision if logged, else the recogniser that logged.
+
+    None when neither logged (e.g. the mic never opened). Asr4all logs only when its engine loads, so a
+    trial in a fixed-Asr4all run is attributed by its Asr4allSTT line when present.
+    """
+    auto = [m.group(1).lower() for line in lines if (m := ROUTE_AUTO.search(line))]
+    if auto:
+        return auto[-1]
+    if any("Asr4allSTT" in line for line in lines):
+        return "asr4all"
+    if any("NativeVoiceInput" in line or "STT_START_TIMING" in line for line in lines):
+        return "native"
+    return None
+
+
 def run(args: argparse.Namespace) -> None:
     manifest = json.loads((Path(args.clips) / "manifest.json").read_text())["clips"]
     voices = args.voices.split(",")
@@ -209,17 +229,28 @@ def run(args: argparse.Namespace) -> None:
                     m = FINAL.search(final)
                     rec["raw"], rec["corrected"] = m.group(1), m.group(2)
                     rec["result"] = "OK"
+            rec["route"] = observed_route(lc.lines[start:]) or "none"
             with results_path.open("a") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "corrected")},
+            print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "route", "corrected")},
                              ensure_ascii=False))
+            expected = EXPECTED_ROUTE.get(args.engine)
+            if expected and rec["route"] not in ("none", expected):
+                raise SystemExit(f"trial {clip['word_id']} routed to {rec['route']}, but --engine {args.engine} "
+                                 f"expects {expected}; stopping")
             time.sleep(args.gap)
     finally:
         lc.proc.terminate()
         (out / f"logcat_{args.label}.txt").write_text("\n".join(lc.lines))
         adb(args.player, "shell", "rm", "-rf", remote_dir)
-        # Restore what the probe replaced; size only when this run set one.
-        probe(args.listener, prev_engine, prev_size if args.size else None)
+        # Engine first. A size change is not reversible: selecting a size sweeps the other shipped one.
+        probe(args.listener, prev_engine, None)
+        if args.size and prev_size != args.size:
+            try:
+                probe(args.listener, prev_engine, prev_size)
+            except SystemExit as e:
+                print(f"asr4all size {prev_size} not restored: {e}. It was swept when {args.size} was selected; "
+                      f"re-download {prev_size} in Settings > Voice to restore it.")
 
 
 def score(rec: dict) -> tuple[bool, bool]:
@@ -241,6 +272,7 @@ def report(args: argparse.Namespace) -> None:
         meta.setdefault(r["label"], (r["engine"], r["size"]))
         for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
             c["valid"] += 1
+        by_label[r["label"]][f"route:{r.get('route', 'none')}"] += 1
         if r["result"] != "OK":
             by_label[r["label"]]["no_transcript"] += 1
             continue
@@ -249,11 +281,12 @@ def report(args: argparse.Namespace) -> None:
             c["transcript"] += 1
             c["exact"] += exact
             c["overlap"] += overlap
-    print("label | engine | size | valid N | transcript | exact | overlap | no transcript")
+    print("label | engine | size | valid N | transcript | exact | overlap | no transcript | routes")
     for label, c in sorted(by_label.items()):
         engine, size = meta[label]
+        routes = ", ".join(f"{k.removeprefix('route:')}={v}" for k, v in sorted(c.items()) if k.startswith("route:"))
         print(f"{label} | {engine} | {size or '-'} | {c['valid']} | {c['transcript']} | "
-              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']}")
+              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']} | {routes}")
     print("\nlabel | word | target | valid N | exact | overlap")
     for (label, wid), c in sorted(per_word.items()):
         print(f"{label} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
