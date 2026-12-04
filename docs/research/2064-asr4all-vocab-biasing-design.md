@@ -6,7 +6,7 @@ Clean-room: uses only the engine's own sources, the #2093 comments and the spike
 ## Decision
 
 - Approach: **b1, post-greedy CTC phrase rescoring over the slot frames** (Opus-reviewed 23 Nov). Viterbi score per candidate with per-piece boost β = 5, compared with the greedy best path over the same frames. Runs in `finish()` only; partials are unchanged. The frozen rule is in "b1 frozen rule" below.
-- Verdict: **no default-on biasing in Build 13; not shown to fail.** Owner decision, 4 Dec (#2093): no default-on biasing in Build 13. The held-out recording session and any build behind the off setting move to Build 14.
+- Verdict: **place-name biasing ships only on S23U-class or better phones, behind a measured speed gate at first use (p95 ≤ 50 ms), with `HardwareTier.FLAGSHIP` as a pre-filter only; recording is in Build 14.** Owner decision, 4 Dec 2026 11:00 UTC: [#2093 comment](https://github.com/NickMonrad/kernel-ai-assistant/issues/2093#issuecomment-7409506712). This supersedes the earlier "no default-on biasing in Build 13" framing ([#2093 comment, 10:19 UTC](https://github.com/NickMonrad/kernel-ai-assistant/issues/2093#issuecomment-7408539037)). Phones below the bar keep the glossary corrections. The setting starts off and switches on only after the held-out run passes; default-on needs a separate owner decision.
 - Owner target, 23 Nov, unchanged: rewrite only when the strict rule is confident; otherwise "Did you mean …?"; behind a setting that starts off.
 - Rejected as the first step (reasons in "Rejected alternatives").
 
@@ -15,7 +15,7 @@ Clean-room: uses only the engine's own sources, the #2093 comments and the spike
 Binding conditions (they gate switching the feature on; none has been run or shown to fail):
 
 1. Held-out run, S23U playing into the S21 microphone, under the frozen v4/v4.1 rules. **Not run** (Build 14).
-2. Scoring p95 ≤ 50 ms on a phone that passes the capability gate (step 5 below). **S21 measured on a debug JIT build: 83.5 ms (pruned), above budget; the S21 is the gated-off reference phone, not a blocker.** S23U 47.9 ms (debug JIT) is at budget. Not measured on a release (non-debuggable) build or on real slot audio, so not settled; see Measurement 3 caveats.
+2. Scoring p95 ≤ 50 ms on an S23U-class release build (owner, 4 Dec 11:00 UTC: the cost gate; the S21 stays the gated-off test phone). **Measured, kept as evidence: S23U 47.9 ms p95 (pruned, debug JIT build), at budget. S21 83.5 ms p95 (pruned, debug JIT build), above budget; the S21 is the gated-off reference phone, not a blocker.** Not yet measured on a release (non-debuggable) build or on real slot audio, so not settled; see Measurement 3 caveats.
 3. Owner switch-on decision after 1 and 2.
 
 Supporting evidence (not the v3 criteria):
