@@ -5579,7 +5579,7 @@ class NativeIntentHandlerTest {
 
             assertInstanceOf(SkillResult.Failure::class.java, result)
             val error = (result as SkillResult.Failure).error
-            assertTrue(error.contains("so this one is unchanged and still on (total silence)"))
+            assertTrue(error.contains("is still on (total silence)"))
             assertTrue(error.contains("Open Do Not Disturb settings"))
             assertFalse(error.contains("is off"))
         }
@@ -5590,8 +5590,10 @@ class NativeIntentHandlerTest {
             every { nm.setInterruptionFilter(any()) } throws SecurityException("Not allowed to change Do Not Disturb")
 
             val result = handleIntent("toggle_dnd_on", emptyMap())
-
             assertInstanceOf(SkillResult.CapabilityRequired::class.java, result)
+            val capResult = result as SkillResult.CapabilityRequired
+            assertEquals("toggle_dnd_on", capResult.skillName)
+            assertEquals("true", capResult.contextParams["enabled"])
         }
 
         @Test

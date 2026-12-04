@@ -1144,10 +1144,11 @@ class NativeIntentHandler @Inject constructor(
 
     private fun setDoNotDisturb(enabled: Boolean): SkillResult {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off"
         if (!nm.isNotificationPolicyAccessGranted) {
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.DoNotDisturbControl,
-                skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off",
+                skillName = skillName,
                 contextParams = mapOf("enabled" to enabled.toString()),
             )
         }
@@ -1155,7 +1156,6 @@ class NativeIntentHandler @Inject constructor(
             NotificationManager.INTERRUPTION_FILTER_NONE -> "total silence"
             NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "priority only"
             NotificationManager.INTERRUPTION_FILTER_ALARMS -> "alarms only"
-            NotificationManager.INTERRUPTION_FILTER_ALL -> "off"
             else -> "unknown mode"
         }
         val target = if (enabled) NotificationManager.INTERRUPTION_FILTER_NONE
@@ -1167,23 +1167,19 @@ class NativeIntentHandler @Inject constructor(
             // Access was revoked between the check above and this call.
             return SkillResult.CapabilityRequired(
                 capabilityKey = CapabilityKey.DoNotDisturbControl,
-                skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off",
+                skillName = skillName,
                 contextParams = mapOf("enabled" to enabled.toString()),
             )
         }
         // targetSdk 35+ changes only Jandal's own implicit zen rule. DND set from Quick Settings or by
         // another app is left as it was, so judge the state the system now holds, not the request.
         val after = nm.currentInterruptionFilter
-        val skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off"
         val detail = "interruptionFilter before=$before after=$after target=$target"
         if (enabled) {
-            val reply = when (after) {
-                NotificationManager.INTERRUPTION_FILTER_NONE -> "Do Not Disturb is on"
-                NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Do Not Disturb is on (priority only)"
-                NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Do Not Disturb is on (alarms only)"
-                else -> null
+            if (after == NotificationManager.INTERRUPTION_FILTER_NONE) return SkillResult.Success("Do Not Disturb is on")
+            if (after == NotificationManager.INTERRUPTION_FILTER_PRIORITY || after == NotificationManager.INTERRUPTION_FILTER_ALARMS) {
+                return SkillResult.Success("Do Not Disturb is on (${modeLabel(after)})")
             }
-            if (reply != null) return SkillResult.Success(reply)
             Log.w(TAG, "NativeIntentHandler: Do Not Disturb on not applied: $detail")
             val error = if (after == before) {
                 "Jandal could not turn Do Not Disturb on, so it is unchanged and still off. Open Do Not Disturb settings to change it."
@@ -1195,7 +1191,7 @@ class NativeIntentHandler @Inject constructor(
         if (after == NotificationManager.INTERRUPTION_FILTER_ALL) return SkillResult.Success("Do Not Disturb is off")
         Log.w(TAG, "NativeIntentHandler: Do Not Disturb off not applied: $detail")
         val error = if (after == before) {
-            "Jandal can only turn off Do Not Disturb that it turned on itself, so this one is unchanged and still on (${modeLabel(after)}). Open Do Not Disturb settings to change it."
+            "Do Not Disturb is still on (${modeLabel(after)}). Jandal can only turn off Do Not Disturb that it turned on itself. Open Do Not Disturb settings to change it."
         } else {
             "Jandal turned off its own Do Not Disturb, but another mode or schedule is still keeping it on (${modeLabel(after)}). Open Do Not Disturb settings to change it."
         }
