@@ -15,7 +15,7 @@ Clean-room: uses only the engine's own sources, the #2093 comments and the spike
 Binding conditions (they gate switching the feature on; none has been run or shown to fail):
 
 1. Held-out run, S23U playing into the S21 microphone, under the frozen v4/v4.1 rules. **Not run** (Build 14).
-2. S21 scoring p95 ≤ 50 ms. **Measured on a debug JIT build: 83.5 ms (pruned), above budget.** Not measured on a release (non-debuggable) build or on real slot audio, so not settled; see Measurement 3 caveats. The S23U 47.9 ms is at budget on the faster phone; the S21 is the binding phone.
+2. Scoring p95 ≤ 50 ms on a phone that passes the capability gate (step 5 below). **S21 measured on a debug JIT build: 83.5 ms (pruned), above budget; the S21 is the gated-off reference phone, not a blocker.** S23U 47.9 ms (debug JIT) is at budget. Not measured on a release (non-debuggable) build or on real slot audio, so not settled; see Measurement 3 caveats.
 3. Owner switch-on decision after 1 and 2.
 
 Supporting evidence (not the v3 criteria):
@@ -80,13 +80,14 @@ Separate variant to measure:
 
 1. **Held-out recording session (owner).** S23U playing into the S21 microphone; frozen v4/v4.1 rules; bare-name lines and about 30 false-boost lines per class (the 216-line set in #2127).
 2. **Held-out scoring** (about half a day): P1–P3 per arm and per size, primary slot hint; precondition offered-right ≥ 50% at both sizes.
-3. **Switch-on rule.** The setting may turn on only when the arm being shipped passes P1–P3 on the held-out run, the precondition is met, and S21 p95 ≤ 50 ms (scoring + decision, excluding `finish()`) on the built feature. Default-on needs a separate owner decision.
-4. **S21 cost gate.**
-   - Re-run the #2351 benchmark on a non-debuggable build, over owner dev slot windows that cover the PC p95 workload: hint up to ~2,700 rows, full slot up to ~4,900 rows and 123 frames.
+3. **Switch-on rule.** The setting may turn on only when the arm being shipped passes P1–P3 on the held-out run, the precondition is met, and the capability gate (step 5) passes on the device. Default-on needs a separate owner decision.
+4. **Cost gate (S23U-class).**
+   - Re-run the #2351 benchmark on a non-debuggable S23U build over owner-slot-sized windows: hint up to ~2,700 rows, full slot up to ~4,900 rows and 123 frames.
    - Time scoring plus the decision (vetoes, homograph check, boundary).
-   - If p95 > 50 ms: optimise (float32, no allocation per call, prefix sharing) and re-measure. If it is still over, the owner either changes the budget or shrinks the candidate set before anything is built.
-5. **Build behind the off setting**, Build 14 only, after steps 1, 2 and 4 pass (step 3 is checked on the built feature). Suggest-first first, if its precondition is met.
-6. **Verifier variant.** Whole-utterance "hey jandal" score with the clean-room rerun path above. Verifier stays Whisper until it beats the #2012 baseline.
-7. **Te reo.** Unambiguous mishearings go to the post-recognition glossary (#2285, #2063). Anything it cannot fix goes to #2093 with its measured failure.
+   - Pass: p95 ≤ 50 ms. If over: optimise (float32, no allocation per call, prefix sharing) and re-measure. If still over, the owner either changes the budget or shrinks the candidate set before anything is built.
+5. **Capability gate design.** Fixture timing at first use (p95 ≤ 50 ms on a small built-in fixture), with `HardwareTier.FLAGSHIP` as a pre-filter only. Biasing ships only on phones that pass; below the bar, glossary corrections only (fallback = glossary).
+6. **Build behind the off setting**, Build 14 only, after steps 1, 2, 4 and 5 pass (step 3 is checked on the built feature). Suggest-first first, if its precondition is met.
+7. **Verifier variant.** Whole-utterance "hey jandal" score with the clean-room rerun path above. Verifier stays Whisper until it beats the #2012 baseline.
+8. **Te reo.** Unambiguous mishearings go to the post-recognition glossary (#2285, #2063). Anything it cannot fix goes to #2093 with its measured failure.
 
 Re-open #2064 for code only after owner approval of the b1 frozen rule and the verifier variant.
