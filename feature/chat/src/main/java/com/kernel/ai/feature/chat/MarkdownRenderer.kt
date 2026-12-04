@@ -104,9 +104,9 @@ private val INLINE_CODE_SPAN_PATTERN = Regex(
 /**
  * Index ranges of fenced code blocks in [text], ascending. A fence opens on a line of exactly three backticks after
  * any indentation, followed only by an optional word and whitespace (the info string FENCED_START_REGEX accepts), so
- * a line such as ```` ```<b>``` ```` is prose. It closes on a later line of exactly three backticks followed only by
- * whitespace (FENCED_END_REGEX). A run of four or more backticks is prose in both roles, as in the renderer. An
- * unclosed fence runs to the end of [text].
+ * a line such as ```` ```<b>``` ```` is prose. It closes on a later line of three or more backticks followed only by
+ * whitespace. That is wider than FENCED_END_REGEX, which closes only on exactly three: a run of four that closes an
+ * open fence hides more than the renderer shows, never less. An unclosed fence runs to the end of [text].
  */
 private fun fencedCodeRanges(text: String): List<IntRange> {
     val ranges = mutableListOf<IntRange>()
@@ -121,7 +121,7 @@ private fun fencedCodeRanges(text: String): List<IntRange> {
         val isFenceRun = runEnd - runStart == 3
         if (fenceStart < 0) {
             if (isFenceRun && isFenceInfo(text, runEnd, lineEnd)) fenceStart = lineStart
-        } else if (isFenceRun && isBlank(text, runEnd, lineEnd)) {
+        } else if (runEnd - runStart >= 3 && isBlank(text, runEnd, lineEnd)) {
             ranges += fenceStart until lineEnd
             fenceStart = -1
         }

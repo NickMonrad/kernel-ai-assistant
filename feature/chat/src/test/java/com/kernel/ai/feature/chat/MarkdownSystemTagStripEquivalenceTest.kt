@@ -136,9 +136,85 @@ private object LegacySystemTagStrip {
 }
 
 /**
+ * The #2322 rules as a naive scan, the oracle for inputs with a run of four or more backticks. Code ranges are
+ * rebuilt for every match, there is no early return, and containment is a linear search. Fence roles are those of
+ * [stripSystemTags]: an opener is exactly three backticks followed by an optional word and whitespace, and a closer
+ * is three or more backticks followed only by whitespace.
+ */
+private object ReferenceSystemTagStrip {
+    private val PAIRED = Regex(
+        "<(think|thought|thinking|[a-z]+_[a-z_]*)(?:\\s[^>]*)?>.*?</\\1>",
+        setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+    )
+
+    private val SELF_CLOSING = Regex("</?[a-z][a-z_]*/?>")
+
+    private val INFO = Regex("[A-Za-z0-9_]*[ \\t\\u000B\\u000C\\r]*")
+
+    private val INLINE_SPAN = Regex("(?<!`)(`{1,3})(?!`)(?:(?!\\n[ \\t]*\\n)[\\s\\S])+?(?<!`)\\1(?!`)")
+
+    private fun fenceRanges(text: String): List<IntRange> {
+        val ranges = mutableListOf<IntRange>()
+        var open = -1
+        var lineStart = 0
+        for (line in text.split('\n')) {
+            val lineEnd = lineStart + line.length
+            val rest = line.trimStart(' ', '\t')
+            val ticks = rest.takeWhile { it == '`' }.length
+            val after = rest.substring(ticks)
+            if (open < 0) {
+                if (ticks == 3 && INFO.matches(after)) open = lineStart
+            } else if (ticks >= 3 && after.all { it in " \t\u000B\u000C\r" }) {
+                ranges += open until lineEnd
+                open = -1
+            }
+            lineStart = lineEnd + 1
+        }
+        if (open >= 0) ranges += open until text.length
+        return ranges
+    }
+
+    private fun spans(text: String, from: Int, to: Int): List<IntRange> =
+        INLINE_SPAN.findAll(text.substring(from, to)).map { (from + it.range.first)..(from + it.range.last) }.toList()
+
+    private fun codeRanges(text: String): List<IntRange> {
+        val code = mutableListOf<IntRange>()
+        var segmentStart = 0
+        for (fence in fenceRanges(text)) {
+            code += spans(text, segmentStart, fence.first)
+            code += fence
+            segmentStart = fence.last + 1
+        }
+        code += spans(text, segmentStart, text.length)
+        return code
+    }
+
+    fun strip(text: String): String {
+        val kept = StringBuilder()
+        var copied = 0
+        var from = 0
+        while (true) {
+            val match = PAIRED.find(text, from) ?: break
+            val codeAt = codeRanges(text).firstOrNull { match.range.first in it }
+            if (codeAt != null) {
+                from = codeAt.last + 1
+                continue
+            }
+            kept.append(text, copied, match.range.first)
+            copied = match.range.last + 1
+            from = copied
+        }
+        val stripped = kept.append(text, copied, text.length).toString()
+        val code = codeRanges(stripped)
+        return SELF_CLOSING.replace(stripped) { tag ->
+            if (code.any { tag.range.first in it }) tag.value else ""
+        }.trim()
+    }
+}
+
+/**
  * Output of [stripSystemTags] must equal the pre-#2322 scanner for every input without a run of four or more
- * backticks. Runs of four or more are the one intended change (see MarkdownSystemTagStripTest), so the
- * generated inputs exclude them.
+ * backticks. Inputs with such a run are checked against [ReferenceSystemTagStrip], the #2322 rules as a naive scan.
  */
 class MarkdownSystemTagStripEquivalenceTest {
     private val representative = listOf(
@@ -160,7 +236,7 @@ class MarkdownSystemTagStripEquivalenceTest {
     )
 
     private val tokens = listOf(
-        "`", "``", "```", "<", ">", "</", "/>", "<think>", "</think>", "<thought>", "</thought>", "<b>", "</b>",
+        "`", "``", "```", "````", "<", ">", "</", "/>", "<think>", "</think>", "<thought>", "</thought>", "<b>", "</b>",
         "<i>", "</i>", "<br>", "<tool_call>", "</tool_call>", "<a_b>", "</a_b>", "\n", "\n\n", " ", "\t", "a", "x",
         "\uE000", "{", "}",
     )
@@ -169,7 +245,7 @@ class MarkdownSystemTagStripEquivalenceTest {
         val random = Random(seed)
         return List(count) {
             buildString { repeat(random.nextInt(1, 60)) { append(tokens[random.nextInt(tokens.size)]) } }
-        }.filterNot { it.contains("````") }
+        }
     }
 
     private fun spanDense(): String = buildString {
@@ -195,8 +271,17 @@ class MarkdownSystemTagStripEquivalenceTest {
 
     @Test
     fun `seeded random inputs match the pre-change scanner`() {
-        fuzzInputs(seed = 2322L, count = 3_000).forEach { input ->
+        fuzzInputs(seed = 2322L, count = 3_000).filterNot { it.contains("````") }.forEach { input ->
             assertEquals(LegacySystemTagStrip.strip(input), stripSystemTags(input), "input=${input.replace("\n", "\\n")}")
+        }
+    }
+
+    @Test
+    fun `seeded random inputs with four-backtick runs match the #2322 reference rules`() {
+        val inputs = fuzzInputs(seed = 2323L, count = 3_000).filter { it.contains("````") }
+        assertTrue(inputs.size > 1_000)
+        inputs.forEach { input ->
+            assertEquals(ReferenceSystemTagStrip.strip(input), stripSystemTags(input), "input=${input.replace("\n", "\\n")}")
         }
     }
 

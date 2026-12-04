@@ -42,4 +42,13 @@ class MessageBubbleFourBacktickTest {
         composeTestRule.onNodeWithText("secret plan", substring = true, useUnmergedTree = true)
             .assertDoesNotExist()
     }
+
+    @Test
+    fun unclosedFenceClosedByFourBackticks_hidesRoutingBlockAfterIt() {
+        setContent("```\nfoo\n````\n<think>secret</think>Done")
+
+        composeTestRule.onNodeWithText("Done", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("secret", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
 }
