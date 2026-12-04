@@ -207,4 +207,144 @@ class QuickIntentRouterFastPathAmbiguityTest {
     fun `classifier flashlight match that names a torch still runs without confirmation`() {
         assertClassifierMatch("toggle_flashlight_on", needsConfirmation = false, route("zebra torch quux", "toggle_flashlight_on", 0.90f))
     }
+
+    // ── #2292 residuals: each fix has a positive route case and a guard case. ──
+
+    @Test
+    fun `mute my phone mic does not turn DND on, mute my phone does`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("mute my phone mic", null))
+        assertRegexMatch("toggle_dnd_on", route("mute my phone", null))
+    }
+
+    @Test
+    fun `negated or scheduled DND wordings fall through even when the classifier says DND`() {
+        listOf("don't turn on do not disturb", "turn on DND when I get home", "turn off DND at 7am", "turn on quiet mode tonight")
+            .forEach { assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, "toggle_dnd_on", 0.90f)) }
+        assertRegexMatch("toggle_dnd_on", route("turn on do not disturb", null))
+    }
+
+    @Test
+    fun `focus mode is the DND toggle by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on focus mode", null))
+        assertRegexMatch("toggle_dnd_on", route("start focus mode", null))
+        assertRegexMatch("toggle_dnd_off", route("turn off focus mode", null))
+        assertRegexMatch("toggle_dnd_off", route("I want notifications back, turn off focus mode", null))
+    }
+
+    @Test
+    fun `focus with the noun first keeps its direction`() {
+        assertRegexMatch("toggle_dnd_off", route("turn focus off", null))
+        assertRegexMatch("toggle_dnd_on", route("turn focus on", null))
+    }
+
+    @Test
+    fun `silent or quiet without mode toggles DND, quiet hours does not`() {
+        assertRegexMatch("toggle_dnd_off", route("turn off silent", null))
+        assertRegexMatch("toggle_dnd_on", route("turn quiet on", null))
+        assertNotRegexIntent(setOf("toggle_dnd_on", "toggle_dnd_off"), "turn off quiet hours")
+        assertNotRegexIntent(setOf("toggle_dnd_on", "toggle_dnd_off"), "turn on quiet hours")
+    }
+
+    @Test
+    fun `ringer back on and quiet mode switch-it wordings toggle DND`() {
+        assertRegexMatch("toggle_dnd_off", route("turn the ringer back on", null))
+        assertRegexMatch("toggle_dnd_on", route("quiet mode, switch it on", null))
+        assertRegexMatch("toggle_dnd_off", route("quiet mode, turn it off", null))
+    }
+
+    @Test
+    fun `the light is a smart home device, the torch is still the flashlight`() {
+        assertRegexMatch("smart_home_on", route("turn on the light", null))
+        assertRegexMatch("smart_home_off", route("turn off the light", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn on my torch", null))
+        assertNotRegexIntent(setOf("toggle_flashlight_on"), "switch the light on for me")
+    }
+
+    @Test
+    fun `phone light and phone torch toggle the flashlight`() {
+        assertRegexMatch("toggle_flashlight_off", route("phone light off", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn on my phone torch", null))
+        assertNotRegexIntent(setOf("toggle_flashlight_on", "toggle_flashlight_off"), "turn on my phone")
+    }
+
+    @Test
+    fun `kill or shut off the music stops media, kill the lights stays a device`() {
+        assertRegexMatch("stop_media", route("kill the music", null))
+        assertRegexMatch("stop_media", route("shut the music off", null))
+        assertRegexMatch("smart_home_off", route("kill the lights", null))
+    }
+
+    @Test
+    fun `pause the timer is not pause media, pause the music is`() {
+        assertNotRegexIntent(setOf("pause_media"), "pause the timer")
+        assertRegexMatch("pause_media", route("pause the music", null))
+    }
+
+    @Test
+    fun `following song and song before route to track changes by regex`() {
+        assertRegexMatch("next_track", route("play the following song", null))
+        assertRegexMatch("previous_track", route("play the song before", null))
+        assertRegexMatch("previous_track", route("play the one before this", null))
+        assertRegexMatch("previous_track", route("rewind to the song before", null))
+    }
+
+    @Test
+    fun `rewind by seconds stays a podcast rewind, not a track change`() {
+        assertRegexMatch("podcast_skip_back", route("rewind 30 seconds", null))
+    }
+
+    @Test
+    fun `move my alarm back one hour is not a previous track, go back one song is`() {
+        assertNotRegexIntent(setOf("previous_track"), "move my alarm back one hour")
+        assertRegexMatch("previous_track", route("go back one song", null))
+    }
+
+    @Test
+    fun `stop that alarm ringing is not a cancel, cancel my alarm is`() {
+        assertNotRegexIntent(setOf("cancel_alarm"), "stop that alarm ringing")
+        assertRegexMatch("cancel_alarm", route("cancel my alarm", null))
+    }
+
+    @Test
+    fun `switch the timer off cancels the timer, the plural cancels all`() {
+        assertRegexMatch("cancel_timer", route("switch the timer off", null))
+        assertRegexParam("cancel_timer", "all", "true", "turn the timers off")
+    }
+
+    @Test
+    fun `turn the sound off is a mute in either word order`() {
+        assertRegexParam("set_volume", "direction", "down", "turn the sound off")
+        assertRegexParam("set_volume", "direction", "down", "turn off the sound")
+    }
+
+    @Test
+    fun `can you turn on the wifi, aeroplane mode and start the hotspot route to the toggles`() {
+        assertRegexParam("toggle_wifi", "state", "on", "can you turn on the wifi")
+        assertRegexParam("toggle_airplane_mode", "state", "on", "turn on aeroplane mode")
+        assertRegexParam("toggle_hotspot", "state", "on", "start the hotspot")
+    }
+
+    @Test
+    fun `start my playlist and start the named album are media, start Spotify is an app`() {
+        assertRegexMatch("play_media_playlist", route("start my road trip playlist", null))
+        assertRegexParam("play_media_album", "album", "Abbey Road", "start the Abbey Road album by The Beatles")
+        assertNotRegexIntent(setOf("play_media_album"), "play that album")
+        assertRegexMatch("open_app", route("start Spotify", null))
+    }
+
+    @Test
+    fun `what's the date is a date query, not a time query`() {
+        assertRegexParam("get_time", "query_type", "date", "what's the date")
+    }
+
+    private fun assertNotRegexIntent(forbidden: Set<String>, input: String) {
+        val result = route(input, null)
+        assertTrue(result !is QuickIntentRouter.RouteResult.RegexMatch || result.intent.intentName !in forbidden, input)
+    }
+
+    private fun assertRegexParam(expectedIntent: String, key: String, value: String, input: String) {
+        val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, route(input, null))
+        assertEquals(expectedIntent, match.intent.intentName, input)
+        assertEquals(value, match.intent.params[key], input)
+    }
 }
