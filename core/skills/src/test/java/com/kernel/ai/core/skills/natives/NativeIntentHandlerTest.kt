@@ -5459,6 +5459,7 @@ class NativeIntentHandlerTest {
         fun `toggle_dnd_on with granted access returns success`() {
             val nm = mockk<NotificationManager>(relaxed = true)
             every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returns NotificationManager.INTERRUPTION_FILTER_NONE
             every {
                 context.getSystemService(Context.NOTIFICATION_SERVICE)
             } returns nm
@@ -5474,6 +5475,7 @@ class NativeIntentHandlerTest {
         fun `toggle_dnd_off with granted access returns success`() {
             val nm = mockk<NotificationManager>(relaxed = true)
             every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returns NotificationManager.INTERRUPTION_FILTER_ALL
             every {
                 context.getSystemService(Context.NOTIFICATION_SERVICE)
             } returns nm
@@ -5483,6 +5485,115 @@ class NativeIntentHandlerTest {
             assertInstanceOf(SkillResult.Success::class.java, result)
             assertEquals("Do Not Disturb is off", (result as SkillResult.Success).content)
             verify { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
+        }
+
+        private fun dndManager(before: Int, after: Int = before): NotificationManager {
+            val nm = mockk<NotificationManager>(relaxed = true)
+            every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returnsMany listOf(before, after)
+            every { context.getSystemService(Context.NOTIFICATION_SERVICE) } returns nm
+            return nm
+        }
+
+        @Test
+        fun `toggle_dnd_on reads back priority only and reports on with the mode`() {
+            dndManager(
+                before = NotificationManager.INTERRUPTION_FILTER_ALL,
+                after = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+            )
+
+            val result = handleIntent("toggle_dnd_on", emptyMap())
+
+            assertInstanceOf(SkillResult.Success::class.java, result)
+            assertEquals("Do Not Disturb is on (priority only)", (result as SkillResult.Success).content)
+        }
+
+        @Test
+        fun `toggle_dnd_on reads back alarms only and reports on with the mode`() {
+            dndManager(
+                before = NotificationManager.INTERRUPTION_FILTER_ALL,
+                after = NotificationManager.INTERRUPTION_FILTER_ALARMS,
+            )
+
+            val result = handleIntent("toggle_dnd_on", emptyMap())
+
+            assertInstanceOf(SkillResult.Success::class.java, result)
+            assertEquals("Do Not Disturb is on (alarms only)", (result as SkillResult.Success).content)
+        }
+
+        @Test
+        fun `toggle_dnd_on the system does not apply returns unchanged failure with detail`() {
+            dndManager(before = NotificationManager.INTERRUPTION_FILTER_ALL)
+
+            val result = handleIntent("toggle_dnd_on", emptyMap())
+
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val failure = result as SkillResult.Failure
+            assertTrue(failure.error.contains("so it is unchanged and still off"))
+            assertTrue(failure.error.contains("Open Do Not Disturb settings"))
+            assertFalse(failure.error.contains("is on"))
+            assertEquals(
+                "interruptionFilter before=${NotificationManager.INTERRUPTION_FILTER_ALL} " +
+                    "after=${NotificationManager.INTERRUPTION_FILTER_ALL} " +
+                    "target=${NotificationManager.INTERRUPTION_FILTER_NONE}",
+                failure.technicalDetail,
+            )
+        }
+
+        @Test
+        fun `toggle_dnd_on changed but ends at all returns failure without unchanged wording`() {
+            dndManager(
+                before = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                after = NotificationManager.INTERRUPTION_FILTER_ALL,
+            )
+
+            val result = handleIntent("toggle_dnd_on", emptyMap())
+
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val error = (result as SkillResult.Failure).error
+            assertTrue(error.startsWith("Jandal could not turn Do Not Disturb on."))
+            assertFalse(error.contains("unchanged"))
+        }
+
+        @Test
+        fun `toggle_dnd_off with another mode still on returns failure naming that mode`() {
+            dndManager(
+                before = NotificationManager.INTERRUPTION_FILTER_NONE,
+                after = NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+            )
+
+            val result = handleIntent("toggle_dnd_off", emptyMap())
+
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val error = (result as SkillResult.Failure).error
+            assertTrue(error.contains("Jandal turned off its own Do Not Disturb"))
+            assertTrue(error.contains("another mode or schedule is still keeping it on (priority only)"))
+            assertFalse(error.contains("unchanged"))
+        }
+
+        @Test
+        fun `toggle_dnd_off the system does not apply says unchanged and still on`() {
+            dndManager(before = NotificationManager.INTERRUPTION_FILTER_NONE)
+
+            val result = handleIntent("toggle_dnd_off", emptyMap())
+
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val error = (result as SkillResult.Failure).error
+            assertTrue(error.contains("is still on (total silence)"))
+            assertTrue(error.contains("Open Do Not Disturb settings"))
+            assertFalse(error.contains("is off"))
+        }
+
+        @Test
+        fun `toggle_dnd_on access revoked during the call returns CapabilityRequired`() {
+            val nm = dndManager(before = NotificationManager.INTERRUPTION_FILTER_ALL)
+            every { nm.setInterruptionFilter(any()) } throws SecurityException("Not allowed to change Do Not Disturb")
+
+            val result = handleIntent("toggle_dnd_on", emptyMap())
+            assertInstanceOf(SkillResult.CapabilityRequired::class.java, result)
+            val capResult = result as SkillResult.CapabilityRequired
+            assertEquals("toggle_dnd_on", capResult.skillName)
+            assertEquals("true", capResult.contextParams["enabled"])
         }
 
         @Test
