@@ -10,8 +10,12 @@ VLC into the listener's microphone. Per trial:
   4. wait for the final transcript line `STT glossary raw="..." corrected="..."` logged after this trial's start;
   5. record engine, word id, voice, raw text and corrected text. Chat one-shot capture ends on its own, so no release.
 
-The engine and asr4all size come from the debug-only SttEngineProbeReceiver (DUMP, adb shell). The transcript line is
-the existing SelectableVoiceInputController log; no new logging is added.
+The engine and asr4all size come from the debug-only SttEngineProbeReceiver (DUMP, adb shell). The receiver logs
+`stt probe previous ... -> ...`; the driver aborts when that line does not appear (the installed build lacks the
+receiver, or it refused). Engine and size are restored in a finally block, and the player's /sdcard/Music/stt2285
+is removed. Selecting an asr4all size deletes the other shipped size's files (one size on disk), so --size must
+already be fully downloaded; the receiver refuses partial downloads. The transcript line is the existing
+SelectableVoiceInputController log.
 
 Results are private: they hold heard text and are written under --out (never into git or issues). Publish only the
 aggregates from `--report`.
@@ -36,6 +40,7 @@ from pathlib import Path
 PKG = "ai.jandal.assistant.debug"
 PROBE = f"{PKG}/com.kernel.ai.debug.stt.SttEngineProbeReceiver"
 FINAL = re.compile(r'STT glossary raw="(.*)" corrected="(.*)"$')
+PROBE_LOG = re.compile(r"stt probe previous engine=(\S+) size=(\S+) -> engine=(\S+) size=(\S+)")
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
@@ -48,13 +53,12 @@ def pids(serial: str) -> set[int]:
 
 
 class Logcat:
-    def __init__(self, serial: str) -> None:
+    def __init__(self, serial: str, since_epoch: float) -> None:
         self.serial = serial
         self.lines: list[str] = []
         self.pids: set[int] = set()
-        adb(serial, "logcat", "-c")
         self.proc = subprocess.Popen(
-            ["adb", "-s", serial, "logcat", "-v", "epoch",
+            ["adb", "-s", serial, "logcat", "-v", "epoch", "-T", f"{since_epoch:.3f}",
              "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "*:S"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
@@ -129,12 +133,34 @@ def play(player: str, remote_name: str) -> None:
         "-a", "android.intent.action.VIEW", "-d", f"file:///sdcard/Music/{remote_name}", "-t", "audio/wav")
 
 
-def set_engine(listener: str, engine: str, size: str | None) -> None:
+def device_epoch(serial: str) -> float:
+    return float(adb(serial, "shell", "date", "+%s").stdout.strip())
+
+
+def probe(listener: str, engine: str, size: str | None) -> tuple[str, str]:
+    """Send the probe and return the (previous engine, previous size) it logged.
+
+    Raises when no log line arrives, so a run cannot silently measure the wrong configuration.
+    """
+    since = device_epoch(listener)
     args = ["shell", "am", "broadcast", "-n", PROBE, "--es", "engine", engine]
     if size:
         args += ["--es", "size", size]
     adb(listener, *args)
-    time.sleep(2)  # DataStore write; the next mic-open reads the new engine
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        time.sleep(0.5)
+        log = adb(listener, "logcat", "-d", "-v", "epoch", "-T", f"{since:.3f}", "KernelAI:I", "*:S").stdout
+        refused = [ln for ln in log.splitlines() if "stt probe refused" in ln]
+        if refused:
+            raise SystemExit(f"probe refused; engine and size not changed: {refused[-1]}")
+        found = PROBE_LOG.findall(log)
+        if found:
+            prev_engine, prev_size, new_engine, _ = found[-1]
+            if new_engine != engine:
+                raise SystemExit(f"probe logged engine={new_engine}, expected {engine}")
+            return prev_engine, prev_size
+    raise SystemExit("probe not delivered within 10 s: the installed build may lack SttEngineProbeReceiver")
 
 
 def normalise(text: str) -> str:
@@ -145,50 +171,61 @@ def normalise(text: str) -> str:
 
 
 def run(args: argparse.Namespace) -> None:
-    words = json.loads(WORDS.read_text())["words"]
     manifest = json.loads((Path(args.clips) / "manifest.json").read_text())["clips"]
     voices = args.voices.split(",")
     clips = [c for c in manifest if c["file"].split("/")[0] in voices]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     results_path = out / f"results_{args.label}.jsonl"
-    set_engine(args.listener, args.engine, args.size)
-    lc = Logcat(args.listener)
-    lc.pids = pids(args.listener)
-    if not lc.pids:
-        raise SystemExit(f"{PKG} is not running on {args.listener}; open a chat with a PTT button first")
+    prev_engine, prev_size = probe(args.listener, args.engine, args.size)
     remote_dir = "/sdcard/Music/stt2285"
-    adb(args.player, "shell", "mkdir", "-p", remote_dir)
-    for clip in clips:
-        local = Path(args.clips) / clip["file"]
-        rel = f"stt2285/{clip['file'].replace('/', '_')}"
-        adb(args.player, "push", str(local), f"/sdcard/Music/{rel}")
-        rec = {"label": args.label, "engine": args.engine, "size": args.size, "voice": clip["voice"],
-               "word_id": clip["word_id"], "target": clip["text"], "clip": clip["file"]}
-        start = len(lc.lines)
-        if not tap_ptt(args.listener):
-            rec["result"] = "NO_PTT_BUTTON"
-            (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(ui_dump(args.listener))
-        elif not wait_ui(args.listener, "Listening, speak now", 15):
-            rec["result"] = "MIC_NOT_OPEN"
-        else:
-            # UI state "Listening, speak now" is the mic-open event (chat path logs no startListening line).
-            time.sleep(0.15)
-            play(args.player, rel)
-            final = lc.wait_for(FINAL, start, args.timeout)
-            if final is None:
-                rec["result"] = "NO_TRANSCRIPT"
+    lc = Logcat(args.listener, device_epoch(args.listener))
+    try:
+        lc.pids = pids(args.listener)
+        if not lc.pids:
+            raise SystemExit(f"{PKG} is not running on {args.listener}; open a chat with a PTT button first")
+        adb(args.player, "shell", "mkdir", "-p", remote_dir)
+        for clip in clips:
+            local = Path(args.clips) / clip["file"]
+            rel = f"stt2285/{clip['file'].replace('/', '_')}"
+            adb(args.player, "push", str(local), f"/sdcard/Music/{rel}")
+            rec = {"label": args.label, "engine": args.engine, "size": args.size, "voice": clip["voice"],
+                   "word_id": clip["word_id"], "target": clip["text"], "clip": clip["file"]}
+            start = len(lc.lines)
+            if not tap_ptt(args.listener):
+                rec["result"] = "NO_PTT_BUTTON"
+                (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(
+                    ui_dump(args.listener))
+            elif not wait_ui(args.listener, "Listening, speak now", 15):
+                rec["result"] = "MIC_NOT_OPEN"
             else:
-                m = FINAL.search(final)
-                rec["raw"], rec["corrected"] = m.group(1), m.group(2)
-                rec["result"] = "OK"
-        with results_path.open("a") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "corrected")}, ensure_ascii=False))
-        time.sleep(args.gap)
-    with (out / f"logcat_{args.label}.txt").open("w") as f:
-        f.write("\n".join(lc.lines))
-    lc.proc.terminate()
+                # UI state "Listening, speak now" is the mic-open event (chat path logs no startListening line).
+                time.sleep(0.15)
+                play(args.player, rel)
+                final = lc.wait_for(FINAL, start, args.timeout)
+                if final is None:
+                    rec["result"] = "NO_TRANSCRIPT"
+                else:
+                    m = FINAL.search(final)
+                    rec["raw"], rec["corrected"] = m.group(1), m.group(2)
+                    rec["result"] = "OK"
+            with results_path.open("a") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "corrected")},
+                             ensure_ascii=False))
+            time.sleep(args.gap)
+    finally:
+        lc.proc.terminate()
+        (out / f"logcat_{args.label}.txt").write_text("\n".join(lc.lines))
+        adb(args.player, "shell", "rm", "-rf", remote_dir)
+        # Restore what the probe replaced; size only when this run set one.
+        probe(args.listener, prev_engine, prev_size if args.size else None)
+
+
+def score(rec: dict) -> tuple[bool, bool]:
+    """(exact, overlap) for a trial with a transcript. exact: equal after normalise; overlap: any shared word."""
+    target, corrected = normalise(rec["target"]), normalise(rec["corrected"])
+    return target == corrected, bool(set(target.split()) & set(corrected.split()))
 
 
 def report(args: argparse.Namespace) -> None:
@@ -196,30 +233,30 @@ def report(args: argparse.Namespace) -> None:
     rows = []
     for path in sorted(Path(args.out).glob("results_*.jsonl")):
         rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    by_engine: dict[tuple, Counter] = defaultdict(Counter)
-    per_word: dict[tuple, Counter] = defaultdict(Counter)
+    rows = [r for r in rows if r["result"] != "NO_PTT_BUTTON"]  # driver fault (tap missed), not a trial
+    meta: dict[str, tuple] = {}
+    by_label: dict = defaultdict(Counter)
+    per_word: dict = defaultdict(Counter)
     for r in rows:
-        key = (r["label"],)
-        n_key = (r["label"], r["word_id"])
-        by_engine[key]["n"] += 1
+        meta.setdefault(r["label"], (r["engine"], r["size"]))
+        for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
+            c["valid"] += 1
         if r["result"] != "OK":
-            by_engine[key]["not_ok"] += 1
-            per_word[n_key]["n"] += 1
+            by_label[r["label"]]["no_transcript"] += 1
             continue
-        raw_ok = normalise(r["target"]) in normalise(r["raw"])
-        cor_ok = normalise(r["target"]) in normalise(r["corrected"])
-        by_engine[key]["raw_ok"] += raw_ok
-        by_engine[key]["corrected_ok"] += cor_ok
-        per_word[n_key]["n"] += 1
-        per_word[n_key]["raw_ok"] += raw_ok
-        per_word[n_key]["corrected_ok"] += cor_ok
-    print("engine | trials | not OK | raw exact | after glossary")
-    for (label,), c in sorted(by_engine.items()):
-        ok = c["n"] - c["not_ok"]
-        print(f"{label} | {c['n']} | {c['not_ok']} | {c['raw_ok']}/{ok} | {c['corrected_ok']}/{ok}")
-    print("\nlabel | word | target | n | raw ok | after glossary")
+        exact, overlap = score(r)
+        for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
+            c["transcript"] += 1
+            c["exact"] += exact
+            c["overlap"] += overlap
+    print("label | engine | size | valid N | transcript | exact | overlap | no transcript")
+    for label, c in sorted(by_label.items()):
+        engine, size = meta[label]
+        print(f"{label} | {engine} | {size or '-'} | {c['valid']} | {c['transcript']} | "
+              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']}")
+    print("\nlabel | word | target | valid N | exact | overlap")
     for (label, wid), c in sorted(per_word.items()):
-        print(f"{label} | {wid} | {words[wid]['text']} | {c['n']} | {c['raw_ok']} | {c['corrected_ok']}")
+        print(f"{label} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
 
 
 def main() -> None:
