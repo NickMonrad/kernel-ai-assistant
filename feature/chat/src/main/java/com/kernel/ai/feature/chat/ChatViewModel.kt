@@ -122,7 +122,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -173,6 +175,8 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 
 /** Stop phrases that terminate the back-and-forth voice loop (#754). */
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
+/** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
+private const val HANDOFF_ACK_WAIT_MS = 4_000L
 
 internal fun shouldWaitForAppForegroundAfterEviction(currentState: Lifecycle.State): Boolean =
     currentState < Lifecycle.State.STARTED
@@ -535,6 +539,9 @@ class ChatViewModel @Inject constructor(
 
     /** Set when a voice hand-off line from Actions may still be speaking (#2290). Chat's own turn resets leave it alone. */
     private var handoffAckMayBePlaying = false
+
+    /** Completed when the hand-off line's SpeakingStopped arrives; the reply's first chunk waits on it (#2290). */
+    private var handoffAckWait: CompletableDeferred<Unit>? = null
 
     /** Active voice interaction mode, or null when no voice session is running (#741). */
     private val _voiceMode = MutableStateFlow<VoiceMode?>(null)
@@ -996,6 +1003,7 @@ class ChatViewModel @Inject constructor(
                             return@collect
                         }
                         handoffAckMayBePlaying = false
+                        handoffAckWait?.complete(Unit)
                         confirmedSpeechText = null
                         _isSpeakingResponse.value = false
                         _voicePlaybackState.value = VoicePlaybackState.Idle
@@ -3892,7 +3900,7 @@ class ChatViewModel @Inject constructor(
                                 terminalToolStartOffset = accumulatedContent.length
                             }
                             accumulatedContent.append(result.text)
-                            voicePresynthesis.onStreamedText(
+                            if (!handoffAckMayBePlaying) voicePresynthesis.onStreamedText(
                                 text = accumulatedContent.toString(),
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = kernelAIToolSet.wasToolCalled(),
@@ -4946,6 +4954,20 @@ class ChatViewModel @Inject constructor(
     private fun isStopCommand(transcript: String): Boolean =
         transcript.trim().lowercase() in STOP_PHRASES
 
+    /**
+     * Waits until the Actions hand-off line stops, so the reply's first chunk does not flush it (#2290). Capped at
+     * [HANDOFF_ACK_WAIT_MS]: a lost stop event must not hang the reply. A user stop cancels this reply's job instead.
+     */
+    private suspend fun awaitHandoffAckStop() {
+        val gate = CompletableDeferred<Unit>()
+        handoffAckWait = gate
+        try {
+            if (withTimeoutOrNull(HANDOFF_ACK_WAIT_MS) { gate.await() } == null) handoffAckMayBePlaying = false
+        } finally {
+            if (handoffAckWait === gate) handoffAckWait = null
+        }
+    }
+
     /** Speaks the assistant reply if this was a voice-originated turn, one sentence chunk at a time. */
     private fun speakAssistantReplyIfNeeded(content: String, spokenOverride: String? = null) {
         val shouldSpeak = pendingVoiceReply
@@ -4974,6 +4996,7 @@ class ChatViewModel @Inject constructor(
             (conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null)
         assistantSpeechJob?.cancel()
         assistantSpeechJob = viewModelScope.launch {
+            if (handoffAckMayBePlaying) awaitHandoffAckStop()
             val result = try {
                 val presynthesised = voicePresynthesis.take()
                 // A streamed reply's SpeakingStarted reports only its first sentence: the subtitle shows the whole reply.

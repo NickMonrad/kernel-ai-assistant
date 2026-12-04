@@ -721,6 +721,63 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `chat reply waits for the hand-off line to stop before its first chunk (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Jandals are sandals."), GenerationResult.Complete(durationMs = 1L))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceTimeBy(1_000)
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke over the hand-off line")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        assertTrue(streamedChunks.isNotEmpty(), "the reply did not start after the hand-off line stopped")
+    }
+
+    @Test
+    fun `chat reply starts after the 4 s cap when the hand-off line never reports its stop (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Jandals are sandals."), GenerationResult.Complete(durationMs = 1L))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceTimeBy(1_000)
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke before the cap")
+
+        advanceTimeBy(3_100)
+        runCurrent()
+        assertTrue(streamedChunks.isNotEmpty(), "the reply never started after the cap")
+    }
+
+    @Test
+    fun `home during the hand-off wait cancels the reply so it never speaks (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Jandals are sandals."), GenerationResult.Complete(durationMs = 1L))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceTimeBy(1_000)
+        clearMocks(voiceOutputController, answers = false)
+        viewModel.onScreenStopped(screenOff = false)
+        runCurrent()
+
+        verify(atLeast = 1) { voiceOutputController.stop() }
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke after Home stopped it during the wait")
+    }
+
+    @Test
     fun `home before the reply finishes opens no speech for the rest of that turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me a story") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
