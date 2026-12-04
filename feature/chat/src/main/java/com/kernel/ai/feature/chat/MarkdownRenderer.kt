@@ -93,24 +93,24 @@ private val SYSTEM_TAG_PAIRED_REGEX = Regex(
 private val SYSTEM_TAG_SELF_CLOSING_REGEX = Regex("</?[a-z][a-z_]*/?>")
 
 /**
- * An inline code span: a backtick run closed by a run of the same length, within one paragraph.
+ * An inline code span: a run of one to three backticks closed by a run of the same length, within one
+ * paragraph. A run of four or more is prose, as in the renderer, so it neither opens nor closes a span.
  * Matched only inside a code-free segment of the text, so it never reaches into a fence.
  */
 private val INLINE_CODE_SPAN_PATTERN = Regex(
-    "(?<!`)(`+)(?!`)(?:(?!\\n[ \\t]*\\n)[\\s\\S])+?(?<!`)\\1(?!`)",
+    "(?<!`)(`{1,3})(?!`)(?:(?!\\n[ \\t]*\\n)[\\s\\S])+?(?<!`)\\1(?!`)",
 ).toPattern()
 
 /**
- * Index ranges of fenced code blocks in [text], ascending. A fence opens on a line with three or more
- * backticks after any indentation, followed only by an optional word and whitespace (the info string that
- * FENCED_START_REGEX accepts), so a line such as ```` ```<b>``` ```` is prose. It closes on a later line
- * whose backtick run is at least as long and is followed only by whitespace (FENCED_END_REGEX), so a ```
- * line inside a ```` fence does not close it. An unclosed fence runs to the end of [text].
+ * Index ranges of fenced code blocks in [text], ascending. A fence opens on a line of exactly three backticks after
+ * any indentation, followed only by an optional word and whitespace (the info string FENCED_START_REGEX accepts), so
+ * a line such as ```` ```<b>``` ```` is prose. It closes on a later line of exactly three backticks followed only by
+ * whitespace (FENCED_END_REGEX). A run of four or more backticks is prose in both roles, as in the renderer. An
+ * unclosed fence runs to the end of [text].
  */
 private fun fencedCodeRanges(text: String): List<IntRange> {
     val ranges = mutableListOf<IntRange>()
-    var fenceStart = 0
-    var fenceTicks = 0
+    var fenceStart = -1
     var lineStart = 0
     while (lineStart < text.length) {
         val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) text.length else it }
@@ -118,19 +118,16 @@ private fun fencedCodeRanges(text: String): List<IntRange> {
         while (runStart < lineEnd && (text[runStart] == ' ' || text[runStart] == '\t')) runStart++
         var runEnd = runStart
         while (runEnd < lineEnd && text[runEnd] == '`') runEnd++
-        val ticks = runEnd - runStart
-        if (fenceTicks == 0) {
-            if (ticks >= 3 && isFenceInfo(text, runEnd, lineEnd)) {
-                fenceStart = lineStart
-                fenceTicks = ticks
-            }
-        } else if (ticks >= fenceTicks && isBlank(text, runEnd, lineEnd)) {
+        val isFenceRun = runEnd - runStart == 3
+        if (fenceStart < 0) {
+            if (isFenceRun && isFenceInfo(text, runEnd, lineEnd)) fenceStart = lineStart
+        } else if (isFenceRun && isBlank(text, runEnd, lineEnd)) {
             ranges += fenceStart until lineEnd
-            fenceTicks = 0
+            fenceStart = -1
         }
         lineStart = lineEnd + 1
     }
-    if (fenceTicks > 0) ranges += fenceStart until text.length
+    if (fenceStart >= 0) ranges += fenceStart until text.length
     return ranges
 }
 
@@ -174,17 +171,18 @@ private fun codeRanges(text: String): List<IntRange> {
 }
 
 /**
- * Removes the paired routing blocks of [text], scanned on the raw text. A match that starts inside code
- * is skipped and the search resumes after that code. Any other match is removed through its lazy close.
+ * Removes the paired routing blocks of [text], scanned on the raw text whose code ranges are [codeRanges]. A match
+ * that starts inside code is skipped and the search resumes after that code. Any other match is removed through
+ * its lazy close. Returns null when no block is removed, so the caller can reuse [codeRanges].
  */
-private fun removePairedRoutingBlocks(text: String): String {
-    val codeRanges = codeRanges(text)
+private fun removePairedRoutingBlocks(text: String, codeRanges: List<IntRange>): String? {
     val kept = StringBuilder(text.length)
     var copied = 0
+    var removed = false
     var searchFrom = 0
     while (true) {
         val match = SYSTEM_TAG_PAIRED_REGEX.find(text, searchFrom) ?: break
-        val code = codeRanges.firstOrNull { match.range.first in it }
+        val code = rangeContaining(codeRanges, match.range.first)
         if (code != null) {
             searchFrom = code.last + 1
             continue
@@ -192,20 +190,32 @@ private fun removePairedRoutingBlocks(text: String): String {
         kept.append(text, copied, match.range.first)
         copied = match.range.last + 1
         searchFrom = copied
+        removed = true
     }
+    if (!removed) return null
     return kept.append(text, copied, text.length).toString()
+}
+
+/** The range of [ranges] that contains [index], or null. [ranges] must be ascending and disjoint. */
+private fun rangeContaining(ranges: List<IntRange>, index: Int): IntRange? {
+    val i = ranges.binarySearch { if (it.last < index) -1 else if (it.first > index) 1 else 0 }
+    return if (i >= 0) ranges[i] else null
 }
 
 /**
  * Strips routing artefacts from [text], skipping code on both passes. Lone self-closing or closing tags
- * are removed only outside code. The code ranges are recomputed after the paired removal, because
- * removing a block can join or split backtick runs. The result is trimmed last, as before code masking.
+ * are removed only outside code. The code ranges are recomputed after the paired removal, and only when a block
+ * was removed, because removing a block can join or split backtick runs. The result is trimmed last, as before
+ * code masking. Text without a `<` holds no tag, so it is only trimmed.
  */
 internal fun stripSystemTags(text: String): String {
-    val withoutBlocks = removePairedRoutingBlocks(text)
-    val codeRanges = codeRanges(withoutBlocks)
+    if (text.indexOf('<') < 0) return text.trim()
+    val rawCodeRanges = codeRanges(text)
+    val withoutBlocks = removePairedRoutingBlocks(text, rawCodeRanges)
+    val stripped = withoutBlocks ?: text
+    val codeRanges = if (withoutBlocks == null) rawCodeRanges else codeRanges(withoutBlocks)
     return SYSTEM_TAG_SELF_CLOSING_REGEX
-        .replace(withoutBlocks) { tag -> if (codeRanges.any { tag.range.first in it }) tag.value else "" }
+        .replace(stripped) { tag -> if (rangeContaining(codeRanges, tag.range.first) != null) tag.value else "" }
         .trim()
 }
 

@@ -136,11 +136,22 @@ class MarkdownSystemTagStripTest {
     }
 
     @Test
-    fun `four backtick fence is closed only by a run of at least four`() {
+    fun `four backtick line is prose so a routing block inside it is removed`() {
         assertEquals(
-            "````\n```\n<b>x</b>\n````\nHi",
-            stripSystemTags("````\n```\n<b>x</b>\n````\n<think>s</think>Hi"),
+            "````\n\n````\nHi",
+            stripSystemTags("````\n<think>s</think>\n````\nHi"),
         )
+    }
+
+    @Test
+    fun `four backtick run does not close a three backtick fence`() {
+        val text = "````\n```\n<b>x</b>\n````\n<think>s</think>Hi"
+        assertEquals(text, stripSystemTags(text))
+    }
+
+    @Test
+    fun `four backtick run neither opens nor closes an inline code span`() {
+        assertEquals("````a```` Hi", stripSystemTags("````a```` <think>s</think>Hi"))
     }
 
     @Test

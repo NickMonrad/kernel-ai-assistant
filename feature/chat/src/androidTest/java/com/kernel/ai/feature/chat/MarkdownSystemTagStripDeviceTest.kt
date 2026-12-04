@@ -82,7 +82,7 @@ class MarkdownSystemTagStripDeviceTest {
             stripSystemTags("```\n```\n<think>secret</think>Done\n```\nx\n```"),
         )
         assertEquals(
-            "````\n```\n<b>x</b>\n````\nHi",
+            "````\n```\n<b>x</b>\n````\n<think>s</think>Hi",
             stripSystemTags("````\n```\n<b>x</b>\n````\n<think>s</think>Hi"),
         )
         assertEquals(
@@ -90,6 +90,12 @@ class MarkdownSystemTagStripDeviceTest {
             stripSystemTags("```<b>``` is bold html\n<think>secret</think>Answer"),
         )
         assertEquals("```\ncode", stripSystemTags("```\ncode\n\n  "))
+    }
+
+    @Test
+    fun four_backtick_line_is_prose_so_routing_block_inside_is_removed_on_android_regex() {
+        assertEquals("````\n\n````\nHi", stripSystemTags("````\n<think>s</think>\n````\nHi"))
+        assertEquals("````a```` Hi", stripSystemTags("````a```` <think>s</think>Hi"))
     }
 
     @Test
