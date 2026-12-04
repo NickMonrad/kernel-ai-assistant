@@ -9,6 +9,7 @@ import com.kernel.ai.core.executorch.TensorSpec
 import com.kernel.ai.core.voice.PronunciationLexicon
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
@@ -19,7 +20,7 @@ import kotlin.math.abs
  * Not thread-safe: the caller serialises [splitText] and [synthesizeChunk]. A native run cannot be interrupted, so
  * [close] must not run while a chunk is synthesizing.
  */
-internal class KokoroEngine(
+internal open class KokoroEngine(
     private val durationFile: File,
     private val synthesizerFile: File,
     private val phonemizer: KokoroPhonemizer,
@@ -28,9 +29,10 @@ internal class KokoroEngine(
     private var durationModel: ExecuTorchModel? = null
     private var synthesizerModel: ExecuTorchModel? = null
     private var voice: FloatArray? = null
+    private val closed = AtomicBoolean(false)
 
     /** Loads both programs and the voice embedding. Call once before [synthesizeChunk]. */
-    fun initialize(voiceFile: File) {
+    open fun initialize(voiceFile: File) {
         check(durationModel == null && synthesizerModel == null) { "Kokoro engine already initialized" }
         durationModel = ExecuTorchModel.load(durationFile, threads)
         synthesizerModel = ExecuTorchModel.load(synthesizerFile, threads)
@@ -38,7 +40,7 @@ internal class KokoroEngine(
     }
 
     /** Swaps the voice embedding. Programs and phonemiser stay loaded, so a same-locale voice switch skips the reload. */
-    fun loadVoice(voiceFile: File) {
+    open fun loadVoice(voiceFile: File) {
         voice = KokoroTts.parseVoice(voiceFile.readBytes())
     }
 
@@ -151,6 +153,8 @@ internal class KokoroEngine(
     }
 
     override fun close() {
+        // A stuck call's late close and its owner's close can both reach here; only the first frees the models (#2327).
+        if (!closed.compareAndSet(false, true)) return
         durationModel?.close()
         synthesizerModel?.close()
         phonemizer.close()

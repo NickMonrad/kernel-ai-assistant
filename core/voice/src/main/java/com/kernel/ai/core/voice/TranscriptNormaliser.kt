@@ -11,6 +11,7 @@ import android.util.Log
  * - [AUCKLAND_REPLACEMENTS] — Auckland mishears (#1894)
  * - [KIWI_PHONETIC_REPLACEMENTS] — word-level Kiwi/Māori mishears (#935, #939, #1852)
  * - [STT_UNIT_ALIAS_REPLACEMENTS] — unit/abbreviation normalisations (#1017)
+ * - [MISHEARD_SET_TIMER] — "set a timer" heard as "set a time"/"set a tim"/"see a timer" (#2167)
  * - [MISHEARD_ADD_LIST_COMMAND] — "add" misheard as "I've"/"I'd"/"ad" in list commands (#1820)
  * - [US_TO_NZ_SPELLING] — US→NZ spelling of words the recogniser writes (#2177)
  *
@@ -128,6 +129,21 @@ object TranscriptNormaliser {
     )
 
     /**
+     * "set a timer" heard as "set a time" / "set a tim" / "see a timer" (#2167). Matched on the whole
+     * utterance: a timer head, an optional "for <duration>" with digit or number-word amounts, optional
+     * "and <amount> <unit>" tail. Anything else ("set a timeline", "set a time to leave", "set a time for
+     * 5pm") is untouched. Digits are `[0-9]`, not `\d`, so the JVM and ICU engines match the same inputs.
+     */
+    private val MISHEARD_SET_TIMER: Regex = run {
+        val amount = "(?:(?:twenty|thirty|forty|fifty|sixty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?" +
+            "|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen" +
+            "|sixteen|seventeen|eighteen|nineteen|[0-9]+)"
+        val unit = "(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)"
+        val duration = "half an hour|$amount $unit(?: (?:and )?$amount $unit)?"
+        Regex("""^(set|see) (a) (time|tim|timer)((?: for (?:$duration))?)$""", RegexOption.IGNORE_CASE)
+    }
+
+    /**
      * Words that, straight after "I've"/"I'd", make an ordinary sentence rather than a list
      * item ("I'd stick to the list", "I've come back to my list"). Any word ending in -ed or
      * -ing is treated the same way.
@@ -198,6 +214,13 @@ object TranscriptNormaliser {
         }
         for ((re, replacement) in STT_UNIT_ALIAS_REPLACEMENTS) {
             out = re.replace(out, replacement)
+        }
+        MISHEARD_SET_TIMER.matchEntire(out)?.let { m ->
+            val fixed = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}${m.groupValues[4]}"
+            if (fixed != out) {
+                out = fixed
+                Log.w(TAG, "MISHEARD_SET_TIMER applied")
+            }
         }
         MISHEARD_ADD_LIST_COMMAND.matchEntire(out)?.takeUnless { looksLikeVerbStart(it.groupValues[1]) }?.let { m ->
             val before = out

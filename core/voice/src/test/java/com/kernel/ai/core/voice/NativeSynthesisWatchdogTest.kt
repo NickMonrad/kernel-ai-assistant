@@ -180,4 +180,20 @@ class NativeSynthesisWatchdogTest {
             neverReturns.countDown()
         }
     }
+
+    @Test
+    fun `a call that returns after its budget is handed to onLateResult`() {
+        val release = CountDownLatch(1)
+        val late = java.util.concurrent.LinkedBlockingQueue<Result<Int>>()
+        assertThrows(TimeoutException::class.java) {
+            runBlocking {
+                withNativeSynthesisWatchdog<Int>("Test", budgetMs = 100L, onLateResult = { late.add(it) }) {
+                    release.await()
+                    7
+                }
+            }
+        }
+        release.countDown()
+        assertEquals(7, late.poll(5, TimeUnit.SECONDS)?.getOrNull())
+    }
 }
