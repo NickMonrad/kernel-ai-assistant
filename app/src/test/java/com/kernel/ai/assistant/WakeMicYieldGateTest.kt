@@ -167,4 +167,41 @@ class WakeMicYieldGateTest {
 
         assertEquals(listOf("ended", "rearm"), trace)
     }
+
+    @Test
+    fun `hand-off terminal with another session holding the yield does not re-arm (#2030)`() {
+        gate.onVoiceEvent(VoiceInputEvent.ListeningRequested(mode, 2L))
+        gate.onVoiceEvent(VoiceInputEvent.ListeningRequested(mode, 3L))
+
+        assertFalse(gate.onHandoffTerminal(setOf(2L)))
+        assertTrue(gate.voiceSessionActive)
+
+        gate.onVoiceEvent(VoiceInputEvent.ListeningStopped(mode, 3L))
+        assertEquals(listOf("ended", "rearm"), trace.takeLast(2))
+        assertFalse(gate.voiceSessionActive)
+    }
+
+    @Test
+    fun `hand-off terminal with no session holding the yield re-arms (#2030)`() {
+        assertTrue(gate.onHandoffTerminal(setOf(2L)))
+    }
+
+    @Test
+    fun `hand-off own Stopped while re-arm is disallowed, then terminal re-arms (#2030)`() {
+        rearmAllowedNow = false
+        gate.onVoiceEvent(VoiceInputEvent.ListeningRequested(mode, 2L))
+        gate.onVoiceEvent(VoiceInputEvent.ListeningStopped(mode, 2L))
+        assertEquals(emptyList<String>(), trace.filter { it == "rearm" })
+        assertFalse(gate.voiceSessionActive)
+
+        assertTrue(gate.onHandoffTerminal(setOf(2L)))
+    }
+
+    @Test
+    fun `hand-off terminal releases its own unfinished capture from the yield (#2030)`() {
+        gate.onVoiceEvent(VoiceInputEvent.ListeningRequested(mode, 2L))
+
+        assertTrue(gate.onHandoffTerminal(setOf(2L)))
+        assertFalse(gate.voiceSessionActive)
+    }
 }
