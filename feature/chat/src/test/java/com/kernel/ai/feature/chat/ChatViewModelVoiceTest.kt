@@ -751,7 +751,11 @@ class ChatViewModelVoiceTest {
         advanceTimeBy(1_000)
         assertTrue(streamedChunks.isEmpty(), "the reply spoke before the cap")
 
-        advanceTimeBy(5_100)
+        advanceTimeBy(4_800)
+        runCurrent()
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke at 5.8 s, before the 6 s cap")
+
+        advanceTimeBy(300)
         runCurrent()
         assertTrue(streamedChunks.isNotEmpty(), "the reply never started after the cap")
     }
@@ -796,6 +800,72 @@ class ChatViewModelVoiceTest {
         voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
         advanceUntilIdle()
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `the spoken-reply stop button during the hand-off wait releases the reply hold (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Jandals are sandals."), GenerationResult.Complete(durationMs = 1L))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceTimeBy(1_000)
+        viewModel.stopVoiceOutput()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke after the stop button")
+    }
+
+    @Test
+    fun `a screen-off during the hand-off keeps the reply hold until the reply's own stop (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Jandals are sandals."), GenerationResult.Complete(durationMs = 1L))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceTimeBy(1_000)
+        viewModel.onScreenStopped(screenOff = true)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        verify(exactly = 0) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("Jandals are sandals."))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `a screen-off while generating still makes the reply wait for the hand-off line (#2290)`() = runTest(dispatcher) {
+        val generationDone = CompletableDeferred<Unit>()
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns flow {
+            generationDone.await()
+            emit(GenerationResult.Token("Jandals are sandals."))
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceTimeBy(100)
+        viewModel.onScreenStopped(screenOff = true)
+        generationDone.complete(Unit)
+        advanceTimeBy(100)
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke over the hand-off line after a screen-off")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertTrue(streamedChunks.isNotEmpty(), "the reply never started after the hand-off line stopped")
     }
 
     @Test

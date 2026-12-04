@@ -2225,12 +2225,8 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stopVoiceOutput() {
-        awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
-        pendingVoiceReply = false
-        stopChatSpeech()
-        _voicePlaybackState.value = VoicePlaybackState.Idle
-        _speakingMessageId.value = null
+        stopVoicePlayback()
     }
 
     /**
@@ -4614,7 +4610,6 @@ class ChatViewModel @Inject constructor(
      * opens the mic.
      */
     fun onScreenStopped(screenOff: Boolean) {
-        handoffAckMayBePlaying = false
         backgroundPaused = true
         if (screenOff) {
             // Screen off: a reply still generating is spoken when it completes, and speech keeps playing.
