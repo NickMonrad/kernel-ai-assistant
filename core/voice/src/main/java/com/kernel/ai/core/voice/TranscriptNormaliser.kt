@@ -128,6 +128,15 @@ object TranscriptNormaliser {
     )
 
     /**
+     * "set a timer" heard as "set a time" (#2167): the whole utterance is a timer request, with an
+     * optional duration. Matched in full, so "set a timeline" and "set a time to leave" are untouched.
+     */
+    private val MISHEARD_SET_TIMER = Regex(
+        """^(set a) time((?: for (?:(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|\d+) )?(?:seconds?|minutes?|hours?))?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
      * Words that, straight after "I've"/"I'd", make an ordinary sentence rather than a list
      * item ("I'd stick to the list", "I've come back to my list"). Any word ending in -ed or
      * -ing is treated the same way.
@@ -198,6 +207,10 @@ object TranscriptNormaliser {
         }
         for ((re, replacement) in STT_UNIT_ALIAS_REPLACEMENTS) {
             out = re.replace(out, replacement)
+        }
+        MISHEARD_SET_TIMER.matchEntire(out)?.let { m ->
+            out = "${m.groupValues[1]} timer${m.groupValues[2]}"
+            Log.w(TAG, "MISHEARD_SET_TIMER applied: out=\"$out\"")
         }
         MISHEARD_ADD_LIST_COMMAND.matchEntire(out)?.takeUnless { looksLikeVerbStart(it.groupValues[1]) }?.let { m ->
             val before = out

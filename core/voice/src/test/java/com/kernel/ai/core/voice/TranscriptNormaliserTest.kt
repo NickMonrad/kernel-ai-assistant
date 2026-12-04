@@ -522,4 +522,35 @@ class TranscriptNormaliserTest {
     fun `US spelling rules leave longer words that contain the pattern alone`() {
         assertEquals("momentum and Colorado", TranscriptNormaliser.normalise("momentum and Colorado"))
     }
+
+    // ── #2167 — "set a timer" heard as "set a time" ──────────────────────────
+
+    @Test
+    fun `set a time becomes set a timer`() {
+        assertEquals("set a timer", TranscriptNormaliser.normalise("set a time"))
+    }
+
+    @Test
+    fun `set a time with a duration becomes set a timer`() {
+        assertEquals(
+            "set a timer for 5 minutes",
+            TranscriptNormaliser.normalise("set a time for 5 minutes"),
+        )
+    }
+
+    @Test
+    fun `set a time with a spelled-out duration keeps the case of the opening word`() {
+        assertEquals(
+            "Set a timer for ten minutes",
+            TranscriptNormaliser.normalise("Set a time for ten minutes"),
+        )
+    }
+
+    @Test
+    fun `set a time rule leaves unrelated phrases alone`() {
+        assertEquals("set a timeline", TranscriptNormaliser.normalise("set a timeline"))
+        assertEquals("set a time to leave", TranscriptNormaliser.normalise("set a time to leave"))
+        assertEquals("set a time for my meeting", TranscriptNormaliser.normalise("set a time for my meeting"))
+        assertEquals("what time is it", TranscriptNormaliser.normalise("what time is it"))
+    }
 }
