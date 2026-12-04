@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.LocalDateTime
 import java.util.stream.Stream
 
 /**
@@ -535,21 +536,49 @@ class QuickIntentRouterTest {
 
         @Test
         fun `eleven as a bare hour routes alarm and reminder phrases to the 11 o'clock time`() {
-            val reminder = regexOnlyRouter.route("remind me at eleven to call mum")
+            val morning = QuickIntentRouter(clock = { LocalDateTime.of(2026, 1, 5, 10, 0) })
+            val afternoon = QuickIntentRouter(clock = { LocalDateTime.of(2026, 1, 5, 15, 0) })
+
+            val reminder = morning.route("remind me at eleven to call mum")
             assertRegexMatch(reminder, "add_reminder", "remind me at eleven to call mum")
             assertEquals("11:00", (reminder as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
+            val afternoonReminder = afternoon.route("remind me at eleven to call mum") as QuickIntentRouter.RouteResult.RegexMatch
+            assertEquals("23:00", afternoonReminder.intent.params["time"])
 
-            val slottedReminder = regexOnlyRouter.route("remind me tomorrow at eleven to call mum")
+            val slottedReminder = morning.route("remind me tomorrow at eleven to call mum")
             assertEquals("11:00", (slottedReminder as QuickIntentRouter.RouteResult.NeedsSlot).intent.params["bare_time"])
 
-            val alarm = regexOnlyRouter.route("wake me at eleven")
+            val alarm = morning.route("wake me at eleven")
             assertRegexMatch(alarm, "set_alarm", "wake me at eleven")
             assertEquals("11:00", (alarm as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
 
-            val bareAlarm = regexOnlyRouter.route("set an alarm for eleven")
+            val bareAlarm = morning.route("set an alarm for eleven")
             val needsSlot = bareAlarm as QuickIntentRouter.RouteResult.NeedsSlot
             assertEquals("set_alarm", needsSlot.intent.intentName)
             assertEquals("11:00", needsSlot.intent.params["bare_time"])
+        }
+
+        @Test
+        fun `tonight and this evening at eleven set 23 00 directly with the tonight cue`() {
+            val morning = QuickIntentRouter(clock = { LocalDateTime.of(2026, 1, 5, 10, 0) })
+            for (phrase in listOf("remind me tonight at eleven to call mum", "remind me this evening at eleven to call mum")) {
+                val params = (morning.route(phrase) as QuickIntentRouter.RouteResult.RegexMatch).intent.params
+                assertEquals("23:00", params["time"], phrase)
+                assertEquals("tonight", params["day_cue"], phrase)
+            }
+        }
+
+        @Test
+        fun `every written amount word the set_timer regex can capture parses in lower and upper case`() {
+            val units = WRITTEN_UNITS.split("|")
+            val tens = WRITTEN_TENS.split("|")
+            val words = listOf("a", "an", "ten") + units + WRITTEN_TEENS.split("|") + tens +
+                tens.flatMap { t -> units.flatMap { u -> listOf("$t $u", "$t-$u") } }
+            for (word in words) {
+                for (cased in listOf(word.lowercase(), word.uppercase())) {
+                    assertNotNull(writtenQuantity(cased), "'$cased' is matched by the set_timer regex but writtenQuantity rejects it")
+                }
+            }
         }
     }
 

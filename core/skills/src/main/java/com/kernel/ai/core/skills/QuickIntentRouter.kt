@@ -17,10 +17,10 @@ import com.kernel.ai.core.skills.intent.ExtractionResult
 import com.kernel.ai.core.skills.intent.IntentContract
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
-private const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
-private const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
+internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+internal const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
 private const val WRITTEN_TENS_COMPOUND = """(?:$WRITTEN_TENS)(?:[\s-]+(?:$WRITTEN_UNITS))?"""
-private const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+internal const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
 
 /** A written-out set_timer amount: compounds first, so "forty five" is not cut to "forty". */
 private const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
@@ -1413,7 +1413,7 @@ class QuickIntentRouter(
                 """(?:set|start|create)\s+(?:a\s+)?timer\s+for\s+(?:(half\s+an\s+hour)|($WRITTEN_AMOUNT)\s+(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b(\s+and\s+a\s+half\b)?(?:\s+(?:and\s+)?($WRITTEN_AMOUNT)\s+(minutes?|mins?|seconds?|secs?)\b)?)(?!\s+and\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            reject = { match -> match.groupValues[1].isEmpty() && writtenQuantity(match.groupValues[2]) == null },
+            reject = { match -> match.groupValues[1].isEmpty() && (writtenQuantity(match.groupValues[2]) == null || (match.groupValues[5].isNotEmpty() && writtenQuantity(match.groupValues[5]) == null)) },
             paramExtractor = { match, input ->
                 val g = match.groupValues
                 val seconds = if (g[1].isNotEmpty()) {
