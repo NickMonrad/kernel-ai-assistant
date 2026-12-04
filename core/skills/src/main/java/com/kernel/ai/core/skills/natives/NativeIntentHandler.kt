@@ -1151,10 +1151,19 @@ class NativeIntentHandler @Inject constructor(
                 contextParams = mapOf("enabled" to enabled.toString()),
             )
         }
-        val filter = if (enabled) NotificationManager.INTERRUPTION_FILTER_NONE
+        val target = if (enabled) NotificationManager.INTERRUPTION_FILTER_NONE
                      else NotificationManager.INTERRUPTION_FILTER_ALL
-        nm.setInterruptionFilter(filter)
-        return SkillResult.Success(if (enabled) "Do Not Disturb is on" else "Do Not Disturb is off")
+        nm.setInterruptionFilter(target)
+        // targetSdk 35+ changes only Jandal's own implicit zen rule. DND set from Quick Settings or by
+        // another app is left as it was, so report the state the system now holds, not the request.
+        if (nm.currentInterruptionFilter == target) {
+            return SkillResult.Success(if (enabled) "Do Not Disturb is on" else "Do Not Disturb is off")
+        }
+        return SkillResult.Failure(
+            skillName = if (enabled) "toggle_dnd_on" else "toggle_dnd_off",
+            error = "Jandal can only change Do Not Disturb that it turned on itself, so this one is unchanged. " +
+                "Open Do Not Disturb settings to change it.",
+        )
     }
 
     // ── Volume ────────────────────────────────────────────────────────────────

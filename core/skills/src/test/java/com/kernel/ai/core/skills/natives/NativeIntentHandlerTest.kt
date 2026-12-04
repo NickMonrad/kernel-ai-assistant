@@ -5459,6 +5459,7 @@ class NativeIntentHandlerTest {
         fun `toggle_dnd_on with granted access returns success`() {
             val nm = mockk<NotificationManager>(relaxed = true)
             every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returns NotificationManager.INTERRUPTION_FILTER_NONE
             every {
                 context.getSystemService(Context.NOTIFICATION_SERVICE)
             } returns nm
@@ -5474,6 +5475,7 @@ class NativeIntentHandlerTest {
         fun `toggle_dnd_off with granted access returns success`() {
             val nm = mockk<NotificationManager>(relaxed = true)
             every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returns NotificationManager.INTERRUPTION_FILTER_ALL
             every {
                 context.getSystemService(Context.NOTIFICATION_SERVICE)
             } returns nm
@@ -5483,6 +5485,40 @@ class NativeIntentHandlerTest {
             assertInstanceOf(SkillResult.Success::class.java, result)
             assertEquals("Do Not Disturb is off", (result as SkillResult.Success).content)
             verify { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
+        }
+
+        @Test
+        fun `toggle_dnd_on the system does not apply returns a failure, not success`() {
+            val nm = mockk<NotificationManager>(relaxed = true)
+            every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returns NotificationManager.INTERRUPTION_FILTER_ALL
+            every {
+                context.getSystemService(Context.NOTIFICATION_SERVICE)
+            } returns nm
+
+            val result = handleIntent("toggle_dnd_on", emptyMap())
+
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val error = (result as SkillResult.Failure).error
+            assertTrue(error.contains("Open Do Not Disturb settings"))
+            assertFalse(error.contains("Do Not Disturb is on"))
+        }
+
+        @Test
+        fun `toggle_dnd_off the system does not apply returns a failure, not success`() {
+            val nm = mockk<NotificationManager>(relaxed = true)
+            every { nm.isNotificationPolicyAccessGranted } returns true
+            every { nm.currentInterruptionFilter } returns NotificationManager.INTERRUPTION_FILTER_NONE
+            every {
+                context.getSystemService(Context.NOTIFICATION_SERVICE)
+            } returns nm
+
+            val result = handleIntent("toggle_dnd_off", emptyMap())
+
+            assertInstanceOf(SkillResult.Failure::class.java, result)
+            val error = (result as SkillResult.Failure).error
+            assertTrue(error.contains("Open Do Not Disturb settings"))
+            assertFalse(error.contains("Do Not Disturb is off"))
         }
 
         @Test
