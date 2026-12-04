@@ -17,14 +17,20 @@ import com.kernel.ai.core.skills.intent.ExtractionResult
 import com.kernel.ai.core.skills.intent.IntentContract
 import com.kernel.ai.core.skills.intent.IntentRiskLevel
 /** Written-out tens words and tens-plus-unit compounds ("sixty", "forty five", "forty-five") for set_timer. */
-private const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
-private const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
+internal const val WRITTEN_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+internal const val WRITTEN_UNITS = "one|two|three|four|five|six|seven|eight|nine"
 private const val WRITTEN_TENS_COMPOUND = """(?:$WRITTEN_TENS)(?:[\s-]+(?:$WRITTEN_UNITS))?"""
+internal const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+
+/** A written-out set_timer amount: compounds first, so "forty five" is not cut to "forty". */
+private const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
 
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
     "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
-    "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "fifteen" to 15,
+    "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11,
+    "twelve" to 12, "thirteen" to 13, "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
+    "seventeen" to 17, "eighteen" to 18, "nineteen" to 19,
     "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60,
     "seventy" to 70, "eighty" to 80, "ninety" to 90,
 )
@@ -34,9 +40,12 @@ internal fun writtenQuantity(phrase: String): Int? {
     val words = phrase.split(Regex("[\\s-]+")).filter(String::isNotEmpty)
     if (words.isEmpty()) return null
     var total = 0
-    for (word in words) total += WRITTEN_QUANTITY_VALUES[word] ?: return null
+    for (word in words) total += WRITTEN_QUANTITY_VALUES[word.lowercase()] ?: return null
     return total
 }
+
+/** The "called X" / "named X" label of a written-out timer: the words after the keyword. */
+private val WRITTEN_TIMER_LABEL_RE = Regex("""(?:called|named|label(?:l?)ed)\s+(.+)$""", RegexOption.IGNORE_CASE)
 
 /**
  * Tier 2: Fast Intent Layer — pure Kotlin regex + future BERT-tiny zero-shot classifier.
@@ -1393,6 +1402,36 @@ class QuickIntentRouter(
                     mapOf("duration_seconds" to seconds.toString())
                 } else {
                     emptyMap()
+                }
+            },
+        ),
+        // "set a timer for ten minutes" / "set a timer for forty five seconds" / "set a timer for half an hour":
+        // asr4all writes durations as words. Amount through writtenQuantity; "half an hour" is 1800 s with no unit word.
+        IntentPattern(
+            intentName = "set_timer",
+            regex = Regex(
+                """(?:set|start|create)\s+(?:a\s+)?timer\s+for\s+(?:(half\s+an\s+hour)|($WRITTEN_AMOUNT)\s+(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b(\s+and\s+a\s+half\b)?(?:\s+(?:and\s+)?($WRITTEN_AMOUNT)\s+(minutes?|mins?|seconds?|secs?)\b)?)(?!\s+and\b)""",
+                RegexOption.IGNORE_CASE,
+            ),
+            reject = { match -> match.groupValues[1].isEmpty() && (writtenQuantity(match.groupValues[2]) == null || (match.groupValues[5].isNotEmpty() && writtenQuantity(match.groupValues[5]) == null)) },
+            paramExtractor = { match, input ->
+                val g = match.groupValues
+                val seconds = if (g[1].isNotEmpty()) {
+                    1800
+                } else {
+                    val unit = normalizeTimeUnit(g[3])
+                    val first = writtenQuantity(g[2])?.let { toSeconds(it, unit) }
+                    val half = if (g[4].isNotEmpty()) toSeconds(1, unit) / 2 else 0
+                    val second = if (g[5].isNotEmpty()) writtenQuantity(g[5])?.let { toSeconds(it, normalizeTimeUnit(g[6])) } else 0
+                    if (first == null || second == null) null else first + half + second
+                }
+                if (seconds == null) {
+                    emptyMap()
+                } else {
+                    buildMap {
+                        put("duration_seconds", seconds.toString())
+                        WRITTEN_TIMER_LABEL_RE.find(input)?.let { put("label", it.groupValues[1].trim()) }
+                    }
                 }
             },
         ),
