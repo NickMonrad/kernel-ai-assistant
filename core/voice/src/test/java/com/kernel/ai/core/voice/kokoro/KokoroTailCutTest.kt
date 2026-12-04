@@ -44,4 +44,24 @@ class KokoroTailCutTest {
 
         assertEquals(14 * ticks, KokoroTts.keepThroughEos(23 * ticks, durations, padded, padded.size))
     }
+
+    // The engine's call site: finishChunk is the whole post-synthesis path, so a cut re-added there fails these.
+    @Test
+    fun `finishChunk keeps a loud letter-final tail through the EOS allocation`() {
+        val audio = FloatArray(14 * ticks) { 0.5f }
+
+        val out = KokoroTts.finishChunk(audio, intArrayOf(2, 3, 4, 5), tokens, tokens.size, lastPhoneme = "t")
+
+        // The old second cut kept 9 ticks (2 + 3 + 4) and dropped the loud EOS allocation.
+        assertEquals(14 * ticks, out.size)
+    }
+
+    @Test
+    fun `finishChunk keeps the EOS allocation and appends the full stop pause`() {
+        val audio = FloatArray(14 * ticks) { 0.5f }
+
+        val out = KokoroTts.finishChunk(audio, intArrayOf(2, 3, 4, 5), tokens, tokens.size, lastPhoneme = ".")
+
+        assertEquals(14 * ticks + 375 * 24, out.size)
+    }
 }

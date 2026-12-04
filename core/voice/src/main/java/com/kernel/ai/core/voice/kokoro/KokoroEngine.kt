@@ -126,15 +126,14 @@ internal open class KokoroEngine(
                 ExecuTorchTensor.Float32(voiceRef, longArrayOf(1, KokoroTts.VOICE_REF_SIZE.toLong())),
             ),
         )
-        var audio = (synthOutputs[0] as ExecuTorchTensor.Float32).data
-
-        // Post-processing, as in kokoroTextToSpeech.ts step 4.
-        audio = audio.copyOf(KokoroTts.keepThroughEos(audio.size, tokenDurations, tokens, numTokens))
-
-        val lastPhoneme = phonemes.lastOrNull()?.let { String(Character.toChars(it)) } ?: ""
-        val stripped = KokoroTts.stripAudio(audio, KokoroTts.silencePaddingSamples)
-        val pauseSamples = KokoroTts.pauseMs(lastPhoneme) * KokoroTts.SAMPLE_RATE_HZ / 1000
-        return stripped.copyOf(stripped.size + pauseSamples)
+        val audio = (synthOutputs[0] as ExecuTorchTensor.Float32).data
+        return KokoroTts.finishChunk(
+            audio,
+            tokenDurations,
+            tokens,
+            numTokens,
+            phonemes.lastOrNull()?.let { String(Character.toChars(it)) } ?: "",
+        )
     }
 
     override fun close() {
