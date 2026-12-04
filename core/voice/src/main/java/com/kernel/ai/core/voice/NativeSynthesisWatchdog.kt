@@ -22,6 +22,9 @@ private const val NATIVE_SYNTHESIS_AUDIO_FACTOR = 6L
 /** Absolute backstop for one call (#2257): no budget, however long the text, exceeds it. */
 internal const val NATIVE_SYNTHESIS_MAX_BUDGET_MS = 180_000L
 
+/** Wall budget for a model load (#2327). A load is not paced by audio, so this is generous and still bounded. */
+internal const val NATIVE_LOAD_BUDGET_MS = 60_000L
+
 /**
  * Wall budget for one native synthesis call of [textLength] characters at [speed] (#2255, #2330): the larger of the
  * #2307 floor (30 s + 200 ms a character) and [NATIVE_SYNTHESIS_AUDIO_FACTOR] times the conservative audio length, capped
@@ -76,6 +79,7 @@ internal class NativeCallSlot {
  *   mark its engine as stuck. With [slot], the call stays registered there until it returns: the timeout ends only this
  *   reply, and a later call on the instance is refused with [NativeCallBusyException] while it runs. Past
  *   `max([capMs], 2 × [budgetMs])` from its start, a running call is stuck: [onStuck] runs when the next call finds it (#2330).
+ *   Without [slot], a call that returns later is passed to [onLateResult], so its owner can release what it holds (#2327).
  * - A caller cancelled mid-call, when [awaitNativeOnCancel] is set, keeps waiting for the call up to the remaining
  *   budget before it rethrows. The caller's locks then cover the native call that still runs; [onStuck] runs if the
  *   call is still running at that point. Callers that hold no lock pass false and rethrow at once.
@@ -88,6 +92,7 @@ internal suspend fun <T> withNativeSynthesisWatchdog(
     awaitNativeOnCancel: Boolean = true,
     slot: NativeCallSlot? = null,
     capMs: Long = NATIVE_SYNTHESIS_MAX_BUDGET_MS,
+    onLateResult: (Result<T>) -> Unit = {},
     synthesize: () -> T,
 ): T {
     val startedNs = System.nanoTime()
@@ -109,13 +114,19 @@ internal suspend fun <T> withNativeSynthesisWatchdog(
         if (awaitNativeOnCancel) {
             val remainingMs = budgetMs - (System.nanoTime() - startedNs) / 1_000_000L
             withContext(NonCancellable) { withTimeoutOrNull(remainingMs) { result.join() } }
-            if (!result.isCompleted) onStuck()
+            if (!result.isCompleted) {
+                onStuck()
+                result.reportLateResult(onLateResult)
+            }
         }
         throw cancelled
     }
     if (finished != null) return finished.value
     val timeout = TimeoutException("$engine native synthesis did not finish within ${budgetMs}ms")
-    if (slot == null) onStuck()
+    if (slot == null) {
+        onStuck()
+        result.reportLateResult(onLateResult)
+    }
     throw timeout
 }
 
@@ -124,8 +135,11 @@ internal fun <T> withNativeSynthesisWatchdogBlocking(
     engine: String,
     budgetMs: Long,
     onStuck: () -> Unit = {},
+    onLateResult: (Result<T>) -> Unit = {},
     synthesize: () -> T,
-): T = runBlocking { withNativeSynthesisWatchdog(engine, budgetMs, onStuck, synthesize = synthesize) }
+): T = runBlocking {
+    withNativeSynthesisWatchdog(engine, budgetMs, onStuck, onLateResult = onLateResult, synthesize = synthesize)
+}
 
 private fun <T> startNativeCall(engine: String, synthesize: () -> T): CompletableDeferred<T> {
     val result = CompletableDeferred<T>()
@@ -140,6 +154,11 @@ private fun <T> startNativeCall(engine: String, synthesize: () -> T): Completabl
         name = "native-synthesis-${engine.lowercase()}"
     }.start()
     return result
+}
+
+/** Runs [onLate] with the call's outcome once it returns, even when it returns after its caller gave up (#2327). */
+private fun <T> CompletableDeferred<T>.reportLateResult(onLate: (Result<T>) -> Unit) {
+    invokeOnCompletion { onLate(runCatching { getCompleted() }) }
 }
 
 /** Wraps a value that may be null, so a timed wait can tell "finished with null" from "timed out". */
