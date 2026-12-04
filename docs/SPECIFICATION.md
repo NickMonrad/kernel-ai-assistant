@@ -633,7 +633,7 @@ content through `message.toString()` in the SDK's internal form:
 | `set_alarm` | Set alarm | `ClockRepository.scheduleAlarm()` | ✅ |
 | `set_timer` | Countdown timer | `ClockRepository.scheduleTimer()` | ✅ |
 | `create_calendar_event` | Add calendar event | `ACTION_INSERT` + `CONTENT_URI` | ✅ |
-| `toggle_dnd_on/off` | Do Not Disturb | `NotificationManager.setInterruptionFilter()` | ✅ |
+| `toggle_dnd_on/off` | Do Not Disturb | `NotificationManager.setInterruptionFilter()` | ✅ (on API 35+, off only reverses Jandal's own rule; the reply reports the state the system holds) |
 | `toggle_wifi` / `toggle_bluetooth` | Connectivity toggles | Settings / adapter bridge | ✅ |
 | `toggle_airplane_mode` / `toggle_hotspot` | Settings handoff | Settings intent / guarded flow | ✅ |
 | `set_volume` | Media volume | `AudioManager` | ✅ |
