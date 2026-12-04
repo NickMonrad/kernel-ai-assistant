@@ -305,6 +305,12 @@ class FallbackVoiceOutputController @Inject constructor(
 
     private suspend fun speakWithKokoroFallback(request: VoiceSpeakRequest): VoiceOutputResult {
         val result = kokoro.warmUp()
+        if (result is VoiceOutputResult.Unavailable) {
+            Log.i(
+                TAG,
+                "Kokoro TTS unavailable (${result.message}); routing one-shot speech to Inflect Micro fallback.",
+            )
+        }
         if (result !is VoiceOutputResult.Unavailable) {
             activate(kokoro)
             var handedOff = false
@@ -320,10 +326,6 @@ class FallbackVoiceOutputController @Inject constructor(
             // Once Kokoro has played audio, a hand-off's result stands: speaking the whole reply again would repeat it.
             if (handedOff || spoken !is VoiceOutputResult.Unavailable) return spoken
         }
-        Log.i(
-            TAG,
-            "Kokoro TTS unavailable (${result.message}); routing one-shot speech to Inflect Micro fallback.",
-        )
         recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
         return speakWithInflectOrAndroid(request)
     }
