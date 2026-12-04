@@ -1,0 +1,118 @@
+package com.kernel.ai
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.kernel.ai.core.skills.QuickIntentRouter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * #2292 on device: the regex layer of [QuickIntentRouter] for the residual phrases changed by the fix, run on the
+ * Android regex engine (ICU), which the JVM unit tests do not exercise. A null classifier means every RegexMatch comes
+ * from a pattern; a fall-through is asserted where the phrase must not route.
+ */
+@RunWith(AndroidJUnit4::class)
+class QuickIntentRouterResidualsDeviceTest {
+
+    private val router = QuickIntentRouter()
+
+    private fun assertRegexRoute(input: String, expectedIntent: String) {
+        val result = router.route(input)
+        assertTrue("\"$input\" did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        assertEquals(input, expectedIntent, (result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
+    }
+
+    private fun assertRegexParam(input: String, expectedIntent: String, key: String, value: String) {
+        val result = router.route(input)
+        assertTrue("\"$input\" did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals(input, expectedIntent, intent.intentName)
+        assertEquals(input, value, intent.params[key])
+    }
+
+    private fun assertFallsThrough(input: String) {
+        val result = router.route(input)
+        assertTrue("\"$input\" should fall through but routed: $result", result is QuickIntentRouter.RouteResult.FallThrough)
+    }
+
+    private fun assertNotRegexIntent(input: String, forbidden: String) {
+        val result = router.route(input)
+        assertTrue(
+            "\"$input\" must not route to $forbidden: $result",
+            result !is QuickIntentRouter.RouteResult.RegexMatch || result.intent.intentName != forbidden,
+        )
+    }
+
+    @Test
+    fun focusModeOnAndOffFollowTheVerb() {
+        assertRegexRoute("deactivate focus mode", "toggle_dnd_off")
+        assertRegexRoute("disable focus mode", "toggle_dnd_off")
+        assertRegexRoute("turn on focus mode", "toggle_dnd_on")
+        assertRegexRoute("turn off focus mode", "toggle_dnd_off")
+    }
+
+    @Test
+    fun focusAsAMusicOrLightWordDoesNotToggleDnd() {
+        assertNotRegexIntent("start focus music", "toggle_dnd_on")
+        assertNotRegexIntent("turn on the focus light", "toggle_dnd_on")
+        assertNotRegexIntent("start my focus playlist", "toggle_dnd_on")
+        assertNotRegexIntent("start focusing", "toggle_dnd_on")
+    }
+
+    @Test
+    fun theLightIsTheFlashlightAndThePluralLightsIsSmartHome() {
+        assertRegexRoute("turn on the light", "toggle_flashlight_on")
+        assertRegexRoute("turn off the light", "toggle_flashlight_off")
+        assertRegexRoute("switch the light on for me", "toggle_flashlight_on")
+        assertRegexRoute("turn the light on my phone", "toggle_flashlight_on")
+        assertRegexRoute("turn the light off on my phone", "toggle_flashlight_off")
+        assertRegexRoute("turn on the lights", "smart_home_on")
+        assertRegexRoute("turn off the lights", "smart_home_off")
+    }
+
+    @Test
+    fun flashNounsThatAreNotTheTorchDoNotToggleTheFlashlight() {
+        assertNotRegexIntent("turn on the flash drive", "toggle_flashlight_on")
+        assertNotRegexIntent("turn on flash notifications", "toggle_flashlight_on")
+        assertNotRegexIntent("turn on the flashcards", "toggle_flashlight_on")
+        assertNotRegexIntent("turn off the flashing lights", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun dndNegationAndScheduleFallThroughButPlainAndIncidentalNotWordsRoute() {
+        assertFallsThrough("turn on dnd until morning")
+        assertFallsThrough("turn on dnd in an hour")
+        assertFallsThrough("don't turn on do not disturb")
+        assertRegexRoute("turn on do not disturb, I'm not driving", "toggle_dnd_on")
+        assertRegexRoute("mute my phone, I'm not available", "toggle_dnd_on")
+    }
+
+    @Test
+    fun playlistAndAlbumCapturesRejectArticlesAndModifiers() {
+        assertRegexRoute("start my road trip playlist", "play_media_playlist")
+        assertRegexParam("start the Abbey Road album by The Beatles", "play_media_album", "album", "Abbey Road")
+        assertNotRegexIntent("play the new album", "play_media_album")
+        assertNotRegexIntent("start my playlist", "play_media_playlist")
+    }
+
+    @Test
+    fun soundBarIsADeviceAndTheScreenDoorLightIsADevice() {
+        assertRegexRoute("turn off the sound bar", "smart_home_off")
+        assertRegexRoute("turn on the screen door light", "smart_home_on")
+        assertRegexRoute("turn on the phone charger", "smart_home_on")
+        assertRegexRoute("turn the sound off", "set_volume")
+    }
+
+    @Test
+    fun switchTheTimerOffCancelsTheTimer() {
+        assertRegexRoute("switch the timer off", "cancel_timer")
+        assertRegexRoute("turn the timers off", "cancel_timer")
+    }
+
+    @Test
+    fun stopThatAlarmRingingIsNotACancelAndCancelMyAlarmIs() {
+        assertRegexRoute("cancel my alarm", "cancel_alarm")
+        assertNotRegexIntent("stop that alarm ringing", "cancel_alarm")
+    }
+}

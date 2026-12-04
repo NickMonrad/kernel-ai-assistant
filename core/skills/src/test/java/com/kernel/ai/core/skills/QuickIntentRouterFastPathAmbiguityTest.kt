@@ -253,11 +253,22 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
-    fun `the light is a smart home device, the torch is still the flashlight`() {
-        assertRegexMatch("smart_home_on", route("turn on the light", null))
-        assertRegexMatch("smart_home_off", route("turn off the light", null))
+    fun `bare the light is the flashlight, the plural lights is a smart home device`() {
+        assertRegexMatch("toggle_flashlight_on", route("turn on the light", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn off the light", null))
+        assertRegexMatch("toggle_flashlight_on", route("switch the light on for me", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn the light on my phone", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn the light off on my phone", null))
         assertRegexMatch("toggle_flashlight_on", route("turn on my torch", null))
-        assertNotRegexIntent(setOf("toggle_flashlight_on"), "switch the light on for me")
+        assertRegexMatch("smart_home_on", route("turn on the lights", null))
+        assertRegexMatch("smart_home_off", route("turn off the lights", null))
+    }
+
+    @Test
+    fun `flash used as a noun other than the torch does not toggle the flashlight`() {
+        listOf("turn on the flash drive", "turn on flash notifications", "turn on the flashcards", "turn off the flashing lights")
+            .forEach { assertNotRegexIntent(setOf("toggle_flashlight_on", "toggle_flashlight_off"), it) }
+        assertRegexMatch("toggle_flashlight_on", route("turn on the flash", null))
     }
 
     @Test
@@ -335,6 +346,58 @@ class QuickIntentRouterFastPathAmbiguityTest {
     @Test
     fun `what's the date is a date query, not a time query`() {
         assertRegexParam("get_time", "query_type", "date", "what's the date")
+    }
+
+    @Test
+    fun `deactivate and disable focus mode turn DND off, reactivate does not turn it on`() {
+        assertRegexMatch("toggle_dnd_off", route("deactivate focus mode", null))
+        assertRegexMatch("toggle_dnd_off", route("disable focus mode", null))
+        assertNotRegexIntent(setOf("toggle_dnd_on"), "reactivate focus mode")
+    }
+
+    @Test
+    fun `focus direction holds at the boundaries of the phrase`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on focus", null))
+        assertRegexMatch("toggle_dnd_on", route("switch on focus mode please", null))
+        assertRegexMatch("toggle_dnd_off", route("switch off focus mode", null))
+        assertRegexMatch("toggle_dnd_off", route("turn off focus", null))
+        assertNotRegexIntent(setOf("toggle_dnd_on"), "turn off focus mode")
+        assertNotRegexIntent(setOf("toggle_dnd_off"), "turn on focus mode")
+    }
+
+    @Test
+    fun `focus as a word in music, playlists, lights and gerunds is not the DND toggle`() {
+        listOf("start focus music", "turn on focus music", "put on focus music", "start my focus playlist", "turn on the focus light", "start focusing", "turn off focus music")
+            .forEach { assertNotRegexIntent(setOf("toggle_dnd_on", "toggle_dnd_off"), it) }
+    }
+
+    @Test
+    fun `a negation that governs no verb keeps the DND route`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on do not disturb, I'm not driving", null))
+        assertRegexMatch("toggle_dnd_on", route("mute my phone, I'm not available", null))
+        val result = route("I don't want any interruptions", "toggle_dnd_on", 0.90f)
+        assertEquals("toggle_dnd_on", assertInstanceOf(QuickIntentRouter.RouteResult.ClassifierMatch::class.java, result).intent.intentName)
+    }
+
+    @Test
+    fun `a DND toggle with a schedule falls through, including the forms that run now`() {
+        listOf("turn on dnd until morning", "turn on dnd in an hour", "turn on dnd in 2 hours", "turn on dnd till 9", "turn on dnd when you can")
+            .forEach { assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, null), it) }
+    }
+
+    @Test
+    fun `playlist and album captures reject articles, modifiers and song words`() {
+        listOf("start my playlist", "start the playlist", "start a playlist").forEach { assertNotRegexIntent(setOf("play_media_playlist"), it) }
+        listOf("play the new album", "play the latest album", "play the same album", "play the whole album", "play the first song on the album")
+            .forEach { assertNotRegexIntent(setOf("play_media_album"), it) }
+    }
+
+    @Test
+    fun `sound bar is a device, the screen door light is a device, the phone and the screen as objects are not`() {
+        assertRegexParam("smart_home_off", "device", "sound bar", "turn off the sound bar")
+        assertRegexParam("smart_home_on", "device", "screen door light", "turn on the screen door light")
+        assertRegexParam("smart_home_on", "device", "phone charger", "turn on the phone charger")
+        assertNotRegexIntent(setOf("smart_home_on"), "turn on the screen")
     }
 
     private fun assertNotRegexIntent(forbidden: Set<String>, input: String) {

@@ -3014,6 +3014,7 @@ class QuickIntentRouterTest {
             Arguments.of("torch on"),
             Arguments.of("torch please"),
             Arguments.of("can you turn the flashlight on please"),
+            Arguments.of("hey can you switch the light on for me"),
         )
 
         @JvmStatic
