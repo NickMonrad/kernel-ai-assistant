@@ -97,6 +97,15 @@ class MarkdownSystemTagStripDeviceTest {
         assertEquals("````\n\n````\nHi", stripSystemTags("````\n<think>s</think>\n````\nHi"))
         assertEquals("````a```` Hi", stripSystemTags("````a```` <think>s</think>Hi"))
         assertEquals("```\nfoo\n````\nDone", stripSystemTags("```\nfoo\n````\n<think>secret</think>Done"))
+        assertEquals("```\na\n````\nb\n```\nafter", stripSystemTags("```\na\n````\nb\n```\n<think>s</think>after"))
+        assertEquals(
+            "```kotlin\na\n````\nExplanation\n```\nafter",
+            stripSystemTags("```kotlin\na\n````\nExplanation\n```\n<think>s</think>after"),
+        )
+        assertEquals(
+            "```\r\na\r\n````\r\nb\r\n```\r\nafter",
+            stripSystemTags("```\r\na\r\n````\r\nb\r\n```\r\n<think>s</think>after"),
+        )
     }
 
     @Test

@@ -160,6 +160,30 @@ class MarkdownSystemTagStripTest {
     }
 
     @Test
+    fun `four backtick closer then a three backtick line does not hide a later routing block`() {
+        assertEquals(
+            "```\na\n````\nb\n```\nafter",
+            stripSystemTags("```\na\n````\nb\n```\n<think>s</think>after"),
+        )
+    }
+
+    @Test
+    fun `four backtick closer with an info-string opener does not hide a later routing block`() {
+        assertEquals(
+            "```kotlin\na\n````\nExplanation\n```\nafter",
+            stripSystemTags("```kotlin\na\n````\nExplanation\n```\n<think>s</think>after"),
+        )
+    }
+
+    @Test
+    fun `four backtick closer with CRLF line endings does not hide a later routing block`() {
+        assertEquals(
+            "```\r\na\r\n````\r\nb\r\n```\r\nafter",
+            stripSystemTags("```\r\na\r\n````\r\nb\r\n```\r\n<think>s</think>after"),
+        )
+    }
+
+    @Test
     fun `four backtick run neither opens nor closes an inline code span`() {
         assertEquals("````a```` Hi", stripSystemTags("````a```` <think>s</think>Hi"))
     }

@@ -136,10 +136,11 @@ private object LegacySystemTagStrip {
 }
 
 /**
- * The #2322 rules as a naive scan, the oracle for inputs with a run of four or more backticks. Code ranges are
- * rebuilt for every match, there is no early return, and containment is a linear search. Fence roles are those of
- * [stripSystemTags]: an opener is exactly three backticks followed by an optional word and whitespace, and a closer
- * is three or more backticks followed only by whitespace.
+ * The #2322 rules as a naive scan, the oracle for inputs with a run of four or more backticks. Code is a per-index
+ * mask rebuilt for every query. Its fence closer is the AND of two readings of a closing line: exactly three
+ * backticks, and three or more. [exactCloserOnly] keeps only the exactly-three reading, the rule before the closer
+ * fix. Fence roles are those of [stripSystemTags]: an opener is exactly three backticks followed by an optional word
+ * and whitespace, and a closer is followed only by whitespace.
  */
 private object ReferenceSystemTagStrip {
     private val PAIRED = Regex(
@@ -153,7 +154,7 @@ private object ReferenceSystemTagStrip {
 
     private val INLINE_SPAN = Regex("(?<!`)(`{1,3})(?!`)(?:(?!\\n[ \\t]*\\n)[\\s\\S])+?(?<!`)\\1(?!`)")
 
-    private fun fenceRanges(text: String): List<IntRange> {
+    private fun fenceRanges(text: String, exactCloserOnly: Boolean): List<IntRange> {
         val ranges = mutableListOf<IntRange>()
         var open = -1
         var lineStart = 0
@@ -164,7 +165,7 @@ private object ReferenceSystemTagStrip {
             val after = rest.substring(ticks)
             if (open < 0) {
                 if (ticks == 3 && INFO.matches(after)) open = lineStart
-            } else if (ticks >= 3 && after.all { it in " \t\u000B\u000C\r" }) {
+            } else if ((if (exactCloserOnly) ticks == 3 else ticks >= 3) && after.all { it in " \t\u000B\u000C\r" }) {
                 ranges += open until lineEnd
                 open = -1
             }
@@ -177,27 +178,36 @@ private object ReferenceSystemTagStrip {
     private fun spans(text: String, from: Int, to: Int): List<IntRange> =
         INLINE_SPAN.findAll(text.substring(from, to)).map { (from + it.range.first)..(from + it.range.last) }.toList()
 
-    private fun codeRanges(text: String): List<IntRange> {
-        val code = mutableListOf<IntRange>()
+    /** Code mask of one closing reading: its fenced blocks, then inline spans outside them. */
+    private fun readingMask(text: String, exactCloserOnly: Boolean): BooleanArray {
+        val mask = BooleanArray(text.length)
         var segmentStart = 0
-        for (fence in fenceRanges(text)) {
-            code += spans(text, segmentStart, fence.first)
-            code += fence
+        for (fence in fenceRanges(text, exactCloserOnly)) {
+            spans(text, segmentStart, fence.first).forEach { span -> span.forEach { mask[it] = true } }
+            fence.forEach { mask[it] = true }
             segmentStart = fence.last + 1
         }
-        code += spans(text, segmentStart, text.length)
-        return code
+        spans(text, segmentStart, text.length).forEach { span -> span.forEach { mask[it] = true } }
+        return mask
     }
 
-    fun strip(text: String): String {
+    /** Code mask of [text]: the AND of the exactly-three reading and, unless [exactCloserOnly], the wide reading. */
+    private fun codeMask(text: String, exactCloserOnly: Boolean): BooleanArray {
+        val narrow = readingMask(text, exactCloserOnly = true)
+        if (exactCloserOnly) return narrow
+        val wide = readingMask(text, exactCloserOnly = false)
+        return BooleanArray(text.length) { narrow[it] && wide[it] }
+    }
+
+    fun strip(text: String, exactCloserOnly: Boolean = false): String {
         val kept = StringBuilder()
         var copied = 0
         var from = 0
+        val mask = codeMask(text, exactCloserOnly)
         while (true) {
             val match = PAIRED.find(text, from) ?: break
-            val codeAt = codeRanges(text).firstOrNull { match.range.first in it }
-            if (codeAt != null) {
-                from = codeAt.last + 1
+            if (mask[match.range.first]) {
+                from = match.range.first + 1
                 continue
             }
             kept.append(text, copied, match.range.first)
@@ -205,10 +215,8 @@ private object ReferenceSystemTagStrip {
             from = copied
         }
         val stripped = kept.append(text, copied, text.length).toString()
-        val code = codeRanges(stripped)
-        return SELF_CLOSING.replace(stripped) { tag ->
-            if (code.any { tag.range.first in it }) tag.value else ""
-        }.trim()
+        val code = codeMask(stripped, exactCloserOnly)
+        return SELF_CLOSING.replace(stripped) { tag -> if (code[tag.range.first]) tag.value else "" }.trim()
     }
 }
 
@@ -248,6 +256,18 @@ class MarkdownSystemTagStripEquivalenceTest {
         }
     }
 
+    private val lineTokens = listOf(
+        "```", "```kotlin", "````", "`````", "````md", "<think>s</think>", "<b>x</b>", "a `b` c", "", "\t```",
+    )
+
+    private fun lineFuzzInputs(seed: Long, count: Int): List<String> {
+        val random = Random(seed)
+        return List(count) {
+            val separator = if (random.nextBoolean()) "\n" else "\r\n"
+            List(random.nextInt(1, 12)) { lineTokens[random.nextInt(lineTokens.size)] }.joinToString(separator)
+        }
+    }
+
     private fun spanDense(): String = buildString {
         for (i in 0 until 4_800) {
             append("ab `<b>xyz</b>` ")
@@ -277,9 +297,11 @@ class MarkdownSystemTagStripEquivalenceTest {
     }
 
     @Test
-    fun `seeded random inputs with four-backtick runs match the #2322 reference rules`() {
-        val inputs = fuzzInputs(seed = 2323L, count = 3_000).filter { it.contains("````") }
-        assertTrue(inputs.size > 1_000)
+    fun `line-structured inputs with four-backtick closers match the #2322 reference rules`() {
+        val inputs = lineFuzzInputs(seed = 2324L, count = 3_000)
+        assertTrue(
+            inputs.count { ReferenceSystemTagStrip.strip(it) != ReferenceSystemTagStrip.strip(it, exactCloserOnly = true) } > 100,
+        )
         inputs.forEach { input ->
             assertEquals(ReferenceSystemTagStrip.strip(input), stripSystemTags(input), "input=${input.replace("\n", "\\n")}")
         }

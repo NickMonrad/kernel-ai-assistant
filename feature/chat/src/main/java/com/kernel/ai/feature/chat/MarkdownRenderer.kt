@@ -102,13 +102,33 @@ private val INLINE_CODE_SPAN_PATTERN = Regex(
 ).toPattern()
 
 /**
- * Index ranges of fenced code blocks in [text], ascending. A fence opens on a line of exactly three backticks after
- * any indentation, followed only by an optional word and whitespace (the info string FENCED_START_REGEX accepts), so
- * a line such as ```` ```<b>``` ```` is prose. It closes on a later line of three or more backticks followed only by
- * whitespace. That is wider than FENCED_END_REGEX, which closes only on exactly three: a run of four that closes an
- * open fence hides more than the renderer shows, never less. An unclosed fence runs to the end of [text].
+ * Index ranges of fenced code blocks in [text], ascending. Two readings of a closing line are scanned, and text is
+ * code only where both count it as code. The narrow reading closes only on exactly three backticks, as
+ * FENCED_END_REGEX does in the renderer. The wide reading also closes on four or more. Where the readings differ,
+ * the text is not code, so a routing block that the renderer shows as prose is stripped. A fence opens on a line of
+ * exactly three backticks after any indentation, followed only by an optional word and whitespace (the info string
+ * FENCED_START_REGEX accepts), so a line such as ```` ```<b>``` ```` is prose. A fence that a reading leaves open
+ * runs to the end of [text] under that reading.
  */
-private fun fencedCodeRanges(text: String): List<IntRange> {
+private fun fencedCodeRanges(text: String): List<IntRange> =
+    intersectRanges(scanFences(text, wideCloser = false), scanFences(text, wideCloser = true))
+
+/** Ranges covered by both [a] and [b]. Both inputs are ascending and disjoint, and so is the result. */
+private fun intersectRanges(a: List<IntRange>, b: List<IntRange>): List<IntRange> {
+    val out = mutableListOf<IntRange>()
+    var i = 0
+    var j = 0
+    while (i < a.size && j < b.size) {
+        val first = maxOf(a[i].first, b[j].first)
+        val last = minOf(a[i].last, b[j].last)
+        if (first <= last) out += first..last
+        if (a[i].last < b[j].last) i++ else j++
+    }
+    return out
+}
+
+/** Fenced ranges under one closing rule, ascending. [wideCloser] accepts three or more backticks, else exactly three. */
+private fun scanFences(text: String, wideCloser: Boolean): List<IntRange> {
     val ranges = mutableListOf<IntRange>()
     var fenceStart = -1
     var lineStart = 0
@@ -121,7 +141,7 @@ private fun fencedCodeRanges(text: String): List<IntRange> {
         val isFenceRun = runEnd - runStart == 3
         if (fenceStart < 0) {
             if (isFenceRun && isFenceInfo(text, runEnd, lineEnd)) fenceStart = lineStart
-        } else if (runEnd - runStart >= 3 && isBlank(text, runEnd, lineEnd)) {
+        } else if ((if (wideCloser) runEnd - runStart >= 3 else isFenceRun) && isBlank(text, runEnd, lineEnd)) {
             ranges += fenceStart until lineEnd
             fenceStart = -1
         }
