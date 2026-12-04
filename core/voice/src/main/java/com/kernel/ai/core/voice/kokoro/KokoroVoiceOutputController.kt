@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
+import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
 import com.kernel.ai.core.voice.AudioTrackVoicePcmSink
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.SpeakingStopGate
@@ -19,7 +20,6 @@ import com.kernel.ai.core.voice.VoiceOutputTrace
 import com.kernel.ai.core.voice.VoiceReplyHooks
 import com.kernel.ai.core.voice.VoiceReplyStream
 import com.kernel.ai.core.voice.VoiceSpeakRequest
-import com.kernel.ai.core.voice.NATIVE_LOAD_BUDGET_MS
 import com.kernel.ai.core.voice.nativeSynthesisBudgetMs
 import com.kernel.ai.core.voice.withNativeSynthesisWatchdog
 import com.kernel.ai.core.voice.withNativeSynthesisWatchdogBlocking

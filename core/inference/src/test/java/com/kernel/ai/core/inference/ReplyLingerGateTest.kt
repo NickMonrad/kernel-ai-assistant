@@ -31,7 +31,7 @@ class ReplyLingerGateTest {
     private val gate = ReplyLingerGate(
         lingerMs = LINGER_MS,
         handoffMs = HANDOFF_MS,
-        maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
+        maxSpeechHoldMs = TEST_SPEECH_HOLD_MS,
         isScreenOffOrLocked = { screenOff },
         schedule = delays::schedule,
         stopService = { stops++ },
@@ -235,7 +235,7 @@ class ReplyLingerGateTest {
         delays.fireLive(LINGER_MS)
         assertEquals(0, stops)
 
-        delays.fireLive(MAX_SPEECH_HOLD_MS)
+        delays.fireLive(TEST_SPEECH_HOLD_MS)
         assertEquals(1, stops)
     }
 
@@ -260,7 +260,7 @@ class ReplyLingerGateTest {
         gate.onReplyStart()
         gate.onSpeechHeld(true)
 
-        delays.fireLive(MAX_SPEECH_HOLD_MS)
+        delays.fireLive(TEST_SPEECH_HOLD_MS)
         assertEquals(0, stops)
 
         gate.onReplyEnd(lingerAfterCompletion = false)
@@ -425,9 +425,40 @@ class ReplyLingerGateTest {
         assertTrue(gate.isHandoffPending)
     }
 
+    @Test
+    fun `a speech start re-arms the cap so the latest start sets the hold bound (#2327)`() {
+        val productionDelays = FakeDelays()
+        var productionStops = 0
+        val productionGate = ReplyLingerGate(
+            lingerMs = LINGER_MS,
+            handoffMs = HANDOFF_MS,
+            maxSpeechHoldMs = InferenceGenerationService.MAX_SPEECH_HOLD_MS,
+            isScreenOffOrLocked = { true },
+            schedule = productionDelays::schedule,
+            stopService = { productionStops++ },
+            log = {},
+        )
+        productionGate.onReplyStart()
+        productionGate.onSpeechHeld(true) // Kokoro's audio starts.
+        productionGate.onSpeechHeld(true) // Inflect's audio starts after the hand-off, inside the first cap.
+        productionGate.onReplyEnd(lingerAfterCompletion = false)
+
+        // The first cap was cancelled by the re-arm: running it anyway must not release the hold.
+        productionDelays.pending.first().action()
+        assertEquals(0, productionStops)
+        // The live cap belongs to the latest start and has the production size.
+        assertEquals(
+            InferenceGenerationService.MAX_SPEECH_HOLD_MS,
+            productionDelays.pending.last { !it.cancelled }.delayMs,
+        )
+
+        productionDelays.fireLive(InferenceGenerationService.MAX_SPEECH_HOLD_MS)
+        assertEquals(1, productionStops)
+    }
+
     private companion object {
         const val LINGER_MS = 30_000L
-        const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
+        const val TEST_SPEECH_HOLD_MS = 5 * 60_000L
         const val HANDOFF_MS = 60_000L
     }
 }
