@@ -27,6 +27,7 @@ import com.kernel.ai.core.voice.NO_SPEECH_WINDOW_EXHAUSTED
 import com.kernel.ai.core.voice.NATIVE_NOT_READY
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.NATIVE_STALLED
+import com.kernel.ai.core.voice.PLATFORM_NOT_READY
 import com.kernel.ai.core.voice.AcousticJournalBridge
 import com.kernel.ai.core.voice.ForegroundAppMonitor
 import com.kernel.ai.core.voice.ScreenOffPollGate
@@ -203,7 +204,12 @@ internal sealed interface WakeAttemptOutcome {
  * ones mean the on-device recognizer never became ready or stalled before speech with no
  * native hand-off to asr4all; a retry would wait the same way again (#1853).
  */
-private val NO_RETRY_ERROR_CATEGORIES = setOf(NO_SPEECH_WINDOW_EXHAUSTED, NATIVE_STALLED, NATIVE_NOT_READY)
+private val NO_RETRY_ERROR_CATEGORIES = setOf(
+    NO_SPEECH_WINDOW_EXHAUSTED,
+    NATIVE_STALLED,
+    NATIVE_NOT_READY,
+    PLATFORM_NOT_READY,
+)
 
 /**
  * Thrown from [runWakeAttempt] when event collection fails.
@@ -239,6 +245,7 @@ internal suspend fun runWakeAttempt(
     onError: (String) -> Unit = {},
     onWakeEvent: (VoiceInputEvent) -> Unit = {},
     onCaptureReady: () -> Unit = {},
+    onCaptureStarted: (Long) -> Unit = {},
 ): WakeAttemptOutcome = coroutineScope {
     val attemptEvents = Channel<VoiceInputEvent>(Channel.BUFFERED)
     val collectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -272,6 +279,7 @@ internal suspend fun runWakeAttempt(
             }
 
             val captureSessionId = startResult.captureSessionId
+            onCaptureStarted(captureSessionId)
             // #1853/#1866: notes for this capture (a native hand-off to asr4all) are shown at once. The
             // latest note is replayed, so one posted during startListening is not lost.
             noticeJob = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -485,6 +493,7 @@ internal suspend fun runWakeCommandHandoff(
     capturePermitted: () -> Boolean = { true },
     onWakeEvent: (VoiceInputEvent) -> Unit = {},
     onCaptureReady: () -> Unit = {},
+    onCaptureStarted: (Long) -> Unit = {},
     isCancelled: () -> Boolean = { false },
 ): WakeCommandHandoffResult {
     // #1433: a confirmed wake activation must not request live STT capture until the
@@ -515,6 +524,7 @@ internal suspend fun runWakeCommandHandoff(
                 onError = onError,
                 onWakeEvent = onWakeEvent,
                 onCaptureReady = onCaptureReady,
+                onCaptureStarted = onCaptureStarted,
             )
         }
 
@@ -569,6 +579,7 @@ internal suspend fun runWakeOverlayHandoff(
     onSessionTerminal: () -> Unit,
     capturePermitted: () -> Boolean,
     openOverlay: (token: Long) -> Unit,
+    onCaptureStarted: (Long) -> Unit = {},
 ): Unit = coroutineScope {
     val token = WakeOverlayChannel.begin()
     var overlayRequested = false
@@ -587,6 +598,7 @@ internal suspend fun runWakeOverlayHandoff(
             },
             capturePermitted = capturePermitted,
             onWakeEvent = WakeOverlayChannel::onEvent,
+            onCaptureStarted = onCaptureStarted,
             onCaptureReady = {
                 if (!overlayRequested) {
                     overlayRequested = true
@@ -1224,6 +1236,7 @@ class WakeWordService : Service() {
     // ── Detection handoff ──────────────────────────────────────────────────────
 
     private fun handleDetection(generationId: Long, sessionId: Long) {
+        val handoffCaptureIds = HashSet<Long>()
         serviceScope.launch {
             isHandlingDetection = true
             try {
@@ -1240,11 +1253,12 @@ class WakeWordService : Service() {
                         if (WakeWordHandoff.heldTranscript?.wakeToken != WakeOverlayChannel.currentToken()) {
                             cancelWakeOverlayNotification()
                         }
-                        requestRearm()
+                        requestRearmAfterHandoff(handoffCaptureIds.toSet())
                     },
                     // #1502: a camera-driven yield must not be undone by the session's retry.
                     capturePermitted = { !isWakeCaptureSuspended },
                     openOverlay = ::showWakeOverlay,
+                    onCaptureStarted = { handoffCaptureIds += it },
                 )
             } catch (e: CancellationException) {
                 isHandlingDetection = false
@@ -1410,6 +1424,14 @@ class WakeWordService : Service() {
 
     /** Re-arms the detector from a caller outside [micLock]. The re-arm itself checks every condition (#2109). */
     private fun requestRearm() = launchUnderMicLock { rearmDetectorLocked() }
+
+    /**
+     * Re-arms from the wake hand-off's terminal event (#2030). [WakeMicYieldGate.onHandoffTerminal] decides under
+     * [micLock], so a voice session that took the mic after the hand-off started keeps the detector released.
+     */
+    private fun requestRearmAfterHandoff(handoffCaptureIds: Set<Long>) = launchUnderMicLock {
+        if (micGate.onHandoffTerminal(handoffCaptureIds)) rearmDetectorLocked()
+    }
 
     /** Releases the detector from a caller outside [micLock], so a start cannot race the stop (#2109). */
     private fun requestDetectorRelease() = launchUnderMicLock { wakeWordDetector.stop() }
