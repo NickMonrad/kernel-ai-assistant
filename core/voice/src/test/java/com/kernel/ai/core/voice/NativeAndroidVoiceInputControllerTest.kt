@@ -833,6 +833,79 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
     }
 
     @Test
+    fun `a platform recognizer that never becomes ready ends the session with one error and one ListeningStopped`() = runTest {
+        val recognizer = mockk<SpeechRecognizer>(relaxed = true)
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns recognizer
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        val started = controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true) as
+            VoiceInputStartResult.Started
+        advanceTimeBy(PLATFORM_READY_TIMEOUT_MS - 100)
+        runCurrent()
+        assertTrue(events.none { it is VoiceInputEvent.Error }, "no error before the platform readiness timeout")
+
+        advanceTimeBy(200)
+        runCurrent()
+        val error = events.filterIsInstance<VoiceInputEvent.Error>().single()
+        assertEquals(started.captureSessionId, error.captureSessionId)
+        assertEquals(PLATFORM_NOT_READY, error.category)
+        val stopped = events.filterIsInstance<VoiceInputEvent.ListeningStopped>().single()
+        assertEquals(started.captureSessionId, stopped.captureSessionId)
+        assertFalse(stopped.cancelled)
+        verify(exactly = 1) { recognitionSupport.createPlatformSpeechRecognizer() }
+        collector.cancel()
+    }
+
+    @Test
+    fun `platform speech starting before readiness keeps the session open past the readiness timeout (#2030)`() = runTest {
+        val recognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns recognizer
+        every { recognizer.setRecognitionListener(capture(listener)) } just runs
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true)
+        advanceTimeBy(1_000)
+        runCurrent()
+        listener.captured.onBeginningOfSpeech()
+        advanceTimeBy(PLATFORM_READY_TIMEOUT_MS)
+        runCurrent()
+
+        assertTrue(events.none { it is VoiceInputEvent.Error && it.category == PLATFORM_NOT_READY })
+        assertTrue(events.none { it is VoiceInputEvent.ListeningStopped })
+        collector.cancel()
+    }
+
+    @Test
+    fun `platform partial transcript before readiness keeps the session open past the readiness timeout (#2030)`() = runTest {
+        val recognizer = mockk<SpeechRecognizer>(relaxed = true)
+        val listener = slot<RecognitionListener>()
+        every { recognitionSupport.createPlatformSpeechRecognizer() } returns recognizer
+        every { recognizer.setRecognitionListener(capture(listener)) } just runs
+        val partial = mockk<Bundle>(relaxed = true) {
+            every { getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) } returns arrayListOf("hello")
+        }
+        val events = mutableListOf<VoiceInputEvent>()
+        val collector = launch { controller.events.collect { events += it } }
+        runCurrent()
+
+        controller.startListening(VoiceCaptureMode.AlertCommand, allowPlatformFallback = true)
+        advanceTimeBy(1_000)
+        runCurrent()
+        listener.captured.onPartialResults(partial)
+        advanceTimeBy(PLATFORM_READY_TIMEOUT_MS)
+        runCurrent()
+
+        assertTrue(events.none { it is VoiceInputEvent.Error && it.category == PLATFORM_NOT_READY })
+        assertTrue(events.none { it is VoiceInputEvent.ListeningStopped })
+        collector.cancel()
+    }
+
+    @Test
     fun `superseded offline startup timeout retires its current session as cancelled`() = runTest {
         val recognizer = mockk<SpeechRecognizer>(relaxed = true)
         var wanted = true
