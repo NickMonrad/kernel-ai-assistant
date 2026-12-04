@@ -400,6 +400,100 @@ class QuickIntentRouterFastPathAmbiguityTest {
         assertNotRegexIntent(setOf("smart_home_on"), "turn on the screen")
     }
 
+    @Test
+    fun `ordinary chat about focus is not a DND toggle`() {
+        listOf(
+            "how do I switch focus",
+            "I find it hard to switch focus",
+            "I need to switch focus",
+            "time to switch focus",
+            "switch focus",
+            "turn focus",
+            "let's start focus",
+            "I can't start focus",
+            "it is hard to start focus",
+            "I want to start focus",
+        ).forEach { assertNotRegexIntent(setOf("toggle_dnd_on", "toggle_dnd_off"), it) }
+    }
+
+    @Test
+    fun `explicit focus on and off phrases still toggle DND`() {
+        assertRegexIntentIs("toggle_dnd_on", "turn on focus")
+        assertRegexIntentIs("toggle_dnd_on", "activate focus")
+        assertRegexIntentIs("toggle_dnd_on", "enable focus")
+        assertRegexIntentIs("toggle_dnd_on", "turn on focus mode")
+        assertRegexIntentIs("toggle_dnd_on", "start focus mode")
+        assertRegexIntentIs("toggle_dnd_on", "enable focus mode")
+        assertRegexIntentIs("toggle_dnd_on", "activate focus mode")
+        assertRegexIntentIs("toggle_dnd_on", "put on focus mode")
+        assertRegexIntentIs("toggle_dnd_off", "turn off focus")
+        assertRegexIntentIs("toggle_dnd_off", "turn focus off")
+        assertRegexIntentIs("toggle_dnd_off", "switch focus mode off")
+        assertRegexIntentIs("toggle_dnd_off", "switch off focus mode")
+        assertRegexIntentIs("toggle_dnd_off", "disable focus")
+        assertRegexIntentIs("toggle_dnd_off", "disable focus mode")
+        assertRegexIntentIs("toggle_dnd_off", "deactivate focus mode")
+        assertRegexIntentIs("toggle_dnd_off", "I want notifications back, turn off focus mode")
+    }
+
+    @Test
+    fun `start playlist phrases without a name are not playlist launches`() {
+        listOf(
+            "start a new playlist",
+            "start making a playlist",
+            "start building a playlist",
+            "start creating a new playlist",
+            "start my new playlist",
+        ).forEach { assertNotRegexIntent(setOf("play_media_playlist"), it) }
+    }
+
+    @Test
+    fun `start a workout playlist captures the name`() {
+        assertRegexParam("play_media_playlist", "playlist", "workout", "start a workout playlist")
+    }
+
+    @Test
+    fun `album phrases with a modifier, rest-of or photo or wedding are not album searches`() {
+        listOf(
+            "play Hozier's new album",
+            "play Adele's latest album",
+            "play Taylor Swift's new album",
+            "play the rest of the album",
+            "start the photo album",
+            "start the wedding album",
+        ).forEach { assertNotRegexIntent(setOf("play_media_album"), it) }
+    }
+
+    @Test
+    fun `possessive album names split into artist and album`() {
+        assertRegexParam("play_media_album", "album", "Folklore", "play Taylor Swift's Folklore album")
+        assertRegexParam("play_media_album", "artist", "Taylor Swift", "play Taylor Swift's Folklore album")
+    }
+
+    @Test
+    fun `do not disturb as the DND name is not a negation`() {
+        assertRegexIntentIs("toggle_dnd_on", "turn on do not disturb and mute my phone")
+        assertRegexIntentIs("toggle_dnd_on", "turn on do not disturb and silence notifications")
+        assertRegexIntentIs("toggle_dnd_on", "enable do not disturb and silence everything")
+        assertClassifierMatch("toggle_dnd_on", true, route("do not disturb and mute", "toggle_dnd_on"))
+    }
+
+    @Test
+    fun `negated DND commands still fall through`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("don't turn on do not disturb", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("never mind, do not turn on dnd", null))
+    }
+
+    @Test
+    fun `never mind before a DND command is not a negation`() {
+        assertRegexIntentIs("toggle_dnd_on", "never mind, turn on dnd")
+    }
+
+    private fun assertRegexIntentIs(expectedIntent: String, input: String) {
+        val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, route(input, null))
+        assertEquals(expectedIntent, match.intent.intentName, input)
+    }
+
     private fun assertNotRegexIntent(forbidden: Set<String>, input: String) {
         val result = route(input, null)
         assertTrue(result !is QuickIntentRouter.RouteResult.RegexMatch || result.intent.intentName !in forbidden, input)

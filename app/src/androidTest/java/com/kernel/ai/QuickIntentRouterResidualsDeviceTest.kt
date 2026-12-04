@@ -115,4 +115,31 @@ class QuickIntentRouterResidualsDeviceTest {
         assertRegexRoute("cancel my alarm", "cancel_alarm")
         assertNotRegexIntent("stop that alarm ringing", "cancel_alarm")
     }
+
+    @Test
+    fun focusOrdinaryChatDoesNotToggleDnd() {
+        listOf(
+            "how do I switch focus",
+            "I find it hard to switch focus",
+            "I need to switch focus",
+            "time to switch focus",
+            "switch focus",
+            "turn focus",
+            "let's start focus",
+            "I can't start focus",
+            "it is hard to start focus",
+            "I want to start focus",
+        ).forEach {
+            assertNotRegexIntent(it, "toggle_dnd_on")
+            assertNotRegexIntent(it, "toggle_dnd_off")
+        }
+    }
+
+    @Test
+    fun doNotDisturbAsTheDndNameIsNotANegation() {
+        assertRegexRoute("turn on do not disturb and mute my phone", "toggle_dnd_on")
+        assertRegexRoute("turn on do not disturb and silence notifications", "toggle_dnd_on")
+        assertRegexRoute("enable do not disturb and silence everything", "toggle_dnd_on")
+        assertFallsThrough("don't turn on do not disturb")
+    }
 }

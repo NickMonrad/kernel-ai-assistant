@@ -1669,7 +1669,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """\b(?:turn|switch|start|enable|activate|put)\s+(?:on\s+)?(?:the\s+|my\s+)?focus(?:\s+mode\b(?!\s+off\b)|(?=(?:\s+(?:on|please|now))?[\s.!?]*$))""",
+                """\b(?:turn|switch|start|enable|activate|put)\s+(?:on\s+)?(?:the\s+|my\s+)?focus\s+mode\b(?!\s+off\b)|\b(?:(?:turn|switch|put)\s+on|enable|activate)\s+(?:the\s+|my\s+)?focus(?=(?:\s+(?:please|now))?[\s.!?]*$)|\b(?:turn|switch|put)\s+(?:the\s+|my\s+)?focus\s+on\b(?=[\s.!?]*$)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1677,7 +1677,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """\b(?:turn|switch|shut|disable|deactivate|put)\s+(?:off\s+)?(?:the\s+|my\s+)?focus(?:\s+mode\b|(?=(?:\s+(?:off|please|now))?[\s.!?]*$))|\b(?:turn|switch|shut|disable|deactivate|put)\s+(?:the\s+|my\s+)?focus(?:\s+mode)?\s+off\b""",
+                """\b(?:(?:turn|switch|shut|put)\s+off|disable|deactivate)\s+(?:the\s+|my\s+)?focus(?:\s+mode\b|(?=(?:\s+(?:please|now))?[\s.!?]*$))|\b(?:turn|switch|shut|put)\s+(?:the\s+|my\s+)?focus(?:\s+mode)?\s+off\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -3342,21 +3342,35 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "play_media_playlist",
             regex = Regex(
-                """^start\s+(?:(?:my|the)\s+)?(.+?)\s+playlist$""",
+                """^start\s+(?:(?:my|the|a|an|our)\s+)?(.+?)\s+playlist$""",
                 RegexOption.IGNORE_CASE,
             ),
-            reject = { match -> match.groupValues[1].lowercase() in setOf("a", "an", "my", "the", "our") },
+            reject = { match ->
+                val c = match.groupValues[1].trim().lowercase()
+                c in setOf("a", "an", "my", "the", "our") || PLAYLIST_NON_NAME_RE.containsMatchIn(c)
+            },
             paramExtractor = { match, _ -> mapOf("playlist" to match.groupValues[1].trim()) },
         ),
         IntentPattern(
             intentName = "play_media_album",
             regex = Regex(
-                """^(?:play|start)\s+(?:the\s+)?(?!(?:(?:the|that|this|an?|any|some|my|our)\s+)?album\b)(?!(?:the|new|latest|last|next|previous|same|whole|entire|full|first|current|my|our|that|this|an?|any|some)\s+)(.+?)\s+album(?:\s+by\s+(.+?))?\s*[?!.]*$""",
+                """^(?:play|start)\s+(?:the\s+)?(?!(?:(?:the|that|this|an?|any|some|my|our)\s+)?(?:photo|wedding|picture|scrap)?\s*album\b)(?!(?:the|new|latest|last|next|previous|same|whole|entire|full|first|current|my|our|that|this|an?|any|some)\s+)(.+?)\s+album(?:\s+by\s+(.+?))?\s*[?!.]*$""",
                 RegexOption.IGNORE_CASE,
             ),
-            reject = { match -> TRACK_WORD_RE.containsMatchIn(match.groupValues[1]) },
+            reject = { match ->
+                val c = match.groupValues[1].trim()
+                TRACK_WORD_RE.containsMatchIn(c) || ALBUM_NON_TITLE_RE.containsMatchIn(c)
+            },
             paramExtractor = { match, _ ->
-                val params = mutableMapOf("album" to match.groupValues[1].trim())
+                val raw = match.groupValues[1].trim()
+                val possessive = POSSESSIVE_ARTIST_RE.matchEntire(raw)
+                val params = mutableMapOf<String, String>()
+                if (possessive != null) {
+                    params["artist"] = possessive.groupValues[1].trim()
+                    params["album"] = possessive.groupValues[2].trim()
+                } else {
+                    params["album"] = raw
+                }
                 if (match.groupValues[2].isNotBlank()) params["artist"] = match.groupValues[2].trim()
                 params
             },
@@ -5878,10 +5892,16 @@ class QuickIntentRouter(
         // #2292 — a DND toggle is an immediate affirmative command. A negation or a schedule ("don't turn on DND",
         // "turn on DND when I get home", "DND at 10pm") is not, so it falls through. "do not disturb" is not a negation.
         private val DND_NEGATION_OR_SCHEDULE_RE = Regex(
-            """\b(?:don[\u2019']?t|do\s+not|does\s+not|never|not)\s+(?:\w+\s+){0,2}?(?:turn|switch|put|enable|activate|start|silence|mute|hush|quieten?)\b|\b(?:when|whenever|once|if|after|before|tonight|tomorrow)\b|\bat\s+(?:\d|noon|midnight)|\bfrom\s+\d|\b(?:until|till)\s+(?:\d|noon|midnight|morning|evening|night|tonight|tomorrow|\w+day\b)|\bin\s+(?:an?|\d+)\s+(?:hours?|minutes?)\b""",
+            """\b(?:don[\u2019']?t|does\s+not|do\s+not|never(?!\s+mind\b)|not)(?!\s+disturb\b)\s+(?:\w+\s+){0,2}?(?:turn|switch|put|enable|activate|start|silence|mute|hush|quieten?)\b|\b(?:when|whenever|once|if|after|before|tonight|tomorrow)\b|\bat\s+(?:\d|noon|midnight)|\bfrom\s+\d|\b(?:until|till)\s+(?:\d|noon|midnight|morning|evening|night|tonight|tomorrow|\w+day\b)|\bin\s+(?:an?|\d+)\s+(?:hours?|minutes?)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val TRACK_WORD_RE = Regex("""\b(?:song|track)s?\b""", RegexOption.IGNORE_CASE)
+        private val PLAYLIST_NON_NAME_RE = Regex("""^(?:new|making|building|creating|editing)\b""", RegexOption.IGNORE_CASE)
+        private val ALBUM_NON_TITLE_RE = Regex(
+            """\b(?:new|newest|latest|last|next|previous|same|whole|entire|full|first|current)\s*$|^rest\s+of\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val POSSESSIVE_ARTIST_RE = Regex("""^(.+?)['\u2019]s\s+(.+)$""")
 
         /**
          * "light" alone is ambiguous between a flashlight and smart home lights. A classifier flashlight match that does
