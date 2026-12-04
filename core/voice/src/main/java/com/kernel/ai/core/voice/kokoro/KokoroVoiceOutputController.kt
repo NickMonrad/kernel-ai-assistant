@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
+import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
 import com.kernel.ai.core.voice.AudioTrackVoicePcmSink
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.SpeakingStopGate
@@ -77,16 +78,30 @@ class KokoroVoiceOutputController @Inject constructor(
     @Volatile private var stopped = false
     @Volatile private var engine: KokoroEngine? = null
     @Volatile private var engineVoice: KokoroVoice? = null
-    /**
-     * An engine whose native call outlived its budget (#2257). That call may still hold its locks, so closing the engine
-     * could block forever: it is never closed or reused, and Kokoro stays off until the app restarts.
-     */
-    @Volatile private var wedgedEngine: KokoroEngine? = null
+    /** Guards [engine], [engineVoice] and the wedge state: watchdog callbacks change them outside [synthesisLock] (#2327). */
+    private val stateLock = Any()
     private val wedgedState = MutableStateFlow(false)
     /** True once a native call outlived its budget (#2257). Settings shows it on the Kokoro card; Kokoro stays off. */
     val wedged: StateFlow<Boolean> = wedgedState.asStateFlow()
     /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
     internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
+    /** Model load budget (#2327). Production uses [NATIVE_LOAD_BUDGET_MS]; tests shorten it. */
+    internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
+    /** Test seams (#2327): production builds the native phonemiser and engine; tests substitute ones whose calls block. */
+    internal var phonemizerFactory: (KokoroVoice) -> KokoroPhonemizer = { voice ->
+        NativeKokoroPhonemizer(
+            locale = voice.locale,
+            lexiconFile = KokoroModelFiles.lexiconFile(context, voice),
+            taggerFile = KokoroModelFiles.tagsFile(context),
+        )
+    }
+    internal var engineFactory: (KokoroPhonemizer) -> KokoroEngine = { phonemizer ->
+        KokoroEngine(
+            durationFile = KokoroModelFiles.durationFile(context),
+            synthesizerFile = KokoroModelFiles.synthesizerFile(context),
+            phonemizer = phonemizer,
+        )
+    }
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     @Volatile private var latestTiming: KokoroReplyTiming? = null
     @Volatile private var latestGeneration = -1L
@@ -129,12 +144,12 @@ class KokoroVoiceOutputController @Inject constructor(
             val result = measureKokoroSpeed(
                 sentences = KOKORO_SPEED_TEST_SENTENCES,
                 splitText = { sentence ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(loaded) }) {
+                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                         loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
                     }
                 },
                 synthesizeChunk = { chunk ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }) {
+                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                         loaded.synthesizeChunk(chunk)
                     }
                 },
@@ -215,7 +230,7 @@ class KokoroVoiceOutputController @Inject constructor(
                     kokoroSentenceUnits(text, handoff) { sentence ->
                         val started = System.currentTimeMillis()
                         loaded?.let { chunkEngine ->
-                            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(chunkEngine) }) {
+                            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(chunkEngine) }, onLateResult = { chunkEngine.close() }) {
                                 chunkEngine.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
                             }
                         }.orEmpty().also {
@@ -279,7 +294,7 @@ class KokoroVoiceOutputController @Inject constructor(
      * engine needs no load: [prepare] refuses at once, so its reply reports the wedge rather than the memory.
      */
     private fun needsFullLoad(voice: KokoroVoice): Boolean =
-        wedgedEngine == null && (engine == null || engineVoice?.locale != voice.locale)
+        !wedgedState.value && (engine == null || engineVoice?.locale != voice.locale)
 
     /**
      * Reply-time load (#2170): a full load needs [KOKORO_LOAD_MIN_AVAILABLE_BYTES] free. A refusal is Unavailable, so the
@@ -311,7 +326,7 @@ class KokoroVoiceOutputController @Inject constructor(
             // of the reply goes to Inflect Micro, rather than speak it with a closed engine or a different voice.
             check(engine === loaded && engineVoice == voice) { "Kokoro engine changed mid-reply" }
             val started = System.currentTimeMillis()
-            withNativeSynthesisWatchdog("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }) {
+            withNativeSynthesisWatchdog("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                 loaded.synthesizeChunk(chunk)
             }.takeIf { isCurrent(generation) }?.also { audio ->
                 val synthMs = System.currentTimeMillis() - started
@@ -333,7 +348,7 @@ class KokoroVoiceOutputController @Inject constructor(
      * A fresh load is primed with one throwaway chunk. Caller holds [synthesisLock].
      */
     private fun prepare(voice: KokoroVoice, timing: KokoroReplyTiming? = null): VoiceOutputResult {
-        if (wedgedEngine != null) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
+        if (wedgedState.value) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
         KokoroModelFiles.firstMissing(context, voice)?.let { missing ->
             return VoiceOutputResult.Unavailable(
                 "Download ${missing.displayName} in Settings → Voice before selecting Kokoro.",
@@ -343,9 +358,13 @@ class KokoroVoiceOutputController @Inject constructor(
         if (current != null && engineVoice == voice) return VoiceOutputResult.Spoken
         if (current != null && engineVoice?.locale == voice.locale) {
             return try {
-                current.loadVoice(KokoroModelFiles.voiceFile(context, voice))
-                engineVoice = voice
+                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(current) }, onLateResult = { current.close() }) {
+                    current.loadVoice(KokoroModelFiles.voiceFile(context, voice))
+                }
+                synchronized(stateLock) { engineVoice = voice }
                 VoiceOutputResult.Spoken
+            } catch (_: TimeoutException) {
+                VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: Throwable) {
                 releaseEngine()
                 loadFailure("Kokoro voice failed to load", error)
@@ -354,40 +373,46 @@ class KokoroVoiceOutputController @Inject constructor(
         PronunciationLexicon.ensureLoaded(context)
         releaseEngine()
         // A close that outlived its budget marks the engine wedged; a second engine must not load beside it (N1).
-        if (wedgedEngine != null) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
+        if (wedgedState.value) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
         // A native abort here cannot be caught; the marker keeps the next launch from repeating it (#1449).
         loadMarker.loading()
+        // A timed-out load keeps running natively; its late release clears the marker, not the finally below (#2327).
+        var abandoned = false
         try {
             val phonemizer = try {
-                NativeKokoroPhonemizer(
-                    locale = voice.locale,
-                    lexiconFile = KokoroModelFiles.lexiconFile(context, voice),
-                    taggerFile = KokoroModelFiles.tagsFile(context),
-                )
+                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(null) }, onLateResult = { try { it.getOrNull()?.close() } finally { loadMarker.loaded() } }) {
+                    phonemizerFactory(voice)
+                }
+            } catch (_: TimeoutException) {
+                abandoned = true
+                return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: LinkageError) {
                 return loadFailure("Kokoro native library is unavailable", error)
             } catch (error: Throwable) {
                 return loadFailure("Kokoro phonemizer failed to start", error)
             }
             timing?.mark("phonemizerReady")
-            val candidate = KokoroEngine(
-                durationFile = KokoroModelFiles.durationFile(context),
-                synthesizerFile = KokoroModelFiles.synthesizerFile(context),
-                phonemizer = phonemizer,
-            )
+            val candidate = engineFactory(phonemizer)
             try {
-                candidate.initialize(KokoroModelFiles.voiceFile(context, voice))
+                withNativeSynthesisWatchdogBlocking("Kokoro", loadBudgetMs, onStuck = { markWedged(candidate) }, onLateResult = { try { candidate.close() } finally { loadMarker.loaded() } }) {
+                    candidate.initialize(KokoroModelFiles.voiceFile(context, voice))
+                }
+            } catch (_: TimeoutException) {
+                abandoned = true
+                return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: Throwable) {
                 // Loading two ExecuTorch programs is the memory-heavy step (#1449); fall back instead of crashing.
                 candidate.close()
                 return loadFailure("Kokoro model initialization failed", error)
             }
             timing?.mark("modelsLoaded")
-            engine = candidate
-            engineVoice = voice
+            synchronized(stateLock) {
+                engine = candidate
+                engineVoice = voice
+            }
             return primeInference(candidate, voice)
         } finally {
-            loadMarker.loaded()
+            if (!abandoned) loadMarker.loaded()
         }
     }
 
@@ -398,10 +423,12 @@ class KokoroVoiceOutputController @Inject constructor(
      */
     private fun releaseEngine() {
         val old = engine ?: return
-        engine = null
-        engineVoice = null
+        synchronized(stateLock) {
+            engine = null
+            engineVoice = null
+        }
         try {
-            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(0), onStuck = { wedgedEngine = old; wedgedState.value = true }) {
+            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(0), onStuck = { markWedged(null) }) {
                 old.close()
             }
         } catch (_: TimeoutException) {
@@ -416,11 +443,11 @@ class KokoroVoiceOutputController @Inject constructor(
      */
     private fun primeInference(loaded: KokoroEngine, voice: KokoroVoice): VoiceOutputResult {
         try {
-            val chunks = withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(PRIME_TEXT.length), onStuck = { markWedged(loaded) }) {
+            val chunks = withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(PRIME_TEXT.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                 loaded.splitText(KokoroTextFrontend.phonemizerInput(PRIME_TEXT, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
             }
             val chunk = chunks.first()
-            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }) {
+            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                 loaded.synthesizeChunk(chunk)
             }
         } catch (error: TimeoutException) {
@@ -432,16 +459,18 @@ class KokoroVoiceOutputController @Inject constructor(
     }
 
     /**
-     * Marks [stuck] unusable after its native call outlived its budget (#2257). Caller holds [synthesisLock], except the
-     * chunker, whose phonemiser call runs outside it; the engine is then dropped only if it is still the current one.
+     * Marks Kokoro unusable after a native call outlived its budget (#2257). [stuck] is the engine that call ran on, if
+     * any: it stops being the current engine here, and closes once its call returns (#2327). Watchdog callbacks run on
+     * the caller's thread outside [synthesisLock], so the state changes under [stateLock].
      */
-    private fun markWedged(stuck: KokoroEngine) {
+    private fun markWedged(stuck: KokoroEngine?) {
         Log.e(TAG, "Kokoro native call stopped responding; Kokoro is off until the app restarts")
-        wedgedEngine = stuck
-        wedgedState.value = true
-        if (engine === stuck) {
-            engine = null
-            engineVoice = null
+        synchronized(stateLock) {
+            wedgedState.value = true
+            if (stuck != null && engine === stuck) {
+                engine = null
+                engineVoice = null
+            }
         }
     }
 

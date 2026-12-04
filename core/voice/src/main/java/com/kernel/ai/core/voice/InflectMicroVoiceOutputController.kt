@@ -6,8 +6,10 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -24,6 +26,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stays off until the app restarts."
 
 /** Inflect Micro runtime text -> IPA -> ONNX -> AudioTrack controller. */
 @Singleton
@@ -48,6 +52,10 @@ class InflectMicroVoiceOutputController @Inject constructor(
     @Volatile private var runnerWedged = false
     /** The eSpeak phonemiser's call outlived its budget; [InflectPhonemizer] is shared, so Inflect stays off until restart. */
     @Volatile private var phonemizerWedged = false
+    /** Model load budget (#2327). Production uses [NATIVE_LOAD_BUDGET_MS]; tests shorten it. */
+    internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
+    /** Test seam (#2327): production loads the ORT runner; tests substitute one whose load blocks. */
+    internal var runnerFactory: (File) -> InflectMicroOnnxRunner = { InflectMicroOnnxRunner(it) }
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
@@ -152,14 +160,15 @@ class InflectMicroVoiceOutputController @Inject constructor(
                         "Inflect",
                         nativeSynthesisBudgetMs(phonemes.length),
                         onStuck = { abandonRunner(prepared.runner) },
+                        onLateResult = { prepared.runner.close() },
                     ) { prepared.runner.synthesize(phonemes) }.waveform
                 }
             }
         }
 
     /**
-     * The runner's native call outlived its budget (#2257). Cancels it in case it still progresses, then drops it. The
-     * stuck runner is not closed and Inflect stays off until the app restarts, so one stuck runner is the most ever leaked.
+     * The runner's native call outlived its budget (#2257). Cancels it in case it still progresses, then drops it and
+     * keeps Inflect off until the app restarts. The stuck runner closes once its call returns (#2327).
      */
     private fun abandonRunner(stuck: InflectMicroOnnxRunner) {
         Log.e(TAG, "Inflect synthesis stopped responding; Inflect stays off until the app restarts")
@@ -176,7 +185,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
     }
 
     private suspend fun prepare(): VoiceOutputResult {
-        if (runnerWedged || phonemizerWedged) return VoiceOutputResult.Unavailable("Inflect stopped responding; it stays off until the app restarts.")
+        if (runnerWedged || phonemizerWedged) return VoiceOutputResult.Unavailable(INFLECT_WEDGED_MESSAGE)
         val models = InflectMicroModelSpec.requiredModels
         val missingModel = models.firstOrNull { model ->
             val file = InflectMicroModelSpec.modelFile(context, model)
@@ -201,7 +210,12 @@ class InflectMicroVoiceOutputController @Inject constructor(
         if (runner == null || runnerDirectory?.absolutePath != modelDirectory.absolutePath) {
             runner?.close()
             runner = try {
-                InflectMicroOnnxRunner(modelDirectory)
+                withNativeSynthesisWatchdogBlocking(
+                    "Inflect", loadBudgetMs, onStuck = { runnerWedged = true }, onLateResult = { it.getOrNull()?.close() },
+                ) { runnerFactory(modelDirectory) }
+            } catch (_: TimeoutException) {
+                Log.e(TAG, "Inflect model load stopped responding; Inflect stays off until the app restarts")
+                return VoiceOutputResult.Unavailable(INFLECT_WEDGED_MESSAGE)
             } catch (error: Exception) {
                 Log.e(TAG, "Inflect model initialization failed", error)
                 return VoiceOutputResult.Unavailable("Inflect model initialization failed: ${error.message}")

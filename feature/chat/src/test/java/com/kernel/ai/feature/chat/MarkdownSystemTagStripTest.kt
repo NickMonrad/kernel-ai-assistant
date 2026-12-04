@@ -136,11 +136,56 @@ class MarkdownSystemTagStripTest {
     }
 
     @Test
-    fun `four backtick fence is closed only by a run of at least four`() {
+    fun `four backtick line is prose so a routing block inside it is removed`() {
+        assertEquals(
+            "````\n\n````\nHi",
+            stripSystemTags("````\n<think>s</think>\n````\nHi"),
+        )
+    }
+
+    @Test
+    fun `four backtick run closes a three backtick fence so the routing block after it is removed`() {
         assertEquals(
             "````\n```\n<b>x</b>\n````\nHi",
             stripSystemTags("````\n```\n<b>x</b>\n````\n<think>s</think>Hi"),
         )
+    }
+
+    @Test
+    fun `four backtick closer of an open fence hides the routing block after it`() {
+        assertEquals(
+            "```\nfoo\n````\nDone",
+            stripSystemTags("```\nfoo\n````\n<think>secret</think>Done"),
+        )
+    }
+
+    @Test
+    fun `four backtick closer then a three backtick line does not hide a later routing block`() {
+        assertEquals(
+            "```\na\n````\nb\n```\nafter",
+            stripSystemTags("```\na\n````\nb\n```\n<think>s</think>after"),
+        )
+    }
+
+    @Test
+    fun `four backtick closer with an info-string opener does not hide a later routing block`() {
+        assertEquals(
+            "```kotlin\na\n````\nExplanation\n```\nafter",
+            stripSystemTags("```kotlin\na\n````\nExplanation\n```\n<think>s</think>after"),
+        )
+    }
+
+    @Test
+    fun `four backtick closer with CRLF line endings does not hide a later routing block`() {
+        assertEquals(
+            "```\r\na\r\n````\r\nb\r\n```\r\nafter",
+            stripSystemTags("```\r\na\r\n````\r\nb\r\n```\r\n<think>s</think>after"),
+        )
+    }
+
+    @Test
+    fun `four backtick run neither opens nor closes an inline code span`() {
+        assertEquals("````a```` Hi", stripSystemTags("````a```` <think>s</think>Hi"))
     }
 
     @Test

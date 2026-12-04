@@ -30,6 +30,11 @@ class SpeechStopCoordinator @Inject constructor(
     private val lock = Any()
     val isSpeaking: StateFlow<Boolean> = speaking.asStateFlow()
 
+    private val speechStartCount = MutableStateFlow(0)
+
+    /** Forwarded speech starts so far. Every start changes it, so every start re-arms the hold (#2327). */
+    val speechStarts: StateFlow<Int> = speechStartCount.asStateFlow()
+
     private val stopEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Emits once per accepted stop request while a screen is collecting. */
@@ -41,7 +46,12 @@ class SpeechStopCoordinator @Inject constructor(
     }
 
     internal fun onEvent(event: VoiceOutputEvent) {
-        synchronized(lock) { speaking.value = event is VoiceOutputEvent.SpeakingStarted }
+        synchronized(lock) {
+            val started = event is VoiceOutputEvent.SpeakingStarted
+            // Count before the flag: a collector that sees one write must not open, then re-arm (#2327 review).
+            if (started) speechStartCount.value += 1
+            speaking.value = started
+        }
     }
 
     /**

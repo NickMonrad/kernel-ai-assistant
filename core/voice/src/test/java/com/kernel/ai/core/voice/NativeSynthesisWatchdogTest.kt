@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice
 
+import com.kernel.ai.core.inference.NATIVE_SYNTHESIS_MAX_BUDGET_MS
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -179,5 +180,21 @@ class NativeSynthesisWatchdogTest {
         } finally {
             neverReturns.countDown()
         }
+    }
+
+    @Test
+    fun `a call that returns after its budget is handed to onLateResult`() {
+        val release = CountDownLatch(1)
+        val late = java.util.concurrent.LinkedBlockingQueue<Result<Int>>()
+        assertThrows(TimeoutException::class.java) {
+            runBlocking {
+                withNativeSynthesisWatchdog<Int>("Test", budgetMs = 100L, onLateResult = { late.add(it) }) {
+                    release.await()
+                    7
+                }
+            }
+        }
+        release.countDown()
+        assertEquals(7, late.poll(5, TimeUnit.SECONDS)?.getOrNull())
     }
 }

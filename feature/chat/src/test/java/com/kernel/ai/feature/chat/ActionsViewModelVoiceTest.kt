@@ -1910,6 +1910,115 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
+    fun `voice FallThrough says where the answer will be when speak replies to voice questions is off`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(false)
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "Sending to Jandal. The answer will be in chat." }
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat("tell me about jandals", speakResponse = true, holdSeq = 7)),
+            events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+        )
+    }
+
+    @Test
+    fun `voice FallThrough speaks the quick-action hand-off line when speak replies to voice questions is on`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "Sending to Jandal for processing." }
+    }
+
+    /** What the streamed hand-off line sent to the controller ([entered]) and what finished after the gate ([finished]). */
+    private class HeldSpeech {
+        val entered = mutableListOf<Pair<String, Boolean>>()
+        val finished = mutableListOf<Pair<String, Boolean>>()
+    }
+
+    /** Holds each streamed append until [gate] opens. */
+    private fun holdStreamedSpeechUntil(gate: CompletableDeferred<Unit>): HeldSpeech {
+        val held = HeldSpeech()
+        coEvery { voiceOutputController.openStreamingSession(any()) } answers {
+            object : VoiceOutputStreamingSession {
+                override suspend fun append(text: String, isFinal: Boolean): VoiceOutputResult {
+                    held.entered += text to isFinal
+                    gate.await()
+                    held.finished += text to isFinal
+                    return VoiceOutputResult.Spoken
+                }
+            }
+        }
+        return held
+    }
+
+    /** The non-empty text chunks; a cancelled stream closes itself with an empty final append. */
+    private fun spokenTexts(chunks: List<Pair<String, Boolean>>): List<String> = chunks.map { it.first }.filter { it.isNotEmpty() }
+
+    @Test
+    fun `hand-off acknowledgement is not cancelled by the navigation to chat`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        val gate = CompletableDeferred<Unit>()
+        val held = holdStreamedSpeechUntil(gate)
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        runCurrent()
+        // ActionsScreen routes NavigateToChat through onNavigatingToChat, then the screen's ON_STOP follows.
+        viewModel.onNavigatingToChat(ActionsViewModel.UiEvent.NavigateToChat(query = "tell me about jandals", speakResponse = true))
+        viewModel.onScreenStopped(screenOff = false)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(spokenTexts(held.entered), spokenTexts(held.finished), "the navigation cut the hand-off line off")
+    }
+
+    @Test
+    fun `user stop still cancels the hand-off acknowledgement after the navigation to chat`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        val gate = CompletableDeferred<Unit>()
+        val held = holdStreamedSpeechUntil(gate)
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        runCurrent()
+        viewModel.onNavigatingToChat(ActionsViewModel.UiEvent.NavigateToChat(query = "tell me about jandals", speakResponse = true))
+        viewModel.onScreenStopped(screenOff = false)
+        // The volume key or media Stop reaches the Actions screen through the coordinator, as on device.
+        every { voiceOutputController.replyAccepted } returns MutableStateFlow(true)
+        assertTrue(speechStopCoordinator.requestStop())
+        runCurrent()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(spokenTexts(held.entered).isNotEmpty(), "the hand-off line never reached the controller")
+        assertEquals(emptyList<String>(), spokenTexts(held.finished), "user stop did not cancel the hand-off line")
+    }
+
+    @Test
+    fun `voice start_meal_planner says it will continue in chat when speak replies to voice questions is off`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(false)
+        every { quickIntentRouter.route("plan my meals") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
+            )
+
+        viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "Opening Jandal for meal planning. It will continue in chat." }
+    }
+
+    @Test
     fun `voice FallThrough keeps its quick-action hold for the chat turn instead of releasing it at routing`() = runTest(dispatcher) {
         every { quickIntentRouter.route("tell me about jandals") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
