@@ -1,52 +1,86 @@
 # #2064: vocabulary biasing for the asr4all ExecuTorch engine (design note)
 
-Status: design note and go/no-go. No engine code. Refs #2064, #2093, #2285.
-Clean-room: this note uses only the engine's own sources, the #2093 comments and the closed spike PRs #2102, #2113 and #2127. It does not read FUTO's driver scripts, transcribe.cpp's asr4all sources, PR #1987 or PR #2060.
+Status: design note and verdict. No engine code. Refs #2064, #2093, #2285; parent epic #1977.
+Clean-room: uses only the engine's own sources, the #2093 comments and the spike PRs #2102, #2113 and #2127 (branches `spike/2093-suggest-first`, `spike/2093-bias-oracle`). Not read, excluded: FUTO's driver scripts (including `asr4all_executorch.py`), transcribe.cpp's asr4all sources, PR #1987, PR #2060, and the #2002 probe.
 
 ## Decision
 
-- Approach: **post-greedy CTC phrase rescoring, scored over the slot frames** (the "b1" design in #2093, Opus-reviewed 23 Nov). Viterbi phrase score with a per-piece boost β, compared against the greedy best path over the same frames. Runs in `finish()` only. Partials are unchanged.
-- Rejected as the first step:
-  - **Shallow fusion**: needs an external language model. Too heavy on-device, and the engine has none.
-  - **Hotword boosting on per-frame logits before argmax**: causal. It cannot recover a wrong first piece, which is the owner's failure ("Funga" for Whangārei, "Rupeo" for Ruapehu). A bonus large enough to matter pulls ordinary words in.
-  - **Prefix-trie beam search**: changes token commit timing and the PCEC streaming state. PCEC needs a separate state per live hypothesis, which is the dominant cost. Deferred.
-- **Go/no-go for #2093: NO-GO for building decoder-side biasing into the app this build.** Owner decisions of 23 Nov (rewrite only when the strict rule is confident, otherwise "Did you mean …?", behind a setting that starts off) are kept as the target.
+- Approach: **b1, post-greedy CTC phrase rescoring over the slot frames** (Opus-reviewed 23 Nov). Viterbi score per candidate with per-piece boost β = 5, compared with the greedy best path over the same frames. Runs in `finish()` only; partials are unchanged. The frozen rule is in "b1 frozen rule" below.
+- Verdict: **no default-on rewrite in Build 13; not shown to fail.** Owner decision, 4 Dec (#2093): no default-on biasing in Build 13. The held-out recording session and any build behind the off setting move to Build 14.
+- Owner target, 23 Nov, unchanged: rewrite only when the strict rule is confident; otherwise "Did you mean …?"; behind a setting that starts off.
+- Rejected as the first step (reasons in "Rejected alternatives").
 
-## Why no-go now
+## Basis for the verdict
 
-Evidence is in the #2093 comments and the closed spike PRs (#2102, #2113, #2127):
+Binding conditions (they gate switching the feature on; none has been run or shown to fail):
 
-- The step-2 go conditions were never met. The held-out run through the S21 microphone has not been done.
-- S21 scoring p95 ≤ 50 ms has not been measured. On PC the full candidate set is p95 1.4–1.8 s. The rewritable plus impostor probe is p95 53–73 ms, not reliably under 50 ms.
-- The kept tuning rule fails both hard constraints: 6 gold substitutions and 6 non-identity false-boost rewrites on the tuning set.
-- The 20 recorded false-boost lines have 1–4 lines per class. That is too few to bound a false-boost rate (about 30 per class is needed for the ~11% bound).
-- Recall is weak: 37 of 94 gold cell-lines are correct. Suggest-first (S4) reaches 34 of 94 and needs the ≥50% precondition; the "prompt on margin and boundary failures" variant names the right place in 64 of 94 but was not pre-registered.
+1. Held-out run, S23U playing into the S21 microphone, under the frozen v4/v4.1 rules. **Not run** (Build 14).
+2. S21 scoring p95 ≤ 50 ms. **Not measured on device**; see the cost table.
+3. Owner switch-on decision after 1 and 2.
 
-## Cost (what is measured, what is not)
+Supporting evidence (not the v3 criteria):
 
-| Quantity | Measured | Source |
-|---|---|---|
-| Scoring p95, full candidate set, hint slot | 1.4–1.8 s (PC) | #2113, time_scoring |
-| Scoring p95, rewritable + impostor probe | 53–73 ms (PC) | #2113 |
-| Scoring p95 on S21 | **not measured** | — |
-| Evaluate step (decision) | p50 3.1 ms, p95 15.1 ms over 70,617 rows (PC) | #2127 |
-| `finish()` added latency on S23U | **not measured** | — |
-| Retained logits | 25 Hz × 257 float32 ≈ 26 KB/s of audio | `samples_per_frame` 640 (`Asr4AllModelConfig`) |
-| PCEC state, if replay were used | 166,976 floats ≈ 652 KiB per checkpoint | engine state layout |
+- Tuning set (#2113): the kept rule has 6 of 672 gold substitutions and 6 of 444 non-identity rewrites. The substitutions come from two noisy size-L clips and the rewrites from one noisy clip. The set is synthetic voice-clone audio with babble added. This is "not demonstrated to fail", not "measured to fail".
+- False-boost lines: 20 recorded, 1–4 per class. Upper 95% bounds with zero failures are 97.5% (n=1), 60.2% (n=4) and 11.6% (n=30). The counts are uninformative; about 30 per class is needed for an ~11% bound.
+- Recall: 37 of 94 gold cell-lines correct. Suggest-first S4 offers the right place on 34 of 94; the v4 precondition is ≥ 50%. S5 (rewrite or prompt on margin/boundary failures, a reported arm in v4.1) names the right place on 64 of 94, but that count includes margin and boundary suggestions, so it is not a rate of ranking first.
 
-The retained-logit figure is the only memory number that comes from the code, not a measurement. The design needs no PCEC checkpoint, because it splices the gazetteer form into the echo slots.
+## Cost
 
-## Verifier rerun (#2064 done-when item)
+| Quantity | Value | Basis | Device |
+|---|---|---|---|
+| Scoring p95, full candidate set, hint slot | 1.4–1.8 s | PC numpy, single thread, Python loop over frames (#2113) | PC numpy, not a device proxy |
+| Scoring p95, rewritable + impostor probe | 53–73 ms | PC numpy (#2113) | PC numpy, not a device proxy |
+| Scoring p95 with exact-bound pruning (#2127; 0 of 1,324 decisions changed) | hint 46–59 ms; trigger 35–46 ms; full slot 96–103 ms; p50 23–40 ms | PC numpy (`spike/2093-suggest-first` README:707–745) | PC numpy, not a device proxy |
+| Evaluate step (decision) | p50 3.1 ms, p95 15.1 ms over 70,617 rows | PC (#2127) | PC numpy, not a device proxy |
+| Opus estimate, Kotlin scoring | 10–30 ms on S21 | #2093 comment 23 Nov 08:29 | estimate, not measured |
+| Kotlin span-best + pruning, S21, p95 | MEASUREMENT_S21 | Measurement 3 below | on device |
+| Kotlin span-best + pruning, S23U, p95 | MEASUREMENT_S23U | Measurement 3 below | on device |
+| `finish()` latency today, S23U (`stt_decode_done`) | MEASUREMENT_FINISH | Measurement 2 below | on device |
+| Candidate asset, 21,248 entries / 70,617 rows | 857,861 bytes packed (858 KB): 5-byte row header + 1 byte per label | Offline segmentation of the #2113 candidate set (Measurement 1) | offline; in-memory layout not measured |
+| Retained logits | 25 Hz × 257 × float32 = 25.7 kB per second of audio | 640 samples/frame at 16 kHz (`core/voice/src/test/resources/asr4all/m/release_geom.json:1`, read at `Asr4AllModelConfig.kt:149–150`); 257 vocab, blank 256 (`config.json`) | derived from code |
+| PCEC state (replay path only) | 166,976 floats = 652.25 KiB per checkpoint | `Asr4AllProgram.kt:223–227` | derived from code |
 
-**Not run.** The rerun needs asr4all biased towards "Jandal", and no biasing exists in the engine. Building it needs owner design approval, which #2064 requires before code. The unbiased baseline from #2012 stands: asr4all accepted 7–8% of genuine low-band wakes; Whisper tiny.en 38% (host) and 46% (S21); KWS #1401 58–70%. The verifier stays Whisper tiny.en until a biased rerun shows otherwise.
+Memory: the two terms that apply to b1 are the candidate asset and the retained logits. The capture length cap is not confirmed in code, so total retained-logit memory per utterance is not stated. The PCEC state applies only to the rejected replay path.
 
-## Blockers for owner
+## Rejected alternatives
 
-1. Approve the b1 design (rescoring in `finish()`, splice rewrite, suggest-first fallback) as the #2064 design.
-2. Decide whether the S21 held-out run and the S23U `finish()` latency measurement are in scope for this build. Without them the cost row above stays open.
+- **Shallow fusion** (Zhao et al., Interspeech 2019, https://www.isca-archive.org/interspeech_2019/zhao19d_interspeech.html). Contextual shallow fusion needs no external language model: the bias list compiled into a weighted trie or FST plays that role. It is rejected here because fusion scores beam hypotheses, and this decoder is greedy with a single path. Fusion on this decoder becomes either the prefix-trie beam (below) or a trie-biased greedy decoder, which is causal like the next item.
+- **Per-frame boost on logits before argmax** (#2064 hook point 1). Causal: it cannot recover a wrong first piece ("Funga" for Whangārei, "Rupeo" for Ruapehu). Posteriors are peaky: on the committed fixture (`core/voice/src/test/resources/asr4all/fixtures/1272-128104-0000_m_stream_c16r4_logits.f32`, 160 frames), 56 frames are non-blank, with median top-1 −0.002 and median second-best −6.64 nats. A per-piece boost therefore has to exceed about 6.6 nats to flip a typical frame, and at that size it pulls in ordinary words.
+- **Biased-token flags in the PCEC lattice** (#2064 hook point 2). [INFERENCE, not costed] Flags on a lattice need per-hypothesis PCEC state (652 KiB each, `Asr4AllProgram.kt:223–227`), the same dominant cost as the prefix-trie beam.
+- **Prefix-trie beam search.** Changes token commit timing (`CtcStreamDecoder.kt:36–39`: a token is handed to PCEC when the next one starts) and needs PCEC state per live hypothesis. Deferred.
 
-## Next steps (in order)
+## b1 frozen rule (the rule that was measured)
 
-1. Post the findings on #2093 (no-go for this build; re-scope to a pre-registered suggest-first test and a smaller competitor set).
-2. For te reo words, use the post-recognition glossary (#2285) for unambiguous mishearings. Anything it cannot fix goes to #2093 with its measured failure.
-3. Re-open #2064 only after owner approval of item 1 above.
+- Candidates: NZ place names (rewritable), LINZ and Australian GeoNames competitors, and impostors (world cities, common destinations, frequent words; `lexicon.py:31`). Each name gets letter-level respelling variants (`lexicon.py:55–58`), capped at `VARIANT_CAP = 12`.
+- Score: CTC Viterbi over the slot frames; score = raw span score + β·n_pieces, with β = 5.0 (`suggest_v41.py:27`).
+- Vetoes: an exact folded match of the slot text to a competitor or impostor vetoes the rewrite (`oracle.py:18–20`). Homograph veto: NZ rows whose folded name is also an AU or foreign GeoNames name (`oracle.py:318, 350`).
+- Accept: the top candidate is an NZ place with score > 0, beats the runner-up of any kind by MARGIN = 1.0 (`suggest_v41.py:28`), and its span ends at a greedy word boundary and starts at one (`oracle.py:421`).
+- Decision arms: S4 = suggest_v4.decide (rewrite when confident, otherwise suggest). S5 = reported arm: S4, plus PROMPT on a margin or boundary failure when the top is rewritable (`suggest_v41.py:50–54`).
+- Pre-registration and amendments, all in `tools/asr4all-bias-oracle/` at commit `a8e35c445c` (branch `spike/2093-suggest-first`): `HELDOUT-PREREG-v3.md`, `HELDOUT-PREREG-v3-amendment-5.md` (tuning), `HELDOUT-PREREG-v3-amendment-6.md` (frozen decision), `HELDOUT-PREREG-v4.md`, `HELDOUT-PREREG-v4.1.md` (arms, criteria, Wilson bounds). The v4.1 file is authoritative for the arms; amendment 6 holds the review corrections.
+
+## Verifier (#2064 done-when item)
+
+**Not run.** The b1 rule above cannot serve the verifier. It runs only in navigate and weather slots, and "Jandal" is not in the place list, so the wake word never reaches b1. Approving b1 as "the #2064 design" therefore leaves #2064's main goal (replacing the ~100 MB Whisper verifier) without a design.
+
+Separate variant to measure:
+
+- Whole-utterance CTC keyword score for "hey jandal": no trigger gate, the whole clip is the slot, same Viterbi scorer.
+- Rerun path: `Asr4AllHostHarnessTest` with `LogitsTapBackend` (branch `spike/2093-bias-oracle`). Not the #2012 harness: it drove FUTO's `asr4all_executorch.py` (`docs/evidence/wake-verifier/README.md:58`), which is excluded.
+- Unbiased baseline (#2012): asr4all accepts 7–8% of genuine low-band wakes; Whisper tiny.en 38% on host and 46% on S21; KWS #1401 58–70%. The verifier stays Whisper tiny.en until a biased rerun shows otherwise.
+
+## Measurements (this PR)
+
+1. **Candidate asset memory (offline, PC).** 21,248 entries, 70,617 rows, 857,861 bytes packed (858 KB). Segmented with the frozen `oracle.Entries.build` on the NZ GeoNames asset and the impostor list. In-memory Kotlin layout not measured.
+2. **`finish()` baseline, S23U.** MEASUREMENT_FINISH_DETAIL
+3. **Scoring p95, S21 and S23U (Kotlin microbenchmark).** Kotlin port of `span_best` and of the exact-bound pruning, instrumented androidTest run with `am instrument`, over the committed fixture logits, windows of 54, 75 and 101 frames. Parity: top and second entry and scores match the Python reference on all 12 windows. Code lives on `spike/2093-kotlin-span-bench` (draft PR, Refs #2093), not in this PR. MEASUREMENT_BENCH_DETAIL
+
+## Build 14 next steps
+
+1. **Held-out recording session (owner).** S23U playing into the S21 microphone; frozen v4/v4.1 rules; bare-name lines and about 30 false-boost lines per class (the 216-line set in #2127).
+2. **Held-out scoring** (about half a day): P1–P3 per arm and per size, primary slot hint; precondition offered-right ≥ 50% at both sizes.
+3. **Switch-on rule.** The setting may turn on only when the arm being shipped passes P1–P3 on the held-out run, the precondition is met, and S21 p95 is within budget on device. Default-on needs a separate owner decision.
+4. **Build behind the off setting**, Build 14 only, after steps 1–3 pass. Suggest-first first, if its precondition is met.
+5. **Verifier variant.** Whole-utterance "hey jandal" score with the clean-room rerun path above. Verifier stays Whisper until it beats the #2012 baseline.
+6. **Te reo.** Unambiguous mishearings go to the post-recognition glossary (#2285, #2063). Anything it cannot fix goes to #2093 with its measured failure.
+
+Re-open #2064 for code only after owner approval of the b1 frozen rule and the verifier variant.
