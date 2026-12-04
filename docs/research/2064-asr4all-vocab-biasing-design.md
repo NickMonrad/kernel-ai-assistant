@@ -33,7 +33,7 @@ Supporting evidence (not the v3 criteria):
 | Scoring p95 with exact-bound pruning (#2127; 0 of 1,324 decisions changed) | hint 46–59 ms; trigger 35–46 ms; full slot 96–103 ms; p50 23–40 ms | PC numpy (`spike/2093-suggest-first` README:707–745) | PC numpy, not a device proxy |
 | Evaluate step (decision) | p50 3.1 ms, p95 15.1 ms over 70,617 rows | PC (#2127) | PC numpy, not a device proxy |
 | Opus estimate, Kotlin scoring | 10–30 ms on S21 | #2093 comment 23 Nov 08:29 | estimate, not measured |
-| Kotlin span-best + pruning, S21, p95 | pending: S21 lock held by another agent | Measurement 3 below | on device |
+| Kotlin span-best + pruning, S21, p95 | pruned p50 18.0 ms, p95 83.5 ms; full scan 2051 ms p50, 2775 ms p95 (debug JIT) | Measurement 3 below | on device |
 | Kotlin span-best + pruning, S23U, p95 | pruned 9.7 ms p50, 47.9 ms p95; full scan 1267 ms p50, 1717 ms p95 (debug JIT) | Measurement 3 below | on device |
 | `finish()` latency today, S23U (`stt_decode_done`) | not measured (see Measurement 2) | Measurement 2 below | on device |
 | Candidate asset, 21,248 entries / 70,617 rows | 857,861 bytes packed (858 KB): 5-byte row header + 1 byte per label | Offline segmentation of the #2113 candidate set (Measurement 1) | offline; in-memory layout not measured |
@@ -72,7 +72,7 @@ Separate variant to measure:
 
 1. **Candidate asset memory (offline, PC).** 21,248 entries, 70,617 rows, 857,861 bytes packed (858 KB). Segmented with the frozen `oracle.Entries.build` on the NZ GeoNames asset and the impostor list. In-memory Kotlin layout not measured.
 2. **`finish()` baseline, S23U: not measured.** The S23U app build takes the ANDROID_NATIVE voice route (`stt_route`, `route=ANDROID_NATIVE`), with no asr4all directory in app storage. `stt_decode_done` occurs 0 times in the 595 logged events; its emitter (`Asr4allVoiceInputController.kt:831–839`) is on the asr4all route. The review's "read it from an existing session" does not hold. A baseline needs an asr4all install plus a controller driver; no such harness exists. Build 14 item.
-3. **Scoring p95, S21 and S23U (Kotlin microbenchmark).** Kotlin port of `span_best` and the exact-bound pruning, instrumented androidTest run with `am instrument`, over the committed fixture logits, windows of 54, 75 and 101 frames (12 windows, 5 reps). Parity: top entry and scores match the Python reference; margin class matches the full scan; runner-up exact when margin < 1.0. S23U, debug JIT build: full scan p50 1267 ms / p95 1717 ms; pruned p50 9.7 ms / p95 47.9 ms; 1–2 rounds; 256–2033 rows scored. S21: pending. Code: `spike/2093-kotlin-span-bench` (draft PR #2351, Refs #2093), not in this PR.
+3. **Scoring p95, S21 and S23U (Kotlin microbenchmark).** Kotlin port of `span_best` and the exact-bound pruning, instrumented androidTest run with `am instrument`, over the committed fixture logits, windows of 54, 75 and 101 frames (12 windows, 5 reps). Parity: top entry and scores match the Python reference; margin class matches the full scan; runner-up exact when margin < 1.0. S23U (SM-S918B), debug JIT build: full scan p50 1267 ms / p95 1717 ms; pruned p50 9.7 ms / p95 47.9 ms. S21 (SM-G991B), debug JIT build: full scan p50 2051 ms / p95 2775 ms; pruned p50 18.0 ms / p95 83.5 ms. Both: 1–2 rounds; 256–2033 rows scored. Code: `spike/2093-kotlin-span-bench` (draft PR #2351, Refs #2093), not in this PR.
 
 ## Build 14 next steps
 
