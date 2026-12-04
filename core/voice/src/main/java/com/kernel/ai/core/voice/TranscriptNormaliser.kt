@@ -219,7 +219,9 @@ object TranscriptNormaliser {
             val fixed = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}${m.groupValues[4]}"
             if (fixed != out) {
                 out = fixed
-                Log.w(TAG, "MISHEARD_SET_TIMER applied")
+                // Log the matched head form and whether a duration followed, never the transcript text.
+                val head = "${m.groupValues[1].lowercase()}-${m.groupValues[3].lowercase()}"
+                Log.w(TAG, "MISHEARD_SET_TIMER applied head=$head duration=${if (m.groupValues[4].isNotEmpty()) "yes" else "no"}")
             }
         }
         MISHEARD_ADD_LIST_COMMAND.matchEntire(out)?.takeUnless { looksLikeVerbStart(it.groupValues[1]) }?.let { m ->

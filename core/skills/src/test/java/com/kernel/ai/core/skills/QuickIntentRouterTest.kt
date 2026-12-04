@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.LocalDateTime
 import java.util.stream.Stream
 
 /**
@@ -514,6 +515,70 @@ class QuickIntentRouterTest {
             assertRegexMatch(result, "set_timer", "set a timer for 5 minutes")
             val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
             assertEquals("300", intent.params["duration_seconds"])
+        }
+
+        @Test
+        fun `written-out timer durations route by regex with no label`() {
+            for ((input, seconds) in listOf("set a timer for ten minutes" to "600", "set a timer for half an hour" to "1800")) {
+                val result = regexOnlyRouter.route(input)
+                assertRegexMatch(result, "set_timer", input)
+                val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+                assertEquals(seconds, intent.params["duration_seconds"], input)
+                assertEquals(null, intent.params["label"], "'$input' must not take the duration words as a label")
+            }
+        }
+
+        @Test
+        fun `written-out timer with a trailing and-clause falls through instead of setting a shortened timer`() {
+            val result = regexOnlyRouter.route("set a timer for half an hour and ten minutes")
+            assertFalse(result is QuickIntentRouter.RouteResult.RegexMatch && result.intent.intentName == "set_timer", result.toString())
+        }
+
+        @Test
+        fun `eleven as a bare hour routes alarm and reminder phrases to the 11 o'clock time`() {
+            val morning = QuickIntentRouter(clock = { LocalDateTime.of(2026, 1, 5, 10, 0) })
+            val afternoon = QuickIntentRouter(clock = { LocalDateTime.of(2026, 1, 5, 15, 0) })
+
+            val reminder = morning.route("remind me at eleven to call mum")
+            assertRegexMatch(reminder, "add_reminder", "remind me at eleven to call mum")
+            assertEquals("11:00", (reminder as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
+            val afternoonReminder = afternoon.route("remind me at eleven to call mum") as QuickIntentRouter.RouteResult.RegexMatch
+            assertEquals("23:00", afternoonReminder.intent.params["time"])
+
+            val slottedReminder = morning.route("remind me tomorrow at eleven to call mum")
+            assertEquals("11:00", (slottedReminder as QuickIntentRouter.RouteResult.NeedsSlot).intent.params["bare_time"])
+
+            val alarm = morning.route("wake me at eleven")
+            assertRegexMatch(alarm, "set_alarm", "wake me at eleven")
+            assertEquals("11:00", (alarm as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
+
+            val bareAlarm = morning.route("set an alarm for eleven")
+            val needsSlot = bareAlarm as QuickIntentRouter.RouteResult.NeedsSlot
+            assertEquals("set_alarm", needsSlot.intent.intentName)
+            assertEquals("11:00", needsSlot.intent.params["bare_time"])
+        }
+
+        @Test
+        fun `tonight and this evening at eleven set 23 00 directly with the tonight cue`() {
+            val morning = QuickIntentRouter(clock = { LocalDateTime.of(2026, 1, 5, 10, 0) })
+            for (phrase in listOf("remind me tonight at eleven to call mum", "remind me this evening at eleven to call mum")) {
+                val params = (morning.route(phrase) as QuickIntentRouter.RouteResult.RegexMatch).intent.params
+                assertEquals("23:00", params["time"], phrase)
+                assertEquals("tonight", params["day_cue"], phrase)
+            }
+        }
+
+        @Test
+        fun `every written amount word the set_timer regex can capture parses in lower and upper case`() {
+            val units = WRITTEN_UNITS.split("|")
+            val tens = WRITTEN_TENS.split("|")
+            val words = listOf("a", "an", "ten") + units + WRITTEN_TEENS.split("|") + tens +
+                tens.flatMap { t -> units.flatMap { u -> listOf("$t $u", "$t-$u") } }
+            for (word in words) {
+                for (cased in listOf(word.lowercase(), word.uppercase())) {
+                    assertNotNull(writtenQuantity(cased), "'$cased' is matched by the set_timer regex but writtenQuantity rejects it")
+                }
+            }
         }
     }
 
@@ -3183,6 +3248,23 @@ class QuickIntentRouterTest {
             Arguments.of("set of 30 second time", "30"),
             Arguments.of("set a 30 second time", "30"),
             Arguments.of("set a 5 minute time", "300"),
+            Arguments.of("set a timer for ten minutes", "600"),
+            Arguments.of("set a timer for forty five seconds", "45"),
+            Arguments.of("set a timer for half an hour", "1800"),
+            Arguments.of("set a timer for eleven minutes", "660"),
+            Arguments.of("set a timer for nineteen seconds", "19"),
+            Arguments.of("set a timer for twelve minutes", "720"),
+            Arguments.of("start a timer for fifty minutes", "3000"),
+            Arguments.of("create a timer for thirty-five seconds", "35"),
+            Arguments.of("set a timer for ninety minutes", "5400"),
+            Arguments.of("set a timer for a minute", "60"),
+            Arguments.of("set a timer for two hours", "7200"),
+            Arguments.of("set a timer for ten minutes and thirty seconds", "630"),
+            Arguments.of("set a timer for one hour and thirty minutes", "5400"),
+            Arguments.of("set a timer for an hour and a half", "5400"),
+            Arguments.of("set a timer for five hours thirty minutes", "19800"),
+            Arguments.of("SET A TIMER FOR TEN MINUTES", "600"),
+            Arguments.of("Set a timer for Ten minutes", "600"),
         )
 
         @JvmStatic
@@ -3199,6 +3281,7 @@ class QuickIntentRouterTest {
             Arguments.of("5 minute timer called pasta", "300", "pasta"),
             Arguments.of("set timer for 10 minutes named study", "600", "study"),
             Arguments.of("set a timer for 30 seconds labeled workout", "30", "workout"),
+            Arguments.of("set a timer for ten minutes called pasta", "600", "pasta"),
             Arguments.of("start a timer for 3 minutes labelled tea", "180", "tea"),
             Arguments.of("5 minute timer for eggs", "300", "eggs"),
         )
