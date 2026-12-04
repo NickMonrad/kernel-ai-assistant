@@ -1433,6 +1433,11 @@ class WakeWordService : Service() {
     private fun requestRearmAfterHandoff(handoffCaptureIds: Set<Long>) = launchUnderMicLock {
         val rearm = micGate.onHandoffTerminal(handoffCaptureIds)
         isVoiceSessionActive = micGate.voiceSessionActive
+        Log.i(
+            TAG,
+            "WakeWordService: hand-off terminal rearm=$rearm handling=$isHandlingDetection " +
+                "voiceActive=$isVoiceSessionActive ids=$handoffCaptureIds",
+        )
         if (rearm && !isHandlingDetection) rearmDetectorLocked()
     }
 
