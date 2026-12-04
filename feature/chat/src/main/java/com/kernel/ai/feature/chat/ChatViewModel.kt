@@ -533,6 +533,9 @@ class ChatViewModel @Inject constructor(
     /** Set by Home (#1927) until the chat resumes: a voice initial query queued before Home is sent as text. */
     private var stoppedByHome = false
 
+    /** Set when a voice hand-off line from Actions may still be speaking (#2290). Chat's own turn resets leave it alone. */
+    private var handoffAckMayBePlaying = false
+
     /** Active voice interaction mode, or null when no voice session is running (#741). */
     private val _voiceMode = MutableStateFlow<VoiceMode?>(null)
     val voiceMode: StateFlow<VoiceMode?> = _voiceMode.asStateFlow()
@@ -992,6 +995,7 @@ class ChatViewModel @Inject constructor(
                             }
                             return@collect
                         }
+                        handoffAckMayBePlaying = false
                         confirmedSpeechText = null
                         _isSpeakingResponse.value = false
                         _voicePlaybackState.value = VoicePlaybackState.Idle
@@ -1023,6 +1027,7 @@ class ChatViewModel @Inject constructor(
             // Volume key or media Stop (#1873). Only the screen whose reply is playing owns this stop
             // (SF2): a background chat or an Actions stop must not re-arm listening here.
             speechStopCoordinator.stopRequests.collect {
+                handoffAckMayBePlaying = false
                 val ownsPlayback = awaitingVoicePlaybackCompletion || voicePresynthesis.isReleased
                 stopVoicePlayback(SpeechStopReason.USER) // clears awaitingVoicePlaybackCompletion
                 if (!ownsPlayback || _voiceMode.value != VoiceMode.BackAndForth) return@collect
@@ -2312,7 +2317,9 @@ class ChatViewModel @Inject constructor(
         needsConversationReset = true
         replaceInputText(normalized)
         pendingQuickActionHoldSeq = quickActionHoldSeq
-        sendMessage(if (speakResponse && !stoppedByHome) SubmitMode.Voice else SubmitMode.Text)
+        val voiceHandoff = speakResponse && !stoppedByHome
+        handoffAckMayBePlaying = voiceHandoff
+        sendMessage(if (voiceHandoff) SubmitMode.Voice else SubmitMode.Text)
         // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
     }
@@ -2412,7 +2419,7 @@ class ChatViewModel @Inject constructor(
             pendingVoiceReply = false
             return
         }
-        stopVoicePlayback()
+        stopVoicePlayback(leaveHandoffAck = true)
         suppressVoiceOutputForCurrentResponse = false
         replaceInputText("")
         val convId = conversationId ?: return
@@ -4591,6 +4598,7 @@ class ChatViewModel @Inject constructor(
      * opens the mic.
      */
     fun onScreenStopped(screenOff: Boolean) {
+        handoffAckMayBePlaying = false
         backgroundPaused = true
         if (screenOff) {
             // Screen off: a reply still generating is spoken when it completes, and speech keeps playing.
@@ -4616,13 +4624,13 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
-    fun stopVoicePlayback(reason: SpeechStopReason? = null) {
+    fun stopVoicePlayback(reason: SpeechStopReason? = null, leaveHandoffAck: Boolean = false) {
         awaitingVoicePlaybackCompletion = false
         releaseReplySpeechHold()
         reopenMicAfterSpeech = false
         pendingVoiceReply = false
         suppressVoiceOutputForCurrentResponse = true
-        stopChatSpeech(reason)
+        stopChatSpeech(reason, leaveHandoffAck)
         _isSpeakingResponse.value = false
         _voicePlaybackState.value = VoicePlaybackState.Idle
         confirmedSpeechText = null
@@ -4642,10 +4650,12 @@ class ChatViewModel @Inject constructor(
     }
 
     /** Stops speech output and cancels an in-flight chunked reply so no later chunk is queued. */
-    private fun stopChatSpeech(reason: SpeechStopReason? = null) {
+    private fun stopChatSpeech(reason: SpeechStopReason? = null, leaveHandoffAck: Boolean = false) {
         assistantSpeechJob?.cancel()
         assistantSpeechJob = null
         voicePresynthesis.discard()
+        // Chat's own turn start must not silence a hand-off line Actions is still speaking (#2290).
+        if (leaveHandoffAck && handoffAckMayBePlaying) return
         if (reason != null) voiceOutputController.stopFor(reason) else voiceOutputController.stop()
     }
 
@@ -4851,7 +4861,7 @@ class ChatViewModel @Inject constructor(
      */
     private fun finalizeVoicePlaybackForResponse(spokenText: String) {
         if (!autoSpeakEnabled || suppressVoiceOutputForCurrentResponse) {
-            stopVoicePlayback()
+            stopVoicePlayback(leaveHandoffAck = true)
             return
         }
         if (!pendingVoiceReply) return

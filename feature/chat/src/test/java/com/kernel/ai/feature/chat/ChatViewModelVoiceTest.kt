@@ -661,6 +661,66 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `chat turn start does not silence a hand-off acknowledgement Actions is speaking (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        val generationGate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            generationGate.await()
+            emit(GenerationResult.Token("Jandals are sandals."))
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceUntilIdle()
+        verify(exactly = 0) { voiceOutputController.stop() }
+
+        generationGate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a silent chat turn end does not silence a hand-off acknowledgement when speak replies is off (#2290)`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(false)
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Jandals are sandals."), GenerationResult.Complete(durationMs = 1L))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `home still stops a hand-off acknowledgement during chat's turn start (#2290)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        val generationGate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            generationGate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceUntilIdle()
+        clearMocks(voiceOutputController, answers = false)
+        viewModel.onScreenStopped(screenOff = false)
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { voiceOutputController.stop() }
+        generationGate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
     fun `home before the reply finishes opens no speech for the rest of that turn`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me a story") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")

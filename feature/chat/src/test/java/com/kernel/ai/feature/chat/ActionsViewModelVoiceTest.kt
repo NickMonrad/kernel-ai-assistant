@@ -1973,8 +1973,8 @@ class ActionsViewModelVoiceTest {
 
         viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
         runCurrent()
-        // ActionsScreen runs pauseTransientVoiceUi for NavigateToChat(speakResponse = true), then the screen's ON_STOP.
-        viewModel.pauseTransientVoiceUi(reason = "navigateToChat", keepSpeech = true)
+        // ActionsScreen routes NavigateToChat through onNavigatingToChat, then the screen's ON_STOP follows.
+        viewModel.onNavigatingToChat(ActionsViewModel.UiEvent.NavigateToChat(query = "tell me about jandals", speakResponse = true))
         viewModel.onScreenStopped(screenOff = false)
         gate.complete(Unit)
         advanceUntilIdle()
@@ -1991,9 +1991,12 @@ class ActionsViewModelVoiceTest {
 
         viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
         runCurrent()
-        viewModel.pauseTransientVoiceUi(reason = "navigateToChat", keepSpeech = true)
+        viewModel.onNavigatingToChat(ActionsViewModel.UiEvent.NavigateToChat(query = "tell me about jandals", speakResponse = true))
         viewModel.onScreenStopped(screenOff = false)
-        viewModel.stopVoiceOutput()
+        // The volume key or media Stop reaches the Actions screen through the coordinator, as on device.
+        every { voiceOutputController.replyAccepted } returns MutableStateFlow(true)
+        assertTrue(speechStopCoordinator.requestStop())
+        runCurrent()
         gate.complete(Unit)
         advanceUntilIdle()
 
@@ -2002,7 +2005,7 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `voice start_meal_planner says where the plan will be when speak replies to voice questions is off`() = runTest(dispatcher) {
+    fun `voice start_meal_planner says it will continue in chat when speak replies to voice questions is off`() = runTest(dispatcher) {
         every { voiceOutputPreferences.autoSpeak } returns flowOf(false)
         every { quickIntentRouter.route("plan my meals") } returns
             QuickIntentRouter.RouteResult.RegexMatch(
@@ -2012,7 +2015,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
         advanceUntilIdle()
 
-        assertStreamedReplyOnce { it == "Sending to Jandal. The answer will be in chat." }
+        assertStreamedReplyOnce { it == "Opening Jandal for meal planning. It will continue in chat." }
     }
 
     @Test

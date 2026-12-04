@@ -413,7 +413,7 @@ fun ActionsScreen(
             when (event) {
                 is ActionsViewModel.UiEvent.NavigateToChat -> {
                     // A voice hand-off keeps its acknowledgement speaking across the navigation (#2290).
-                    viewModel.pauseTransientVoiceUi(reason = "navigateToChat", keepSpeech = event.speakResponse)
+                    viewModel.onNavigatingToChat(event)
                     onNavigateToChat(event.query, event.speakResponse, event.holdSeq)
                 }
                 ActionsViewModel.UiEvent.RequestMicrophonePermission ->

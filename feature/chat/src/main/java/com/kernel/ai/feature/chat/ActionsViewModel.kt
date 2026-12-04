@@ -100,6 +100,8 @@ private val VOICE_ESCAPE_PHRASES = setOf("stop", "cancel", "stop that")
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
 /** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
 private const val HANDOFF_ACK_AUTO_SPEAK_OFF = "Sending to Jandal. The answer will be in chat."
+/** Spoken for a voice meal-planner hand-off when Speak replies to voice questions is off; the planner continues in chat. */
+private const val HANDOFF_MEAL_PLANNER_AUTO_SPEAK_OFF = "Opening Jandal for meal planning. It will continue in chat."
 /** How long a cancelled reply's text identifies its late start (#2240). Late starts arrive within seconds. */
 private const val CANCELLED_SPEECH_TTL_MS = 10_000L
 /** Shortest identifying run of speech text; a reply shorter than this is matched whole (#2240). */
@@ -1005,6 +1007,13 @@ class ActionsViewModel @Inject constructor(
         if (backgroundPaused) Log.d(TAG, "ActionsViewModel: screen resumed, background pause cleared")
         backgroundPaused = false
         handoffSpeechSurvivesNavigation = false
+        // An engine can stop without reporting it (#2290): an idle screen must not keep showing Speaking.
+        if (chunkedVoiceSpeechJob == null && _speakingActionId.value == null) _voicePlaybackState.value = VoicePlaybackState.Idle
+    }
+
+    /** Navigation to chat for a quick-action hand-off. A voice hand-off keeps its acknowledgement speaking (#2290). */
+    fun onNavigatingToChat(event: UiEvent.NavigateToChat) {
+        pauseTransientVoiceUi(reason = "navigateToChat", keepSpeech = event.speakResponse)
     }
 
     /**
@@ -2519,7 +2528,7 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakHandoffAcknowledgement(inputMode, entity.resultText)
+        speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_ACK_AUTO_SPEAK_OFF)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
@@ -2531,7 +2540,7 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakHandoffAcknowledgement(inputMode, entity.resultText)
+        speakHandoffAcknowledgement(inputMode, entity.resultText, HANDOFF_MEAL_PLANNER_AUTO_SPEAK_OFF)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
@@ -2539,16 +2548,16 @@ class ActionsViewModel @Inject constructor(
      * Speaks a hand-off line. The reply it hands off is read aloud only while Speak replies to voice questions is on,
      * so with it off the line says where the answer will be instead (#2290).
      */
-    private suspend fun speakHandoffAcknowledgement(inputMode: InputMode, resultText: String) {
-        // The line plays on across the navigation to chat: the Actions screen's stop must not cut it off (#2290).
-        handoffSpeechSurvivesNavigation = inputMode == InputMode.Voice
+    private suspend fun speakHandoffAcknowledgement(inputMode: InputMode, resultText: String, autoSpeakOffLine: String) {
         val autoSpeakOff = inputMode == InputMode.Voice && voiceOutputPreferences.autoSpeak.firstOrNull() == false
         // The on-screen line ends in an ellipsis, which TTS reads as a doubled full stop; the spoken line ends in a full stop.
         speakForVoice(
             inputMode,
             resultText,
-            spokenOverride = if (autoSpeakOff) HANDOFF_ACK_AUTO_SPEAK_OFF else resultText.removeSuffix("…") + ".",
+            spokenOverride = if (autoSpeakOff) autoSpeakOffLine else resultText.removeSuffix("…") + ".",
         )
+        // Set after the launch, because speakForVoice cancels pending speech. Kept only when a line is queued (#2290).
+        handoffSpeechSurvivesNavigation = inputMode == InputMode.Voice && spokenResponsesEnabled
     }
 
     private fun spokenSummaryFrom(result: SkillResult, userValues: Collection<String> = emptyList()): String? = when (result) {
@@ -2805,6 +2814,7 @@ class ActionsViewModel @Inject constructor(
                 is VoiceOutputResult.Spoken -> Unit
                 is VoiceOutputResult.Unavailable -> {
                     _error.value = result.message
+                    handoffSpeechSurvivesNavigation = false
                     endAnswerSpeechHold()
                 }
             }
@@ -2979,6 +2989,7 @@ class ActionsViewModel @Inject constructor(
         pendingVoiceRetryJob = null
         pendingVoiceSpeechJob?.cancel()
         pendingVoiceSpeechJob = null
+        handoffSpeechSurvivesNavigation = false
         endAnswerSpeechHold()
         voiceSpeechCancelled = true
         // A cancel with no reply pending keeps the identity of the earlier cancelled reply. Only a reply whose start was
