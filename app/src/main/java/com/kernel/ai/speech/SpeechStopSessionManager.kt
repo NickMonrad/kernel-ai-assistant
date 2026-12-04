@@ -72,8 +72,10 @@ class SpeechStopSessionManager @Inject constructor(
         InferenceGenerationService.setSpeechHeld(context, true)
     }
 
-    /** Builds the media session that carries the Stop controls. Separate from [open] so the wiring test can stub it. */
-    internal fun createSession(): MediaSession = MediaSession(context, SESSION_TAG).apply {
+    /** Makes the media session that carries the Stop controls. An internal var so the wiring test can set it on this instance; a spy would not reach the lifecycle's bound [open]. */
+    internal var createSession: () -> MediaSession = ::buildSession
+
+    private fun buildSession(): MediaSession = MediaSession(context, SESSION_TAG).apply {
             setCallback(
                 object : MediaSession.Callback() {
                     override fun onStop() {

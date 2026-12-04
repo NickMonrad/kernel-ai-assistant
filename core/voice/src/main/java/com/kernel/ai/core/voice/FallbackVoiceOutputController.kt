@@ -366,6 +366,10 @@ class FallbackVoiceOutputController @Inject constructor(
             )
             return kokoroStreamWithInflectFallback(request, kokoroSession, handOff) { handedOff }
         }
+        Log.i(
+            TAG,
+            "Kokoro TTS unavailable (${result.message}); routing streaming session to Inflect Micro fallback.",
+        )
         recordFallback(VoiceOutputEngine.KokoroExperimental, VoiceOutputEngine.InflectMicroExperimental)
         return openInflectStreamingSessionOrFallback(request, VoiceOutputEngine.InflectMicroExperimental)
     }

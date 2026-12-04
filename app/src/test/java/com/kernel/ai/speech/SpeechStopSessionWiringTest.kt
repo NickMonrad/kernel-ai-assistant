@@ -8,15 +8,17 @@ import io.mockk.every
 import io.mockk.justRun
 import io.mockk.mockk
 import io.mockk.mockkObject
-import io.mockk.spyk
 import io.mockk.unmockkObject
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
@@ -48,8 +50,8 @@ class SpeechStopSessionWiringTest {
 
     @Test
     fun `open holds the generation service and close releases it`() {
-        val manager = spyk(SpeechStopSessionManager(context, coordinator))
-        every { manager.createSession() } returns mockk<MediaSession>(relaxed = true)
+        val manager = SpeechStopSessionManager(context, coordinator)
+        manager.createSession = { mockk<MediaSession>(relaxed = true) }
 
         manager.open()
         manager.close()
@@ -84,5 +86,31 @@ class SpeechStopSessionWiringTest {
         job.cancel()
 
         assertEquals(listOf(false to 0, false to 1, true to 1, true to 2), states)
+    }
+
+    @Test
+    fun `start re-arms the hold on every forwarded speech start`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            val speaking = MutableStateFlow(false)
+            val starts = MutableStateFlow(0)
+            val speechCoordinator = mockk<SpeechStopCoordinator>(relaxed = true) {
+                every { isSpeaking } returns speaking
+                every { speechStarts } returns starts
+            }
+            val manager = SpeechStopSessionManager(context, speechCoordinator)
+            manager.createSession = { mockk<MediaSession>(relaxed = true) }
+
+            val job = manager.start(this)
+            starts.value = 1
+            speaking.value = true
+            starts.value = 2
+            advanceUntilIdle()
+            job.cancel()
+
+            verify(exactly = 2) { InferenceGenerationService.setSpeechHeld(context, true) }
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 }

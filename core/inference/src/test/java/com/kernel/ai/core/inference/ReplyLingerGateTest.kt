@@ -31,7 +31,7 @@ class ReplyLingerGateTest {
     private val gate = ReplyLingerGate(
         lingerMs = LINGER_MS,
         handoffMs = HANDOFF_MS,
-        maxSpeechHoldMs = MAX_SPEECH_HOLD_MS,
+        maxSpeechHoldMs = TEST_SPEECH_HOLD_MS,
         isScreenOffOrLocked = { screenOff },
         schedule = delays::schedule,
         stopService = { stops++ },
@@ -235,7 +235,7 @@ class ReplyLingerGateTest {
         delays.fireLive(LINGER_MS)
         assertEquals(0, stops)
 
-        delays.fireLive(MAX_SPEECH_HOLD_MS)
+        delays.fireLive(TEST_SPEECH_HOLD_MS)
         assertEquals(1, stops)
     }
 
@@ -260,7 +260,7 @@ class ReplyLingerGateTest {
         gate.onReplyStart()
         gate.onSpeechHeld(true)
 
-        delays.fireLive(MAX_SPEECH_HOLD_MS)
+        delays.fireLive(TEST_SPEECH_HOLD_MS)
         assertEquals(0, stops)
 
         gate.onReplyEnd(lingerAfterCompletion = false)
@@ -458,7 +458,7 @@ class ReplyLingerGateTest {
 
     private companion object {
         const val LINGER_MS = 30_000L
-        const val MAX_SPEECH_HOLD_MS = 5 * 60_000L
+        const val TEST_SPEECH_HOLD_MS = 5 * 60_000L
         const val HANDOFF_MS = 60_000L
     }
 }
