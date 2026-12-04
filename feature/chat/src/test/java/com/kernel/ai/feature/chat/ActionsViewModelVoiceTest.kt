@@ -1910,6 +1910,50 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
+    fun `voice FallThrough says where the answer will be when speak replies to voice questions is off`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(false)
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch { viewModel.events.collect { events += it } }
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "Sending to Jandal. The answer will be in chat." }
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat("tell me about jandals", speakResponse = true, holdSeq = 7)),
+            events.filterIsInstance<ActionsViewModel.UiEvent.NavigateToChat>(),
+        )
+    }
+
+    @Test
+    fun `voice FallThrough speaks the quick-action hand-off line when speak replies to voice questions is on`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+
+        viewModel.executeAction("tell me about jandals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it.startsWith("Sending to Jandal for processing") }
+    }
+
+    @Test
+    fun `voice start_meal_planner says where the plan will be when speak replies to voice questions is off`() = runTest(dispatcher) {
+        every { voiceOutputPreferences.autoSpeak } returns flowOf(false)
+        every { quickIntentRouter.route("plan my meals") } returns
+            QuickIntentRouter.RouteResult.RegexMatch(
+                QuickIntentRouter.MatchedIntent(intentName = "start_meal_planner", params = emptyMap()),
+            )
+
+        viewModel.executeAction("plan my meals", InputMode.Voice, holdSeq = 7)
+        advanceUntilIdle()
+
+        assertStreamedReplyOnce { it == "Sending to Jandal. The answer will be in chat." }
+    }
+
+    @Test
     fun `voice FallThrough keeps its quick-action hold for the chat turn instead of releasing it at routing`() = runTest(dispatcher) {
         every { quickIntentRouter.route("tell me about jandals") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")

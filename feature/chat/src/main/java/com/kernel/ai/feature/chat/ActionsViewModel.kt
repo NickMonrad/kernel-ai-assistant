@@ -98,6 +98,8 @@ private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 private val VOICE_ESCAPE_PHRASES = setOf("stop", "cancel", "stop that")
 /** Spoken and shown after a silent or unrecognised command capture (#790). */
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
+/** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
+private const val HANDOFF_ACK_AUTO_SPEAK_OFF = "Sending to Jandal. The answer will be in chat."
 /** How long a cancelled reply's text identifies its late start (#2240). Late starts arrive within seconds. */
 private const val CANCELLED_SPEECH_TTL_MS = 10_000L
 /** Shortest identifying run of speech text; a reply shorter than this is matched whole (#2240). */
@@ -2507,7 +2509,7 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakForVoice(inputMode, entity.resultText)
+        speakHandoffAcknowledgement(inputMode, entity.resultText)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
     }
 
@@ -2519,8 +2521,21 @@ class ActionsViewModel @Inject constructor(
             isSuccess = true,
         )
         quickActionDao.insert(entity)
-        speakForVoice(inputMode, entity.resultText)
+        speakHandoffAcknowledgement(inputMode, entity.resultText)
         _events.emit(UiEvent.NavigateToChat(query, speakResponse = inputMode == InputMode.Voice, holdSeq = holdSeq))
+    }
+
+    /**
+     * Speaks a hand-off line. The reply it hands off is read aloud only while Speak replies to voice questions is on,
+     * so with it off the line says where the answer will be instead (#2290).
+     */
+    private suspend fun speakHandoffAcknowledgement(inputMode: InputMode, resultText: String) {
+        val autoSpeakOff = inputMode == InputMode.Voice && voiceOutputPreferences.autoSpeak.firstOrNull() == false
+        speakForVoice(
+            inputMode,
+            resultText,
+            spokenOverride = HANDOFF_ACK_AUTO_SPEAK_OFF.takeIf { autoSpeakOff },
+        )
     }
 
     private fun spokenSummaryFrom(result: SkillResult, userValues: Collection<String> = emptyList()): String? = when (result) {

@@ -174,10 +174,6 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 /** Stop phrases that terminate the back-and-forth voice loop (#754). */
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 
-/** Shown when a voice-submitted reply is not read aloud because Auto-speak is off. */
-private const val AUTO_SPEAK_OFF_REPLY_NOTICE =
-    "Auto-speak is off, so this reply was not read aloud. Turn it on in Settings -> Voice."
-
 internal fun shouldWaitForAppForegroundAfterEviction(currentState: Lifecycle.State): Boolean =
     currentState < Lifecycle.State.STARTED
 
@@ -4854,11 +4850,6 @@ class ChatViewModel @Inject constructor(
      * the start when the streamed text does not match.
      */
     private fun finalizeVoicePlaybackForResponse(spokenText: String) {
-        // Auto-speak governs voice-submitted turns (SPECIFICATION TTS settings). When it is off, say so
-        // rather than dropping the reply silently; the acknowledgement already spoke.
-        if (!autoSpeakEnabled && pendingVoiceReply && !suppressVoiceOutputForCurrentResponse) {
-            _error.value = AUTO_SPEAK_OFF_REPLY_NOTICE
-        }
         if (!autoSpeakEnabled || suppressVoiceOutputForCurrentResponse) {
             stopVoicePlayback()
             return

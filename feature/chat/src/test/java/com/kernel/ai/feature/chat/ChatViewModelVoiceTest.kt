@@ -2030,34 +2030,6 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `voice-submitted reply with auto-speak off is not read aloud and the chat says so`() = runTest(dispatcher) {
-        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(false)
-        every { quickIntentRouter.route("Tell me a story") } returns
-            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
-        every { inferenceEngine.generate(any()) } returns flowOf(
-            GenerationResult.Token("Once upon a time there was a dog. "),
-            GenerationResult.Complete(durationMs = 1L),
-        )
-        val viewModel = createViewModel()
-        advanceUntilIdle()
-
-        val errorState = async {
-            viewModel.uiState.first { state ->
-                state is ChatUiState.Ready && state.error != null
-            } as ChatUiState.Ready
-        }
-        viewModel.submitInitialQueryIfNeeded("Tell me a story", speakResponse = true)
-        advanceUntilIdle()
-
-        coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
-        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
-        assertEquals(
-            "Auto-speak is off, so this reply was not read aloud. Turn it on in Settings -> Voice.",
-            errorState.await().error,
-        )
-    }
-
-    @Test
     fun `quick-action hold is released only after the chat turn takes its own hold`() = runTest(dispatcher) {
         every { inferenceEngine.generate(any()) } returns flowOf(
             GenerationResult.Token("Once upon a time there was a dog. "),

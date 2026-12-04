@@ -1182,7 +1182,7 @@ than waiting for the full response.
 
 **TTS settings (PR #789):** Expanded settings include pitch control, auto-speak toggle,
 and max spoken sentences limit. `autoSpeakEnabled` is a cached field in `ChatViewModel`,
-fully decoupled from the Quick Actions `spokenResponsesEnabled` toggle. The auto-speak toggle (Settings › Voice › "Speak replies to voice questions", #2258) applies only to turns submitted by voice; typed turns stay silent and use the per-message "Speak message" button.
+fully decoupled from the Quick Actions `spokenResponsesEnabled` toggle. The auto-speak toggle (Settings › Voice › "Speak replies to voice questions", #2258) applies only to turns submitted by voice; typed turns stay silent and use the per-message "Speak message" button. With the toggle off, a voice query handed off from Quick Actions or the meal planner speaks "Sending to Jandal. The answer will be in chat." in place of its usual hand-off line; the reply stays in chat and no error notice is shown (#2290).
 
 **Per-message speaker button (PR #789):** Each chat message has a speaker icon to replay
 its TTS playback with the selected speaker.
