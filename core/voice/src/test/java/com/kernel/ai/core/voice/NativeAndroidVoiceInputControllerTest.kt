@@ -875,7 +875,7 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         advanceTimeBy(PLATFORM_READY_TIMEOUT_MS)
         runCurrent()
 
-        assertTrue(events.none { it is VoiceInputEvent.Error && it.category == PLATFORM_NOT_READY })
+        assertTrue(events.none { it is VoiceInputEvent.Error })
         assertTrue(events.none { it is VoiceInputEvent.ListeningStopped })
         collector.cancel()
     }
@@ -900,7 +900,7 @@ class NativeAndroidVoiceInputControllerStartListeningTest {
         advanceTimeBy(PLATFORM_READY_TIMEOUT_MS)
         runCurrent()
 
-        assertTrue(events.none { it is VoiceInputEvent.Error && it.category == PLATFORM_NOT_READY })
+        assertTrue(events.none { it is VoiceInputEvent.Error })
         assertTrue(events.none { it is VoiceInputEvent.ListeningStopped })
         collector.cancel()
     }
