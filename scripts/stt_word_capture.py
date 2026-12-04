@@ -3,11 +3,12 @@
 
 One phone (--listener) runs the debug Jandal build in chat. The other (--player) plays one clip per trial through
 VLC into the listener's microphone. Per trial:
-  1. hold the chat PTT button on the listener (ptt_down);
-  2. wait for a mic-open line logged by THIS trial (`startListening started mode=` or `Auto STT route=`);
+  1. tap the chat PTT button on the listener (tap_ptt; PTT is idle-only, so it waits up to 20 s for it);
+  2. wait for the UI state "Listening, speak now" (wait_ui): the mic-open event for the chat path, which logs no
+     startListening line;
   3. only then play the clip on the player;
-  4. wait for the final transcript line `STT glossary raw="..." corrected="..."` logged after this trial's mic-open;
-  5. release PTT (ptt_up) and record engine, word id, voice, raw text and corrected text.
+  4. wait for the final transcript line `STT glossary raw="..." corrected="..."` logged after this trial's start;
+  5. record engine, word id, voice, raw text and corrected text. Chat one-shot capture ends on its own, so no release.
 
 The engine and asr4all size come from the debug-only SttEngineProbeReceiver (DUMP, adb shell). The transcript line is
 the existing SelectableVoiceInputController log; no new logging is added.
