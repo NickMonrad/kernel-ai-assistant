@@ -202,7 +202,8 @@ internal sealed interface WakeAttemptOutcome {
 /**
  * Terminal error categories that end the wake session without the bounded retry. The native
  * ones mean the on-device recognizer never became ready or stalled before speech with no
- * native hand-off to asr4all; a retry would wait the same way again (#1853).
+ * native hand-off to asr4all. [PLATFORM_NOT_READY] is the platform recognizer that never became
+ * ready; it has no fallback. A retry would wait the same way again (#1853, #2030).
  */
 private val NO_RETRY_ERROR_CATEGORIES = setOf(
     NO_SPEECH_WINDOW_EXHAUSTED,
@@ -1430,7 +1431,9 @@ class WakeWordService : Service() {
      * [micLock], so a voice session that took the mic after the hand-off started keeps the detector released.
      */
     private fun requestRearmAfterHandoff(handoffCaptureIds: Set<Long>) = launchUnderMicLock {
-        if (micGate.onHandoffTerminal(handoffCaptureIds)) rearmDetectorLocked()
+        val rearm = micGate.onHandoffTerminal(handoffCaptureIds)
+        isVoiceSessionActive = micGate.voiceSessionActive
+        if (rearm && !isHandlingDetection) rearmDetectorLocked()
     }
 
     /** Releases the detector from a caller outside [micLock], so a start cannot race the stop (#2109). */

@@ -597,7 +597,10 @@ class WakeCommandHandoffTest {
         val detector = OrderingDetector(order)
         val controller = RecordingController(
             detectorReleased = { detector.released },
-            startResults = mutableListOf(VoiceInputStartResult.Started(1L)),
+            startResults = mutableListOf(
+                VoiceInputStartResult.Started(1L),
+                VoiceInputStartResult.Started(2L),
+            ),
             sharedOrder = order,
         )
         val journalEvents = mutableListOf<Pair<String, Long>>()
@@ -626,10 +629,50 @@ class WakeCommandHandoffTest {
             ),
         )
         runCurrent()
+        job.cancel()
         job.join()
 
         assertEquals(listOf(1L), controller.startCalls, "no retry after a platform recognizer that never became ready")
+        assertEquals(1, journalEvents.count { it.first == AcousticEventType.STT_START_REQUESTED })
         assertEquals(1, rearmCount)
+    }
+
+    @Test
+    fun `each attempt's capture id is reported to the hand-off (#2030)`() = runTest {
+        val order = mutableListOf<String>()
+        val detector = OrderingDetector(order)
+        val controller = RecordingController(
+            detectorReleased = { detector.released },
+            startResults = mutableListOf(
+                VoiceInputStartResult.Started(1L),
+                VoiceInputStartResult.Started(2L),
+            ),
+            sharedOrder = order,
+        )
+        val startedIds = mutableListOf<Long>()
+
+        val job = launch {
+            runWakeCommandHandoff(
+                wakeWordDetector = detector,
+                voiceInputController = controller,
+                cuePlayer = cuePlayer(),
+                generationId = 7L,
+                sessionId = 9L,
+                routeTranscript = { true },
+                onSessionTerminal = {},
+                onCaptureStarted = { startedIds += it },
+            )
+        }
+        runCurrent()
+        controller.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.AlertCommand, captureSessionId = 1L))
+        controller.emit(VoiceInputEvent.Error(VoiceCaptureMode.AlertCommand, "first attempt failed", captureSessionId = 1L))
+        runCurrent()
+        controller.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.AlertCommand, captureSessionId = 2L))
+        controller.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.AlertCommand, "what time is it", captureSessionId = 2L))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(1L, 2L), startedIds)
     }
 
     @Test
