@@ -93,6 +93,22 @@ class MarkdownSystemTagStripDeviceTest {
     }
 
     @Test
+    fun four_backtick_line_is_prose_so_routing_block_inside_is_removed_on_android_regex() {
+        assertEquals("````\n\n````\nHi", stripSystemTags("````\n<think>s</think>\n````\nHi"))
+        assertEquals("````a```` Hi", stripSystemTags("````a```` <think>s</think>Hi"))
+        assertEquals("```\nfoo\n````\nDone", stripSystemTags("```\nfoo\n````\n<think>secret</think>Done"))
+        assertEquals("```\na\n````\nb\n```\nafter", stripSystemTags("```\na\n````\nb\n```\n<think>s</think>after"))
+        assertEquals(
+            "```kotlin\na\n````\nExplanation\n```\nafter",
+            stripSystemTags("```kotlin\na\n````\nExplanation\n```\n<think>s</think>after"),
+        )
+        assertEquals(
+            "```\r\na\r\n````\r\nb\r\n```\r\nafter",
+            stripSystemTags("```\r\na\r\n````\r\nb\r\n```\r\n<think>s</think>after"),
+        )
+    }
+
+    @Test
     fun fence_closer_and_opener_follow_renderer_fence_rules_on_android_regex() {
         val infoCloser = "```\na\n```kotlin\n<think>secret</think>\n```\nAnswer"
         assertEquals(infoCloser, stripSystemTags(infoCloser))
