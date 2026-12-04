@@ -176,7 +176,7 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 /** Stop phrases that terminate the back-and-forth voice loop (#754). */
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 /** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
-private const val HANDOFF_ACK_WAIT_MS = 4_000L
+private const val HANDOFF_ACK_WAIT_MS = 6_000L
 
 internal fun shouldWaitForAppForegroundAfterEviction(currentState: Lifecycle.State): Boolean =
     currentState < Lifecycle.State.STARTED
@@ -1002,7 +1002,15 @@ class ChatViewModel @Inject constructor(
                             }
                             return@collect
                         }
-                        handoffAckMayBePlaying = false
+                        if (handoffAckMayBePlaying) {
+                            // The Actions hand-off line ended. This turn's reply has not spoken yet, so its hold and
+                            // completion state stay for the reply's own stop (#2290).
+                            handoffAckMayBePlaying = false
+                            handoffAckWait?.complete(Unit)
+                            _isSpeakingResponse.value = false
+                            _voicePlaybackState.value = VoicePlaybackState.Idle
+                            return@collect
+                        }
                         handoffAckWait?.complete(Unit)
                         confirmedSpeechText = null
                         _isSpeakingResponse.value = false
@@ -2326,7 +2334,7 @@ class ChatViewModel @Inject constructor(
         replaceInputText(normalized)
         pendingQuickActionHoldSeq = quickActionHoldSeq
         val voiceHandoff = speakResponse && !stoppedByHome
-        handoffAckMayBePlaying = voiceHandoff
+        handoffAckMayBePlaying = voiceHandoff && spokenResponsesEnabled
         sendMessage(if (voiceHandoff) SubmitMode.Voice else SubmitMode.Text)
         // sendMessage releases the hold once it takes the turn's own; a query it did not accept releases it here.
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
@@ -4633,6 +4641,7 @@ class ChatViewModel @Inject constructor(
 
     /** Stops chat speech; [reason] is logged on the reply's `speak_end` (#1942), null when there is no clear cause. */
     fun stopVoicePlayback(reason: SpeechStopReason? = null, leaveHandoffAck: Boolean = false) {
+        if (!leaveHandoffAck) handoffAckMayBePlaying = false
         awaitingVoicePlaybackCompletion = false
         releaseReplySpeechHold()
         reopenMicAfterSpeech = false
