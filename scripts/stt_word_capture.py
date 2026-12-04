@@ -17,9 +17,9 @@ Results are private: they hold heard text and are written under --out (never int
 aggregates from `--report`.
 
 Examples:
-  stt_word_capture.py run --listener RFCW11265XH --player R5CR605B71K --engine AndroidNative --label native-s23u \
-      --clips ~/private-acoustic-fixtures/stt-te-reo-2285 --out ~/private-acoustic-fixtures/stt-te-reo-2285/runs
-  stt_word_capture.py report --out ~/private-acoustic-fixtures/stt-te-reo-2285/runs
+  stt_word_capture.py run --listener <listener-serial> --player <player-serial> --engine AndroidNative --label native-s23u \
+      --clips <private-clips-dir> --out <private-clips-dir>/runs
+  stt_word_capture.py report --out <private-clips-dir>/runs
 """
 from __future__ import annotations
 
@@ -99,11 +99,23 @@ def wait_ui(serial: str, text: str, timeout: float) -> bool:
     return False
 
 
+def cancel_point(serial: str) -> tuple[int, int] | None:
+    # A previous turn still running hides PTT; "Cancel response" stops it.
+    m = re.search(r'<node[^>]*content-desc="Cancel response"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', ui_dump(serial))
+    if not m:
+        return None
+    a, b, c, d = map(int, m.groups())
+    return (a + c) // 2, (b + d) // 2
+
+
 def tap_ptt(serial: str) -> bool:
-    # PTT is absent while a reply is streaming; wait for it to return to idle.
+    # PTT is absent while a reply is streaming; cancel the running turn, then wait for PTT to return.
     t0 = time.time()
     pt = ptt_point(serial)
     while pt is None and time.time() - t0 < 20:
+        cp = cancel_point(serial)
+        if cp:
+            adb(serial, "shell", "input", "tap", str(cp[0]), str(cp[1]))
         time.sleep(0.5)
         pt = ptt_point(serial)
     if pt is None:
@@ -156,6 +168,7 @@ def run(args: argparse.Namespace) -> None:
         start = len(lc.lines)
         if not tap_ptt(args.listener):
             rec["result"] = "NO_PTT_BUTTON"
+            (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(ui_dump(args.listener))
         elif not wait_ui(args.listener, "Listening, speak now", 15):
             rec["result"] = "MIC_NOT_OPEN"
         else:
