@@ -40,9 +40,12 @@ internal fun writtenQuantity(phrase: String): Int? {
     val words = phrase.split(Regex("[\\s-]+")).filter(String::isNotEmpty)
     if (words.isEmpty()) return null
     var total = 0
-    for (word in words) total += WRITTEN_QUANTITY_VALUES[word] ?: return null
+    for (word in words) total += WRITTEN_QUANTITY_VALUES[word.lowercase()] ?: return null
     return total
 }
+
+/** The "called X" / "named X" label of a written-out timer: the words after the keyword. */
+private val WRITTEN_TIMER_LABEL_RE = Regex("""(?:called|named|label(?:l?)ed)\s+(.+)$""", RegexOption.IGNORE_CASE)
 
 /**
  * Tier 2: Fast Intent Layer — pure Kotlin regex + future BERT-tiny zero-shot classifier.
@@ -1407,16 +1410,29 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "set_timer",
             regex = Regex(
-                """(?:set|start|create)\s+(?:a\s+)?timer\s+for\s+(?:(half\s+an\s+hour)|($WRITTEN_AMOUNT)\s+(hours?|hrs?|minutes?|mins?|seconds?|secs?))\b""",
+                """(?:set|start|create)\s+(?:a\s+)?timer\s+for\s+(?:(half\s+an\s+hour)|($WRITTEN_AMOUNT)\s+(hours?|hrs?|minutes?|mins?|seconds?|secs?)\b(\s+and\s+a\s+half\b)?(?:\s+(?:and\s+)?($WRITTEN_AMOUNT)\s+(minutes?|mins?|seconds?|secs?)\b)?)(?!\s+and\b)""",
                 RegexOption.IGNORE_CASE,
             ),
-            paramExtractor = { match, _ ->
-                val seconds = if (match.groupValues[1].isNotEmpty()) {
+            reject = { match -> match.groupValues[1].isEmpty() && writtenQuantity(match.groupValues[2]) == null },
+            paramExtractor = { match, input ->
+                val g = match.groupValues
+                val seconds = if (g[1].isNotEmpty()) {
                     1800
                 } else {
-                    writtenQuantity(match.groupValues[2])?.let { toSeconds(it, normalizeTimeUnit(match.groupValues[3])) }
+                    val unit = normalizeTimeUnit(g[3])
+                    val first = writtenQuantity(g[2])?.let { toSeconds(it, unit) }
+                    val half = if (g[4].isNotEmpty()) toSeconds(1, unit) / 2 else 0
+                    val second = if (g[5].isNotEmpty()) writtenQuantity(g[5])?.let { toSeconds(it, normalizeTimeUnit(g[6])) } else 0
+                    if (first == null || second == null) null else first + half + second
                 }
-                if (seconds == null) emptyMap() else mapOf("duration_seconds" to seconds.toString())
+                if (seconds == null) {
+                    emptyMap()
+                } else {
+                    buildMap {
+                        put("duration_seconds", seconds.toString())
+                        WRITTEN_TIMER_LABEL_RE.find(input)?.let { put("label", it.groupValues[1].trim()) }
+                    }
+                }
             },
         ),
         // "set a timer" / "start a timer" (no duration given) → ask how long. The misheard forms are limited to

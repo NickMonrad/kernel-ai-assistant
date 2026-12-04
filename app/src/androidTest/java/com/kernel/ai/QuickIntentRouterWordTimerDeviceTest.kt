@@ -34,5 +34,8 @@ class QuickIntentRouterWordTimerDeviceTest {
         assertWrittenTimer("set a timer for half an hour", "1800")
         assertWrittenTimer("start a timer for eleven minutes", "660")
         assertWrittenTimer("create a timer for thirty-five seconds", "35")
+        assertWrittenTimer("set a timer for ten minutes and thirty seconds", "630")
+        assertWrittenTimer("set a timer for an hour and a half", "5400")
+        assertWrittenTimer("SET A TIMER FOR TEN MINUTES", "600")
     }
 }

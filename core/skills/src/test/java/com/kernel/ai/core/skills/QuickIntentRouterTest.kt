@@ -526,6 +526,31 @@ class QuickIntentRouterTest {
                 assertEquals(null, intent.params["label"], "'$input' must not take the duration words as a label")
             }
         }
+
+        @Test
+        fun `written-out timer with a trailing and-clause falls through instead of setting a shortened timer`() {
+            val result = regexOnlyRouter.route("set a timer for half an hour and ten minutes")
+            assertFalse(result is QuickIntentRouter.RouteResult.RegexMatch && result.intent.intentName == "set_timer", result.toString())
+        }
+
+        @Test
+        fun `eleven as a bare hour routes alarm and reminder phrases to the 11 o'clock time`() {
+            val reminder = regexOnlyRouter.route("remind me at eleven to call mum")
+            assertRegexMatch(reminder, "add_reminder", "remind me at eleven to call mum")
+            assertEquals("11:00", (reminder as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
+
+            val slottedReminder = regexOnlyRouter.route("remind me tomorrow at eleven to call mum")
+            assertEquals("11:00", (slottedReminder as QuickIntentRouter.RouteResult.NeedsSlot).intent.params["bare_time"])
+
+            val alarm = regexOnlyRouter.route("wake me at eleven")
+            assertRegexMatch(alarm, "set_alarm", "wake me at eleven")
+            assertEquals("11:00", (alarm as QuickIntentRouter.RouteResult.RegexMatch).intent.params["time"])
+
+            val bareAlarm = regexOnlyRouter.route("set an alarm for eleven")
+            val needsSlot = bareAlarm as QuickIntentRouter.RouteResult.NeedsSlot
+            assertEquals("set_alarm", needsSlot.intent.intentName)
+            assertEquals("11:00", needsSlot.intent.params["bare_time"])
+        }
     }
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -3205,6 +3230,12 @@ class QuickIntentRouterTest {
             Arguments.of("set a timer for ninety minutes", "5400"),
             Arguments.of("set a timer for a minute", "60"),
             Arguments.of("set a timer for two hours", "7200"),
+            Arguments.of("set a timer for ten minutes and thirty seconds", "630"),
+            Arguments.of("set a timer for one hour and thirty minutes", "5400"),
+            Arguments.of("set a timer for an hour and a half", "5400"),
+            Arguments.of("set a timer for five hours thirty minutes", "19800"),
+            Arguments.of("SET A TIMER FOR TEN MINUTES", "600"),
+            Arguments.of("Set a timer for Ten minutes", "600"),
         )
 
         @JvmStatic
@@ -3221,6 +3252,7 @@ class QuickIntentRouterTest {
             Arguments.of("5 minute timer called pasta", "300", "pasta"),
             Arguments.of("set timer for 10 minutes named study", "600", "study"),
             Arguments.of("set a timer for 30 seconds labeled workout", "30", "workout"),
+            Arguments.of("set a timer for ten minutes called pasta", "600", "pasta"),
             Arguments.of("start a timer for 3 minutes labelled tea", "180", "tea"),
             Arguments.of("5 minute timer for eggs", "300", "eggs"),
         )
