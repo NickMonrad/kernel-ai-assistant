@@ -61,4 +61,4 @@ These numbers are classifier-only, with no router. Route-level results come from
 | All five probe sets (241 items) hits ≥ 0.85 / wrong label | not measured as one set | 66 / 6 (all six handled at route level, see the PR body) |
 | Non-calendar corpus hits ≥ 0.85 | 25 | 26 |
 
-Route-level residuals that predate this change and are not fixed here (router code is unchanged in these regex stages): `get_date` rows route to `get_time` (same handler in `NativeIntentHandler`, label mismatch only), light-wording regexes send `turn on/off the light(s)` to flashlight, and focus-mode / quiet-mode-on phrasings are caught by smart-home regexes. The PR body lists them with counts.
+Route-level residuals that predate this change and are not fixed here: `get_date` rows route to `get_time` (same handler in `NativeIntentHandler`, label mismatch only), and `quiet mode on or off` is caught by a smart-home regex. The #2292 residuals fixed in this PR (singular `the light` vs plural `the lights`, `deactivate/disable focus mode`, playlist/album captures, sound bar, DND negation and schedules) are listed in the PR body.
