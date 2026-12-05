@@ -48,6 +48,25 @@ class QuickIntentRouterSttPauseCommaTest {
         assertEquals(input, result.input)
     }
 
+    @ParameterizedTest(name = "[{index}] \"{0}\" keeps its second comma and falls through")
+    @MethodSource("correctionsAndCompounds")
+    fun `a second comma or semicolon keeps the pause comma and falls through`(input: String) {
+        val result = assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, router.route(input))
+
+        assertEquals(input, result.input)
+    }
+
+    @Test
+    fun `compound command with a second comma still routes its timer`() {
+        val match = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("Turn on, the torch, and set a timer for 5 minutes."),
+        )
+
+        assertEquals("set_timer", match.intent.intentName)
+        assertEquals("300", match.intent.params["duration_seconds"])
+    }
+
     companion object {
         @JvmStatic
         fun pauseCommaRoutes() = listOf(
@@ -66,6 +85,14 @@ class QuickIntentRouterSttPauseCommaTest {
         @JvmStatic
         fun listCommas() = listOf(
             Arguments.of("Add apples, bananas and bread to my shopping list.", "apples, bananas and bread"),
+        )
+
+        @JvmStatic
+        fun correctionsAndCompounds() = listOf(
+            Arguments.of("Turn off, do not disturb, wait no, keep it on."),
+            Arguments.of("Turn on, Bluetooth? No, I mean wifi."),
+            Arguments.of("Set a timer, 10 minutes, no, 20 minutes."),
+            Arguments.of("Turn off, actually, never mind."),
         )
     }
 }

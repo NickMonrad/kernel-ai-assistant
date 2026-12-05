@@ -170,7 +170,7 @@ class RunIntentSkill @Inject constructor(
         parameters = mapOf(
             "intent_name" to SkillParameter(
                 type = "string",
-                description = "The user-callable action to perform. Do Not Disturb has exactly two names: toggle_dnd_on (turn DND on) and toggle_dnd_off (turn DND off).",
+                description = "The user-callable action to perform.",
                 enum = MODEL_CALLABLE_INTENTS,
             ),
         ),

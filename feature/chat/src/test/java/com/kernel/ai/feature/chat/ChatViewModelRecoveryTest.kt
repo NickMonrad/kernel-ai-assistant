@@ -387,7 +387,7 @@ class ChatViewModelRecoveryTest {
         coVerify(exactly = 0) { inferenceEngine.generate(any()) }
         assertTrue(
             viewModel.getConversationAsText().contains(
-                "Allow it when prompted and Jandal will add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+                "Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
             ),
             viewModel.getConversationAsText(),
         )

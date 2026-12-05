@@ -985,7 +985,15 @@ class KernelAIToolSet @Inject constructor(
                     (result.technicalDetail?.let { mapOf("detail" to it) } ?: emptyMap())
                 is SkillResult.ParseError -> mapOf("error" to "Parse error: ${result.reason}")
                 is SkillResult.UnknownSkill -> mapOf("error" to "Unknown skill: ${result.skillName}")
-                is SkillResult.CapabilityRequired -> mapOf("error" to result.capabilityKey.requiredReply())
+                is SkillResult.CapabilityRequired -> mapOf(
+                    "error" to when (result.capabilityKey) {
+                        // The app already shows the calendar permission request and the user-facing copy;
+                        // repair steps here would repeat it on a voice turn.
+                        CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite ->
+                            "Calendar access is missing; Jandal is asking the user now. Reply in one short sentence with no settings steps."
+                        else -> result.capabilityKey.requiredReply()
+                    },
+                )
             }
             recordLocalToolResult(
                 diagnosticOrder,

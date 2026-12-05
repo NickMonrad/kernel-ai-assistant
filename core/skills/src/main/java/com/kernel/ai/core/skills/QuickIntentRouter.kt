@@ -205,9 +205,11 @@ class QuickIntentRouter(
     )
 
     // #2374 — STT puts a pause comma after the command head: "Turn off, do not disturb.", "Set a timer, 10 minutes.".
-    // Anchored to the start so commas inside lists or chat ("add apples, bananas") are untouched. Regex path only.
+    // Anchored to the start so commas inside lists or chat ("add apples, bananas") are untouched. The lookahead
+    // keeps the comma when another comma or semicolon follows ("Turn off, actually, never mind."), so corrections and
+    // compound commands keep their old routing. Regex path only.
     private val STT_COMMAND_PAUSE_COMMA_RE = Regex(
-        """^((?:turn|switch|put|shut)\s+(?:on|off)|set\s+(?:(?:a|an|the)\s+)?timer),\s*""",
+        """^((?:turn|switch|put|shut)\s+(?:on|off)|set\s+(?:(?:a|an|the)\s+)?timer),\s*(?=[^,;]*$)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -5586,7 +5588,7 @@ class QuickIntentRouter(
         // Normalize curly apostrophes and the STT command-head pause comma for regex matching only. This covers
         // STT and typed text, including contraction tokens and possessive apostrophes in captured slots. The
         // classifier and fall-through continue to receive the original trimmed input.
-        val apostropheNormalized = STT_COMMAND_PAUSE_COMMA_RE.replace(
+        val regexNormalized = STT_COMMAND_PAUSE_COMMA_RE.replace(
             trimmed.replace('‘', '\'').replace('’', '\''),
             "$1 ",
         )
@@ -5594,7 +5596,7 @@ class QuickIntentRouter(
         // classifier. Applying globally would corrupt labels and distort the classifier input
         // distribution (see IMPORTANT_DATE_ALIAS_RE comment for full rationale).
         val aliasNormalized = STT_NZ_MISHEARING_RE.replace(
-            IMPORTANT_DATE_ALIAS_RE.replace(apostropheNormalized, "important date"),
+            IMPORTANT_DATE_ALIAS_RE.replace(regexNormalized, "important date"),
             // Restore the elided terminal 'e' on the verb stem and inject the article:
             // "saver note" → stem "sav" → "save a note"
             // Stems ending in vowel (add, record, jot) get just " a "; stems missing 'e'
@@ -5647,10 +5649,10 @@ class QuickIntentRouter(
         // Today-anchored value patterns (sunrise/sunset, UV, AQI) are exempt — their answer
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
-        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(apostropheNormalized)
+        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized)
         // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
         // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
-        val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(apostropheNormalized)
+        val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(regexNormalized)
         // #2217 — an alarm cancel that names a time is matched by the handler, before any list or set pattern can claim it.
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
         alarmCancelByTime(alarmText, trimmed)?.let { return it }
@@ -5685,7 +5687,7 @@ class QuickIntentRouter(
             // #2155 — a negated list mention ("No lists.", "don't remove eggs from my list") is not a list
             // write. Drop the classifier's mutating list claim so the LLM answers the prompt.
             if (result != null && result.intentName in MUTATING_LIST_INTENTS &&
-                NEGATED_LIST_MENTION_RE.containsMatchIn(apostropheNormalized)
+                NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized)
             ) {
                 return RouteResult.FallThrough(input = trimmed)
             }
@@ -5697,18 +5699,18 @@ class QuickIntentRouter(
             // #2205 — a vetoed timer cancel in a sentence that names a timer ("don't cancel the 5 minute timer") sends the
             // whole route to the LLM. The classifier's answer is dropped whatever it is: set_timer, set_alarm, add_reminder
             // or a cancel. Without a timer mention the answer stands ("what time does the rain stop" → get_weather).
-            if (result != null && TIMER_MENTION_RE.containsMatchIn(apostropheNormalized) &&
-                timerCancelVetoed(apostropheNormalized)
+            if (result != null && TIMER_MENTION_RE.containsMatchIn(regexNormalized) &&
+                timerCancelVetoed(regexNormalized)
             ) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             // #2256 round 3 — a DND toggle never runs on a call or mic request. "unmute phone call" reaches DND-off through
             // the classifier at 0.879; the regex stage now falls through for it too.
-            if (result != null && result.intentName in DND_TOGGLE_INTENTS && CALL_OR_MIC_RE.containsMatchIn(apostropheNormalized)) {
+            if (result != null && result.intentName in DND_TOGGLE_INTENTS && CALL_OR_MIC_RE.containsMatchIn(regexNormalized)) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             // #2292 — a DND toggle is never a negation or a schedule (see DND_NEGATION_OR_SCHEDULE_RE).
-            if (result != null && result.intentName in DND_TOGGLE_INTENTS && DND_NEGATION_OR_SCHEDULE_RE.containsMatchIn(apostropheNormalized)) {
+            if (result != null && result.intentName in DND_TOGGLE_INTENTS && DND_NEGATION_OR_SCHEDULE_RE.containsMatchIn(regexNormalized)) {
                 return RouteResult.FallThrough(input = trimmed)
             }
             if (result != null && result.confidence >= similarityThreshold) {
@@ -5721,7 +5723,7 @@ class QuickIntentRouter(
                     ),
                     confidence = result.confidence,
                     needsConfirmation = result.intentName in DIRECTIONAL_CLASSIFIER_INTENTS ||
-                        (result.intentName in FLASHLIGHT_INTENTS && !FLASHLIGHT_WORD_RE.containsMatchIn(apostropheNormalized)) ||
+                        (result.intentName in FLASHLIGHT_INTENTS && !FLASHLIGHT_WORD_RE.containsMatchIn(regexNormalized)) ||
                         (!isFastPath && result.confidence < 0.90f),
                 )
             }
