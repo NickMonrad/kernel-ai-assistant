@@ -151,7 +151,7 @@ object TranscriptNormaliser {
      * Only the voice controllers call [normalise], so typed text is never rewritten.
      */
     private val MISHEARD_LIGHT_COMMAND: Regex = Regex(
-        """^(\s*(?:what\??[,\s]+|(?:hey|hi|ok|okay)(?:\s+jandal)?[,\s]+)?)((?:turn|switch)\s+(?:on|off))\s+(the|my)\s+line$""",
+        """^(\s*(?:what\??[,\s]+|(?:hey|hi|ok|okay)(?:\s+jandal)?[,\s]+)?)((?:turn|switch)\s+(?:on|off))\s+(the|my)\s+(line)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -237,7 +237,7 @@ object TranscriptNormaliser {
             }
         }
         MISHEARD_LIGHT_COMMAND.find(out)?.let { m ->
-            out = "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[3]} light"
+            out = "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[3]} ${matchCase(m.groupValues[4], "light")}"
             Log.w(TAG, "MISHEARD_LIGHT applied")
         }
         MISHEARD_ADD_LIST_COMMAND.matchEntire(out)?.takeUnless { looksLikeVerbStart(it.groupValues[1]) }?.let { m ->

@@ -45,4 +45,13 @@ class TranscriptNormaliserDeviceTest {
         // [0-9] not \d: an Arabic-Indic digit is not a duration amount on either engine.
         assertEquals("set a time for ٥ minutes", TranscriptNormaliser.normalise("set a time for ٥ minutes"))
     }
+
+    /** #2386: "turn on the light" heard as "turn on the line" must become the torch phrase on the device engine too. */
+    @Test
+    fun turn_on_the_line_rewrites_to_light_on_android_regex() {
+        assertEquals("Turn on the light", TranscriptNormaliser.normalise("Turn on the line"))
+        assertEquals("What? Turn on the light", TranscriptNormaliser.normalise("What? Turn on the line."))
+        assertEquals("switch off my light", TranscriptNormaliser.normalise("switch off my line"))
+        assertEquals("hold the line", TranscriptNormaliser.normalise("hold the line"))
+    }
 }

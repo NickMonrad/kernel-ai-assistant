@@ -612,6 +612,12 @@ class TranscriptNormaliserTest {
     }
 
     @Test
+    fun `turn on the line keeps the speaker's casing`() {
+        assertEquals("Turn On The Light", TranscriptNormaliser.normalise("Turn On The Line"))
+        assertEquals("TURN ON THE LIGHT", TranscriptNormaliser.normalise("TURN ON THE LINE"))
+    }
+
+    @Test
     fun `turn on the line keeps a spoken lead-in`() {
         assertEquals("What? Turn on the light", TranscriptNormaliser.normalise("What? Turn on the line."))
         assertEquals("Hey Jandal, turn on the light", TranscriptNormaliser.normalise("Hey Jandal, turn on the line"))
