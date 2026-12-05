@@ -238,11 +238,19 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
-    fun `silent or quiet without mode toggles DND, quiet hours does not`() {
+    fun `silent or quiet without mode toggles DND`() {
         assertRegexMatch("toggle_dnd_off", route("turn off silent", null))
         assertRegexMatch("toggle_dnd_on", route("turn quiet on", null))
-        assertNotRegexIntent(setOf("toggle_dnd_on", "toggle_dnd_off"), "turn off quiet hours")
-        assertNotRegexIntent(setOf("toggle_dnd_on", "toggle_dnd_off"), "turn on quiet hours")
+    }
+
+    @Test
+    fun `turn off quiet hours is DND off by regex`() {
+        assertRegexMatch("toggle_dnd_off", route("turn off quiet hours", null))
+    }
+
+    @Test
+    fun `turn on quiet hours is DND on by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on quiet hours", null))
     }
 
     @Test
@@ -381,8 +389,127 @@ class QuickIntentRouterFastPathAmbiguityTest {
 
     @Test
     fun `a DND toggle with a schedule falls through, including the forms that run now`() {
-        listOf("turn on dnd until morning", "turn on dnd in an hour", "turn on dnd in 2 hours", "turn on dnd till 9", "turn on dnd when you can")
+        listOf("turn on dnd until morning", "turn on dnd in an hour", "turn on dnd in 2 hours", "turn on dnd till 9")
             .forEach { assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route(it, null), it) }
+    }
+
+    @Test
+    fun `turn on dnd when you can is DND on by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can", null))
+    }
+
+    @Test
+    fun `not sure turn on dnd is DND on by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("not sure turn on dnd", null))
+    }
+
+    @Test
+    fun `turn on dnd if possible is DND on by regex`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd if possible", null))
+    }
+
+    @Test
+    fun `turn on and off the light in a room is smart home with the room as the device`() {
+        assertRegexParam("smart_home_on", "device", "light in the kitchen", "turn on the light in the kitchen")
+        assertRegexParam("smart_home_off", "device", "light in the kitchen", "turn off the light in the kitchen")
+    }
+
+    @Test
+    fun `the light upstairs or outside is smart home, not the flashlight`() {
+        assertRegexParam("smart_home_on", "device", "light upstairs", "turn on the light upstairs")
+        assertRegexParam("smart_home_on", "device", "light outside", "turn on the light outside")
+    }
+
+    @Test
+    fun `light on with a room keeps its route`() {
+        assertNotRegexIntent(setOf("toggle_flashlight_on"), "light on in the kitchen")
+    }
+
+    @Test
+    fun `the light in the morning is not smart home`() {
+        assertNotRegexIntent(setOf("smart_home_on"), "turn on the light in the morning")
+    }
+
+    @Test
+    fun `a kitchen light from my phone is smart home`() {
+        assertRegexMatch("smart_home_on", route("turn on the light in the kitchen from my phone", null))
+    }
+
+    @Test
+    fun `the light in a tent, car, dark or campsite stays the flashlight`() {
+        listOf(
+            "turn on the light in the tent", "turn on the light in the car", "turn on the light in the dark",
+            "turn on the light at the campsite", "turn on the light inside the tent",
+            "turn on the light in the middle of the night",
+        ).forEach { assertRegexMatch("toggle_flashlight_on", route(it, null)) }
+    }
+
+    @Test
+    fun `quiet hours on my phone is DND on and off`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on quiet hours on my phone", null))
+        assertRegexMatch("toggle_dnd_off", route("turn off quiet hours on my phone", null))
+    }
+
+    @Test
+    fun `polite when you can forms are not schedules`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can, please", null))
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can thanks", null))
+    }
+
+    @Test
+    fun `play the White Album with a comma before please keeps the title`() {
+        assertRegexParam("play_media_album", "album", "White Album", "play the White Album, please")
+        assertRegexParam("play_media_album", "artist", "The Beatles", "play the White Album by The Beatles, please")
+    }
+
+    @Test
+    fun `skip the intro falls through and is not a 30 second podcast skip`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("skip the intro", null))
+    }
+
+    @Test
+    fun `torch or flashlight with a place stays the flashlight`() {
+        assertRegexMatch("toggle_flashlight_on", route("turn the torch on in the tent", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn the flashlight on at the campsite", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn the torch off in the tent", null))
+    }
+
+    @Test
+    fun `the light in my phone stays the flashlight, not a smart home device`() {
+        assertRegexMatch("toggle_flashlight_on", route("turn on the light in my phone", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn on the light at the back of my phone", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn off the light in my phone", null))
+        assertRegexMatch("toggle_flashlight_on", route("light on in my phone", null))
+    }
+
+    @Test
+    fun `when you can with more words is a schedule, not a plain DND toggle`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on dnd when you can't reach me", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on dnd when you can see I'm driving", null))
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can please", null))
+    }
+
+    @Test
+    fun `quiet hours scoped to an app or a period is not system DND`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on quiet hours on whatsapp", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn off quiet hours in slack", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on quiet hours for the weekend", null))
+    }
+
+    @Test
+    fun `play the White Album captures the full title`() {
+        assertRegexParam("play_media_album", "album", "White Album", "play the White Album")
+    }
+
+    @Test
+    fun `play the White Album by an artist keeps the artist`() {
+        assertRegexParam("play_media_album", "artist", "The Beatles", "play the White Album by The Beatles")
+    }
+
+    @Test
+    fun `play the White Album please keeps the album title`() {
+        assertRegexParam("play_media_album", "album", "White Album", "play the White Album please")
+        assertRegexParam("play_media_album", "artist", "The Beatles", "play the White Album by The Beatles please")
     }
 
     @Test

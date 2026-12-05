@@ -25,6 +25,18 @@ internal const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixt
 /** A written-out set_timer amount: compounds first, so "forty five" is not cut to "forty". */
 private const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
 
+/**
+ * A listed room after "the light": "in/at/inside/outside the|my|our <room>". Only these rooms count, so "in the tent",
+ * "in the car" and "in the dark" stay the flashlight. ICU-safe: lookahead and `\b` only.
+ */
+private const val LIGHT_ROOM = """(?:kitchen|bedroom|lounge|living\s+room|bathroom|hallway|hall|garage|office|study|dining\s+room|laundry|porch|garden)\b"""
+
+/** A place: a listed room with an article, or a bare upstairs/downstairs/outside/inside (no article). */
+private const val LIGHT_PLACE = """\s+(?:(?:in|at|inside|outside)\s+(?:the|my|our)\s+$LIGHT_ROOM|(?:upstairs|downstairs|outside|inside)\b(?!\s+(?:the|my|our)\b))"""
+
+/** Not followed by a place. A phone is never a listed room, so "in my phone" stays the flashlight. */
+private const val LIGHT_NOT_PLACE = """(?!$LIGHT_PLACE)"""
+
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
     "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
@@ -791,7 +803,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_flashlight_on",
             regex = Regex(
-                """(?:turn|switch|put)\s+on\s+(?:(?:the|my|that|this)\s+)?(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|light(?!s)\b|illumination)""",
+                """(?:turn|switch|put)\s+on\s+(?:(?:the|my|that|this)\s+)?(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|light(?!s)\b$LIGHT_NOT_PLACE|illumination)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -800,7 +812,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_flashlight_on",
             regex = Regex(
-                """(?:turn|switch|put)\s+(?:(?:the|my|that|this)\s+)?(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|light(?!s)\b|illumination)\s+on""",
+                """(?:turn|switch|put)\s+(?:(?:the|my|that|this)\s+)?(?:(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|illumination)\s+on|light\s+on$LIGHT_NOT_PLACE)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -809,7 +821,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_flashlight_on",
             regex = Regex(
-                """^(?:torch|flashlight|flash\s*light|light|illumination)\s+on\b""",
+                """^(?:torch|flashlight|flash\s*light|illumination)\s+on\b|^light\s+on\b$LIGHT_NOT_PLACE""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -827,7 +839,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_flashlight_off",
             regex = Regex(
-                """(?:turn|switch|put|shut)\s+off\s+(?:(?:the|my|that|this)\s+)?(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|light(?!s)\b|illumination)""",
+                """(?:turn|switch|put|shut)\s+off\s+(?:(?:the|my|that|this)\s+)?(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|light(?!s)\b$LIGHT_NOT_PLACE|illumination)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -836,7 +848,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_flashlight_off",
             regex = Regex(
-                """(?:turn|switch|put|shut)\s+(?:(?:the|my|that|this)\s+)?(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|light(?!s)\b|illumination)\s+off""",
+                """(?:turn|switch|put|shut)\s+(?:(?:the|my|that|this)\s+)?(?:(?:torch|flashlight|flash\s*light|flash(?!\s+(?:drives?|notifications?|cards?|photos?|photography|memory|sales?|settings|screens?|alerts?|storage|player|back)\b)\b|illumination)\s+off|light\s+off$LIGHT_NOT_PLACE)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -845,7 +857,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_flashlight_off",
             regex = Regex(
-                """^(?:torch|flashlight|flash\s*light|light|illumination)\s+off\b""",
+                """^(?:torch|flashlight|flash\s*light|illumination)\s+off\b|^light\s+off\b$LIGHT_NOT_PLACE""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1721,11 +1733,11 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
         ),
-        // "turn off silent" / "turn quiet on" — without "mode". "quiet hours" is a schedule setting, not a DND toggle.
+        // "turn off silent" / "turn quiet on" — without "mode". "quiet hours" is the same DND toggle (#2292).
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """(?:turn|switch)\s+(?:off\s+(?:silent|quiet)|(?:silent|quiet)\s+off)\b(?!\s+hours\b)""",
+                """(?:turn|switch)\s+(?:off\s+(?:silent|quiet)|(?:silent|quiet)\s+off)\b(?!\s+hours\s+(?:(?:on|in)\s+(?!(?:my|the)\s+(?:phone|mobile)\b)|for\b))""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1733,7 +1745,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:turn|switch)\s+(?:on\s+(?:silent|quiet)|(?:silent|quiet)\s+on)\b(?!\s+hours\b)""",
+                """(?:turn|switch)\s+(?:on\s+(?:silent|quiet)|(?:silent|quiet)\s+on)\b(?!\s+hours\s+(?:(?:on|in)\s+(?!(?:my|the)\s+(?:phone|mobile)\b)|for\b))""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -3390,6 +3402,19 @@ class QuickIntentRouter(
             },
             paramExtractor = { match, _ -> mapOf("playlist" to match.groupValues[1].trim()) },
         ),
+        // "play the White Album": the album title is "White Album", not "White" (#2292).
+        IntentPattern(
+            intentName = "play_media_album",
+            regex = Regex(
+                """^(?:play|start)\s+(?:the\s+)?(white\s+album)(?:\s+by\s+(.+?))?(?:,?\s+please)?\s*[?!.]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                val params = mutableMapOf("album" to match.groupValues[1].trim())
+                if (match.groupValues[2].isNotBlank()) params["artist"] = match.groupValues[2].trim()
+                params
+            },
+        ),
         IntentPattern(
             intentName = "play_media_album",
             regex = Regex(
@@ -3472,7 +3497,7 @@ class QuickIntentRouter(
                 if (show.isNotBlank()) mapOf("show" to show) else emptyMap()
             },
         ),
-        // podcast_skip_forward — skip forward N seconds / skip intro
+        // podcast_skip_forward — skip forward N seconds
         IntentPattern(
             intentName = "podcast_skip_forward",
             regex = Regex(
@@ -3497,16 +3522,6 @@ class QuickIntentRouter(
                 val unit = match.groupValues[2].lowercase()
                 val seconds = if (unit.startsWith("min")) amount * 60 else amount
                 mapOf("seconds" to seconds.toString())
-            },
-        ),
-        IntentPattern(
-            intentName = "podcast_skip_forward",
-            regex = Regex(
-                """\bskip\s+(?:the\s+)?intro\b""",
-                RegexOption.IGNORE_CASE,
-            ),
-            paramExtractor = { _, _ ->
-                mapOf("seconds" to "30")  // default for "skip the intro"
             },
         ),
         IntentPattern(
@@ -5931,7 +5946,7 @@ class QuickIntentRouter(
         // #2292 — a DND toggle is an immediate affirmative command. A negation or a schedule ("don't turn on DND",
         // "turn on DND when I get home", "DND at 10pm") is not, so it falls through. "do not disturb" is not a negation.
         private val DND_NEGATION_OR_SCHEDULE_RE = Regex(
-            """\b(?:don[\u2019']?t|does\s+not|do\s+not|never(?!\s+mind\b)|not)(?!\s+disturb\b)\s+(?:\w+\s+){0,2}?(?:turn|switch|put|enable|activate|start|silence|mute|hush|quieten?)\b|\b(?:when|whenever|once|if|after|before|tonight|tomorrow)\b|\bat\s+(?:\d|noon|midnight)|\bfrom\s+\d|\b(?:until|till)\s+(?:\d|noon|midnight|morning|evening|night|tonight|tomorrow|\w+day\b)|\bin\s+(?:an?|\d+)\s+(?:hours?|minutes?)\b""",
+            """\b(?:don[\u2019']?t|does\s+not|do\s+not|never(?!\s+mind\b)|not(?!\s+sure\b))(?!\s+disturb\b)\s+(?:\w+\s+){0,2}?(?:turn|switch|put|enable|activate|start|silence|mute|hush|quieten?)\b|\b(?:whenever|once|after|before|tonight|tomorrow)\b|\bwhen\b(?!\s+you\s+can(?:[\s,]+(?:please|thanks|thank\s+you|cheers))*[\s.!?]*$)|\bif\b(?!\s+possible\b)|\bat\s+(?:\d|noon|midnight)|\bfrom\s+\d|\b(?:until|till)\s+(?:\d|noon|midnight|morning|evening|night|tonight|tomorrow|\w+day\b)|\bin\s+(?:an?|\d+)\s+(?:hours?|minutes?)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val TRACK_WORD_RE = Regex("""\b(?:song|track)s?\b""", RegexOption.IGNORE_CASE)
