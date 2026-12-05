@@ -143,14 +143,23 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Replies in progress: a streamed reply holds one while its playback is active, a one-shot reply while [speak] runs (#2370). */
     private val replies = MutableStateFlow(0)
 
+    /** Whether the app is in the foreground, set by the app's process lifecycle. The speed gate measures only while it is (#2370). */
+    private val appForeground = MutableStateFlow(false)
+
     /**
-     * Busy while the chat model is not loaded, a reply speaks, or the LLM generates. The speed gate measures only while this is
-     * false and has stayed false for its settle window (#2370, #2267).
+     * Busy while the app is in the background, the chat model is not loaded, a reply speaks, or the LLM generates. The speed
+     * gate measures only while this is false and has stayed false for its settle window (#2370, #2267).
      */
     private val speechBusy: Flow<Boolean> =
-        combine(inferenceEngine.isReady, inferenceEngine.isGenerating, replies) { ready, generating, active ->
-            !ready || generating || active > 0
+        combine(inferenceEngine.isReady, inferenceEngine.isGenerating, replies, appForeground) {
+                ready, generating, active, foreground ->
+            !ready || generating || active > 0 || !foreground
         }
+
+    /** Called from the app's process lifecycle; the speed gate waits while the app is not in the foreground (#2370). */
+    fun setAppForeground(foreground: Boolean) {
+        appForeground.value = foreground
+    }
 
     /**
      * Generation counter for non-streaming [speak] calls. Incremented before each new

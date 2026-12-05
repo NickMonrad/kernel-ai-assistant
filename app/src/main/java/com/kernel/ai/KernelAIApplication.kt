@@ -27,6 +27,7 @@ import dagger.hilt.android.HiltAndroidApp
 import com.kernel.ai.assistant.WakeWordService
 import com.kernel.ai.core.inference.diagnostics.JANDAL_EVENTS_FILE_NAME
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import com.kernel.ai.core.voice.SherpaOnnxVoiceOutputController
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
@@ -73,6 +74,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp
     @Inject lateinit var kokoroVoiceOutputController: KokoroVoiceOutputController
     @Inject lateinit var kokoroAutoCheck: KokoroAutoCheck
+    @Inject lateinit var sherpaOnnxVoiceOutput: SherpaOnnxVoiceOutputController
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     /** Primes the Date & time snapshot so the first formatted string already uses the saved choice (#2202). */
@@ -181,6 +183,26 @@ class KernelAIApplication : Application(), Configuration.Provider {
                 KokoroSetup.kernelModels().all { states[it] is DownloadState.Downloaded }
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
+        )
+        // Speed gate (#2370): the Sherpa speed measurement runs only while an activity is started, i.e. the app is in the foreground.
+        registerActivityLifecycleCallbacks(
+            object : android.app.Application.ActivityLifecycleCallbacks {
+                private var startedActivities = 0
+
+                override fun onActivityStarted(activity: android.app.Activity) {
+                    if (startedActivities++ == 0) sherpaOnnxVoiceOutput.setAppForeground(true)
+                }
+
+                override fun onActivityStopped(activity: android.app.Activity) {
+                    if (--startedActivities == 0) sherpaOnnxVoiceOutput.setAppForeground(false)
+                }
+
+                override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) = Unit
+                override fun onActivityResumed(activity: android.app.Activity) = Unit
+                override fun onActivityPaused(activity: android.app.Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) = Unit
+                override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+            },
         )
     }
 
