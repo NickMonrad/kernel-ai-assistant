@@ -126,30 +126,14 @@ internal open class KokoroEngine(
                 ExecuTorchTensor.Float32(voiceRef, longArrayOf(1, KokoroTts.VOICE_REF_SIZE.toLong())),
             ),
         )
-        var audio = (synthOutputs[0] as ExecuTorchTensor.Float32).data
-
-        // Post-processing, as in kokoroTextToSpeech.ts step 4.
-        var padIndex = numTokens
-        for (i in 1 until numTokens) {
-            if (tokens[i] == 0L) {
-                padIndex = i
-                break
-            }
-        }
-        var effectiveDuration = 0
-        for (i in 0..minOf(padIndex, numTokens - 1)) effectiveDuration += tokenDurations[i]
-        audio = audio.copyOf(minOf(effectiveDuration * KokoroTts.TICKS_PER_DURATION, audio.size))
-
-        val lastPhoneme = phonemes.lastOrNull()?.let { String(Character.toChars(it)) } ?: ""
-        if (numTokens > 2) {
-            val lastTokenIndex = if (KokoroTts.isLetter(lastPhoneme)) numTokens - 2 else numTokens - 3
-            var lastTimestamp = 0
-            for (i in 0..lastTokenIndex) lastTimestamp += tokenDurations[i]
-            audio = audio.copyOf(minOf(lastTimestamp * KokoroTts.TICKS_PER_DURATION, audio.size))
-        }
-        val stripped = KokoroTts.stripAudio(audio, KokoroTts.silencePaddingSamples)
-        val pauseSamples = KokoroTts.pauseMs(lastPhoneme) * KokoroTts.SAMPLE_RATE_HZ / 1000
-        return stripped.copyOf(stripped.size + pauseSamples)
+        val audio = (synthOutputs[0] as ExecuTorchTensor.Float32).data
+        return KokoroTts.finishChunk(
+            audio,
+            tokenDurations,
+            tokens,
+            numTokens,
+            phonemes.lastOrNull()?.let { String(Character.toChars(it)) } ?: "",
+        )
     }
 
     override fun close() {

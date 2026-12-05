@@ -74,6 +74,41 @@ internal object KokoroTts {
 
     fun pauseMs(lastPhoneme: String): Int = PAUSE_MS[lastPhoneme] ?: 0
 
+    /**
+     * Samples to keep from one chunk's model output: every predicted duration up to and including the EOS pad, capped by
+     * the output. The EOS allocation carries the last phoneme's natural decay, so the cut must not stop at the last
+     * phoneme's predicted end (#2362). Trailing silence is trimmed later by [stripAudio].
+     */
+    fun keepThroughEos(audioSize: Int, tokenDurations: IntArray, tokens: LongArray, numTokens: Int): Int {
+        var padIndex = numTokens
+        for (i in 1 until numTokens) {
+            if (tokens[i] == 0L) {
+                padIndex = i
+                break
+            }
+        }
+        var ticks = 0
+        for (i in 0..minOf(padIndex, numTokens - 1)) ticks += tokenDurations[i]
+        return minOf(ticks * TICKS_PER_DURATION, audioSize)
+    }
+
+    /**
+     * Post-synthesis for one chunk: keep through the EOS allocation, strip silence, append the chunk's pause.
+     * This deliberately differs from react-native-executorch's `kokoroTextToSpeech.ts` step 4, which cuts at the last
+     * phoneme's predicted end and so drops the EOS allocation; keeping it is the #2362 fix.
+     */
+    fun finishChunk(
+        audio: FloatArray,
+        tokenDurations: IntArray,
+        tokens: LongArray,
+        numTokens: Int,
+        lastPhoneme: String,
+    ): FloatArray {
+        val kept = audio.copyOf(keepThroughEos(audio.size, tokenDurations, tokens, numTokens))
+        val stripped = stripAudio(kept, silencePaddingSamples)
+        return stripped.copyOf(stripped.size + pauseMs(lastPhoneme) * SAMPLE_RATE_HZ / 1000)
+    }
+
     private val EOS = "?.!;\u2026|\u0964\u0965\u00BF\u00A1\u3002\uFF0E\uFF01\uFF1F\uFF1B".codePoints().toArray().toSet()
     private val PAUSE = ",:\u2014\u00AB\u00BB\u3001\uFF0C\uFF1A\u301C\uFF5E".codePoints().toArray().toSet()
 
@@ -250,9 +285,6 @@ internal object KokoroTts {
         Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) -> TAG_WHITESPACE
         else -> null
     }
-
-    /** Whether the phoneme is spoken (a letter), as opposed to punctuation. Mirrors `LETTER_PATTERN` in the TS task. */
-    fun isLetter(phoneme: String): Boolean = phoneme.isNotEmpty() && Character.isLetter(phoneme.codePointAt(0))
 
     val silencePaddingSamples: Int get() = SILENCE_PADDING_MS * SAMPLE_RATE_HZ / 1000
 }
