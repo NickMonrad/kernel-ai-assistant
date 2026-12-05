@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -985,9 +986,12 @@ class KernelAIToolSet @Inject constructor(
                 is SkillResult.ParseError -> mapOf("error" to "Parse error: ${result.reason}")
                 is SkillResult.UnknownSkill -> mapOf("error" to "Unknown skill: ${result.skillName}")
                 is SkillResult.CapabilityRequired -> mapOf(
-                    "capability_required" to result.capabilityKey.name,
-                    "skill" to result.skillName,
-                    "contextParams" to result.contextParams.entries.joinToString(",") { "${it.key}=${it.value}" },
+                    "error" to when (result.capabilityKey) {
+                        // The app already shows the calendar permission request and the user-facing copy;
+                        // repair steps here would repeat it on a voice turn.
+                        CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> "Waiting for calendar permission."
+                        else -> result.capabilityKey.requiredReply()
+                    },
                 )
             }
             recordLocalToolResult(
