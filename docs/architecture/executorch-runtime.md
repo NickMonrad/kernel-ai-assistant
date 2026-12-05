@@ -97,7 +97,9 @@ the count while another model is open is a use-after-free.
 
 `ExecuTorchThreadPool` enforces: while any model is open, every load uses the same thread count;
 a conflicting load throws `IllegalStateException` before reaching native code. Loads are
-serialised. Consequences:
+serialised. A load that cannot take the lock within 20 s of the current holder's start (another native
+load still running) throws `ExecuTorchLoadBusyException` before reaching native code, and every later load
+fails at once until that native load returns. Consequences:
 
 - asr4all and an LLM that are open at the same time must agree on one count. Because 1.5.1's
   `LlmModule` always picks (performant cores - 1), STT would have to use that count, or close its

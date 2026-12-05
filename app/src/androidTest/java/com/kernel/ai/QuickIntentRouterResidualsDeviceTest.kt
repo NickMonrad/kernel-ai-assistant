@@ -142,4 +142,86 @@ class QuickIntentRouterResidualsDeviceTest {
         assertRegexRoute("enable do not disturb and silence everything", "toggle_dnd_on")
         assertFallsThrough("don't turn on do not disturb")
     }
+
+    @Test
+    fun theLightInARoomIsSmartHomeNotTheFlashlight() {
+        assertRegexRoute("turn on the light in the kitchen", "smart_home_on")
+        assertRegexRoute("turn off the light in the kitchen", "smart_home_off")
+        assertNotRegexIntent("turn on the light in the kitchen", "toggle_flashlight_on")
+        assertNotRegexIntent("turn off the light in the kitchen", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun skipTheIntroDoesNotSkipThirtySecondsOfPodcast() {
+        assertNotRegexIntent("skip the intro", "podcast_skip_forward")
+        assertFallsThrough("skip the intro")
+    }
+
+    @Test
+    fun quietHoursOnAndOffAreDnd() {
+        assertRegexRoute("turn off quiet hours", "toggle_dnd_off")
+        assertRegexRoute("turn on quiet hours", "toggle_dnd_on")
+        assertRegexRoute("turn on quiet hours please", "toggle_dnd_on")
+    }
+
+    @Test
+    fun whenYouCanAndIfPossibleAndNotSureAreNotSchedules() {
+        assertRegexRoute("turn on dnd when you can", "toggle_dnd_on")
+        assertRegexRoute("not sure turn on dnd", "toggle_dnd_on")
+        assertRegexRoute("turn on dnd if possible", "toggle_dnd_on")
+        assertFallsThrough("turn on dnd when I get home")
+    }
+
+    @Test
+    fun ringerBackOnIsDndOff() {
+        assertRegexRoute("turn the ringer back on", "toggle_dnd_off")
+    }
+
+    @Test
+    fun playTheWhiteAlbumKeepsTheFullTitle() {
+        assertRegexParam("play the White Album", "play_media_album", "album", "White Album")
+        assertRegexParam("play the White Album by The Beatles", "play_media_album", "artist", "The Beatles")
+    }
+
+    @Test
+    fun torchOrFlashlightWithAPlaceStaysTheFlashlight() {
+        assertRegexRoute("turn the torch on in the tent", "toggle_flashlight_on")
+        assertRegexRoute("turn the flashlight on at the campsite", "toggle_flashlight_on")
+        assertRegexRoute("turn the torch off in the tent", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun theLightInMyPhoneStaysTheFlashlight() {
+        assertRegexRoute("turn on the light in my phone", "toggle_flashlight_on")
+        assertRegexRoute("turn off the light at the back of my phone", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun theLightUpstairsIsSmartHome() {
+        assertRegexParam("turn on the light upstairs", "smart_home_on", "device", "light upstairs")
+        assertNotRegexIntent("light on in the kitchen", "toggle_flashlight_on")
+    }
+
+    @Test
+    fun theLightInTheMorningIsNotSmartHome() {
+        assertNotRegexIntent("turn on the light in the morning", "smart_home_on")
+    }
+
+    @Test
+    fun whenYouCantOrCanSeeIsAScheduleNotPlainDnd() {
+        assertFallsThrough("turn on dnd when you can't reach me")
+        assertFallsThrough("turn on dnd when you can see I'm driving")
+        assertRegexRoute("turn on dnd when you can please", "toggle_dnd_on")
+    }
+
+    @Test
+    fun quietHoursScopedToAppOrPeriodFallsThrough() {
+        assertFallsThrough("turn on quiet hours on whatsapp")
+        assertFallsThrough("turn on quiet hours for the weekend")
+    }
+
+    @Test
+    fun playTheWhiteAlbumPleaseKeepsTheTitle() {
+        assertRegexParam("play the White Album please", "play_media_album", "album", "White Album")
+    }
 }

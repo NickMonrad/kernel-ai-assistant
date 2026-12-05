@@ -90,6 +90,7 @@ class ExecuTorchModel private constructor(
          *   default (half the cores, including efficiency cores) is a device-dependent guess.
          * @throws IllegalArgumentException if [threads] < 1 or [file] is not a readable file.
          * @throws IllegalStateException if open models use a different thread count.
+         * @throws ExecuTorchLoadBusyException if another native load holds the thread-pool lock past its wait.
          * @throws ExecuTorchException if [file] is not a complete program for this runtime, or
          *   the native runtime is unavailable on this ABI.
          */

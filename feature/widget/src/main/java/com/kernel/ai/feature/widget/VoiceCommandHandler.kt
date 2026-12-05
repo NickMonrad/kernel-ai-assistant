@@ -5,6 +5,7 @@ import android.util.Log
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
@@ -140,7 +141,7 @@ class VoiceCommandHandler @Inject constructor(
         )
         is SkillResult.CapabilityRequired -> QuickActionEntity(
             userQuery = query, skillName = skillName,
-            resultText = "Permission required for ${result.capabilityKey.name}", isSuccess = false,
+            resultText = result.capabilityKey.requiredReply(), isSuccess = false,
         )
     }
 

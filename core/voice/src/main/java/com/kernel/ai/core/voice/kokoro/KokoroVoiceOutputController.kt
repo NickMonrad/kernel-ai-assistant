@@ -2,6 +2,7 @@ package com.kernel.ai.core.voice.kokoro
 
 import android.content.Context
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
 import com.kernel.ai.core.inference.InferenceEngine
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -17,6 +18,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoiceOutputTrace
+import com.kernel.ai.core.voice.VoicePcmSink
 import com.kernel.ai.core.voice.VoiceReplyHooks
 import com.kernel.ai.core.voice.VoiceReplyStream
 import com.kernel.ai.core.voice.VoiceSpeakRequest
@@ -57,13 +59,22 @@ import kotlinx.coroutines.withContext
  * already synthesizing (up to ~4 s on the S23U).
  */
 @Singleton
-class KokoroVoiceOutputController @Inject constructor(
+class KokoroVoiceOutputController internal constructor(
     @ApplicationContext private val context: Context,
     private val voiceOutputPreferences: VoiceOutputPreferences,
     private val loadMarker: KokoroLoadMarker,
     private val memoryGate: KokoroWarmUpMemoryGate,
     private val inferenceEngine: InferenceEngine,
+    /** Plays each reply's waveforms: AudioTrack in production, a fake in tests (#2165). */
+    private val sink: VoicePcmSink,
 ) : VoiceOutputController {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        voiceOutputPreferences: VoiceOutputPreferences,
+        loadMarker: KokoroLoadMarker,
+        memoryGate: KokoroWarmUpMemoryGate,
+        inferenceEngine: InferenceEngine,
+    ) : this(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, AudioTrackVoicePcmSink())
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
 
@@ -108,7 +119,6 @@ class KokoroVoiceOutputController @Inject constructor(
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<KokoroReplySession?>(null)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val sink = AudioTrackVoicePcmSink()
     private val hooks = ControllerHooks()
 
     override suspend fun warmUp(): VoiceOutputResult = withContext(Dispatchers.IO) {
@@ -403,6 +413,11 @@ class KokoroVoiceOutputController @Inject constructor(
             } catch (error: Throwable) {
                 // Loading two ExecuTorch programs is the memory-heavy step (#1449); fall back instead of crashing.
                 candidate.close()
+                if (error.causedByExecuTorchLoadBusy()) {
+                    // Another native load holds the ExecuTorch lock (#2327). Nothing of this engine ran, so it is not wedged.
+                    Log.w(TAG, "Kokoro load waited on another native load", error)
+                    return VoiceOutputResult.Unavailable(KOKORO_LOAD_BUSY_MESSAGE)
+                }
                 return loadFailure("Kokoro model initialization failed", error)
             }
             timing?.mark("modelsLoaded")
@@ -492,7 +507,13 @@ class KokoroVoiceOutputController @Inject constructor(
             .setOnAudioFocusChangeListener { }
             .build()
         audioFocusRequest = request
-        audioManager.requestAudioFocus(request)
+        val result = audioManager.requestAudioFocus(request)
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            Log.i(TAG, "Kokoro audio focus request: granted")
+        } else {
+            // Playback proceeds either way (#2328); the warning keeps a denied focus visible in logcat.
+            Log.w(TAG, "Kokoro audio focus request not granted: ${audioFocusResultName(result)}")
+        }
     }
 
     private fun releaseAudioFocus() {
@@ -520,5 +541,12 @@ class KokoroVoiceOutputController @Inject constructor(
     private companion object {
         const val TAG = "KernelAI"
         const val PRIME_TEXT = "Hello."
+
+        fun audioFocusResultName(result: Int): String = when (result) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> "granted"
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED -> "failed"
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> "delayed"
+            else -> "unknown($result)"
+        }
     }
 }

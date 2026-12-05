@@ -1,5 +1,6 @@
 package com.kernel.ai.navigation
 
+import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.SettingsDeepLink
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -13,6 +14,14 @@ class SettingsDeepLinkRoutesTest {
     @Test
     fun `unknown destination maps to no route`() {
         assertNull(settingsDeepLinkRoute(SettingsDeepLink(destination = "not_a_screen", args = emptyMap())))
+    }
+
+    @Test
+    fun `app permissions destination opens the App Permissions screen`() {
+        assertEquals(
+            ROUTE_APP_PERMISSIONS,
+            settingsDeepLinkRoute(SettingsDeepLink(destination = APP_PERMISSIONS_DESTINATION)),
+        )
     }
 
     @Test
