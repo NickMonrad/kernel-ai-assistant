@@ -641,25 +641,28 @@ fun ListItemsScreen(
             return@rememberReorderableLazyListState
         }
         val baseline = dragBaseline ?: return@rememberReorderableLazyListState
-        val placement = pendingHierarchyPlacement(
-            completeGroups = baseline.completeGroups,
-            visibleGroups = baseline.visibleGroups,
-            collapsedParentItemIds = baseline.collapsedParentItemIds,
-            draggedRowId = draggedId,
-            target = target,
-        )
-        if (placement == null) {
-            if (pendingPlacement != null) {
+        when (
+            val result = hierarchyPlacementResult(
+                completeGroups = baseline.completeGroups,
+                visibleGroups = baseline.visibleGroups,
+                collapsedParentItemIds = baseline.collapsedParentItemIds,
+                draggedRowId = draggedId,
+                target = target,
+            )
+        ) {
+            is HierarchyPlacementResult.Placed -> if (result.placement != pendingPlacement) {
+                pendingPlacement = result.placement
+                // Recompose the exact target slot before the reorderable modifier applies its layout
+                // compensation, preserving smooth auto-scroll and avoiding a one-frame snap.
+                awaitLayoutChange(lazyListState)
+            }
+            // Back at the starting position: the list returns to its original order.
+            HierarchyPlacementResult.Original -> if (pendingPlacement != null) {
                 pendingPlacement = null
                 awaitLayoutChange(lazyListState)
             }
-            return@rememberReorderableLazyListState
-        }
-        if (placement != pendingPlacement) {
-            pendingPlacement = placement
-            // Recompose the exact target slot before the reorderable modifier applies its layout
-            // compensation, preserving smooth auto-scroll and avoiding a one-frame snap.
-            awaitLayoutChange(lazyListState)
+            // Not allowed here: keep the last valid preview. Clearing it made the rows flicker.
+            HierarchyPlacementResult.Disallowed -> Unit
         }
     }
 
