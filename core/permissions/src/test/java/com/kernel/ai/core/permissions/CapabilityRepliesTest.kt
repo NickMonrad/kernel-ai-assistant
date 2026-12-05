@@ -31,7 +31,7 @@ class CapabilityRepliesTest {
     @Test
     fun dndReplyNamesDoNotDisturbAndTheScreen() {
         assertEquals(
-            "I need Do Not Disturb access to do that. Turn it on in Settings, under App Permissions.",
+            "I need Do Not Disturb access to do that. Turn it on in Jandal Settings, under App Permissions.",
             CapabilityKey.DoNotDisturbControl.requiredReply(),
         )
     }

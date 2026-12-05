@@ -264,7 +264,7 @@ class VoiceCommandServiceTest {
 
         handler.handle(transcript, context)
 
-        coVerify { voiceOutputController.speak(VoiceSpeakRequest("I need Do Not Disturb access to do that. Turn it on in Settings, under App Permissions.")) }
+        coVerify { voiceOutputController.speak(VoiceSpeakRequest("I need Do Not Disturb access to do that. Turn it on in Jandal Settings, under App Permissions.")) }
         verify(exactly = 0) { navigator.navigateToChat(any(), any()) }
     }
 }

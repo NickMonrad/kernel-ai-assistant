@@ -2596,16 +2596,16 @@ class ActionsViewModel @Inject constructor(
         is SkillResult.CapabilityRequired -> {
             val resultText = when (result.capabilityKey) {
                 CapabilityKey.DoNotDisturbControl -> when (result.skillName) {
-                    "toggle_dnd_on" -> "Jandal needs Do Not Disturb access before it can turn DND on."
-                    "toggle_dnd_off" -> "Jandal needs Do Not Disturb access before it can turn DND off."
-                    else -> "Jandal needs Do Not Disturb access before it can change DND."
+                    "toggle_dnd_on" -> "I need Do Not Disturb access before I can turn DND on."
+                    "toggle_dnd_off" -> "I need Do Not Disturb access before I can turn DND off."
+                    else -> "I need Do Not Disturb access before I can change DND."
                 }
                 CapabilityKey.WeatherCurrentLocation -> "Let me check if I can use your location for local weather."
-                CapabilityKey.ContactLookup -> "Jandal needs contact access to find ${result.contextParams["contact"] ?: ""}."
+                CapabilityKey.ContactLookup -> "I need contact access to find ${result.contextParams["contact"] ?: ""}."
                 CapabilityKey.CalendarLookup -> if (result.skillName == "read_calendar_events") {
-                    "Jandal needs calendar access to read your events."
+                    "I need calendar access to read your events."
                 } else {
-                    "Jandal needs calendar access to find important dates and birthdays."
+                    "I need calendar access to find important dates and birthdays."
                 }
                 else -> result.capabilityKey.requiredReply()
             }

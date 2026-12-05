@@ -3,7 +3,7 @@ package com.kernel.ai.core.permissions
 /** Destination id for Jandal's App Permissions screen. The app's nav host maps it to a route. */
 const val APP_PERMISSIONS_DESTINATION = "app_permissions"
 
-private const val APP_PERMISSIONS_TAIL = "Turn it on in Settings, under App Permissions."
+private const val APP_PERMISSIONS_TAIL = "Turn it on in Jandal Settings, under App Permissions."
 
 /**
  * Plain-language reply when this capability is missing. Chat, the widget and Quick Actions all
