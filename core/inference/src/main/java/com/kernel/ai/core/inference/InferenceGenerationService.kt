@@ -15,7 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
-import com.kernel.ai.core.inference.diagnostics.ForegroundServicePhase
+import com.kernel.ai.core.inference.diagnostics.LifecycleOutcome
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 
 /**
@@ -260,6 +260,9 @@ internal class ReplyLingerGate(
  */
 class InferenceGenerationService : Service() {
 
+    /** Set once STARTED is recorded, so a service instance logs one start however many start commands reach it (#2390). */
+    private var startRecorded = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -271,7 +274,10 @@ class InferenceGenerationService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         setServicePromoted(true)
-        JandalEvents.record("service", "generation_fg", "phase" to ForegroundServicePhase.STARTED)
+        if (!startRecorded) {
+            startRecorded = true
+            JandalEvents.record("service", "generation_fg", "outcome" to LifecycleOutcome.STARTED)
+        }
         if (lifecycle.promoted { setServicePromoted(false); stopSelfResult(startId) }) {
             Log.i(TAG, "Generation service stopped after foreground promotion")
         } else {
@@ -283,7 +289,7 @@ class InferenceGenerationService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         setServicePromoted(false)
-        JandalEvents.record("service", "generation_fg", "phase" to ForegroundServicePhase.STOPPED)
+        JandalEvents.record("service", "generation_fg", "outcome" to LifecycleOutcome.STOPPED)
         Log.i(TAG, "Generation foreground service stopped")
     }
 
@@ -433,16 +439,15 @@ class InferenceGenerationService : Service() {
             }
             true
         } catch (e: ForegroundServiceStartNotAllowedException) {
-            JandalEvents.record("service", "generation_fg", "phase" to ForegroundServicePhase.REFUSED)
             // A promoted service, or another foreground service that holds the process (speech, wake word), keeps the reply
             // at foreground priority, so the refusal does not stop it (#2000).
-            if (servicePromoted || isHeldAtForegroundServiceImportance(processImportance())) {
-                true
-            } else {
+            val held = servicePromoted || isHeldAtForegroundServiceImportance(processImportance())
+            JandalEvents.record("service", "generation_fg", "outcome" to LifecycleOutcome.REFUSED, "held" to held)
+            if (!held) {
                 Log.w(TAG, "Foreground service start not allowed on this device state — " +
                     "generation may be killed if process is backgrounded", e)
-                false
             }
+            held
         }
 
         private fun processImportance(): Int {

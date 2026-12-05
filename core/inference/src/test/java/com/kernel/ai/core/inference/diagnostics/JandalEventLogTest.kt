@@ -154,11 +154,11 @@ class JandalEventLogTest {
 
     @Test
     fun `service and init stage events keep only enum constants`() {
-        val started = buildJandalEvent(1, "service", "generation_fg", mapOf("phase" to ForegroundServicePhase.STARTED))
+        val started = buildJandalEvent(1, "service", "generation_fg", mapOf("outcome" to LifecycleOutcome.STARTED))
         val timedOut = buildJandalEvent(2, "engine", "init_stage", mapOf("stage" to ModelInitStage.TIMED_OUT))
         val freeText = buildJandalEvent(3, "engine", "init_stage", mapOf("stage" to "/sdcard/Download/gemma.task"))
 
-        assertEquals(mapOf("phase" to "STARTED"), started.fields)
+        assertEquals(mapOf("outcome" to "STARTED"), started.fields)
         assertEquals(mapOf("stage" to "TIMED_OUT"), timedOut.fields)
         assertEquals(mapOf("stage" to JANDAL_EVENT_REDACTED), freeText.fields)
         assertTrue(timedOut.toExportLine(ZoneOffset.UTC).endsWith("engine init_stage stage=TIMED_OUT"))

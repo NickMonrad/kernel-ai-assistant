@@ -298,16 +298,17 @@ class AboutViewModelTest {
     fun `blank logcat with no exit history still exports Jandal events`() = testScope.runTest {
         // Logcat blocked, no exit records, but the in-app event log has entries (#2390).
         stubRuntime(logContent = "")
-        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg phase=REFUSED") }
+        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg outcome=REFUSED held=false") }
 
         runExport()
 
         assertTrue(viewModel.uiState.value.exportState is ExportState.Ready)
         val content = exportContent()
         assertTrue(content.contains("Recent Jandal events"))
-        assertTrue(content.contains("service generation_fg phase=REFUSED"))
+        assertTrue(content.contains("service generation_fg outcome=REFUSED held=false"))
         assertTrue(content.contains("No recent process exit records found."))
         assertTrue(content.contains("No current-process logcat captured"))
+        assertTrue(content.contains("adb logcat -s KernelAI"))
     }
 
     @Test
@@ -315,12 +316,12 @@ class AboutViewModelTest {
         stubRuntime(logContent = "")
         stubEmailApp()
         mockShare()
-        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg phase=REFUSED") }
+        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg outcome=REFUSED held=false") }
 
         runEmailSupport(includeUserContent = false)
 
         assertTrue(viewModel.uiState.value.supportEmailState is ExportState.Ready)
-        assertTrue(exportContent().contains("service generation_fg phase=REFUSED"))
+        assertTrue(exportContent().contains("service generation_fg outcome=REFUSED held=false"))
     }
 
     @Test

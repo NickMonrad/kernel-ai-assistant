@@ -585,7 +585,7 @@ class AboutViewModel @Inject constructor(
     }
 
     private fun unavailable(warnings: MutableList<String>, detail: String): LogcatCapture {
-        warnings += "Current-process logcat unavailable: $detail"
+        warnings += "Current-process logcat unavailable: $detail. Some devices block app logcat; use ADB instead: adb logcat -s KernelAI"
         return LogcatCapture(null, detail)
     }
 

@@ -1074,7 +1074,9 @@ class LiteRtInferenceEngine @Inject constructor(
                     withContext(LlmDispatcher) {
                         closeUnreadyNativeState()
                         // GPU hardware is suspended when the screen is off; delay init until screen is on.
-                        waitForScreenInteractive()
+                        if (!waitForScreenInteractive()) {
+                            JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.SCREEN_WAIT_EXPIRED)
+                        }
                         _isReady.value = false
                         if (BuildConfig.DEBUG &&
                             (context.applicationInfo.flags and
@@ -1146,6 +1148,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
             } catch (error: CancellationException) {
                 if (engine == null || conversation == null) _isReady.value = false
+                JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.CANCELLED)
                 throw error
             } catch (error: Exception) {
                 _isReady.value = false

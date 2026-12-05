@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Context
 import android.util.Log
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -52,8 +53,10 @@ class InferenceGenerationServiceTest {
     @Test
     fun `start reports refusal without throwing when no service is promoted and the process is background`() {
         processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+        val before = refusedLineCount("held=false")
 
         assertFalse(InferenceGenerationService.start(context))
+        assertEquals(before + 1, refusedLineCount("held=false"))
     }
 
     @Test
@@ -68,8 +71,10 @@ class InferenceGenerationServiceTest {
     @Test
     fun `start holds when another foreground service keeps the process at foreground-service importance`() {
         processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+        val before = refusedLineCount("held=true")
 
         assertTrue(InferenceGenerationService.start(context))
+        assertEquals(before + 1, refusedLineCount("held=true"))
         verify(exactly = 0) { context.stopService(any()) }
     }
 
@@ -159,5 +164,8 @@ class InferenceGenerationServiceTest {
         lifecycle.stop { stops++ }
         assertEquals(1, stops)
     }
+
+    private fun refusedLineCount(held: String): Int =
+        JandalEvents.exportLines().count { it.contains("service generation_fg outcome=REFUSED $held") }
 }
 
