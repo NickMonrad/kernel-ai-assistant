@@ -505,12 +505,12 @@ class ChatViewModelQuickIntentRouterTest {
 
         assertNull(viewModel.weatherLocationState.value)
         val text = viewModel.getConversationAsText()
-        assertTrue(text.contains("I need contact access to do that. Open Settings to allow it."))
+        assertTrue(text.contains("I need contact access to do that. Turn it on in Settings, under App Permissions."))
         assertFalse(text.contains("Permission required"))
     }
 
     @Test
-    fun `dnd capability required speaks human guidance without the toggle skill name`() = runTest(dispatcher) {
+    fun `dnd capability required shows human guidance without the toggle skill name`() = runTest(dispatcher) {
         weatherSkillResult = SkillResult.CapabilityRequired(
             capabilityKey = CapabilityKey.DoNotDisturbControl,
             skillName = "toggle_dnd_off",
@@ -522,8 +522,9 @@ class ChatViewModelQuickIntentRouterTest {
         advanceUntilIdle()
 
         val text = viewModel.getConversationAsText()
-        assertTrue(text.contains("I need Do Not Disturb access to do that. Open Settings to allow it."))
+        assertTrue(text.contains("I need Do Not Disturb access to do that. Turn it on in Settings, under App Permissions."))
         assertFalse(text.contains("toggle_dnd_off"))
+        assertEquals("Open App Permissions", viewModel.settingsActionState.value?.actions?.single()?.label)
     }
 
     @Test

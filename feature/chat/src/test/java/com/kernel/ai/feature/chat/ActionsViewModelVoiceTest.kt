@@ -2291,7 +2291,7 @@ class ActionsViewModelVoiceTest {
             quickActionDao.insert(
                 match {
                     it.skillName == "make_call" &&
-                        it.resultText == "Jandal needs phone access to make calls." &&
+                        it.resultText == "I need phone access to make calls. Turn it on in Settings, under App Permissions." &&
                         !it.isSuccess
                 }
             )
@@ -3053,7 +3053,7 @@ class ActionsViewModelVoiceTest {
             quickActionDao.insert(
                 match {
                     it.skillName == "set_brightness" &&
-                        it.resultText == "Jandal needs settings access before it can change settings." &&
+                        it.resultText == "I need permission to change settings to do that. Turn it on in Settings, under App Permissions." &&
                         !it.isSuccess
                 }
             )
@@ -3087,7 +3087,7 @@ class ActionsViewModelVoiceTest {
             quickActionDao.insert(
                 match {
                     it.skillName == "set_brightness" &&
-                        it.resultText == "Jandal needs settings access before it can change settings." &&
+                        it.resultText == "I need permission to change settings to do that. Turn it on in Settings, under App Permissions." &&
                         !it.isSuccess
                 }
             )
@@ -3147,7 +3147,7 @@ class ActionsViewModelVoiceTest {
             quickActionDao.insert(
                 match {
                     it.skillName == "set_brightness" &&
-                        it.resultText.contains("settings access") &&
+                        it.resultText == "I need permission to change settings to do that. Turn it on in Settings, under App Permissions." &&
                         !it.isSuccess
                 }
             )

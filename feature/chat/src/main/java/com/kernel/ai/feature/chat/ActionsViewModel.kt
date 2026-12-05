@@ -20,6 +20,7 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.permissions.DenialOutcome
 import com.kernel.ai.core.permissions.PermissionDenialClassifier
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentationJson
@@ -2593,39 +2594,20 @@ class ActionsViewModel @Inject constructor(
             isSuccess = false,
         )
         is SkillResult.CapabilityRequired -> {
-            val resultText = if (result.capabilityKey == CapabilityKey.DoNotDisturbControl) {
-                when (result.skillName) {
+            val resultText = when (result.capabilityKey) {
+                CapabilityKey.DoNotDisturbControl -> when (result.skillName) {
                     "toggle_dnd_on" -> "Jandal needs Do Not Disturb access before it can turn DND on."
                     "toggle_dnd_off" -> "Jandal needs Do Not Disturb access before it can turn DND off."
                     else -> "Jandal needs Do Not Disturb access before it can change DND."
                 }
-            } else if (result.capabilityKey == CapabilityKey.ModifySystemSettings) {
-                "Jandal needs settings access before it can change settings."
-            } else if (result.capabilityKey == CapabilityKey.WeatherCurrentLocation) {
-                "Let me check if I can use your location for local weather."
-            } else if (result.capabilityKey == CapabilityKey.ContactLookup) {
-                val contact = result.contextParams["contact"] ?: ""
-                "Jandal needs contact access to find $contact."
-            } else if (result.capabilityKey == CapabilityKey.CalendarLookup) {
-                if (result.skillName == "read_calendar_events") {
+                CapabilityKey.WeatherCurrentLocation -> "Let me check if I can use your location for local weather."
+                CapabilityKey.ContactLookup -> "Jandal needs contact access to find ${result.contextParams["contact"] ?: ""}."
+                CapabilityKey.CalendarLookup -> if (result.skillName == "read_calendar_events") {
                     "Jandal needs calendar access to read your events."
                 } else {
                     "Jandal needs calendar access to find important dates and birthdays."
                 }
-            } else if (result.capabilityKey == CapabilityKey.CalendarWrite) {
-                "Jandal needs calendar read and write access to add events. Allow it in app permissions, then ask again."
-            } else if (result.capabilityKey == CapabilityKey.VoiceInput) {
-                "Jandal needs microphone access for voice input."
-            } else if (result.capabilityKey == CapabilityKey.HandsFreeCalling) {
-                "Jandal needs phone access to make calls."
-            } else if (result.capabilityKey == CapabilityKey.HeyJandal) {
-                "Jandal needs microphone access for Hey Jandal."
-            } else if (result.capabilityKey == CapabilityKey.DefaultAssistant) {
-                "Jandal needs to be your default assistant for that."
-            } else if (result.capabilityKey == CapabilityKey.JandalAlarmsTimers) {
-                "Jandal needs permission to set alarms and timers."
-            } else {
-                "Jandal needs a permission to do that. Allow it in app settings, then ask again."
+                else -> result.capabilityKey.requiredReply()
             }
             QuickActionEntity(
                 userQuery = query,

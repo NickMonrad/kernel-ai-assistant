@@ -5,7 +5,7 @@ import android.util.Log
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.entity.QuickActionEntity
-import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.skills.SkillRegistry
@@ -141,22 +141,8 @@ class VoiceCommandHandler @Inject constructor(
         )
         is SkillResult.CapabilityRequired -> QuickActionEntity(
             userQuery = query, skillName = skillName,
-            resultText = capabilityRequiredText(result.capabilityKey), isSuccess = false,
+            resultText = result.capabilityKey.requiredReply(), isSuccess = false,
         )
-    }
-
-    /** Plain-language reply for a voice quick action that needs a permission (#2352); mirrors ChatViewModel. */
-    private fun capabilityRequiredText(key: CapabilityKey): String = when (key) {
-        CapabilityKey.WeatherCurrentLocation ->
-            "Jandal needs Location access for local weather. Turn on Location in app permissions, or ask for weather in a named city."
-        CapabilityKey.DoNotDisturbControl -> "I need Do Not Disturb access to do that. Open Settings to allow it."
-        CapabilityKey.ModifySystemSettings -> "I need permission to change settings to do that. Open Settings to allow it."
-        CapabilityKey.ContactLookup -> "I need contact access to do that. Open Settings to allow it."
-        CapabilityKey.HandsFreeCalling -> "I need phone access to make calls. Open Settings to allow it."
-        CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> "I need calendar access to do that. Open Settings to allow it."
-        CapabilityKey.VoiceInput, CapabilityKey.HeyJandal -> "I need microphone access to do that. Open Settings to allow it."
-        CapabilityKey.DefaultAssistant -> "I need to be your default assistant to do that. Open Settings to allow it."
-        CapabilityKey.JandalAlarmsTimers -> "I need permission to set alarms and timers. Open Settings to allow it."
     }
 
     private fun spokenSummaryFrom(result: SkillResult): String? = when (result) {
