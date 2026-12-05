@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -61,6 +62,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val placeDidYouMeanKey = booleanPreferencesKey("place_did_you_mean_enabled")
     private val pendingKokoroCheckKey = booleanPreferencesKey("pending_kokoro_check")
     private val kokoroSpeedPassKey = stringPreferencesKey("kokoro_speed_pass")
+    private val sherpaSpeedGateKey = stringPreferencesKey("sherpa_speed_gate_result")
 
     val spokenResponsesEnabled: Flow<Boolean> = context.voiceOutputPrefsDataStore.data
         .catch { e ->
@@ -123,8 +125,12 @@ class VoiceOutputPreferences @Inject constructor(
             }
         }
         .map { prefs ->
-            val stored = SherpaPiperVoice.fromStorage(prefs[selectedSherpaVoiceKey])
-            resolveReleaseBuildVoice(stored, isReleaseBuild)
+            sherpaVoiceFor(
+                explicit = storedExplicitSherpaVoice(prefs),
+                decision = storedSherpaSpeedGateResult(prefs),
+                mediumDownloaded = SHERPA_SLOW_DEFAULT_VOICE.isDownloaded(context),
+                isReleaseBuild = isReleaseBuild,
+            )
         }
 
     val selectedKokoroVoice: Flow<KokoroVoice> = context.voiceOutputPrefsDataStore.data
@@ -165,6 +171,30 @@ class VoiceOutputPreferences @Inject constructor(
         context.voiceOutputPrefsDataStore.edit { prefs ->
             prefs[selectedEngineKey] = effectiveEngine.name
         }
+    }
+
+    /** The user's explicit Sherpa voice choice, release-mapped; null until the user picks one (#2267). */
+    suspend fun explicitSherpaVoice(): SherpaPiperVoice? =
+        context.voiceOutputPrefsDataStore.data.first().let(::storedExplicitSherpaVoice)
+
+    /** The speed gate decision for this app version, or null when none is stored for it (#2267). */
+    suspend fun sherpaSpeedGateResult(): SherpaSpeedGateResult? =
+        context.voiceOutputPrefsDataStore.data.first().let(::storedSherpaSpeedGateResult)
+
+    suspend fun setSherpaSpeedGateResult(result: SherpaSpeedGateResult) {
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            prefs[sherpaSpeedGateKey] = result.toStorage()
+        }
+    }
+
+    private fun storedExplicitSherpaVoice(prefs: Preferences): SherpaPiperVoice? =
+        prefs[selectedSherpaVoiceKey]?.let { resolveReleaseBuildVoice(SherpaPiperVoice.fromStorage(it), isReleaseBuild) }
+
+    private fun storedSherpaSpeedGateResult(prefs: Preferences): SherpaSpeedGateResult? =
+        SherpaSpeedGateResult.fromStorage(prefs[sherpaSpeedGateKey])?.takeIf { it.versionCode == appVersionCode }
+
+    private val appVersionCode: Long by lazy {
+        context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     }
 
     suspend fun setSelectedSherpaVoice(voice: SherpaPiperVoice) {

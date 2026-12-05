@@ -62,6 +62,7 @@ private const val VOICE_TIMING_LOG_TAG = "VoiceTiming"
 class SherpaOnnxVoiceOutputController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val voiceOutputPreferences: VoiceOutputPreferences,
+    private val speedGate: SherpaSpeedGate,
 ) : VoiceOutputController {
     private data class ActiveStreamingPlayback(
         val token: Long,
@@ -161,7 +162,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * [warmUp] only checks that the engine is usable (#2330).
      */
     internal suspend fun readyForNewReply(): VoiceOutputResult = withContext(Dispatchers.IO) {
-        initialize(voiceOutputPreferences.selectedSherpaVoice.first(), refuseBusy = true)
+        initialize(speechVoice(), refuseBusy = true)
     }
 
     override suspend fun speak(request: VoiceSpeakRequest): VoiceOutputResult =
@@ -170,7 +171,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             val initResult: VoiceOutputResult
             val speakerCount: Int
             val voiceSid: Int
-            val voice = request.sherpaVoice ?: voiceOutputPreferences.selectedSherpaVoice.first()
+            val voice = request.sherpaVoice ?: speechVoice()
             initResult = initialize(voice, refuseBusy = true)
             speakerCount = voice.speakerCount
             voiceSid = activeSpeakerId.value
@@ -263,7 +264,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      */
     private suspend fun openSession(request: VoiceSpeakRequest, held: Boolean): VoiceOutputStreamingSession = withContext(Dispatchers.IO) {
         PronunciationLexicon.ensureLoaded(context)
-        val voice = voiceOutputPreferences.selectedSherpaVoice.first()
+        val voice = speechVoice()
         val initResult = initialize(voice, refuseBusy = true)
         val speakerCount = voice.speakerCount
         val activeSid = activeSpeakerId.value
@@ -367,6 +368,38 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 if (closed || durationMs <= 0L) return
                 chunks.trySend(StreamingChunk(text = "", isFinal = false, pauseMs = durationMs))
             }
+        }
+    }
+
+    /** The voice a reply uses when the request names none: the user's choice, else the speed gate's default (#2267). */
+    private suspend fun speechVoice(): SherpaPiperVoice = speedGate.voiceForSpeech { measureWarmUpRtfs(SHERPA_SPEED_GATE_VOICE) }
+
+    /**
+     * Synthesises the speed gate's warm-up sentences on [voice] and returns each sentence's RTF (#2267). Nothing is
+     * played. Empty when the engine cannot run now, so the gate stores nothing and measures again on the next reply.
+     */
+    private suspend fun measureWarmUpRtfs(voice: SherpaPiperVoice): List<Double> = withContext(Dispatchers.IO) {
+        if (initialize(voice, refuseBusy = true) is VoiceOutputResult.Unavailable) return@withContext emptyList()
+        val tts = ttsInstance ?: return@withContext emptyList()
+        val genMethod = generateMethod ?: return@withContext emptyList()
+        val sid = effectiveSid(voice.speakerCount, activeSpeakerId.value)
+        SHERPA_SPEED_GATE_WARM_UP_SENTENCES.map { sentence ->
+            val spokenText = SherpaSpeechText.prepare(sentence)
+            val slot = callSlot
+            val startNs = System.nanoTime()
+            val audio = withNativeSynthesisWatchdog(
+                "Sherpa",
+                synthesisBudgetMs(spokenText.length),
+                onStuck = { markStuck(slot) },
+                awaitNativeOnCancel = false,
+                slot = slot,
+                capMs = synthesisCapMs,
+            ) {
+                genMethod.invoke(tts, spokenText, sid, sherpaSpeed.value)
+            } ?: return@withContext emptyList()
+            val synthMs = (System.nanoTime() - startNs) / 1_000_000.0
+            val audioMs = reflectGetSamples(audio).size * 1000.0 / reflectGetSampleRate(audio).coerceAtLeast(1)
+            synthMs / audioMs.coerceAtLeast(1.0)
         }
     }
 

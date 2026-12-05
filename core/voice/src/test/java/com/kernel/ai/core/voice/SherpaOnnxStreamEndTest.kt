@@ -8,6 +8,7 @@ import android.util.Log
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import io.mockk.Runs
 import io.mockk.clearMocks
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
@@ -453,7 +454,9 @@ class SherpaOnnxStreamEndTest {
         every { prefs.verboseLogging } returns flowOf(false)
         every { prefs.selectedSherpaVoice } returns flowOf(voice)
 
-        val controller = SherpaOnnxVoiceOutputController(context, prefs)
+        val gate = mockk<SherpaSpeedGate>()
+        coEvery { gate.voiceForSpeech(any()) } returns voice
+        val controller = SherpaOnnxVoiceOutputController(context, prefs, gate)
         // Skip engine loading: mark the voice as initialised with a fake engine, so openStreamingSession
         // reaches the streaming worker.
         val initAvailable = controller.javaClass.declaredClasses
