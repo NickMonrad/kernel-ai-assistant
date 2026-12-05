@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from stt_word_capture import normalise, observed_route, score  # noqa: E402
+from stt_word_capture import is_valid_trial, normalise, observed_route, score  # noqa: E402
 
 AUTO_ASR = "1796407100.1 15015 15015 I SelectableVoiceInput: Auto STT route=Asr4all mode=Dictation native=skipped"
 AUTO_NATIVE = "1796407100.1 15015 15015 I SelectableVoiceInput: Auto STT route=Native mode=Dictation native=true"
@@ -60,6 +60,23 @@ class ObservedRouteTest(unittest.TestCase):
 
     def test_empty_window_gives_none(self):
         self.assertIsNone(observed_route([]))
+
+
+class ValidTrialTest(unittest.TestCase):
+    def test_mic_not_open_is_invalid(self):
+        self.assertFalse(is_valid_trial({"result": "MIC_NOT_OPEN"}))
+
+    def test_route_mismatch_is_invalid(self):
+        self.assertFalse(is_valid_trial({"result": "ROUTE_MISMATCH"}))
+
+    def test_no_ptt_button_is_invalid(self):
+        self.assertFalse(is_valid_trial({"result": "NO_PTT_BUTTON"}))
+
+    def test_no_transcript_stays_valid(self):
+        self.assertTrue(is_valid_trial({"result": "NO_TRANSCRIPT"}))
+
+    def test_ok_stays_valid(self):
+        self.assertTrue(is_valid_trial({"result": "OK"}))
 
 
 if __name__ == "__main__":

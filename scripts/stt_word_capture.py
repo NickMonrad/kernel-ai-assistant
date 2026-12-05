@@ -276,6 +276,16 @@ def run(args: argparse.Namespace) -> None:
                       f"re-download {prev_size} in Settings > Voice to restore it.")
 
 
+# Results that are not a measurement of the engine under test. NO_PTT_BUTTON: the tap missed. MIC_NOT_OPEN: no capture
+# started. ROUTE_MISMATCH: another recogniser answered. NO_TRANSCRIPT and OK stay valid: the mic opened and this engine
+# answered (or stayed silent).
+INVALID_RESULTS = frozenset({"NO_PTT_BUTTON", "MIC_NOT_OPEN", "ROUTE_MISMATCH"})
+
+
+def is_valid_trial(rec: dict) -> bool:
+    return rec["result"] not in INVALID_RESULTS
+
+
 def score(rec: dict) -> tuple[bool, bool]:
     """(exact, overlap) for a trial with a transcript. exact: equal after normalise; overlap: any shared word."""
     target, corrected = normalise(rec["target"]), normalise(rec["corrected"])
@@ -287,7 +297,7 @@ def report(args: argparse.Namespace) -> None:
     rows = []
     for path in sorted(Path(args.out).glob("results_*.jsonl")):
         rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    rows = [r for r in rows if r["result"] != "NO_PTT_BUTTON"]  # driver fault (tap missed), not a trial
+    rows = [r for r in rows if is_valid_trial(r)]
     meta: dict[str, tuple] = {}
     by_label: dict = defaultdict(Counter)
     per_word: dict = defaultdict(Counter)
