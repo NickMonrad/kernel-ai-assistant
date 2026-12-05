@@ -69,7 +69,7 @@ internal fun promoteWithUserAction(
     cameraSuspended: Boolean,
     contention: MicContention?,
     promote: (text: String) -> Unit,
-    onRejected: (SecurityException) -> Unit,
+    onRejected: (Exception) -> Unit,
 ): UserActionPromotion {
     val changed = when {
         !setUp -> false

@@ -128,7 +128,7 @@ class WakeUserPauseTest {
     @Test
     fun `a rejected promotion reverts a Resume so the pause still matches the detector`() {
         val pause = WakeUserPause().apply { pause() }
-        var rejection: SecurityException? = null
+        var rejection: Exception? = null
         val result = promoteWithUserAction(
             pause,
             WakeWordService.ACTION_RESUME,
