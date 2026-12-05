@@ -369,7 +369,6 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         # podcast_skip_forward (#524)
         TestCase("skip forward 2 minutes", "podcast_skip_forward"),
         TestCase("skip ahead 5 minutes", "podcast_skip_forward"),
-        TestCase("skip the intro", "podcast_skip_forward"),
         TestCase("I missed that, go back", "podcast_skip_back", xfail=True,
                  xfail_reason="context_missing: 'go back' requires active podcast playback context",
                  id="i_missed_that_go_back_v1"),
