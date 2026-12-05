@@ -504,7 +504,8 @@
         "deactivate the lights",
         "switch off my devices",
         "kill the lights",
-        "can you turn off the lights"
+        "can you turn off the lights",
+        "can you turn the light off in the bedroom"
       ]
     },
     "smart_home_on": {
@@ -520,7 +521,8 @@
         "activate the lights",
         "switch on my devices",
         "light up the room",
-        "can you turn on the lights"
+        "can you turn on the lights",
+        "can you turn the light on in the living room"
       ]
     },
     "stop_media": {
