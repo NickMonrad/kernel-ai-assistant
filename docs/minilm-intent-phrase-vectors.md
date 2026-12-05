@@ -67,7 +67,7 @@ Route-level residuals that predate this change and are not fixed here: `get_date
 
 The two singular "the light" rows that carried smart-home labels move to the flashlight intents: `can you turn off the light` -> `toggle_flashlight_off`, `can you turn on the light` -> `toggle_flashlight_on`. Two plural counter-rows keep "the lights" on the smart-home intents: `can you turn off the lights` -> `smart_home_off`, `can you turn on the lights` -> `smart_home_on`. Without them, MiniLM scores the plural about 0.92 from the singular flashlight row, so a prefix-stacked plural such as `hey can you turn the lights off please` would reach the classifier as a flashlight match. Phrase count goes 538 -> 542 (the two counter-rows above, plus `can you turn the light off in the bedroom` and `can you turn the light on in the living room`, which keep room-qualified light commands on smart home).
 
-Host measurement (`tools/minilm-phrase-eval/measure.py`, shipped int8 model), before (`67bcd4612` json, 538 phrases) -> after (542 phrases, with the plural counter-rows `can you turn the light off in the bedroom` -> `smart_home_off` and `can you turn the light on in the living room` -> `smart_home_on`):
+Host measurement (`tools/minilm-phrase-eval/measure.py`, shipped int8 model), before (`67bcd4612` json, 538 phrases) -> after (542 phrases, with the plural counter-rows (line above) and the room-qualified counter-rows `can you turn the light off in the bedroom` -> `smart_home_off` and `can you turn the light on in the living room` -> `smart_home_on`):
 
 | Measure | Before (538) | After (542) |
 |---|---|---|
@@ -77,13 +77,14 @@ Host measurement (`tools/minilm-phrase-eval/measure.py`, shipped int8 model), be
 | Probe sets (241) hits ≥ 0.85 / wrong label | 66 / 6 | 66 / 6 |
 | Probe band [0.75, 0.85) | 35 | 37 |
 | Non-calendar corpus hits ≥ 0.85 / band | 26 / 13 | 26 / 13 |
-| Room-qualified light probe (252 rows: 14 rooms × 9 on/off phrasings): flashlight top-1 ≥ 0.85 | not measured | 0 |
-| Room-qualified light probe: highest flashlight top-1 | not measured | 0.8220 (`can you turn off the light in the office`) |
+| Room-qualified light probe, classifier only, no router; 238 unique (252 incl. 14 duplicates): flashlight top-1 ≥ 0.85 | not measured | 0 |
+| Room-qualified light probe: highest flashlight top-1 (classifier only) | not measured | 0.8220 (`can you turn off the light in the office`) |
+| Room-qualified light probe, route level (#2365 router): max flashlight best guess 0.7998, 19 fall-throughs (main 0.7807 / 14) | not measured | 0.7998 / 19 |
 
 The LOO wrong-label hit count is unchanged. The two singular rows no longer match their on/off sibling. The plural counter-rows match their own intent. `ROUTE_HANDLED_LOO` in `tools/minilm-phrase-eval/test_fast_path_labels.py` is unchanged from main (`{"skip back": "next_track"}`).
 
 Probe band changes, both in the flashlight direction:
-- `shut off the ceiling light` (labelled `smart_home_off`) is now top-1 `toggle_flashlight_off` at 0.754 (band); on main it was `None` (margin 0.048). At route level it falls through with a flashlight bestGuess. Recovery returns `NotActionable` (the only extractor is `CalendarSlotExtractor`), so the only effect is a minimal-context LLM prompt. Accepted; not fixed here.
+- `shut off the ceiling light` (labelled `smart_home_off`) is now top-1 `toggle_flashlight_off` at 0.754 (band); on main it was `None` (margin 0.048). At route level it falls through with a flashlight bestGuess. Recovery returns `NotActionable` (the only extractor is `CalendarSlotExtractor`), so the only effect is a minimal-context LLM prompt. Accepted; not fixed here. Also an accepted residual: `hey can you turn the bathroom light off please` falls through with a flashlight best guess of 0.8184, below the 0.85 gate (main routes it to `smart_home_off`).
 - `turn the light off on my phone` (labelled `toggle_flashlight_off`) is an improvement: `None` before (margin 0.048), now a correct band hit at 0.780 (margin 0.116).
 
 Regeneration (540 phrases, superseded by the 542 asset below; commit `9913b2234`): `MiniLMPhraseVectorAssetGeneratorTest` ran on the S23U (`RFCW11265XH`, Android 15 / API 35) with `-PversionCode=6220` over installed 6100: `am instrument -w -e generate_minilm_phrase_vector_asset true` with `InflectSpikeAndroidJUnitRunner`, `OK (1 test)`. Output pulled from `/sdcard/Android/data/ai.jandal.assistant.debug/files/intent_phrase_vectors.bin`: 830,392 bytes (827,320 + 2 × 384 × 4), `intent_phrase_vectors.bin` `a6d78f69…a109`, `intent_phrases.json` `e3c4c865…121a`, `vocab.txt` `07eced37…38a3`. Host `parity.py` against that asset: 540 phrases, min cosine 0.997746 (tolerance 0.9975), 0 top-1 disagreements.
