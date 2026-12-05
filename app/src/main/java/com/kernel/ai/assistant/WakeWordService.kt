@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.ServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -618,6 +619,7 @@ internal suspend fun runWakeOverlayHandoff(
 private const val TAG = "KernelAI"
 private const val CHANNEL_ID = "kernel_wake_word"
 private const val NOTIFICATION_ID = 9_500
+private const val PAUSED_NOTICE_NOTIFICATION_ID = 9_502
 private const val LEGACY_WAKE_OVERLAY_CHANNEL_ID = "kernel_wake_overlay"
 
 /** How the Hey Jandal overlay opens after a wake (#2081). */
@@ -715,7 +717,7 @@ internal fun releaseWakeCaptureThenStop(
  */
 internal fun tryPromoteToMicrophoneForeground(
     promote: () -> Unit,
-    onRejected: (SecurityException) -> Unit,
+    onRejected: (Exception) -> Unit,
 ): Boolean {
     return try {
         promote()
@@ -723,8 +725,18 @@ internal fun tryPromoteToMicrophoneForeground(
     } catch (error: SecurityException) {
         onRejected(error)
         false
+    } catch (error: ServiceStartNotAllowedException) {
+        onRejected(error)
+        false
     }
 }
+
+/**
+ * #2379: on API 34+ Android refuses a microphone foreground start from the background, including BOOT_COMPLETED and a
+ * process start with no visible activity. Such a start waits for [MainActivity.onResume] instead.
+ */
+internal fun shouldDeferWakeStartUntilVisible(sdkInt: Int, appVisible: Boolean, serviceRunning: Boolean): Boolean =
+    sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !appVisible && !serviceRunning
 
 /**
  * Foreground service that keeps [WakeWordDetector] running continuously.
@@ -946,6 +958,8 @@ class WakeWordService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        // #2379: the service is in the foreground now, so a paused notice posted before it is stale.
+        cancelPausedNotice(this)
 
         // #2109: the notification's Pause and Resume actions arrive here, after the foreground promotion. They act
         // only on a set-up service. A Pause on a fresh instance has nothing to pause, and listening would undo it, so
@@ -1582,18 +1596,8 @@ class WakeWordService : Service() {
 
     // ── Notification ───────────────────────────────────────────────────────────
 
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Hey Jandal",
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = "Always-on wake word detection"
-            setShowBadge(false)
-        }
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(channel)
-    }
+    private fun createNotificationChannel() =
+        createWakeNotificationChannel(getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
 
     private fun buildNotification(text: String): Notification {
         val tapIntent = PendingIntent.getActivity(
@@ -1652,6 +1656,42 @@ class WakeWordService : Service() {
         const val ACTION_PAUSE  = "com.kernel.ai.assistant.WAKE_PAUSE"
         const val ACTION_RESUME = "com.kernel.ai.assistant.WAKE_RESUME"
 
+        /** #2379: a quiet notice that Hey Jandal is paused until Jandal opens. Tapping it opens Jandal. */
+        private fun showPausedNotice(context: Context) {
+            val nm = context.getSystemService(NotificationManager::class.java) ?: return
+            createWakeNotificationChannel(nm)
+            val openApp = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+            nm.notify(
+                PAUSED_NOTICE_NOTIFICATION_ID,
+                Notification.Builder(context, CHANNEL_ID)
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle("Hey Jandal")
+                    .setContentText("Open Jandal to turn Hey Jandal back on")
+                    .setContentIntent(openApp)
+                    .setAutoCancel(true)
+                    .build(),
+            )
+        }
+
+        private fun cancelPausedNotice(context: Context) {
+            context.getSystemService(NotificationManager::class.java)?.cancel(PAUSED_NOTICE_NOTIFICATION_ID)
+        }
+
+        /** The Hey Jandal channel: quiet, shared by the ongoing notification and the paused notice. */
+        private fun createWakeNotificationChannel(nm: NotificationManager) {
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Hey Jandal", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Always-on wake word detection"
+                    setShowBadge(false)
+                },
+            )
+        }
+
         /**
          * In-process authorisation token for the prefilled-transcript overlay path.
          *
@@ -1669,11 +1709,35 @@ class WakeWordService : Service() {
         private var instance: WeakReference<WakeWordService>? = null
 
         fun start(context: Context) {
+            startWakeService(
+                context = context,
+                sdkInt = Build.VERSION.SDK_INT,
+                appVisible = JandalActivityVisibility.isVisible,
+                serviceRunning = instance?.get() != null,
+                showNotice = { showPausedNotice(context) },
+            )
+        }
+
+        /** [start] with its inputs passed in, so the #2379 gate can be tested without Android state. */
+        internal fun startWakeService(
+            context: Context,
+            sdkInt: Int,
+            appVisible: Boolean,
+            serviceRunning: Boolean,
+            showNotice: () -> Unit,
+        ) {
             // Don't start if RECORD_AUDIO is not granted — startForegroundService
             // for a service with foregroundServiceType=microphone requires it.
             if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
                     != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 Log.w(TAG, "WakeWordService: RECORD_AUDIO not granted — cannot start FGS")
+                return
+            }
+            // #2379: on API 34+ a microphone service cannot start from the background (BOOT_COMPLETED, process start
+            // with no visible activity). Defer it; MainActivity.onResume starts it once Jandal is visible.
+            if (shouldDeferWakeStartUntilVisible(sdkInt, appVisible, serviceRunning)) {
+                Log.i(TAG, "WakeWordService: Jandal not visible — deferring Hey Jandal start until it opens")
+                showNotice()
                 return
             }
             try {
@@ -1689,6 +1753,7 @@ class WakeWordService : Service() {
 
 
         fun stop(context: Context) {
+            cancelPausedNotice(context)
             context.stopService(Intent(context, WakeWordService::class.java))
         }
 
