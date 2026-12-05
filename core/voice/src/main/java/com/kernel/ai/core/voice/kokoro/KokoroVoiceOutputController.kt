@@ -18,6 +18,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceOutputStreamingSession
 import com.kernel.ai.core.voice.VoiceOutputTrace
+import com.kernel.ai.core.voice.VoicePcmSink
 import com.kernel.ai.core.voice.VoiceReplyHooks
 import com.kernel.ai.core.voice.VoiceReplyStream
 import com.kernel.ai.core.voice.VoiceSpeakRequest
@@ -58,13 +59,22 @@ import kotlinx.coroutines.withContext
  * already synthesizing (up to ~4 s on the S23U).
  */
 @Singleton
-class KokoroVoiceOutputController @Inject constructor(
+class KokoroVoiceOutputController internal constructor(
     @ApplicationContext private val context: Context,
     private val voiceOutputPreferences: VoiceOutputPreferences,
     private val loadMarker: KokoroLoadMarker,
     private val memoryGate: KokoroWarmUpMemoryGate,
     private val inferenceEngine: InferenceEngine,
+    /** Plays each reply's waveforms: AudioTrack in production, a fake in tests (#2165). */
+    private val sink: VoicePcmSink,
 ) : VoiceOutputController {
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        voiceOutputPreferences: VoiceOutputPreferences,
+        loadMarker: KokoroLoadMarker,
+        memoryGate: KokoroWarmUpMemoryGate,
+        inferenceEngine: InferenceEngine,
+    ) : this(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, AudioTrackVoicePcmSink())
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
 
@@ -109,7 +119,6 @@ class KokoroVoiceOutputController @Inject constructor(
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<KokoroReplySession?>(null)
     private val playbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val sink = AudioTrackVoicePcmSink()
     private val hooks = ControllerHooks()
 
     override suspend fun warmUp(): VoiceOutputResult = withContext(Dispatchers.IO) {
@@ -498,7 +507,8 @@ class KokoroVoiceOutputController @Inject constructor(
             .setOnAudioFocusChangeListener { }
             .build()
         audioFocusRequest = request
-        audioManager.requestAudioFocus(request)
+        val granted = audioManager.requestAudioFocus(request)
+        Log.i(TAG, "Kokoro audio focus request: ${audioFocusResultName(granted)}")
     }
 
     private fun releaseAudioFocus() {
@@ -526,5 +536,12 @@ class KokoroVoiceOutputController @Inject constructor(
     private companion object {
         const val TAG = "KernelAI"
         const val PRIME_TEXT = "Hello."
+
+        fun audioFocusResultName(result: Int): String = when (result) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> "granted"
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED -> "failed"
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> "delayed"
+            else -> "unknown($result)"
+        }
     }
 }
