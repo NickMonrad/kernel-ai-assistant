@@ -144,6 +144,21 @@ class RunIntentSkill @Inject constructor(
             "smart_home_on" to "Non-callable stub; integration unavailable.",
             "smart_home_off" to "Non-callable stub; integration unavailable.",
         )
+
+        // #2374 — the model sometimes invents DND names. Map an exact near-miss name to the registered toggle
+        // by the on/off state it passes. Exact-name table, no fuzzy matching. Null when the name is not a
+        // DND near-miss or the state is missing or unclear, so the request keeps its original name.
+        private val DND_NEAR_MISS_INTENTS = setOf("toggle_do_not_disturb", "set_do_not_disturb")
+        private val DND_STATE_PARAMS = listOf("state", "enabled", "value")
+
+        internal fun dndToggleFor(intentName: String, arguments: Map<String, String>): String? {
+            if (intentName !in DND_NEAR_MISS_INTENTS) return null
+            return when (DND_STATE_PARAMS.firstNotNullOfOrNull { arguments[it] }?.trim()?.lowercase()) {
+                "on", "true", "enable", "enabled" -> "toggle_dnd_on"
+                "off", "false", "disable", "disabled" -> "toggle_dnd_off"
+                else -> null
+            }
+        }
     }
 
     private val validationRegistry: SlotValidationRegistry by lazy { SlotValidationRegistry() }
@@ -155,7 +170,7 @@ class RunIntentSkill @Inject constructor(
         parameters = mapOf(
             "intent_name" to SkillParameter(
                 type = "string",
-                description = "The user-callable action to perform.",
+                description = "The user-callable action to perform. Do Not Disturb has exactly two names: toggle_dnd_on (turn DND on) and toggle_dnd_off (turn DND off).",
                 enum = MODEL_CALLABLE_INTENTS,
             ),
         ),
@@ -215,9 +230,12 @@ class RunIntentSkill @Inject constructor(
 
     // Success: action result — delegates to NativeIntentHandler; LLM narration appropriate
     override suspend fun execute(call: SkillCall): SkillResult {
-        val intentName = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }
+        val requestedIntent = call.arguments["intent_name"]?.takeIf { it.isNotBlank() }
             ?: return rejected(call, IntentOutcome.PARSE_ERROR, SkillResult.Failure(name, "Missing required parameter: intent_name."))
-        val extraParams = call.arguments - "intent_name"
+        // The state argument only selects the toggle; the registered toggle takes no parameters.
+        val dndToggle = dndToggleFor(requestedIntent, call.arguments)
+        val intentName = dndToggle ?: requestedIntent
+        val extraParams = if (dndToggle != null) emptyMap() else call.arguments - "intent_name"
         // Validate slot values before dispatching — catches invalid already-populated
         // params from direct model tool calls (KernelAIToolSet.runIntent) that bypass
         // ChatViewModel.validateBeforeDispatch, and recovery/anaphoric paths

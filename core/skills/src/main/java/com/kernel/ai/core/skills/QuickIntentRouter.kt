@@ -204,6 +204,13 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #2374 — STT puts a pause comma after the command head: "Turn off, do not disturb.", "Set a timer, 10 minutes.".
+    // Anchored to the start so commas inside lists or chat ("add apples, bananas") are untouched. Regex path only.
+    private val STT_COMMAND_PAUSE_COMMA_RE = Regex(
+        """^((?:turn|switch|put|shut)\s+(?:on|off)|set\s+(?:(?:a|an|the)\s+)?timer),\s*""",
+        RegexOption.IGNORE_CASE,
+    )
+
     // #982 — "Add 111 over 70 to the blood pressure lost" -> "...list".
     // Scoped to the regex path only; classifier and LLM fall-through still see
     // the trimmed original, so chat copy ("I lost my keys") is untouched.
@@ -5576,10 +5583,13 @@ class QuickIntentRouter(
         ) {
             return RouteResult.FallThrough(input = trimmed)
         }
-        // Normalize curly apostrophes for regex matching only. This covers STT and typed text,
-        // including contraction tokens and possessive apostrophes in captured slots. The
+        // Normalize curly apostrophes and the STT command-head pause comma for regex matching only. This covers
+        // STT and typed text, including contraction tokens and possessive apostrophes in captured slots. The
         // classifier and fall-through continue to receive the original trimmed input.
-        val apostropheNormalized = trimmed.replace('‘', '\'').replace('’', '\'')
+        val apostropheNormalized = STT_COMMAND_PAUSE_COMMA_RE.replace(
+            trimmed.replace('‘', '\'').replace('’', '\''),
+            "$1 ",
+        )
         // Alias + mishearing normalisation scoped to regex pattern matching only — NOT fed to the
         // classifier. Applying globally would corrupt labels and distort the classifier input
         // distribution (see IMPORTANT_DATE_ALIAS_RE comment for full rationale).

@@ -2608,9 +2608,9 @@ class ActionsViewModel @Inject constructor(
                 "Jandal needs contact access to find $contact."
             } else if (result.capabilityKey == CapabilityKey.CalendarLookup) {
                 if (result.skillName == "read_calendar_events") {
-                    "Jandal needs calendar access to read your events."
+                    "I need calendar access to read your events."
                 } else {
-                    "Jandal needs calendar access to find important dates and birthdays."
+                    "I need calendar access to find important dates and birthdays."
                 }
             } else if (result.capabilityKey == CapabilityKey.CalendarWrite) {
                 "Jandal needs calendar read and write access to add events. Allow it in app permissions, then ask again."

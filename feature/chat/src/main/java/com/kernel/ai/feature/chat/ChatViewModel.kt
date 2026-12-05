@@ -5123,8 +5123,8 @@ class ChatViewModel @Inject constructor(
     private fun calendarPermissionReply(capability: CapabilityKey, retryOnGrant: Boolean): String {
         val (need, outcome) = when (capability) {
             CapabilityKey.CalendarWrite ->
-                "Jandal needs Calendar read and write access to add events." to "add the event"
-            else -> "Jandal needs calendar access to read your events." to "answer"
+                "I need Calendar read and write access to add events." to "add the event"
+            else -> "I need calendar access to read your events." to "answer"
         }
         return if (retryOnGrant) {
             "$need Allow it when prompted and Jandal will $outcome. If Android doesn't ask, turn on Calendar in App info, then ask again."
