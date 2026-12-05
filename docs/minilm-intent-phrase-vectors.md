@@ -62,3 +62,20 @@ These numbers are classifier-only, with no router. Route-level results come from
 | Non-calendar corpus hits ≥ 0.85 | 25 | 26 |
 
 Route-level residuals that predate this change and are not fixed here: `get_date` rows route to `get_time` (same handler in `NativeIntentHandler`, label mismatch only), and `quiet mode on or off` is caught by a smart-home regex. The #2292 residuals fixed in this PR (singular `the light` vs plural `the lights`, `deactivate/disable focus mode`, playlist/album captures, sound bar, DND negation and schedules) are listed in the PR body.
+
+## Relabel "the light" (#2355)
+
+The two singular "the light" rows that carried smart-home labels move to the flashlight intents: `can you turn off the light` -> `toggle_flashlight_off`, `can you turn on the light` -> `toggle_flashlight_on`. Plural "the lights" stays `smart_home_*`. Phrase count stays 538. Host measurement (`tools/minilm-phrase-eval/measure.py`), before -> after:
+
+| Measure | Before | After |
+|---|---|---|
+| LOO top-1 accuracy | 0.6989 | 0.7007 |
+| LOO fast-path hits ≥ 0.85 / wrong label | 68 / 1 | 70 / 3 |
+| LOO band [0.75, 0.85): hits / wrong | 55 / 6 | 55 / 6 |
+| Probe sets (241) hits ≥ 0.85 / wrong label | 66 / 6 | 66 / 6 |
+| Probe band [0.75, 0.85) | 35 | 37 |
+| Non-calendar corpus hits ≥ 0.85 / band | 26 / 13 | 27 / 13 |
+
+The two new LOO wrong-label hits are each relabelled phrase matching its on/off sibling (0.888). The router takes both phrases first by regex (`RegexMatch toggle_flashlight_off` / `toggle_flashlight_on`, checked with a classifier-less `route()`), so they do not reach the classifier. They are listed in `ROUTE_HANDLED_LOO`.
+
+Regeneration: the device generator (`MiniLMPhraseVectorAssetGeneratorTest`) ran on the S21 (`R5CR605B71K`) with `-PversionCode=6200` over installed 6016, `am instrument -w` with `InflectSpikeAndroidJUnitRunner`: `OK (1 test)`. The committed asset was stale (source hash mismatch), so the generator wrote a runtime-generated asset, which was pulled from `/sdcard/Android/data/ai.jandal.assistant.debug/files/intent_phrase_vectors.bin`. Source hashes: model `0aac5b0b…f276` (matches above), `intent_phrases.json` `0bee86ee…63bd`, `vocab.txt` `07eced37…38a3`, `intent_phrase_vectors.bin` `185f6675…db08` (827,320 bytes). `MiniLMPhraseVectorAssetFreshnessTest` passes. Host pytest in `tools/minilm-phrase-eval` passes (2 tests).
