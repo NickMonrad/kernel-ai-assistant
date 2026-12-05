@@ -182,4 +182,45 @@ class QuickIntentRouterResidualsDeviceTest {
         assertRegexParam("play the White Album", "play_media_album", "album", "White Album")
         assertRegexParam("play the White Album by The Beatles", "play_media_album", "artist", "The Beatles")
     }
+
+    @Test
+    fun torchOrFlashlightWithAPlaceStaysTheFlashlight() {
+        assertRegexRoute("turn the torch on in the tent", "toggle_flashlight_on")
+        assertRegexRoute("turn the flashlight on at the campsite", "toggle_flashlight_on")
+        assertRegexRoute("turn the torch off in the tent", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun theLightInMyPhoneStaysTheFlashlight() {
+        assertRegexRoute("turn on the light in my phone", "toggle_flashlight_on")
+        assertRegexRoute("turn off the light at the back of my phone", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun theLightUpstairsIsSmartHome() {
+        assertRegexParam("turn on the light upstairs", "smart_home_on", "device", "light upstairs")
+        assertNotRegexIntent("light on in the kitchen", "toggle_flashlight_on")
+    }
+
+    @Test
+    fun theLightInTheMorningIsTheFlashlight() {
+        assertRegexRoute("turn on the light in the morning", "toggle_flashlight_on")
+    }
+
+    @Test
+    fun whenYouCantOrCanSeeIsAScheduleNotPlainDnd() {
+        assertFallsThrough("turn on dnd when you can't reach me")
+        assertRegexRoute("turn on dnd when you can please", "toggle_dnd_on")
+    }
+
+    @Test
+    fun quietHoursScopedToAppOrPeriodFallsThrough() {
+        assertFallsThrough("turn on quiet hours on whatsapp")
+        assertFallsThrough("turn on quiet hours for the weekend")
+    }
+
+    @Test
+    fun playTheWhiteAlbumPleaseKeepsTheTitle() {
+        assertRegexParam("play the White Album please", "play_media_album", "album", "White Album")
+    }
 }

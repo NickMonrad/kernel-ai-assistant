@@ -409,18 +409,55 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
-    fun `turn on the light in the kitchen is not the flashlight`() {
-        assertNotRegexIntent(setOf("toggle_flashlight_on"), "turn on the light in the kitchen")
+    fun `turn on and off the light in a room is smart home with the room as the device`() {
+        assertRegexParam("smart_home_on", "device", "light in the kitchen", "turn on the light in the kitchen")
+        assertRegexParam("smart_home_off", "device", "light in the kitchen", "turn off the light in the kitchen")
     }
 
     @Test
-    fun `turn off the light in the kitchen is not the flashlight`() {
-        assertNotRegexIntent(setOf("toggle_flashlight_off"), "turn off the light in the kitchen")
+    fun `the light upstairs or outside is smart home, not the flashlight`() {
+        assertRegexParam("smart_home_on", "device", "light upstairs", "turn on the light upstairs")
+        assertRegexParam("smart_home_on", "device", "light outside", "turn on the light outside")
     }
 
     @Test
-    fun `skip the intro is not a 30 second podcast skip`() {
-        assertNotRegexIntent(setOf("podcast_skip_forward"), "skip the intro")
+    fun `light on with a room, and a light in the morning, keep their routes`() {
+        assertNotRegexIntent(setOf("toggle_flashlight_on"), "light on in the kitchen")
+        assertRegexMatch("toggle_flashlight_on", route("turn on the light in the morning", null))
+    }
+
+    @Test
+    fun `skip the intro falls through and is not a 30 second podcast skip`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("skip the intro", null))
+    }
+
+    @Test
+    fun `torch or flashlight with a place stays the flashlight`() {
+        assertRegexMatch("toggle_flashlight_on", route("turn the torch on in the tent", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn the flashlight on at the campsite", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn the torch off in the tent", null))
+    }
+
+    @Test
+    fun `the light in my phone stays the flashlight, not a smart home device`() {
+        assertRegexMatch("toggle_flashlight_on", route("turn on the light in my phone", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn on the light at the back of my phone", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn off the light in my phone", null))
+        assertRegexMatch("toggle_flashlight_on", route("light on in my phone", null))
+    }
+
+    @Test
+    fun `when you can with more words is a schedule, not a plain DND toggle`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on dnd when you can't reach me", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on dnd when you can see I'm driving", null))
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can please", null))
+    }
+
+    @Test
+    fun `quiet hours scoped to an app or a period is not system DND`() {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on quiet hours on whatsapp", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn off quiet hours in slack", null))
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, route("turn on quiet hours for the weekend", null))
     }
 
     @Test
@@ -431,6 +468,12 @@ class QuickIntentRouterFastPathAmbiguityTest {
     @Test
     fun `play the White Album by an artist keeps the artist`() {
         assertRegexParam("play_media_album", "artist", "The Beatles", "play the White Album by The Beatles")
+    }
+
+    @Test
+    fun `play the White Album please keeps the album title`() {
+        assertRegexParam("play_media_album", "album", "White Album", "play the White Album please")
+        assertRegexParam("play_media_album", "artist", "The Beatles", "play the White Album by The Beatles please")
     }
 
     @Test
