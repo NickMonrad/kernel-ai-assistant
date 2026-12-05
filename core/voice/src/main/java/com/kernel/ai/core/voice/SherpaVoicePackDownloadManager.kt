@@ -47,6 +47,7 @@ class SherpaVoicePackDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sherpaController: SherpaOnnxVoiceOutputController,
     private val downloadNetworkPreferences: DownloadNetworkPreferences,
+    private val voiceOutputPreferences: VoiceOutputPreferences,
 ) {
     private val workManager = WorkManager.getInstance(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -173,11 +174,15 @@ class SherpaVoicePackDownloadManager @Inject constructor(
         ensureObserving(voice)
     }
 
-    /** Cancel an in-progress download. The partial `.tmp` file is preserved for resumption. */
+    /**
+     * Cancel an in-progress download. The partial `.tmp` file is preserved for resumption. A cancel is the user's refusal, so
+     * it is recorded like a delete: the speed gate does not request the medium pack again (#2370).
+     */
     fun cancelDownload(voice: SherpaPiperVoice) {
         workManager.cancelUniqueWork(voice.workerTag)
         mobileDataVoices -= voice
         updateState(voice, VoicePackDownloadState.NotDownloaded)
+        scope.launch { voiceOutputPreferences.recordVoicePackRemovedByUser(voice) }
         Log.i(TAG, "Cancelled voice pack download: ${voice.displayName}")
     }
 
@@ -188,6 +193,7 @@ class SherpaVoicePackDownloadManager @Inject constructor(
     fun deleteVoice(voice: SherpaPiperVoice) {
         mobileDataVoices -= voice
         scope.launch {
+            voiceOutputPreferences.recordVoicePackRemovedByUser(voice)
             withContext(Dispatchers.IO) {
                 val dir = voice.voiceDir(context)
                 if (dir.exists()) {
