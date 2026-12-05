@@ -18,6 +18,10 @@ import java.util.concurrent.locks.ReentrantLock
  * count. A conflicting load fails before reaching native code. Loads are serialised so the
  * check and the reset are atomic.
  *
+ * A load that cannot take the lock within [LOAD_LOCK_WAIT_MS] of the current holder's start
+ * fails with [ExecuTorchLoadBusyException] before reaching native code. The stuck holder keeps
+ * the lock until its native call returns, so every later load fails at once.
+ *
  * `LlmModule` construction resets the pool to (performant cores - 1) regardless of the
  * caller. A future LLM wrapper in this module (#1755) must load through [load] with that
  * count, so it fails fast instead of corrupting open models.
@@ -25,6 +29,10 @@ import java.util.concurrent.locks.ReentrantLock
 internal object ExecuTorchThreadPool {
     private val loadLock = ReentrantLock()
     private val openModels = AtomicInteger()
+
+    /** When the current holder took [loadLock], in the clock's nanoseconds; [NOT_HELD] when free. */
+    @Volatile
+    private var holderSinceNanos = NOT_HELD
 
     /** Pool size set by the most recent load attempt; 0 before any load. */
     @Volatile
@@ -35,14 +43,15 @@ internal object ExecuTorchThreadPool {
      * Runs [block], a native load that resets the pool to [threads], and counts the result as
      * an open model until [released].
      *
-     * @throws IllegalStateException if other models are open with a different thread count, or
-     *   the lock was not free within [LOAD_LOCK_WAIT_MS].
+     * @throws IllegalStateException if other models are open with a different thread count.
+     * @throws ExecuTorchLoadBusyException if another native load has held the lock past [LOAD_LOCK_WAIT_MS].
      */
-    fun <T> load(threads: Int, block: () -> T): T = load(threads, LOAD_LOCK_WAIT_MS, block)
+    fun <T> load(threads: Int, block: () -> T): T = load(threads, LOAD_LOCK_WAIT_MS, System::nanoTime, block)
 
-    internal fun <T> load(threads: Int, lockWaitMs: Long, block: () -> T): T {
-        acquire(threads, lockWaitMs)
+    internal fun <T> load(threads: Int, lockWaitMs: Long, nanoClock: () -> Long, block: () -> T): T {
+        acquire(threads, lockWaitMs, nanoClock)
         try {
+            holderSinceNanos = nanoClock()
             val open = openModels.get()
             check(open == 0 || threads == this.threads) {
                 "ExecuTorch's process-wide thread pool has ${this.threads} threads and $open model(s) " +
@@ -54,21 +63,30 @@ internal object ExecuTorchThreadPool {
             openModels.incrementAndGet()
             return result
         } finally {
+            holderSinceNanos = NOT_HELD
             loadLock.unlock()
         }
     }
 
-    private fun acquire(threads: Int, lockWaitMs: Long) {
+    /**
+     * Takes [loadLock]. The wait ends [lockWaitMs] after the current holder started, not after this
+     * call began, so a waiter arriving behind a holder that is already past its wait fails at once.
+     */
+    private fun acquire(threads: Int, lockWaitMs: Long, nanoClock: () -> Long) {
+        if (loadLock.tryLock()) return
+        val since = holderSinceNanos
+        val remainingMs = if (since == NOT_HELD) lockWaitMs else lockWaitMs - (nanoClock() - since) / 1_000_000L
         val acquired = try {
-            loadLock.tryLock(lockWaitMs, TimeUnit.MILLISECONDS)
+            remainingMs > 0 && loadLock.tryLock(remainingMs, TimeUnit.MILLISECONDS)
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw IllegalStateException("Interrupted while waiting to load $threads-thread ExecuTorch model", interrupted)
+            throw interrupted
         }
         if (!acquired) {
-            throw IllegalStateException(
-                "ExecuTorch load with $threads threads waited ${lockWaitMs} ms for another native load that has not " +
-                    "returned; not loading. The stuck load keeps the thread pool lock until it returns.",
+            throw ExecuTorchLoadBusyException(
+                "ExecuTorch load with $threads threads could not take the load lock: another native load has " +
+                    "held it past its ${lockWaitMs} ms wait, so nothing was loaded. The stuck load keeps the " +
+                    "lock until it returns.",
             )
         }
     }
@@ -77,7 +95,23 @@ internal object ExecuTorchThreadPool {
     fun released() {
         openModels.decrementAndGet()
     }
+
+    private const val NOT_HELD = Long.MIN_VALUE
 }
 
-/** Longest a load waits for a stuck native load to return. Matches `NATIVE_LOAD_BUDGET_MS` (`:core:inference`). */
-internal const val LOAD_LOCK_WAIT_MS = 60_000L
+/**
+ * A load could not take the thread-pool lock within its wait because another native load still holds
+ * it. No native code ran for this load, and no model is left half-open.
+ */
+class ExecuTorchLoadBusyException(message: String) : IllegalStateException(message)
+
+/** True when this throwable or one of its causes is an [ExecuTorchLoadBusyException]. */
+fun Throwable.causedByExecuTorchLoadBusy(): Boolean = generateSequence(this) { it.cause }.any { it is ExecuTorchLoadBusyException }
+
+/**
+ * Longest a load waits for another native load to return, counted from that load's start. It is below
+ * Kokoro's 60 s load watchdog, so a busy lock is reported as busy and not as a wedged engine, and below
+ * the 30 s command wall limit, so a push-to-talk start fails before its capture budget. Healthy
+ * two-program Kokoro loads take 2.6–6.6 s on the S23U.
+ */
+internal const val LOAD_LOCK_WAIT_MS = 20_000L

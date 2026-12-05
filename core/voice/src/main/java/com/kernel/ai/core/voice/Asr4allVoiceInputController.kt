@@ -13,6 +13,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.SttFailure
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -208,6 +209,12 @@ class Asr4allVoiceInputController internal constructor(
     private var pendingLoad: Deferred<Asr4AllEngine?>? = null
     /** When the active load began, from [System.nanoTime] (guarded by startLock). Used to tell a hung load from a slow one. */
     private var pendingLoadStartedNanos = 0L
+    /**
+     * Set when the latest load failed because another native load held the ExecuTorch lock past its wait (#2327). A
+     * hung load, not a broken model: the start reports [LOAD_HUNG_MESSAGE] and the weights are not blamed. Written by
+     * the load and read by the start that awaited it, both under [startLock].
+     */
+    @Volatile private var loadBusy = false
     /** Guards the stop count and the mic-open decision, like Sherpa's captureLock. */
     private val captureLock = Any()
     private var stopCount = 0 // guarded by captureLock
@@ -396,9 +403,10 @@ class Asr4allVoiceInputController internal constructor(
                 joinReader(capture)
                 clearActive(capture)
                 capture.consumerDone.complete(Unit)
+                if (loadBusy) JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
                 emitStoppedOnce(capture, mode, sessionId, cancelled = true)
                 return@withLock VoiceInputStartResult.Unavailable(
-                    "Offline speech model could not be loaded. Re-download it in Settings → Voice.",
+                    if (loadBusy) LOAD_HUNG_MESSAGE else "Offline speech model could not be loaded. Re-download it in Settings → Voice.",
                 )
             }
 
@@ -781,14 +789,23 @@ class Asr4allVoiceInputController internal constructor(
         ?: Asr4AllEngine.open(Asr4AllInstall.root(context, key.size), key.size, tierName = ASR4ALL_TIER, threads = key.threads)
 
     /** Null on a failed open (bad or partial model files). Cancellation is rethrown. */
-    private fun openOrNull(key: EngineKey): Asr4AllEngine? = try {
-        open(key)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Log.e(TAG, "asr4all engine failed to open", e)
-        JandalEvents.record("voice", "stt_error", "category" to SttFailure.MODEL_UNAVAILABLE)
-        null
+    private fun openOrNull(key: EngineKey): Asr4AllEngine? {
+        loadBusy = false
+        return try {
+            open(key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.causedByExecuTorchLoadBusy()) {
+                // Another native load holds the ExecuTorch lock (#2327). The model is not broken: no MODEL_UNAVAILABLE.
+                Log.w(TAG, "asr4all engine load waited on another native load", e)
+                loadBusy = true
+                return null
+            }
+            Log.e(TAG, "asr4all engine failed to open", e)
+            JandalEvents.record("voice", "stt_error", "category" to SttFailure.MODEL_UNAVAILABLE)
+            null
+        }
     }
 
     /**
