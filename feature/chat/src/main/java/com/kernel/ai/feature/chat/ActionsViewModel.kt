@@ -2613,7 +2613,7 @@ class ActionsViewModel @Inject constructor(
                     "I need calendar access to find important dates and birthdays."
                 }
             } else if (result.capabilityKey == CapabilityKey.CalendarWrite) {
-                "Jandal needs calendar read and write access to add events. Allow it in app permissions, then ask again."
+                "I need calendar read and write access to add events. Allow it in app permissions, then ask again."
             } else if (result.capabilityKey == CapabilityKey.VoiceInput) {
                 "Jandal needs microphone access for voice input."
             } else {
