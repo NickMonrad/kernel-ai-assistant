@@ -35,9 +35,16 @@ class QuickIntentRouterSttPauseCommaDeviceTest {
     fun pauseCommaCommandsMatchByRegex() {
         assertRegexIntent("Turn off, do not disturb.", "toggle_dnd_off")
         assertRegexIntent("Turn on, do not disturb.", "toggle_dnd_on")
+        assertRegexIntent("Turn off, do not disturb?", "toggle_dnd_off")
         assertRegexIntent("Set a timer, 10 minutes.", "set_timer", duration = "600")
         assertRegexIntent("Turn on, the flashlight.", "toggle_flashlight_on")
         assertRegexIntent("Turn off, the torch.", "toggle_flashlight_off")
+    }
+
+    @Test
+    fun politeTailPauseCommaCommandsMatchByRegex() {
+        assertRegexIntent("Turn off, do not disturb, please.", "toggle_dnd_off")
+        assertRegexIntent("Set a timer, 10 minutes, please.", "set_timer", duration = "600")
     }
 
     @Test
@@ -49,7 +56,15 @@ class QuickIntentRouterSttPauseCommaDeviceTest {
     }
 
     @Test
+    fun sentenceSplitCorrectionsFallThrough() {
+        assertFallsThrough("Turn off, do not disturb. Wait no keep it on.")
+        assertFallsThrough("Turn on, Bluetooth? No I mean wifi.")
+        assertFallsThrough("Set a timer, 10 minutes. No 20 minutes.")
+    }
+
+    @Test
     fun compoundCommandStillRoutesTheTimer() {
         assertRegexIntent("Turn on, the torch, and set a timer for 5 minutes.", "set_timer", duration = "300")
+        assertRegexIntent("Turn on, the torch. And set a timer for 5 minutes.", "set_timer", duration = "300")
     }
 }

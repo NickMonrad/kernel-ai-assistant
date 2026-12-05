@@ -57,6 +57,17 @@ class QuickIntentRouterSttPauseCommaTest {
     }
 
     @Test
+    fun `compound command split by a full stop still routes its timer`() {
+        val match = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("Turn on, the torch. And set a timer for 5 minutes."),
+        )
+
+        assertEquals("set_timer", match.intent.intentName)
+        assertEquals("300", match.intent.params["duration_seconds"])
+    }
+
+    @Test
     fun `compound command with a second comma still routes its timer`() {
         val match = assertInstanceOf(
             QuickIntentRouter.RouteResult.RegexMatch::class.java,
@@ -80,6 +91,8 @@ class QuickIntentRouterSttPauseCommaTest {
             Arguments.of("Turn off, flashlight.", "toggle_flashlight_off", emptyMap<String, String>()),
             Arguments.of("Turn off, the torch.", "toggle_flashlight_off", emptyMap<String, String>()),
             Arguments.of("Turn on, the light.", "toggle_flashlight_on", emptyMap<String, String>()),
+            Arguments.of("Turn off, do not disturb, please.", "toggle_dnd_off", emptyMap<String, String>()),
+            Arguments.of("Set a timer, 10 minutes, please.", "set_timer", mapOf("duration_seconds" to "600")),
         )
 
         @JvmStatic
@@ -93,6 +106,9 @@ class QuickIntentRouterSttPauseCommaTest {
             Arguments.of("Turn on, Bluetooth? No, I mean wifi."),
             Arguments.of("Set a timer, 10 minutes, no, 20 minutes."),
             Arguments.of("Turn off, actually, never mind."),
+            Arguments.of("Turn off, do not disturb. Wait no keep it on."),
+            Arguments.of("Turn on, Bluetooth? No I mean wifi."),
+            Arguments.of("Set a timer, 10 minutes. No 20 minutes."),
         )
     }
 }

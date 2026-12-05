@@ -989,8 +989,7 @@ class KernelAIToolSet @Inject constructor(
                     "error" to when (result.capabilityKey) {
                         // The app already shows the calendar permission request and the user-facing copy;
                         // repair steps here would repeat it on a voice turn.
-                        CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite ->
-                            "Calendar access is missing; Jandal is asking the user now. Reply in one short sentence with no settings steps."
+                        CapabilityKey.CalendarLookup, CapabilityKey.CalendarWrite -> "Waiting for calendar permission."
                         else -> result.capabilityKey.requiredReply()
                     },
                 )

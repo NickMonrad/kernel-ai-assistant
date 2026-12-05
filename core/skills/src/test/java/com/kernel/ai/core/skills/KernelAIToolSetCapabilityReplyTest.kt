@@ -76,7 +76,6 @@ class KernelAIToolSetCapabilityReplyTest {
     }
 
     private companion object {
-        const val CALENDAR_INSTRUCTION =
-            "Calendar access is missing; Jandal is asking the user now. Reply in one short sentence with no settings steps."
+        const val CALENDAR_INSTRUCTION = "Waiting for calendar permission."
     }
 }

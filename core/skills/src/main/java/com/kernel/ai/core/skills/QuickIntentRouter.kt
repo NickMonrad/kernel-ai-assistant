@@ -205,11 +205,12 @@ class QuickIntentRouter(
     )
 
     // #2374 — STT puts a pause comma after the command head: "Turn off, do not disturb.", "Set a timer, 10 minutes.".
-    // Anchored to the start so commas inside lists or chat ("add apples, bananas") are untouched. The lookahead
-    // keeps the comma when another comma or semicolon follows ("Turn off, actually, never mind."), so corrections and
-    // compound commands keep their old routing. Regex path only.
+    // Anchored to the start so commas inside lists or chat ("add apples, bananas") are untouched. The lookahead keeps
+    // the comma when a second comma, semicolon, or sentence stop follows a correction or compound ("Turn off, actually,
+    // never mind.", "Turn on, the torch. And set a timer."), so those keep their old routing. A trailing polite word
+    // ("please", "thanks", "thank you") is allowed. Regex path only.
     private val STT_COMMAND_PAUSE_COMMA_RE = Regex(
-        """^((?:turn|switch|put|shut)\s+(?:on|off)|set\s+(?:(?:a|an|the)\s+)?timer),\s*(?=[^,;]*$)""",
+        """^((?:turn|switch|put|shut)\s+(?:on|off)|set\s+(?:(?:a|an|the)\s+)?timer),\s*(?=[^,;.?!]*(?:,\s*(?:please|thanks|thank\s+you))?[.?!]*\s*$)""",
         RegexOption.IGNORE_CASE,
     )
 
