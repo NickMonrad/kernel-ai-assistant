@@ -2616,8 +2616,16 @@ class ActionsViewModel @Inject constructor(
                 "Jandal needs calendar read and write access to add events. Allow it in app permissions, then ask again."
             } else if (result.capabilityKey == CapabilityKey.VoiceInput) {
                 "Jandal needs microphone access for voice input."
+            } else if (result.capabilityKey == CapabilityKey.HandsFreeCalling) {
+                "Jandal needs phone access to make calls."
+            } else if (result.capabilityKey == CapabilityKey.HeyJandal) {
+                "Jandal needs microphone access for Hey Jandal."
+            } else if (result.capabilityKey == CapabilityKey.DefaultAssistant) {
+                "Jandal needs to be your default assistant for that."
+            } else if (result.capabilityKey == CapabilityKey.JandalAlarmsTimers) {
+                "Jandal needs permission to set alarms and timers."
             } else {
-                "Permission required for $skillName"
+                "Jandal needs a permission to do that. Allow it in app settings, then ask again."
             }
             QuickActionEntity(
                 userQuery = query,

@@ -492,7 +492,7 @@ class ChatViewModelQuickIntentRouterTest {
     }
 
     @Test
-    fun `unrelated capability required keeps generic assistant guidance`() = runTest(dispatcher) {
+    fun `contact capability required gives human guidance instead of the skill name`() = runTest(dispatcher) {
         weatherSkillResult = SkillResult.CapabilityRequired(
             capabilityKey = CapabilityKey.ContactLookup,
             skillName = "get_weather",
@@ -504,7 +504,26 @@ class ChatViewModelQuickIntentRouterTest {
         advanceUntilIdle()
 
         assertNull(viewModel.weatherLocationState.value)
-        assertTrue(viewModel.getConversationAsText().contains("Permission required for get_weather."))
+        val text = viewModel.getConversationAsText()
+        assertTrue(text.contains("I need contact access to do that. Open Settings to allow it."))
+        assertFalse(text.contains("Permission required"))
+    }
+
+    @Test
+    fun `dnd capability required speaks human guidance without the toggle skill name`() = runTest(dispatcher) {
+        weatherSkillResult = SkillResult.CapabilityRequired(
+            capabilityKey = CapabilityKey.DoNotDisturbControl,
+            skillName = "toggle_dnd_off",
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("what's the weather")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val text = viewModel.getConversationAsText()
+        assertTrue(text.contains("I need Do Not Disturb access to do that. Open Settings to allow it."))
+        assertFalse(text.contains("toggle_dnd_off"))
     }
 
     @Test

@@ -2291,7 +2291,7 @@ class ActionsViewModelVoiceTest {
             quickActionDao.insert(
                 match {
                     it.skillName == "make_call" &&
-                        it.resultText == "Permission required for make_call" &&
+                        it.resultText == "Jandal needs phone access to make calls." &&
                         !it.isSuccess
                 }
             )
