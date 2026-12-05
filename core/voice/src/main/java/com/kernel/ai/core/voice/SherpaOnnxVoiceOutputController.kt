@@ -453,16 +453,17 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             for (sentence in SHERPA_SPEED_GATE_WARM_UP_SENTENCES) {
                 if (!shouldContinue()) return@withContext SpeedGateWarmUp.NotReady
                 val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
-                if (remainingMs <= 0L) return@withContext SpeedGateWarmUp.Failed
+                if (remainingMs < 1_000L) return@withContext SpeedGateWarmUp.Failed
                 val spokenText = SherpaSpeechText.prepare(sentence)
                 val startNs = System.nanoTime()
+                // Set before the watchdog starts the call: a call that gave up before it began must not free the model under it (#2370).
+                inFlight.set(true)
                 val audio = withNativeSynthesisWatchdog(
                     "Sherpa",
                     minOf(synthesisBudgetMs(spokenText.length), remainingMs),
                     capMs = synthesisCapMs,
                     onLateResult = { engine.tts.free() },
                 ) {
-                    inFlight.set(true)
                     try {
                         engine.generate.invoke(engine.tts.instance, spokenText, sid, sherpaSpeed.value)
                     } finally {

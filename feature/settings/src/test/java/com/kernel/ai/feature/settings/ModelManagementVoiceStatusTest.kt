@@ -35,7 +35,18 @@ class ModelManagementVoiceStatusTest {
 
         assertEquals(
             VoiceSectionStatus.PREPARING,
-            voiceOutputStatusOf(VoiceOutputEngine.SherpaExperimental, cori, medium),
+            voiceOutputStatusOf(VoiceOutputEngine.SherpaExperimental, cori, medium, applyDecision = true),
+        )
+    }
+
+    @Test
+    fun `medium pack downloading by hand while the decision is off reads as cori ready`() {
+        val cori = VoicePackDownloadState.Downloaded("/models/cori")
+        val medium = VoicePackDownloadState.Downloading(progress = 0.4f)
+
+        assertEquals(
+            VoiceSectionStatus.READY,
+            voiceOutputStatusOf(VoiceOutputEngine.SherpaExperimental, cori, medium, applyDecision = false),
         )
     }
 

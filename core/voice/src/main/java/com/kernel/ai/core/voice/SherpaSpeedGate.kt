@@ -28,7 +28,7 @@ internal const val SHERPA_SLOW_MEDIAN_RTF = 0.8
  * Shadow mode (#2267): the gate measures, stores and logs, but its decision does not pick the voice while this is false.
  * An undecided phone then speaks the high voice, as before the gate. Turn it on only after the device matrix in the PR.
  */
-internal const val SHERPA_SPEED_GATE_APPLY_DECISION = false
+const val SHERPA_SPEED_GATE_APPLY_DECISION = false
 
 /** The default voice on a slow device: the medium Jenny Dioco pack. The high voice (Cori) stays the default elsewhere. */
 internal val SHERPA_SLOW_DEFAULT_VOICE: SherpaPiperVoice = SherpaPiperVoice.JennyDioco
@@ -224,10 +224,12 @@ class SherpaSpeedGate(
     ): SherpaSpeedGateResult? {
         if (!measuring.compareAndSet(false, true)) return null
         try {
-            if (readExplicitVoice() != null || readDecision() != null) return null
+            if (alreadyDecided()) return null
             if (isReleaseBuild && !SHERPA_SLOW_DEFAULT_VOICE.releaseVisible) return null
             if (discardedAttempts.get() >= SHERPA_SPEED_GATE_MAX_DISCARDED_ATTEMPTS) return null
             awaitSettled(busy)
+            // A voice picked or a decision stored during the wait settles it: no measurement (#2370).
+            if (alreadyDecided()) return null
             if (thermalStatus() >= PowerManager.THERMAL_STATUS_MODERATE) {
                 Log.i(SPEED_GATE_TAG, "Speed gate: device is hot; measuring later")
                 return null
@@ -244,6 +246,9 @@ class SherpaSpeedGate(
             busy.first { !it }
         } while (withTimeoutOrNull(settleMs) { busy.first { it } } != null)
     }
+
+    /** A voice picked by the user, or a decision already stored for this version and pack, means no measurement (#2370). */
+    private suspend fun alreadyDecided(): Boolean = readExplicitVoice() != null || readDecision() != null
 
     private suspend fun measureWhileIdle(
         busy: Flow<Boolean>,
@@ -322,7 +327,7 @@ class SherpaSpeedGate(
         }
         val confirmed = SherpaSpeedGateResult(
             versionCode = result.versionCode,
-            medianRtf = earlier.medianRtf?.let { a -> result.medianRtf?.let { b -> minOf(a, b) } },
+            medianRtf = listOfNotNull(earlier.medianRtf, result.medianRtf).minOrNull(),
             packStamp = result.packStamp,
         )
         saveCandidate(null)

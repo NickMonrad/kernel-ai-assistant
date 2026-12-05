@@ -19,6 +19,7 @@ import com.kernel.ai.core.inference.prefs.DownloadNetworkPreferences
 import com.kernel.ai.core.inference.terms.TermsAcceptancePreferences
 import com.kernel.ai.core.inference.terms.TermsAcceptanceRecord
 import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.voice.SHERPA_SPEED_GATE_APPLY_DECISION
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.SherpaVoicePackDownloadManager
 import com.kernel.ai.core.voice.VoicePackDownloadState
@@ -127,16 +128,20 @@ internal fun speechDetailOf(engine: VoiceInputEngine, asr4allSize: Asr4AllSize):
     else -> null
 }
 
-/** The voice-output row follows the selected engine. Only the Sherpa engine uses the Cori pack. */
+/**
+ * The voice-output row follows the selected engine. Only the Sherpa engine uses the Cori pack. "Preparing" means the speed
+ * gate is fetching the medium pack, which it requests only once [applyDecision] is on (#2370).
+ */
 internal fun voiceOutputStatusOf(
     engine: VoiceOutputEngine,
     state: VoicePackDownloadState?,
     mediumState: VoicePackDownloadState? = null,
+    applyDecision: Boolean = SHERPA_SPEED_GATE_APPLY_DECISION,
 ): VoiceSectionStatus =
     when (engine) {
         VoiceOutputEngine.AndroidTts -> VoiceSectionStatus.BUILT_IN
         VoiceOutputEngine.SherpaExperimental -> when {
-            state is VoicePackDownloadState.Downloaded && mediumState is VoicePackDownloadState.Downloading ->
+            applyDecision && state is VoicePackDownloadState.Downloaded && mediumState is VoicePackDownloadState.Downloading ->
                 VoiceSectionStatus.PREPARING
             state is VoicePackDownloadState.Downloaded -> VoiceSectionStatus.READY
             state is VoicePackDownloadState.Downloading -> VoiceSectionStatus.DOWNLOADING
