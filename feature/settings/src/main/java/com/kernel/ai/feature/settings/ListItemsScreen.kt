@@ -621,48 +621,25 @@ fun ListItemsScreen(
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         if (!hierarchyEditingEnabled) return@rememberReorderableLazyListState
         val draggedId = from.key as? Long ?: return@rememberReorderableLazyListState
-        val targetEntry = currentActiveEntries.value.firstOrNull { it.key == to.key }
-        if (targetEntry == null) {
-            if (pendingPlacement != null) {
-                pendingPlacement = null
-                awaitLayoutChange(lazyListState)
-            }
-            return@rememberReorderableLazyListState
-        }
-        val target = when (targetEntry) {
+        val baseline = dragBaseline ?: return@rememberReorderableLazyListState
+        val target = when (val targetEntry = currentActiveEntries.value.firstOrNull { it.key == to.key }) {
             is ActiveHierarchyEntry.Item -> targetEntry.dropTarget
             is ActiveHierarchyEntry.Insertion -> targetEntry.target
+            null -> null
         }
-        if (target == null) {
-            if (pendingPlacement != null) {
-                pendingPlacement = null
-                awaitLayoutChange(lazyListState)
-            }
-            return@rememberReorderableLazyListState
-        }
-        val baseline = dragBaseline ?: return@rememberReorderableLazyListState
-        when (
-            val result = hierarchyPlacementResult(
-                completeGroups = baseline.completeGroups,
-                visibleGroups = baseline.visibleGroups,
-                collapsedParentItemIds = baseline.collapsedParentItemIds,
-                draggedRowId = draggedId,
-                target = target,
-            )
-        ) {
-            is HierarchyPlacementResult.Placed -> if (result.placement != pendingPlacement) {
-                pendingPlacement = result.placement
-                // Recompose the exact target slot before the reorderable modifier applies its layout
-                // compensation, preserving smooth auto-scroll and avoiding a one-frame snap.
-                awaitLayoutChange(lazyListState)
-            }
-            // Back at the starting position: the list returns to its original order.
-            HierarchyPlacementResult.Original -> if (pendingPlacement != null) {
-                pendingPlacement = null
-                awaitLayoutChange(lazyListState)
-            }
-            // Not allowed here: keep the last valid preview. Clearing it made the rows flicker.
-            HierarchyPlacementResult.Disallowed -> Unit
+        val next = nextHierarchyDragPreview(
+            current = pendingPlacement,
+            completeGroups = baseline.completeGroups,
+            visibleGroups = baseline.visibleGroups,
+            collapsedParentItemIds = baseline.collapsedParentItemIds,
+            draggedRowId = draggedId,
+            target = target,
+        )
+        if (next != pendingPlacement) {
+            pendingPlacement = next
+            // Recompose the exact target slot before the reorderable modifier applies its layout
+            // compensation, preserving smooth auto-scroll and avoiding a one-frame snap.
+            awaitLayoutChange(lazyListState)
         }
     }
 
