@@ -28,7 +28,7 @@ class MiniLMPhraseVectorAssetFreshnessTest {
             MiniLMIntentPhraseVectorAsset.phraseCounts(phraseText),
         )
         val loaded = assertInstanceOf(MiniLMIntentPhraseVectorAsset.LoadResult.Loaded::class.java, result)
-        assertEquals(538, loaded.vectors.values.sumOf { it.size })
+        assertEquals(540, loaded.vectors.values.sumOf { it.size })
         assertEquals(39, loaded.vectors.size)
     }
 

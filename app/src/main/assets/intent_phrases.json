@@ -503,7 +503,8 @@
         "turn off the heater",
         "deactivate the lights",
         "switch off my devices",
-        "kill the lights"
+        "kill the lights",
+        "can you turn off the lights"
       ]
     },
     "smart_home_on": {
@@ -518,7 +519,8 @@
         "turn on the heater",
         "activate the lights",
         "switch on my devices",
-        "light up the room"
+        "light up the room",
+        "can you turn on the lights"
       ]
     },
     "stop_media": {

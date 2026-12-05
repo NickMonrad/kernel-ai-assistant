@@ -22,8 +22,7 @@ from minilm_host import NON_CALENDAR_CORPUS, Encoder, load_gates, load_phrase_in
 # Classifier-level wrong-label hits that the router handles at route level, mapped text -> the classifier top-1 measured on
 # this corpus. Verified in the route harness and in QuickIntentRouterFastPathAmbiguityTest: a regex takes the phrase first,
 # or a classifier track/flashlight match confirms. Any other wrong-label hit, or a changed top-1, fails the test.
-# #2355: "can you turn on/off the light" are now flashlight rows, so each LOO-matches its on/off sibling. The regex takes both first (RegexMatch toggle_flashlight_on/off).
-ROUTE_HANDLED_LOO = {"skip back": "next_track", "can you turn off the light": "toggle_flashlight_on", "can you turn on the light": "toggle_flashlight_off"}
+ROUTE_HANDLED_LOO = {"skip back": "next_track"}
 KNOWN_PROBE_RESIDUALS = {
     "deactivate quiet mode": "toggle_dnd_on",
     "disable quiet mode": "toggle_dnd_on",
