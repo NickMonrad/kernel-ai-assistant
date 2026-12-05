@@ -97,6 +97,7 @@ class AboutViewModelTest {
         preferencesState.value = emptyPreferences()
         viewModel = AboutViewModel(context, dataStore, voiceOutputPreferences, mockk<SetupWizardPreferences>(relaxed = true))
         viewModel.ioDispatcher = testDispatcher
+        viewModel.jandalEventLines = { emptyList() }
     }
 
     @AfterEach
@@ -291,6 +292,35 @@ class AboutViewModelTest {
         val message = (state as ExportState.Error).message
         assertTrue(message.contains("No useful diagnostics were available"), "Error should explain missing diagnostics")
         assertTrue(message.contains("adb logcat"), "Error should include ADB fallback hint")
+    }
+
+    @Test
+    fun `blank logcat with no exit history still exports Jandal events`() = testScope.runTest {
+        // Logcat blocked, no exit records, but the in-app event log has entries (#2390).
+        stubRuntime(logContent = "")
+        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg phase=REFUSED") }
+
+        runExport()
+
+        assertTrue(viewModel.uiState.value.exportState is ExportState.Ready)
+        val content = exportContent()
+        assertTrue(content.contains("Recent Jandal events"))
+        assertTrue(content.contains("service generation_fg phase=REFUSED"))
+        assertTrue(content.contains("No recent process exit records found."))
+        assertTrue(content.contains("No current-process logcat captured"))
+    }
+
+    @Test
+    fun `email support attaches Jandal events when logcat is blocked`() = testScope.runTest {
+        stubRuntime(logContent = "")
+        stubEmailApp()
+        mockShare()
+        viewModel.jandalEventLines = { listOf("04-01 10:00:00.000 service generation_fg phase=REFUSED") }
+
+        runEmailSupport(includeUserContent = false)
+
+        assertTrue(viewModel.uiState.value.supportEmailState is ExportState.Ready)
+        assertTrue(exportContent().contains("service generation_fg phase=REFUSED"))
     }
 
     @Test

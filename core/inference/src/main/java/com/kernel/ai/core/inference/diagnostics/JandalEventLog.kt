@@ -81,6 +81,12 @@ enum class NativeFallbackReason { NATIVE_NOT_READY, NATIVE_ERROR }
 /** TTS engine family for the support export: Google's package or any other engine (#1870). */
 enum class TtsEngineKind { GOOGLE, OTHER }
 
+/** Generation foreground service start outcome for the support export (#2390). Fixed enum values only. */
+enum class ForegroundServicePhase { STARTED, REFUSED, STOPPED }
+
+/** Model initialisation stages for the support export (#2390). Fixed enum values only. */
+enum class ModelInitStage { START, READY, FAILED, TIMED_OUT }
+
 /** Enum constant names, e.g. `NATIVE`, `DOWNLOADING`. */
 private val ENUM_TOKEN = Regex("[A-Z][A-Z0-9_]{0,47}")
 

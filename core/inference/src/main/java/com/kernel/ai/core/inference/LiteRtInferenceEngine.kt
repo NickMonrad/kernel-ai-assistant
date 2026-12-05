@@ -8,6 +8,8 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.inference.diagnostics.ModelInitStage
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.QuantizationVerifier
 import java.io.File
@@ -1062,6 +1064,7 @@ class LiteRtInferenceEngine @Inject constructor(
             if (_isReady.value) return@withLock
 
             try {
+                JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.START)
                 // Start foreground service on the calling thread (typically main) BEFORE entering
                 // the background dispatcher. Android 15+ requires startForegroundService() to be
                 // called within ~5 seconds of the app being brought to foreground, and only from
@@ -1136,6 +1139,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _isReady.value = true
 
                         Log.i(TAG, "Engine ready — backend: $backendType, maxTokens: ${resolvedConfig.maxTokens}")
+                        JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.READY)
                     }
                 } finally {
                     InferenceLoadingService.stop(context)
@@ -1145,6 +1149,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 throw error
             } catch (error: Exception) {
                 _isReady.value = false
+                JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.FAILED)
                 throw error
             }
         }
@@ -2382,6 +2387,7 @@ class LiteRtInferenceEngine @Inject constructor(
         } catch (e: Exception) {
             safeClose(engine, "engine candidate")
             if (e is TimeoutCancellationException) {
+                JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.TIMED_OUT)
                 Log.w(TAG, "Backend ${attempt.backend} timed out after ${GPU_INIT_TIMEOUT_MS}ms — falling back")
             } else {
                 Log.w(TAG, "Backend ${attempt.backend} failed: ${e.message}")

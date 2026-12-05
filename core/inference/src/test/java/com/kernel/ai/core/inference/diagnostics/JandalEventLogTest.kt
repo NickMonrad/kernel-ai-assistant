@@ -153,6 +153,18 @@ class JandalEventLogTest {
     }
 
     @Test
+    fun `service and init stage events keep only enum constants`() {
+        val started = buildJandalEvent(1, "service", "generation_fg", mapOf("phase" to ForegroundServicePhase.STARTED))
+        val timedOut = buildJandalEvent(2, "engine", "init_stage", mapOf("stage" to ModelInitStage.TIMED_OUT))
+        val freeText = buildJandalEvent(3, "engine", "init_stage", mapOf("stage" to "/sdcard/Download/gemma.task"))
+
+        assertEquals(mapOf("phase" to "STARTED"), started.fields)
+        assertEquals(mapOf("stage" to "TIMED_OUT"), timedOut.fields)
+        assertEquals(mapOf("stage" to JANDAL_EVENT_REDACTED), freeText.fields)
+        assertTrue(timedOut.toExportLine(ZoneOffset.UTC).endsWith("engine init_stage stage=TIMED_OUT"))
+    }
+
+    @Test
     fun `invalid category, name and field keys are rejected`() {
         val built = buildJandalEvent(1, "Voice Input", "ok", mapOf("Bad Key" to 1, "good_key" to 2))
         assertEquals(JANDAL_EVENT_REDACTED, built.category)
@@ -196,7 +208,8 @@ class JandalEventLogTest {
         JandalEvents.record("lifecycle", "after_install", "ok" to true)
         JandalEvents.awaitWritesForTest()
 
-        val names = file.readLines().map { it.split('|')[2] }
+        // Filter to this test's category: JandalEvents is process-wide, and other tests record events before install.
+        val names = file.readLines().map { it.split('|') }.filter { it[1] == "lifecycle" }.map { it[2] }
         assertEquals(listOf("before_install", "after_install"), names)
     }
 }

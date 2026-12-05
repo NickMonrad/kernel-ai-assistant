@@ -15,6 +15,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import com.kernel.ai.core.inference.diagnostics.ForegroundServicePhase
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
 
 /**
  * Defers stop requests until `startForeground()` has completed in `onStartCommand()`.
@@ -269,6 +271,7 @@ class InferenceGenerationService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         setServicePromoted(true)
+        JandalEvents.record("service", "generation_fg", "phase" to ForegroundServicePhase.STARTED)
         if (lifecycle.promoted { setServicePromoted(false); stopSelfResult(startId) }) {
             Log.i(TAG, "Generation service stopped after foreground promotion")
         } else {
@@ -280,6 +283,7 @@ class InferenceGenerationService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         setServicePromoted(false)
+        JandalEvents.record("service", "generation_fg", "phase" to ForegroundServicePhase.STOPPED)
         Log.i(TAG, "Generation foreground service stopped")
     }
 
@@ -429,6 +433,7 @@ class InferenceGenerationService : Service() {
             }
             true
         } catch (e: ForegroundServiceStartNotAllowedException) {
+            JandalEvents.record("service", "generation_fg", "phase" to ForegroundServicePhase.REFUSED)
             // A promoted service, or another foreground service that holds the process (speech, wake word), keeps the reply
             // at foreground priority, so the refusal does not stop it (#2000).
             if (servicePromoted || isHeldAtForegroundServiceImportance(processImportance())) {
