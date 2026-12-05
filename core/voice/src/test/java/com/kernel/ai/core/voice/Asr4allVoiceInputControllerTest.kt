@@ -3,6 +3,7 @@ package com.kernel.ai.core.voice
 import android.content.Context
 import android.media.AudioManager
 import android.media.AudioRecord
+import com.kernel.ai.core.executorch.ExecuTorchLoadBusyException
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.HardwareTier
@@ -61,6 +62,7 @@ class Asr4allVoiceInputControllerTest {
     private val focusAbandonedSignal = Semaphore(0)
     @Volatile private var firstFrame = CountDownLatch(1)
     @Volatile private var openFails = false
+    @Volatile private var openBusy = false
     @Volatile private var amplitude: Short = 8000
     /** Amplitude by 1-based read count, for tests where the reader runs ahead of the engine. Overrides [amplitude]. */
     @Volatile private var amplitudeForRead: ((Int) -> Int)? = null
@@ -142,6 +144,7 @@ class Asr4allVoiceInputControllerTest {
             engineOpenForTest = { size, threads ->
                 engineEntered.countDown()
                 engineGate?.await(5, TimeUnit.SECONDS)
+                if (openBusy) throw com.kernel.ai.core.voice.asr4all.Asr4AllRuntimeException("encoder load failed", ExecuTorchLoadBusyException("held"))
                 if (openFails) error("bad model file")
                 opened++
                 openLog += size to threads
@@ -388,6 +391,41 @@ class Asr4allVoiceInputControllerTest {
         assertTrue(focusAbandonedSignal.tryAcquire(focusRequests.get(), 5, TimeUnit.SECONDS), "failed open must abandon focus")
         assertEquals(micOpens.get(), micReleases.get())
         assertEquals(focusRequests.get(), focusAbandons.get())
+    }
+
+    @Test
+    fun `a load that waits on another native load reports a hung load and not a broken model (#2327)`() = runBlocking(Dispatchers.IO) {
+        val c = controller()
+        openBusy = true
+        val mark = exportMark()
+
+        val result = c.startListening(VoiceCaptureMode.Command)
+
+        assertEquals(
+            "Offline speech model did not finish loading. Restart the app.",
+            (result as? VoiceInputStartResult.Unavailable)?.message,
+            "result=$result",
+        )
+        val events = exportedAfter(mark)
+        assertTrue(events.any { "CAPTURE_TIMEOUT" in it }, "busy load must record a hung load: $events")
+        assertTrue(events.none { "MODEL_UNAVAILABLE" in it }, "busy load must not blame the model: $events")
+    }
+
+    @Test
+    fun `a start behind a native load past its wait refuses before the mic opens (#2327)`() = runBlocking(Dispatchers.IO) {
+        val c = controller()
+        c.busyPastWaitForTest = { true }
+        val mark = exportMark()
+
+        val result = c.startListening(VoiceCaptureMode.Command)
+
+        assertEquals(
+            "Offline speech model did not finish loading. Restart the app.",
+            (result as? VoiceInputStartResult.Unavailable)?.message,
+            "result=$result",
+        )
+        assertEquals(0, micOpens.get(), "the mic must not open behind a stuck native load")
+        assertTrue(exportedAfter(mark).any { "CAPTURE_TIMEOUT" in it }, "busy-past-wait start must record a hung load")
     }
 
     @Test

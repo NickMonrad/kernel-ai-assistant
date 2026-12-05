@@ -146,5 +146,8 @@ internal const val KOKORO_LOW_MEMORY_MESSAGE = "This phone doesn't have enough f
 /** Shown once a native call outlived its budget (#2257); Kokoro stays off until the app restarts. */
 const val KOKORO_WEDGED_MESSAGE = "Kokoro stopped responding; it stays off until the app restarts."
 
+/** Shown when another native load holds the ExecuTorch lock past its wait (#2327). Kokoro is not wedged; a later tap retries. */
+internal const val KOKORO_LOAD_BUSY_MESSAGE = "Kokoro could not load while another speech model is loading. Try again in a moment."
+
 internal fun kokoroHasHeadroom(snapshot: KokoroMemorySnapshot, minAvailableBytes: Long): Boolean =
     !snapshot.lowMemory && snapshot.decisionBytes >= minAvailableBytes
