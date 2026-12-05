@@ -5,7 +5,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -93,5 +96,61 @@ class ExecuTorchThreadPoolTest {
             stuck.join(5_000L)
             waiter.join(5_000L)
         }
+    }
+
+    @Test
+    fun `busyPastWait is true only once the current holder has held the lock for the full wait (#2327)`() {
+        val clockNs = AtomicLong(0L)
+        val clock = { clockNs.get() }
+        val (stuck, release) = startStuckLoad(clock, lockWaitMs = 20_000L)
+        try {
+            clockNs.set(TimeUnit.MILLISECONDS.toNanos(19_999))
+            assertFalse(ExecuTorchThreadPool.busyPastWait(clock))
+            clockNs.set(TimeUnit.MILLISECONDS.toNanos(20_000))
+            assertTrue(ExecuTorchThreadPool.busyPastWait(clock))
+        } finally {
+            release.countDown()
+            stuck.join(5_000L)
+        }
+        assertFalse(ExecuTorchThreadPool.busyPastWait(clock))
+    }
+
+    @Test
+    fun `a waiter is served by the healthy load that takes over from its first holder, past that holder's window (L1, #2327)`() {
+        val windowMs = 2_000L
+        val t0 = System.nanoTime()
+        fun sleepUntil(ms: Long) {
+            val left = t0 + TimeUnit.MILLISECONDS.toNanos(ms) - System.nanoTime()
+            if (left > 0) TimeUnit.NANOSECONDS.sleep(left)
+        }
+        // Holder A is stuck until 800 ms, then releases. Holder B takes the lock and holds it to 2300 ms, past A's
+        // 2000 ms window but inside B's own window, so the waiter must be served by B and not refused.
+        val (holderA, releaseA) = startStuckLoad(System::nanoTime, lockWaitMs = windowMs)
+        val waiterFailure = AtomicReference<Throwable?>(null)
+        val waiter = Thread {
+            try {
+                ExecuTorchThreadPool.load(4, windowMs, System::nanoTime) { }
+                ExecuTorchThreadPool.released()
+            } catch (failure: Throwable) {
+                waiterFailure.set(failure)
+            }
+        }.apply { isDaemon = true }
+        try {
+            waiter.start()
+            sleepUntil(100) // the waiter is parked behind holder A
+            sleepUntil(800)
+            releaseA.countDown()
+            holderA.join(5_000L)
+            val holderB = Thread {
+                ExecuTorchThreadPool.load(4, windowMs, System::nanoTime) { sleepUntil(2_300) }
+                ExecuTorchThreadPool.released()
+            }.apply { isDaemon = true; start() }
+            holderB.join(10_000L)
+        } finally {
+            releaseA.countDown()
+            holderA.join(5_000L)
+            waiter.join(10_000L)
+        }
+        assertNull(waiterFailure.get(), "a waiter was refused behind a healthy load: ${waiterFailure.get()}")
     }
 }

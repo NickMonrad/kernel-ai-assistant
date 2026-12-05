@@ -412,6 +412,23 @@ class Asr4allVoiceInputControllerTest {
     }
 
     @Test
+    fun `a start behind a native load past its wait refuses before the mic opens (#2327)`() = runBlocking(Dispatchers.IO) {
+        val c = controller()
+        c.busyPastWaitForTest = { true }
+        val mark = exportMark()
+
+        val result = c.startListening(VoiceCaptureMode.Command)
+
+        assertEquals(
+            "Offline speech model did not finish loading. Restart the app.",
+            (result as? VoiceInputStartResult.Unavailable)?.message,
+            "result=$result",
+        )
+        assertEquals(0, micOpens.get(), "the mic must not open behind a stuck native load")
+        assertTrue(exportedAfter(mark).any { "CAPTURE_TIMEOUT" in it }, "busy-past-wait start must record a hung load")
+    }
+
+    @Test
     fun `a stop during a cold model load releases mic and focus before the load ends and emits no transcript`() = runBlocking(Dispatchers.IO) {
         val c = controller()
         val scope = CoroutineScope(Dispatchers.IO)

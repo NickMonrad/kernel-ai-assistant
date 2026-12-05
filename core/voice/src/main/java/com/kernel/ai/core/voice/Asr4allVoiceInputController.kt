@@ -14,6 +14,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
+import com.kernel.ai.core.executorch.executorchLoadLockBusyPastWait
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.SttFailure
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -211,8 +212,9 @@ class Asr4allVoiceInputController internal constructor(
     private var pendingLoadStartedNanos = 0L
     /**
      * Set when the latest load failed because another native load held the ExecuTorch lock past its wait (#2327). A
-     * hung load, not a broken model: the start reports [LOAD_HUNG_MESSAGE] and the weights are not blamed. Written by
-     * the load and read by the start that awaited it, both under [startLock].
+     * hung load, not a broken model: the start reports [LOAD_HUNG_MESSAGE] and the weights are not blamed. Reset at the
+     * top of [ensureEngine]; written by the load on `scope.async(Dispatchers.IO)` and read by the start that awaited it.
+     * The start holds [startLock], and completing the load's [Deferred] orders the write before the read.
      */
     @Volatile private var loadBusy = false
     /** Guards the stop count and the mic-open decision, like Sherpa's captureLock. */
@@ -234,6 +236,7 @@ class Asr4allVoiceInputController internal constructor(
     internal var engineOpenForTest: ((Asr4AllSize, Int) -> Asr4AllEngine)? = null
     internal var speechDetectorForTest: (() -> SpeechDetector?)? = null
     internal var releaseFencedForTest: (() -> Unit)? = null
+    internal var busyPastWaitForTest: (() -> Boolean)? = null
     /** Runs on the caller just before a failed load joins its reader; lets a test cancel the caller at that point. */
     internal var beforeFailedLoadJoinForTest: (() -> Unit)? = null
     /** Runs on the caller just before a cancelled stop joins its reader; lets a test observe the reader still parked. */
@@ -313,6 +316,13 @@ class Asr4allVoiceInputController internal constructor(
                 return@withLock VoiceInputStartResult.Unavailable(
                     "Voice detection could not start. Restart the app; if it keeps failing, reinstall it.",
                 )
+            }
+            // A native load that holds the ExecuTorch lock past its wait fails every start at once (#2327). Refuse
+            // before the mic opens, so the tap does not flicker the mic or duck other audio.
+            val busyPastWait = busyPastWaitForTest?.invoke() ?: executorchLoadLockBusyPastWait()
+            if (engine == null && busyPastWait) {
+                JandalEvents.record("voice", "stt_error", "category" to SttFailure.CAPTURE_TIMEOUT)
+                return@withLock VoiceInputStartResult.Unavailable(LOAD_HUNG_MESSAGE)
             }
             // A load past the wall limit is hung, not slow: no session is announced and the mic stays closed (#2218).
             if (activeLoadOutlivedWallLimit(mode)) {
@@ -766,6 +776,8 @@ class Asr4allVoiceInputController internal constructor(
      * and withEngineReleased ends it before closing. Callers hold [startLock].
      */
     private suspend fun ensureEngine(): Asr4AllEngine? {
+        // Reset per attempt: a stale busy flag would blame a later, unrelated failure on the ExecuTorch lock.
+        loadBusy = false
         // No weights are loaded without the Terms acceptance (#1998). An open engine is closed the same way.
         if (!termsAccepted()) {
             engine?.close()
@@ -788,13 +800,15 @@ class Asr4allVoiceInputController internal constructor(
     private fun open(key: EngineKey): Asr4AllEngine = engineOpenForTest?.invoke(key.size, key.threads)
         ?: Asr4AllEngine.open(Asr4AllInstall.root(context, key.size), key.size, tierName = ASR4ALL_TIER, threads = key.threads)
 
-    /** Null on a failed open (bad or partial model files). Cancellation is rethrown. */
+    /** Null on a failed open: bad or partial model files, or a busy ExecuTorch lock (sets [loadBusy]). Cancellation and interrupts are rethrown. */
     private fun openOrNull(key: EngineKey): Asr4AllEngine? {
-        loadBusy = false
         return try {
             open(key)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw CancellationException("asr4all engine load interrupted").apply { initCause(e) }
         } catch (e: Exception) {
             if (e.causedByExecuTorchLoadBusy()) {
                 // Another native load holds the ExecuTorch lock (#2327). The model is not broken: no MODEL_UNAVAILABLE.
