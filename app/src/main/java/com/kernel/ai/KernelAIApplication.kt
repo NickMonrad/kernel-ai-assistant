@@ -24,9 +24,11 @@ import com.kernel.ai.core.memory.worker.WORK_NAME_BACKFILL
 import com.kernel.ai.feature.settings.installUncaughtExceptionCaptureIfDebuggable
 import com.kernel.ai.feature.settings.lastUncaughtExceptionRecordFile
 import dagger.hilt.android.HiltAndroidApp
+import com.kernel.ai.assistant.JandalActivityVisibility
 import com.kernel.ai.assistant.WakeWordService
 import com.kernel.ai.core.inference.diagnostics.JANDAL_EVENTS_FILE_NAME
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import com.kernel.ai.core.voice.SherpaOnnxVoiceOutputController
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
@@ -73,6 +75,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp
     @Inject lateinit var kokoroVoiceOutputController: KokoroVoiceOutputController
     @Inject lateinit var kokoroAutoCheck: KokoroAutoCheck
+    @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     /** Primes the Date & time snapshot so the first formatted string already uses the saved choice (#2202). */
@@ -182,6 +185,16 @@ class KernelAIApplication : Application(), Configuration.Provider {
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
         )
+        // Speed gate (#2370): the Sherpa speed measurement runs only while the app is in the foreground. The controller is built
+        // on the first foreground change, so a process started for boot or the wake word does not build it.
+        GlobalScope.launch(Dispatchers.Default) {
+            var sherpaVoiceOutput: SherpaOnnxVoiceOutputController? = null
+            JandalActivityVisibility.foreground.collect { foreground ->
+                // Backgrounding before the controller exists has nothing to tell it: its foreground starts false.
+                if (!foreground && sherpaVoiceOutput == null) return@collect
+                (sherpaVoiceOutput ?: sherpaOnnxVoiceOutput.get().also { sherpaVoiceOutput = it }).setAppForeground(foreground)
+            }
+        }
     }
 
     /**

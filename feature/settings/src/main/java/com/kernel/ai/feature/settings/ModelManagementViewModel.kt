@@ -19,6 +19,7 @@ import com.kernel.ai.core.inference.prefs.DownloadNetworkPreferences
 import com.kernel.ai.core.inference.terms.TermsAcceptancePreferences
 import com.kernel.ai.core.inference.terms.TermsAcceptanceRecord
 import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.voice.SHERPA_SPEED_GATE_APPLY_DECISION
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.SherpaVoicePackDownloadManager
 import com.kernel.ai.core.voice.VoicePackDownloadState
@@ -90,7 +91,7 @@ data class ModelManagementUiState(
 )
 
 /** Read-only status for a voice section on the Models screen. Managed in Voice settings. */
-enum class VoiceSectionStatus { READY, DOWNLOADING, NOT_DOWNLOADED, BUILT_IN, OTHER_ENGINE, TERMS_NEEDED }
+enum class VoiceSectionStatus { READY, PREPARING, DOWNLOADING, NOT_DOWNLOADED, BUILT_IN, OTHER_ENGINE, TERMS_NEEDED }
 
 /**
  * The speech row follows the selected input engine (#1982): Android native is built in, Auto and asr4all
@@ -127,13 +128,23 @@ internal fun speechDetailOf(engine: VoiceInputEngine, asr4allSize: Asr4AllSize):
     else -> null
 }
 
-/** The voice-output row follows the selected engine. Only the Sherpa engine uses the Cori pack. */
-internal fun voiceOutputStatusOf(engine: VoiceOutputEngine, state: VoicePackDownloadState?): VoiceSectionStatus =
+/**
+ * The voice-output row follows the selected engine. Only the Sherpa engine uses the Cori pack. "Preparing" means the speed
+ * gate is fetching the medium pack, which it requests only once [applyDecision] is on (#2370).
+ */
+internal fun voiceOutputStatusOf(
+    engine: VoiceOutputEngine,
+    state: VoicePackDownloadState?,
+    mediumState: VoicePackDownloadState? = null,
+    applyDecision: Boolean = SHERPA_SPEED_GATE_APPLY_DECISION,
+): VoiceSectionStatus =
     when (engine) {
         VoiceOutputEngine.AndroidTts -> VoiceSectionStatus.BUILT_IN
-        VoiceOutputEngine.SherpaExperimental -> when (state) {
-            is VoicePackDownloadState.Downloaded -> VoiceSectionStatus.READY
-            is VoicePackDownloadState.Downloading -> VoiceSectionStatus.DOWNLOADING
+        VoiceOutputEngine.SherpaExperimental -> when {
+            applyDecision && state is VoicePackDownloadState.Downloaded && mediumState is VoicePackDownloadState.Downloading ->
+                VoiceSectionStatus.PREPARING
+            state is VoicePackDownloadState.Downloaded -> VoiceSectionStatus.READY
+            state is VoicePackDownloadState.Downloading -> VoiceSectionStatus.DOWNLOADING
             else -> VoiceSectionStatus.NOT_DOWNLOADED
         }
         else -> VoiceSectionStatus.OTHER_ENGINE
@@ -271,7 +282,7 @@ class ModelManagementViewModel @Inject constructor(
                 termsAccepted = termsAccepted,
             ),
             speechRecognitionDetail = speechDetailOf(inputEngine, asr4allSize),
-            voiceOutputStatus = voiceOutputStatusOf(engine, voicePacks[SherpaPiperVoice.CoriHigh]),
+            voiceOutputStatus = voiceOutputStatusOf(engine, voicePacks[SherpaPiperVoice.CoriHigh], voicePacks[SherpaPiperVoice.JennyDioco]),
             mobileDataAllowed = mobileDataAllowed,
             waitingForWifi = waitingForWifi,
         )

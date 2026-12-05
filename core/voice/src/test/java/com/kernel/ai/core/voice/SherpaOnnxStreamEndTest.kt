@@ -8,6 +8,7 @@ import android.util.Log
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
 import io.mockk.Runs
 import io.mockk.clearMocks
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
@@ -36,6 +37,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -287,6 +289,34 @@ class SherpaOnnxStreamEndTest {
     }
 
     @Test
+    fun `warm-up through Fallback mid-reply, with the selected voice differing, does not cut the playing reply`() = runBlocking {
+        val release = CountDownLatch(1)
+        val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val sherpa = newController(tts, selected = SherpaPiperVoice.entries.last())
+            sherpa.synthesisBudgetMs = { 60_000L }
+            val fallback = fallbackOver(sherpa, androidTts)
+            val session = fallback.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = false)
+            session.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+
+            // Chunk 2 is in native code and the reply is still playing. Warm-up must keep the reply's engine and voice.
+            fallback.warmUp()
+            release.countDown()
+
+            val line = awaitStreamEnd()
+            assertTrue(line.contains(" played=2 "))
+            assertTrue(line.contains(" playedToEnd=true"))
+            assertSame(tts, sherpa.getField("ttsInstance"))
+            coVerify(exactly = 0) { androidTts.warmUp() }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun `a new Sherpa reply that finds an earlier call still running goes to Android TTS`() = runBlocking {
         val release = CountDownLatch(1)
         val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
@@ -407,6 +437,18 @@ class SherpaOnnxStreamEndTest {
         assertEquals(listOf("started:reply", "stopped"), events.toList())
     }
 
+    /** F2: warm-up must not switch the voice in use to the selected one; a switch would replace the engine. */
+    @Test
+    fun `warm-up keeps the voice in use when the selected voice differs`() = runBlocking {
+        val tts = FakeOfflineTts()
+        val controller = newController(tts = tts, selected = SherpaPiperVoice.entries.last())
+
+        controller.warmUp()
+
+        assertSame(tts, controller.getField("ttsInstance"))
+        assertEquals(SherpaPiperVoice.entries.first(), controller.getField("initializedVoice"))
+    }
+
     /** Fallback over the real Sherpa controller, with Sherpa selected and the other engines inert. */
     private fun fallbackOver(
         sherpa: SherpaOnnxVoiceOutputController,
@@ -438,7 +480,10 @@ class SherpaOnnxStreamEndTest {
         }
     }
 
-    private fun newController(tts: FakeOfflineTts = FakeOfflineTts()): SherpaOnnxVoiceOutputController {
+    private fun newController(
+        tts: FakeOfflineTts = FakeOfflineTts(),
+        selected: SherpaPiperVoice = SherpaPiperVoice.entries.first(),
+    ): SherpaOnnxVoiceOutputController {
         val context = mockk<Context>(relaxed = true)
         // No lexicon asset: PronunciationLexicon falls back to an empty table, as on a missing asset.
         every { context.assets } throws IOException("no assets in unit tests")
@@ -451,9 +496,15 @@ class SherpaOnnxStreamEndTest {
         every { prefs.voiceGain } returns flowOf(1f)
         every { prefs.activeSpeakerId } returns flowOf(0)
         every { prefs.verboseLogging } returns flowOf(false)
-        every { prefs.selectedSherpaVoice } returns flowOf(voice)
+        every { prefs.selectedSherpaVoice } returns flowOf(selected)
 
-        val controller = SherpaOnnxVoiceOutputController(context, prefs)
+        val gate = mockk<SherpaSpeedGate>()
+        coEvery { gate.voiceForSpeech() } returns voice
+        coEvery { gate.measureIfUndecided(any(), any()) } returns null
+        val inference = mockk<com.kernel.ai.core.inference.InferenceEngine>()
+        every { inference.isGenerating } returns kotlinx.coroutines.flow.MutableStateFlow(false)
+        every { inference.isReady } returns kotlinx.coroutines.flow.MutableStateFlow(true)
+        val controller = SherpaOnnxVoiceOutputController(context, prefs, gate, inference)
         // Skip engine loading: mark the voice as initialised with a fake engine, so openStreamingSession
         // reaches the streaming worker.
         val initAvailable = controller.javaClass.declaredClasses

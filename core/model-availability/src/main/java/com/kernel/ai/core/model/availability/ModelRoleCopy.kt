@@ -114,6 +114,7 @@ object ModelRoleCopy {
     const val TTS_SECTION_TITLE = "Voice output: reads replies aloud"
     const val MANAGE_VOICE_ACTION = "Manage in Voice settings"
     const val VOICE_READY = "Ready"
+    const val VOICE_PREPARING = "Preparing"
     const val VOICE_DOWNLOADING = "Downloading"
     const val VOICE_NOT_DOWNLOADED = "Not downloaded"
     const val VOICE_TERMS_NEEDED = "Accept the Terms of Use in Voice settings"
