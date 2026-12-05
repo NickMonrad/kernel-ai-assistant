@@ -1,0 +1,336 @@
+package com.kernel.ai.core.voice.kokoro
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.util.Log
+import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.download.localFile
+import com.kernel.ai.core.voice.PronunciationLexicon
+import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.VoiceOutputResult
+import com.kernel.ai.core.voice.VoicePcmSink
+import com.kernel.ai.core.voice.VoicePcmTrack
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import io.mockk.verify
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+/**
+ * Records what the controller asks of its player. Once a track is open, its [VoicePcmTrack.drain] returns when
+ * [releaseDrain] is counted down, and [silenceActive] counts it down too: a silenced track ends at once, an unsilenced
+ * one waits for the test. Before any track opens, [silenceActive] leaves the drain alone.
+ */
+private class FakeSink : VoicePcmSink {
+    val opened = CountDownLatch(1)
+    val firstWrite = CountDownLatch(1)
+    val drainStarted = CountDownLatch(1)
+    val releaseDrain = CountDownLatch(1)
+    val drained = CountDownLatch(1)
+    val silenceCalls = AtomicInteger()
+    val writes = AtomicInteger()
+    val discarded = AtomicBoolean(false)
+
+    @Volatile
+    private var trackOpen = false
+
+    override fun open(sampleRate: Int, pitch: Float): VoicePcmTrack {
+        trackOpen = true
+        opened.countDown()
+        return object : VoicePcmTrack {
+            // Like AudioTrackVoicePcmSink, a write stops once the reply is no longer current.
+            override fun write(samples: FloatArray, gain: Float, isCurrent: () -> Boolean) {
+                if (!isCurrent()) return
+                writes.incrementAndGet()
+                firstWrite.countDown()
+            }
+
+            override fun drain(isCurrent: () -> Boolean) {
+                drainStarted.countDown()
+                releaseDrain.await(5, TimeUnit.SECONDS)
+                drained.countDown()
+            }
+
+            override fun discard() {
+                discarded.set(true)
+            }
+
+            override fun release() = Unit
+        }
+    }
+
+    override fun silenceActive() {
+        silenceCalls.incrementAndGet()
+        if (trackOpen) releaseDrain.countDown()
+    }
+}
+
+/** Phonemises every text to one token pair, so Kokoro's text path runs without the native phonemiser. */
+private class FakePhonemizer : KokoroPhonemizer {
+    override fun phonemize(text: String): PhonemizedText = PhonemizedText("a.", intArrayOf(0, text.length, 0, 1))
+
+    override fun close() = Unit
+}
+
+/** Phonemises every text to a long token run, so Kokoro splits one reply into several synthesis chunks. */
+private class LongPhonemizer : KokoroPhonemizer {
+    override fun phonemize(text: String): PhonemizedText =
+        PhonemizedText("a".repeat(LONG_PHONEMES), intArrayOf(0, text.length, 0, 1))
+
+    override fun close() = Unit
+
+    private companion object {
+        const val LONG_PHONEMES = 400
+    }
+}
+
+/**
+ * Engine whose native calls are replaced: loading counts, and every chunk returns a fixed waveform. Synthesis call
+ * [blockFromCall] onward blocks until [blockRelease] is counted down. Call 1 is the warm-up prime, so tests that gate
+ * the reply's own chunks use 2.
+ */
+private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : KokoroEngine(
+    durationFile = File(modelsDir, "duration.pte"),
+    synthesizerFile = File(modelsDir, "synth.pte"),
+    phonemizer = phonemizer,
+) {
+    val initializations = AtomicInteger()
+    val synthesisCalls = AtomicInteger()
+    val blockRelease = CountDownLatch(1)
+    val blockEntered = CountDownLatch(1)
+    val blockReturned = CountDownLatch(1)
+
+    @Volatile
+    var blockFromCall = Int.MAX_VALUE
+
+    override fun initialize(voiceFile: File) {
+        initializations.incrementAndGet()
+    }
+
+    override fun synthesizeChunk(chunk: String): FloatArray {
+        val call = synthesisCalls.incrementAndGet()
+        if (call >= blockFromCall) {
+            blockEntered.countDown()
+            blockRelease.await(5, TimeUnit.SECONDS)
+            blockReturned.countDown()
+        }
+        return FloatArray(WAVEFORM_SAMPLES)
+    }
+
+    override fun close() = Unit
+
+    private companion object {
+        const val WAVEFORM_SAMPLES = 2_400
+    }
+}
+
+class KokoroVoiceOutputControllerTest {
+    @TempDir
+    lateinit var modelsDir: File
+
+    private val context: Context = mockk()
+    private val audioManager: AudioManager = mockk(relaxed = true)
+    private val voiceOutputPreferences: VoiceOutputPreferences = mockk()
+    private val loadMarker: KokoroLoadMarker = mockk(relaxed = true)
+    private val memoryGate: KokoroWarmUpMemoryGate = mockk()
+    private val inferenceEngine: InferenceEngine = mockk()
+    private val engines = mutableListOf<FakeEngine>()
+
+    @BeforeEach
+    fun setup() {
+        every { context.getExternalFilesDir("models") } returns modelsDir
+        every { context.getSystemService(any<String>()) } returns audioManager
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
+        every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
+        every { voiceOutputPreferences.selectedKokoroVoice } returns flowOf(KokoroVoice.EMMA)
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 4L * GIB, 4L * GIB)
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        // Focus is requested through AudioFocusRequest.Builder, whose stubbed setters return null in JVM tests.
+        mockkConstructor(AudioFocusRequest.Builder::class)
+        every { anyConstructed<AudioFocusRequest.Builder>().setAudioAttributes(any()) } answers { self as AudioFocusRequest.Builder }
+        every { anyConstructed<AudioFocusRequest.Builder>().setAcceptsDelayedFocusGain(any()) } answers { self as AudioFocusRequest.Builder }
+        every { anyConstructed<AudioFocusRequest.Builder>().setWillPauseWhenDucked(any()) } answers { self as AudioFocusRequest.Builder }
+        every { anyConstructed<AudioFocusRequest.Builder>().setOnAudioFocusChangeListener(any()) } answers { self as AudioFocusRequest.Builder }
+        every { anyConstructed<AudioFocusRequest.Builder>().build() } returns mockk<AudioFocusRequest>()
+        // The focus request also builds AudioAttributes; its stubbed setters return null too.
+        mockkConstructor(AudioAttributes.Builder::class)
+        every { anyConstructed<AudioAttributes.Builder>().setUsage(any()) } answers { self as AudioAttributes.Builder }
+        every { anyConstructed<AudioAttributes.Builder>().setContentType(any()) } answers { self as AudioAttributes.Builder }
+        every { anyConstructed<AudioAttributes.Builder>().build() } returns mockk<AudioAttributes>()
+        mockkStatic(Log::class)
+        KokoroModelFiles.allFiles().forEach { model ->
+            model.localFile(context).apply { parentFile?.mkdirs(); writeText("x") }
+        }
+        // Lexicon is loaded: the tests do not read the bundled asset.
+        PronunciationLexicon.install(emptyList())
+    }
+
+    @AfterEach
+    fun teardown() {
+        unmockkAll()
+    }
+
+    private fun controller(sink: VoicePcmSink): KokoroVoiceOutputController =
+        KokoroVoiceOutputController(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, sink).apply {
+            phonemizerFactory = { FakePhonemizer() }
+            engineFactory = { phonemizer -> FakeEngine(phonemizer, modelsDir).also { engines += it } }
+            synthesisBudgetMs = { 5_000L }
+            loadBudgetMs = 5_000L
+        }
+
+    @Test
+    fun `warm-up loads the engine once and a second warm-up reuses it`() = runBlocking {
+        val controller = controller(FakeSink())
+
+        val first = withTimeout(10_000) { controller.warmUp() }
+        val second = withTimeout(10_000) { controller.warmUp() }
+
+        assertEquals(VoiceOutputResult.Spoken, first)
+        assertEquals(VoiceOutputResult.Spoken, second)
+        assertEquals(1, engines.single().initializations.get())
+    }
+
+    @Test
+    fun `stop silences the reply that is playing, discards its track, and releases focus`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) as KokoroReplySession
+        session.append("Hello there.", isFinal = false)
+        assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "playback did not start")
+
+        val silencedBeforeStop = sink.silenceCalls.get()
+        controller.stop()
+
+        assertEquals(silencedBeforeStop + 1, sink.silenceCalls.get())
+        withTimeout(5_000) { session.awaitPlayback() }
+        assertTrue(sink.discarded.get(), "stop must discard the playing track")
+        verify(atLeast = 1) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test
+    fun `stop during synthesis ends the reply and writes no audio after the stop`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink).apply {
+            engineFactory = { phonemizer -> FakeEngine(phonemizer, modelsDir).also { it.blockFromCall = 2; engines += it } }
+        }
+        // The warm-up prime runs inside openStreamingSession, before the gate on the reply's own chunk applies.
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) as KokoroReplySession
+        val engine = engines.single()
+        val appending = launch(Dispatchers.Default) { session.append("Hello there.", isFinal = false) }
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the reply's chunk did not reach synthesis")
+        assertEquals(1L, engine.blockReturned.count, "synthesis returned before stop")
+
+        controller.stop()
+        engine.blockRelease.countDown()
+        withTimeout(5_000) { appending.join(); session.awaitPlayback() }
+
+        assertEquals(0, sink.writes.get(), "audio was written after stop")
+        assertEquals(1L, sink.opened.count, "a track opened after stop")
+        verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+        assertFalse(controller.wedged.value)
+    }
+
+    @Test
+    fun `cancelling the caller finishes the queued audio and does not silence the reply`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        val caller = launch(Dispatchers.Default) { controller.speak(VoiceSpeakRequest(text = "Hello there.")) }
+        assertTrue(sink.firstWrite.await(5, TimeUnit.SECONDS), "no audio was queued")
+        assertTrue(sink.drainStarted.await(5, TimeUnit.SECONDS), "playback did not reach its drain")
+
+        val silencedBeforeCancel = sink.silenceCalls.get()
+        caller.cancel()
+        caller.join()
+        assertTrue(caller.isCancelled, "the caller was not cancelled")
+        sink.releaseDrain.countDown()
+
+        assertTrue(sink.drained.await(5, TimeUnit.SECONDS), "queued audio was not drained after the cancel")
+        assertEquals(silencedBeforeCancel, sink.silenceCalls.get())
+        assertFalse(sink.discarded.get(), "queued audio was discarded by a caller cancel")
+    }
+
+    @Test
+    fun `cancelling the caller mid-reply synthesizes nothing more and finishes the chunk in flight`() = runBlocking {
+        val sink = FakeSink()
+        val enginePublished = CompletableDeferred<FakeEngine>()
+        val controller = controller(sink).apply {
+            phonemizerFactory = { LongPhonemizer() }
+            engineFactory = { phonemizer ->
+                FakeEngine(phonemizer, modelsDir).also {
+                    it.blockFromCall = 2
+                    engines += it
+                    enginePublished.complete(it)
+                }
+            }
+        }
+        val caller = launch(Dispatchers.Default) { controller.speak(VoiceSpeakRequest(text = "One. Two. Three. Four.")) }
+        val engine = withTimeout(5_000) { enginePublished.await() }
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the reply's first chunk did not reach synthesis")
+
+        caller.cancel()
+        engine.blockRelease.countDown()
+        caller.join()
+
+        assertTrue(engine.blockReturned.await(5, TimeUnit.SECONDS), "the chunk in flight did not finish")
+        assertFalse(controller.wedged.value, "the chunk in flight must not mark the engine wedged")
+        // Let the producer run on after the in-flight chunk returns; a further synthesis would show up here.
+        delay(300)
+        // Call 1 is the prime, call 2 the chunk in flight at the cancel: nothing after it is synthesized.
+        assertEquals(2, engine.synthesisCalls.get())
+        assertTrue(sink.writes.get() <= 1, "more audio was queued than the chunk in flight")
+    }
+
+    @Test
+    fun `the audio focus request result is logged when playback starts`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there."))
+        session.append("Hello there.", isFinal = false)
+        assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "playback did not start")
+
+        verify { Log.i("KernelAI", "Kokoro audio focus request: granted") }
+        controller.stop()
+    }
+
+    @Test
+    fun `a denied audio focus request is logged as a warning and playback still starts`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        val sink = FakeSink()
+        val controller = controller(sink)
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there."))
+        session.append("Hello there.", isFinal = false)
+        assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "playback did not start")
+
+        verify { Log.w("KernelAI", "Kokoro audio focus request not granted: failed") }
+        controller.stop()
+    }
+
+    private companion object {
+        const val GIB = 1024L * 1024 * 1024
+    }
+}
