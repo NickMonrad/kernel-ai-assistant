@@ -241,15 +241,18 @@ class KokoroVoiceOutputControllerTest {
         // The warm-up prime runs inside openStreamingSession, before the gate on the reply's own chunk applies.
         val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) as KokoroReplySession
         val engine = engines.single()
-        session.append("Hello there.", isFinal = false)
+        val appending = launch(Dispatchers.Default) { session.append("Hello there.", isFinal = false) }
         assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the reply's chunk did not reach synthesis")
+        assertEquals(1L, engine.blockReturned.count, "synthesis returned before stop")
 
         controller.stop()
-        val writesAtStop = sink.writes.get()
         engine.blockRelease.countDown()
-        withTimeout(5_000) { session.awaitPlayback() }
+        withTimeout(5_000) { appending.join(); session.awaitPlayback() }
 
-        assertEquals(writesAtStop, sink.writes.get(), "audio was written after stop")
+        assertEquals(0, sink.writes.get(), "audio was written after stop")
+        assertEquals(1L, sink.opened.count, "a track opened after stop")
+        verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+        assertFalse(controller.wedged.value)
     }
 
     @Test
@@ -290,10 +293,11 @@ class KokoroVoiceOutputControllerTest {
         assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the reply's first chunk did not reach synthesis")
 
         caller.cancel()
-        caller.join()
         engine.blockRelease.countDown()
+        caller.join()
 
         assertTrue(engine.blockReturned.await(5, TimeUnit.SECONDS), "the chunk in flight did not finish")
+        assertFalse(controller.wedged.value, "the chunk in flight must not mark the engine wedged")
         // Let the producer run on after the in-flight chunk returns; a further synthesis would show up here.
         delay(300)
         // Call 1 is the prime, call 2 the chunk in flight at the cancel: nothing after it is synthesized.
