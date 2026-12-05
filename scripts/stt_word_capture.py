@@ -3,9 +3,13 @@
 
 One phone (--listener) runs the debug Jandal build in chat. The other (--player) plays one clip per trial through
 VLC into the listener's microphone. Per trial:
-  1. tap the chat PTT button on the listener (tap_ptt; PTT is idle-only, so it waits up to 20 s for it);
-  2. wait for the UI state "Listening, speak now" (wait_ui): the mic-open event for the chat path, which logs no
-     startListening line;
+  1. tap the chat PTT button on the listener (tap_ptt; PTT is idle-only, so it waits up to 20 s for it). The trial's log
+     window starts just before that tap, so lines from a previous trial's retry stay outside it;
+  2. wait up to 8 s for the mic to open (wait_listening, mic_open_index). Native requests audio focus before its
+     recogniser is ready, so with its "STT_START_TIMING start" line in the window the mic counts as open only at a later
+     "ready" line from the app or a later voice focus request (Asr4all takeover). Without a native start line, the app's
+     first voice focus request opens it. The UI state "Listening, speak now" is a fallback only after 1 s with no native
+     start. A focus hit is confirmed after 0.2 s. listen_ms is logged per trial;
   3. only then play the clip on the player;
   4. wait for the final transcript line `STT glossary raw="..." corrected="..."` logged after this trial's start;
   5. record engine, word id, voice, raw text and corrected text. Chat one-shot capture ends on its own, so no release.
@@ -15,8 +19,13 @@ The engine and asr4all size come from the debug-only SttEngineProbeReceiver (DUM
 receiver, or it refused). The engine is restored first, then the size. Selecting an asr4all size deletes the other
 shipped size's files (one size on disk), so a size change is not reversible without a re-download. --size must already be
 fully downloaded; the receiver refuses partial downloads. Each trial's route is read from its log and checked against
---engine for fixed engines. The player's /sdcard/Music/stt2285 is removed. The transcript line is the existing
+--engine for fixed engines. A route that another engine answered is recorded as ROUTE_MISMATCH (not a measurement of
+--engine) and the run continues. The player's /sdcard/Music/stt2285 is removed. The transcript line is the existing
 SelectableVoiceInputController log.
+
+Playback level: the #2285 v4 measurement set the player's STREAM_MUSIC volume to 10 (`cmd media_session volume
+--stream 3 --set 10`) and restored it to 2 afterwards. At volume 2 the Asr4all voice-activity check never armed on the
+v4 renders (10 s no-speech); the driver does not set volume, so the operator must.
 
 Results are private: they hold heard text and are written under --out (never into git or issues). Publish only the
 aggregates from `--report`.
@@ -44,11 +53,19 @@ FINAL = re.compile(r'STT glossary raw="(.*)" corrected="(.*)"$')
 PROBE_LOG = re.compile(r"stt probe previous engine=(\S+) size=(\S+) -> engine=(\S+) size=(\S+)")
 ROUTE_AUTO = re.compile(r"Auto STT route=(\S+)")
 EXPECTED_ROUTE = {"AndroidNative": "native", "Asr4all": "asr4all"}
+LISTEN_TIMEOUT = 8.0
+# Voice audio-focus request by the app (system_server logs it with the caller pid, and the caller's package in callingPack).
+MIC_OPEN = re.compile(r"MediaFocusControl: requestAudioFocus\(\) from uid/pid \d+/(\d+) AA=USAGE_VOICE_COMMUNICATION")
+# NativeAndroidVoiceInputController: focus is requested, then "start" is logged, then "ready" once the recogniser is ready.
+NATIVE_START = re.compile(r"NativeVoiceInput: STT_START_TIMING start ")
+NATIVE_READY = re.compile(r"NativeVoiceInput: STT_START_TIMING ready ")
+# Asr4all takes a trial only when its engine loads or Selectable hands capture to it. "engine released" is not a route.
+ASR4ALL_ROUTE = re.compile(r"Asr4allSTT: asr4all engine loaded|SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)")
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
-def adb(serial: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True)
+def adb(serial: str, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True, timeout=timeout)
 
 
 def pids(serial: str) -> set[int]:
@@ -62,9 +79,10 @@ class Logcat:
         self.pids: set[int] = set()
         self.proc = subprocess.Popen(
             ["adb", "-s", serial, "logcat", "-v", "epoch", "-T", f"{since_epoch:.3f}",
-             "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "NativeVoiceInput:V", "*:S"],
+             "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "NativeVoiceInput:V", "MediaFocusControl:I", "*:S"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self) -> None:
         for line in self.proc.stdout:
@@ -84,8 +102,12 @@ class Logcat:
         return None
 
 
-def ui_dump(serial: str) -> str:
-    return adb(serial, "exec-out", "uiautomator", "dump", "/dev/tty").stdout
+def ui_dump(serial: str, timeout: float | None = None) -> str:
+    # A dump can block for seconds while the UI animates; a timeout yields no match rather than a late success.
+    try:
+        return adb(serial, "exec-out", "uiautomator", "dump", "/dev/tty", timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        return ""
 
 
 def ptt_point(serial: str) -> tuple[int, int] | None:
@@ -97,13 +119,63 @@ def ptt_point(serial: str) -> tuple[int, int] | None:
     return (a + c) // 2, (b + d) // 2
 
 
-def wait_ui(serial: str, text: str, timeout: float) -> bool:
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if f'text="{text}"' in ui_dump(serial):
-            return True
-        time.sleep(0.5)
-    return False
+def _log_pid(line: str) -> int | None:
+    parts = line.split()
+    return int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+
+
+def _focus_request(line: str, pids: set[int]) -> bool:
+    """A voice audio-focus request by the app: caller pid in the message, or the app's package (pid changes on restart)."""
+    m = MIC_OPEN.search(line)
+    return m is not None and (int(m.group(1)) in pids or f"callingPack={PKG}" in line)
+
+
+def _native_logged(line: str, pat: re.Pattern, pids: set[int]) -> bool:
+    return pat.search(line) is not None and _log_pid(line) in pids
+
+
+def native_started(lines: list[str], start: int, pids: set[int]) -> bool:
+    return any(_native_logged(line, NATIVE_START, pids) for line in lines[start:])
+
+
+def mic_open_index(lines: list[str], start: int, pids: set[int]) -> int | None:
+    """Index of the line showing the mic open for a trial whose window starts at `start`, or None.
+
+    Native requests audio focus before its recogniser is ready, so when its start line is in the window the mic counts
+    as open only at a later ready line or a later voice focus request (Asr4all takeover after native_not_ready).
+    Without a native start line the first focus request opens the mic (Asr4all)."""
+    window = range(start, len(lines))
+    native = next((i for i in window if _native_logged(lines[i], NATIVE_START, pids)), None)
+    if native is None:
+        return next((i for i in window if _focus_request(lines[i], pids)), None)
+    return next((i for i in range(native + 1, len(lines))
+                 if _native_logged(lines[i], NATIVE_READY, pids) or _focus_request(lines[i], pids)), None)
+
+
+def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: float) -> tuple[float, int] | None:
+    """(seconds from t0 until the mic opens, index of the line that shows it), or None at the timeout.
+
+    The focus signal and native readiness are read from the log first. The UI title is a fallback, checked only after
+    1 s and only when native has not started: uiautomator answers "could not get idle state" while the Listening pulse
+    animates. A dump is bounded by the remaining time, so a late success is never returned."""
+    while True:
+        idx = mic_open_index(lc.lines, start, lc.pids)
+        if idx is not None:
+            # Native's own focus request is logged before its start line, and a poll can land in that gap. A focus hit
+            # counts only if native is still silent after a short wait and the hit has not moved.
+            if _focus_request(lc.lines[idx], lc.pids) and not native_started(lc.lines, start, lc.pids):
+                time.sleep(0.2)
+                if mic_open_index(lc.lines, start, lc.pids) != idx or native_started(lc.lines, start, lc.pids):
+                    continue
+            return time.monotonic() - t0, idx
+        if time.monotonic() - t0 >= timeout:
+            return None
+        time.sleep(0.25)
+        if time.monotonic() - t0 >= 1.0 and not native_started(lc.lines, start, lc.pids):
+            remaining = timeout - (time.monotonic() - t0)
+            if remaining > 0 and 'text="Listening, speak now"' in ui_dump(serial, timeout=remaining):
+                if time.monotonic() - t0 < timeout and not native_started(lc.lines, start, lc.pids):
+                    return time.monotonic() - t0, len(lc.lines)
 
 
 def cancel_point(serial: str) -> tuple[int, int] | None:
@@ -115,7 +187,11 @@ def cancel_point(serial: str) -> tuple[int, int] | None:
     return (a + c) // 2, (b + d) // 2
 
 
-def tap_ptt(serial: str) -> bool:
+def tap_ptt(serial: str, lc: Logcat) -> int | None:
+    """Tap PTT and return the log index just before that tap, or None when PTT never appears.
+
+    The index is taken after any cancel and wait, so lines the previous trial logs while PTT is absent (a silent retry)
+    fall before this trial's window."""
     # PTT is absent while a reply is streaming; cancel the running turn, then wait for PTT to return.
     t0 = time.time()
     pt = ptt_point(serial)
@@ -126,9 +202,10 @@ def tap_ptt(serial: str) -> bool:
         time.sleep(0.5)
         pt = ptt_point(serial)
     if pt is None:
-        return False
+        return None
+    start = len(lc.lines)
     adb(serial, "shell", "input", "tap", str(pt[0]), str(pt[1]))
-    return True
+    return start
 
 
 def play(player: str, remote_name: str) -> None:
@@ -177,13 +254,13 @@ def normalise(text: str) -> str:
 def observed_route(lines: list[str]) -> str | None:
     """The route a trial's log window shows: the Auto decision if logged, else the recogniser that logged.
 
-    None when neither logged (e.g. the mic never opened). Asr4all logs only when its engine loads, so a
-    trial in a fixed-Asr4all run is attributed by its Asr4allSTT line when present.
+    None when neither logged (e.g. the mic never opened). Asr4all is attributed only by its engine load or by Selectable
+    handing capture to it. Its release line is not evidence: a native trial releases an engine loaded by an earlier trial.
     """
     auto = [m.group(1).lower() for line in lines if (m := ROUTE_AUTO.search(line))]
     if auto:
         return auto[-1]
-    if any("Asr4allSTT" in line for line in lines):
+    if any(ASR4ALL_ROUTE.search(line) for line in lines):
         return "asr4all"
     if any("NativeVoiceInput" in line or "STT_START_TIMING" in line for line in lines):
         return "native"
@@ -211,36 +288,49 @@ def run(args: argparse.Namespace) -> None:
             adb(args.player, "push", str(local), f"/sdcard/Music/{rel}")
             rec = {"label": args.label, "engine": args.engine, "size": args.size, "voice": clip["voice"],
                    "word_id": clip["word_id"], "target": clip["text"], "clip": clip["file"]}
-            start = len(lc.lines)
-            if not tap_ptt(args.listener):
+            # The app can restart mid-session: its pid changes and every pid-based match would silently miss.
+            now_pids = pids(args.listener)
+            if now_pids != lc.pids:
+                raise SystemExit(f"{PKG} pid changed {sorted(lc.pids)} -> {sorted(now_pids)} mid-session; results so far are "
+                                 f"kept. Restart the run from a fresh session.")
+            start = tap_ptt(args.listener, lc)
+            if start is None:
                 rec["result"] = "NO_PTT_BUTTON"
+                rec["route"] = "none"
                 (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(
                     ui_dump(args.listener))
-            elif not wait_ui(args.listener, "Listening, speak now", 15):
-                rec["result"] = "MIC_NOT_OPEN"
             else:
-                # UI state "Listening, speak now" is the mic-open event (chat path logs no startListening line).
-                time.sleep(0.15)
-                play(args.player, rel)
-                final = lc.wait_for(FINAL, start, args.timeout)
-                if final is None:
-                    rec["result"] = "NO_TRANSCRIPT"
+                t_tap = time.monotonic()
+                opened = wait_listening(args.listener, lc, start, t_tap, LISTEN_TIMEOUT)
+                if opened is None:
+                    rec["result"] = "MIC_NOT_OPEN"
                 else:
-                    m = FINAL.search(final)
-                    rec["raw"], rec["corrected"] = m.group(1), m.group(2)
-                    rec["result"] = "OK"
-            rec["route"] = observed_route(lc.lines[start:]) or "none"
+                    listen_s, open_idx = opened
+                    rec["listen_ms"] = round(listen_s * 1000)
+                    time.sleep(0.15)
+                    play(args.player, rel)
+                    final = lc.wait_for(FINAL, open_idx, args.timeout)
+                    if final is None:
+                        rec["result"] = "NO_TRANSCRIPT"
+                    else:
+                        m = FINAL.search(final)
+                        rec["raw"], rec["corrected"] = m.group(1), m.group(2)
+                        rec["result"] = "OK"
+                rec["route"] = observed_route(lc.lines[start:]) or "none"
+                # A fixed-engine trial that another recogniser answered is not a measurement of --engine. Record it and
+                # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
+                expected = EXPECTED_ROUTE.get(args.engine)
+                if expected and rec["route"] not in ("none", expected):
+                    rec["result"] = "ROUTE_MISMATCH"
             with results_path.open("a") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "route", "corrected")},
                              ensure_ascii=False))
-            expected = EXPECTED_ROUTE.get(args.engine)
-            if expected and rec["route"] not in ("none", expected):
-                raise SystemExit(f"trial {clip['word_id']} routed to {rec['route']}, but --engine {args.engine} "
-                                 f"expects {expected}; stopping")
             time.sleep(args.gap)
     finally:
         lc.proc.terminate()
+        lc.proc.wait()
+        lc.reader.join(timeout=5)
         (out / f"logcat_{args.label}.txt").write_text("\n".join(lc.lines))
         adb(args.player, "shell", "rm", "-rf", remote_dir)
         # Engine first. A size change is not reversible: selecting a size sweeps the other shipped one.
@@ -251,6 +341,16 @@ def run(args: argparse.Namespace) -> None:
             except SystemExit as e:
                 print(f"asr4all size {prev_size} not restored: {e}. It was swept when {args.size} was selected; "
                       f"re-download {prev_size} in Settings > Voice to restore it.")
+
+
+# Results that are not a measurement of the engine under test. NO_PTT_BUTTON: the tap missed. MIC_NOT_OPEN: no capture
+# started. ROUTE_MISMATCH: another recogniser answered. NO_TRANSCRIPT and OK stay valid: the mic opened and this engine
+# answered (or stayed silent).
+INVALID_RESULTS = frozenset({"NO_PTT_BUTTON", "MIC_NOT_OPEN", "ROUTE_MISMATCH"})
+
+
+def is_valid_trial(rec: dict) -> bool:
+    return rec["result"] not in INVALID_RESULTS
 
 
 def score(rec: dict) -> tuple[bool, bool]:
@@ -264,12 +364,18 @@ def report(args: argparse.Namespace) -> None:
     rows = []
     for path in sorted(Path(args.out).glob("results_*.jsonl")):
         rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    rows = [r for r in rows if r["result"] != "NO_PTT_BUTTON"]  # driver fault (tap missed), not a trial
     meta: dict[str, tuple] = {}
-    by_label: dict = defaultdict(Counter)
-    per_word: dict = defaultdict(Counter)
+    invalid: dict = defaultdict(Counter)  # excluded trials per label, so an all-invalid session still shows
+    valid_rows = []
     for r in rows:
         meta.setdefault(r["label"], (r["engine"], r["size"]))
+        if is_valid_trial(r):
+            valid_rows.append(r)
+        else:
+            invalid[r["label"]][r["result"]] += 1
+    by_label: dict = defaultdict(Counter)
+    per_word: dict = defaultdict(Counter)
+    for r in valid_rows:
         for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
             c["valid"] += 1
         by_label[r["label"]][f"route:{r.get('route', 'none')}"] += 1
@@ -281,12 +387,15 @@ def report(args: argparse.Namespace) -> None:
             c["transcript"] += 1
             c["exact"] += exact
             c["overlap"] += overlap
-    print("label | engine | size | valid N | transcript | exact | overlap | no transcript | routes")
-    for label, c in sorted(by_label.items()):
+    print("label | engine | size | valid N | transcript | exact | overlap | no transcript | routes | invalid")
+    for label in sorted(set(by_label) | set(invalid)):
+        c = by_label[label]
         engine, size = meta[label]
         routes = ", ".join(f"{k.removeprefix('route:')}={v}" for k, v in sorted(c.items()) if k.startswith("route:"))
+        excluded = ", ".join(f"{k}={v}" for k, v in sorted(invalid[label].items())) or "-"
         print(f"{label} | {engine} | {size or '-'} | {c['valid']} | {c['transcript']} | "
-              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']} | {routes}")
+              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']} | {routes} | "
+              f"{excluded}")
     print("\nlabel | word | target | valid N | exact | overlap")
     for (label, wid), c in sorted(per_word.items()):
         print(f"{label} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
@@ -297,7 +406,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--listener", required=True)
-    r.add_argument("--player", required=True)
+    r.add_argument("--player", required=True,
+                   help="phone that plays each clip through VLC; the v4 measurement used STREAM_MUSIC volume 10 (see module doc)")
     r.add_argument("--engine", required=True, help="VoiceInputEngine name, e.g. AndroidNative, Asr4all, Auto")
     r.add_argument("--size", choices=["S", "M", "L"], help="asr4all size; only for Asr4all/Auto")
     r.add_argument("--label", required=True)

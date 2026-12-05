@@ -91,6 +91,10 @@ jobs:
           python3 -m unittest scripts.tests.test_acoustic_wake_reliability_runner
       - name: Android 16 KB checker tests
         run: python3 -m unittest scripts.tests.test_check_android_16kb_artifacts
+      - name: STT word capture driver tests
+        run: |
+          python3 -m py_compile scripts/stt_word_capture.py
+          python3 -m unittest scripts.tests.test_stt_word_capture
 
       # ── Android build setup ──────────────────────────────────────────
       - name: Set up JDK 21
