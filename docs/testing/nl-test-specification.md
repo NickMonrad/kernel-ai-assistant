@@ -649,7 +649,7 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 | 5 | "skip" | single word |
 | 6 | "next" | single word |
 
-**Boundary:** "skip" alone → `next_track`, NOT `podcast_skip_forward`. Podcast skip requires a qualifier (forward/ahead/intro/duration).
+**Boundary:** "skip" alone → `next_track`, NOT `podcast_skip_forward`. Podcast skip requires a qualifier (forward/ahead/duration).
 
 ---
 
@@ -692,17 +692,16 @@ For each skill, these are phrases a real person would plausibly say to a voice/c
 ### 1.44 podcast_skip_forward
 
 > **Feature:** #524 — Podcast Patterns
-> **Rationale:** Jumps forward in the current podcast episode. Requires "forward", "ahead", "intro", or a duration qualifier after "skip".
+> **Rationale:** Jumps forward in the current podcast episode. Requires "forward", "ahead", or a duration qualifier after "skip". "skip the intro" is not a podcast skip (#2292): it falls through.
 
 | # | Phrase | Style |
 |---|--------|-------|
 | 1 | "skip forward 2 minutes" | standard |
 | 2 | "skip ahead 5 minutes" | alt preposition |
-| 3 | "skip the intro" | common podcast action |
-| 4 | "forward 30 seconds" | terse |
-| 5 | "jump forward 1 minute" | alt verb |
+| 3 | "forward 30 seconds" | terse |
+| 4 | "jump forward 1 minute" | alt verb |
 
-**Boundary:** "skip" alone → `next_track` (no forward/ahead/intro qualifier). "skip this song" → `next_track`.
+**Boundary:** "skip" alone → `next_track` (no forward/ahead/duration qualifier). "skip this song" → `next_track`. "skip the intro" → fall-through (no podcast intent).
 
 ---
 
@@ -931,7 +930,7 @@ These are phrases that **must NOT** trigger the listed intent. Each includes the
 
 | # | Phrase | SHOULD NOT match | Expected handling |
 |---|--------|-------------------|-------------------|
-| 1 | "skip" | podcast_skip_forward | next_track (music context — no forward/ahead/intro qualifier) |
+| 1 | "skip" | podcast_skip_forward | next_track (music context — no forward/ahead/duration qualifier) |
 | 2 | "play some jazz" | play_podcast | play_media (no "podcast"/"episode" keyword) |
 | 3 | "play Taylor Swift on Spotify" | play_podcast | play_spotify (platform-specific) |
 | 4 | "go back" (no duration) | podcast_skip_back | previous_track or LLM (no duration/rewind keyword) |
@@ -1402,7 +1401,6 @@ TestCase("play the news podcast", "play_podcast"),
 # podcast_skip_forward
 TestCase("skip forward 2 minutes", "podcast_skip_forward"),
 TestCase("skip ahead 5 minutes", "podcast_skip_forward"),
-TestCase("skip the intro", "podcast_skip_forward"),
 TestCase("forward 30 seconds", "podcast_skip_forward"),
 # podcast_skip_back
 TestCase("go back 30 seconds", "podcast_skip_back"),
