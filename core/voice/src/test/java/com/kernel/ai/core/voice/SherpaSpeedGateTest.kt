@@ -1,8 +1,12 @@
 package com.kernel.ai.core.voice
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class SherpaSpeedGateTest {
@@ -138,6 +142,44 @@ class SherpaSpeedGateTest {
         assertEquals(SherpaPiperVoice.CoriHigh, first)
         assertEquals(SherpaPiperVoice.JennyDioco, second)
         assertEquals(2, harness.measureCalls)
+    }
+
+    @Test
+    fun `a warm-up that never returns is bounded and first speech falls back to the medium voice`() = runTest {
+        val harness = Harness()
+        val gate = harness.gate()
+
+        // Without a bound this call never returns; withTimeout fails the test at the bound plus slack.
+        val first = withTimeout(SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS + 5_000L) {
+            gate.voiceForSpeech { awaitCancellation() }
+        }
+
+        assertEquals(SherpaPiperVoice.JennyDioco, first)
+        assertTrue(harness.stored?.slow == true)
+        val second = gate.voiceForSpeech(harness.measuring(listOf(0.1)))
+        assertEquals(SherpaPiperVoice.JennyDioco, second)
+        assertEquals(0, harness.measureCalls)
+    }
+
+    @Test
+    fun `warm-up error stores a failure and falls back to the medium voice without measuring again`() = runBlocking {
+        val harness = Harness()
+        val gate = harness.gate()
+
+        val first = gate.voiceForSpeech { throw IllegalStateException("synthesis failed") }
+
+        assertEquals(SherpaPiperVoice.JennyDioco, first)
+        assertTrue(harness.stored?.slow == true)
+        assertEquals(SherpaPiperVoice.JennyDioco, gate.voiceForSpeech(harness.measuring(listOf(0.1))))
+        assertEquals(0, harness.measureCalls)
+    }
+
+    @Test
+    fun `failed decision round-trips and counts as slow`() {
+        val failed = SherpaSpeedGateResult(versionCode = 7L, medianRtf = null)
+
+        assertEquals(failed, SherpaSpeedGateResult.fromStorage(failed.toStorage()))
+        assertTrue(failed.slow)
     }
 
     @Test

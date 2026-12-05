@@ -11,6 +11,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SPEED_GATE_TAG = "SherpaSpeedGate"
 
@@ -31,15 +32,23 @@ internal val SHERPA_SPEED_GATE_WARM_UP_SENTENCES: List<String> = listOf(
 )
 
 /**
- * The gate's stored decision: the high voice's median synthesis RTF, taken on [versionCode]. It is reused until the
- * app updates, when the next speech measures again.
+ * Longest the speed gate waits for its warm-up. A synthesis that never returns cannot hold first speech past this (#2267).
  */
-data class SherpaSpeedGateResult(val versionCode: Long, val medianRtf: Double) {
-    val slow: Boolean get() = medianRtf > SHERPA_SLOW_MEDIAN_RTF
+internal const val SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS = 30_000L
 
-    fun toStorage(): String = "versionCode=$versionCode;medianRtf=$medianRtf"
+/**
+ * The gate's stored decision: the high voice's median synthesis RTF, taken on [versionCode]. A null [medianRtf] records a
+ * measurement that timed out or threw. It counts as slow, so the medium voice is used without measuring again. It is
+ * reused until the app updates, when the next speech measures again.
+ */
+data class SherpaSpeedGateResult(val versionCode: Long, val medianRtf: Double?) {
+    val slow: Boolean get() = medianRtf == null || medianRtf > SHERPA_SLOW_MEDIAN_RTF
+
+    fun toStorage(): String = "versionCode=$versionCode;medianRtf=${medianRtf ?: FAILED_STORAGE}"
 
     companion object {
+        private const val FAILED_STORAGE = "failed"
+
         fun fromStorage(value: String?): SherpaSpeedGateResult? {
             if (value == null) return null
             val fields = value.split(";").associate { part ->
@@ -47,7 +56,9 @@ data class SherpaSpeedGateResult(val versionCode: Long, val medianRtf: Double) {
                 key to raw
             }
             val versionCode = fields["versionCode"]?.toLongOrNull() ?: return null
-            val medianRtf = fields["medianRtf"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+            val raw = fields["medianRtf"] ?: return null
+            if (raw == FAILED_STORAGE) return SherpaSpeedGateResult(versionCode, null)
+            val medianRtf = raw.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
             return SherpaSpeedGateResult(versionCode, medianRtf)
         }
     }
@@ -84,7 +95,8 @@ internal fun sherpaVoiceFor(
  * Measures the high voice once per app version and picks the default voice from the result (#2267).
  *
  * [voiceForSpeech] is the only entry point. It measures only when there is no explicit user choice and no stored
- * decision. A failed measurement stores nothing, so the next speech tries again on the high voice.
+ * decision. A measurement that times out or throws stores a failure, which counts as slow, so the next speech uses the
+ * medium voice without measuring again. An empty warm-up (engine not ready) stores nothing and is measured again.
  */
 @Singleton
 class SherpaSpeedGate(
@@ -135,13 +147,20 @@ class SherpaSpeedGate(
     }
 
     private suspend fun measureAndStore(measure: suspend () -> List<Double>): SherpaSpeedGateResult? {
-        val rtfs = try {
-            measure()
+        // Null: the warm-up timed out or threw. Both are recorded as slow so first speech never waits on them again.
+        val rtfs: List<Double>? = try {
+            withTimeoutOrNull(SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS) { measure() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(SPEED_GATE_TAG, "Speed gate warm-up failed; default stays on ${SHERPA_SPEED_GATE_VOICE.displayName}", e)
-            return null
+            Log.w(SPEED_GATE_TAG, "Speed gate warm-up threw", e)
+            null
+        }
+        if (rtfs == null) {
+            Log.w(SPEED_GATE_TAG, "Speed gate warm-up timed out or failed; the medium voice is the default for this version")
+            val failed = SherpaSpeedGateResult(versionCode = versionCode(), medianRtf = null)
+            saveDecision(failed)
+            return failed
         }
         val median = sherpaSpeedGateMedian(rtfs)
         if (median == null) {
