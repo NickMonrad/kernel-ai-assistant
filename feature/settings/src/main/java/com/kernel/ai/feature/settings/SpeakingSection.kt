@@ -89,6 +89,9 @@ internal fun speakingCardTestTag(option: SpeakingOption): String = when (option)
     SpeakingOption.PhoneVoice -> "speaking_phone_voice"
 }
 
+/** Sample button name for the selected Kokoro voice, so TalkBack names the voice that will play (#1972). */
+internal fun kokoroSampleVoiceName(voice: KokoroVoice): String = "Kokoro (${voice.displayName})"
+
 /**
  * Settings › Voice "Speaking" section (#1972). One choice card per option from [speakingOptions]. Tapping a card
  * selects its engine and, for a downloaded Piper or Kokoro voice, that voice. Download, cancel, delete, retry and
@@ -472,7 +475,7 @@ internal fun SpeakingSection(
                                     VoiceSampleButton(
                                         playing = uiState.activeVoiceSample == VoiceSampleCard.KOKORO,
                                         onClick = { onToggleVoiceSample(VoiceSampleCard.KOKORO) },
-                                        voiceName = "Kokoro (${uiState.selectedKokoroVoice.displayName})",
+                                        voiceName = kokoroSampleVoiceName(uiState.selectedKokoroVoice),
                                         enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                                     )
                                 }
