@@ -60,7 +60,7 @@ internal open class KokoroEngine(
     }
 
     /** Waveform for one chunk from [splitText], 24 kHz mono, with the chunk's trailing pause appended. */
-    fun synthesizeChunk(chunk: String): FloatArray {
+    open fun synthesizeChunk(chunk: String): FloatArray {
         val duration = checkNotNull(durationModel) { "Kokoro engine not initialized" }
         val synthesizer = checkNotNull(synthesizerModel) { "Kokoro engine not initialized" }
         val voice = checkNotNull(voice) { "Kokoro engine not initialized" }
