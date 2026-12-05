@@ -1,13 +1,13 @@
 package com.kernel.ai.assistant
 import com.kernel.ai.core.inference.diagnostics.WakeCategory
 
-import android.app.ForegroundServiceStartNotAllowedException
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.ServiceStartNotAllowedException
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -725,7 +725,7 @@ internal fun tryPromoteToMicrophoneForeground(
     } catch (error: SecurityException) {
         onRejected(error)
         false
-    } catch (error: ForegroundServiceStartNotAllowedException) {
+    } catch (error: ServiceStartNotAllowedException) {
         onRejected(error)
         false
     }
@@ -1709,6 +1709,23 @@ class WakeWordService : Service() {
         private var instance: WeakReference<WakeWordService>? = null
 
         fun start(context: Context) {
+            startWakeService(
+                context = context,
+                sdkInt = Build.VERSION.SDK_INT,
+                appVisible = JandalActivityVisibility.isVisible,
+                serviceRunning = instance?.get() != null,
+                showNotice = { showPausedNotice(context) },
+            )
+        }
+
+        /** [start] with its inputs passed in, so the #2379 gate can be tested without Android state. */
+        internal fun startWakeService(
+            context: Context,
+            sdkInt: Int,
+            appVisible: Boolean,
+            serviceRunning: Boolean,
+            showNotice: () -> Unit,
+        ) {
             // Don't start if RECORD_AUDIO is not granted — startForegroundService
             // for a service with foregroundServiceType=microphone requires it.
             if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
@@ -1718,9 +1735,9 @@ class WakeWordService : Service() {
             }
             // #2379: on API 34+ a microphone service cannot start from the background (BOOT_COMPLETED, process start
             // with no visible activity). Defer it; MainActivity.onResume starts it once Jandal is visible.
-            if (shouldDeferWakeStartUntilVisible(Build.VERSION.SDK_INT, MainActivity.isVisibleToUser, instance?.get() != null)) {
+            if (shouldDeferWakeStartUntilVisible(sdkInt, appVisible, serviceRunning)) {
                 Log.i(TAG, "WakeWordService: Jandal not visible — deferring Hey Jandal start until it opens")
-                showPausedNotice(context)
+                showNotice()
                 return
             }
             try {
