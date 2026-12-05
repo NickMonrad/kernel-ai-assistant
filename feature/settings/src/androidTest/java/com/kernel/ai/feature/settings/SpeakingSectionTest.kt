@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -779,6 +780,36 @@ class SpeakingSectionTest {
         )
 
         composeTestRule.onNode(hasText("Download the pack first", substring = true), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun kokoroCardHiddenWhenEngineNotOffered() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.SherpaExperimental, VoiceOutputEngine.AndroidTts),
+                sherpaVoices = emptyList(),
+                selectedOutputEngine = VoiceOutputEngine.AndroidTts,
+            ),
+        )
+
+        composeTestRule.onAllNodesWithTag(kokoroCardTag).assertCountEquals(0)
+    }
+
+    @Test
+    fun kokoroSampleNamesSelectedKokoroVoice() {
+        setSection(
+            VoiceUiState(
+                availableOutputEngines = listOf(VoiceOutputEngine.KokoroExperimental),
+                selectedOutputEngine = VoiceOutputEngine.KokoroExperimental,
+                kokoroStates = kokoroStates(DownloadState.Downloaded("")),
+                kokoroSpeed = KokoroSpeedUiState.Idle,
+                selectedKokoroVoice = KokoroVoice.HEART,
+                sherpaVoices = emptyList(),
+            ),
+        )
+
+        composeTestRule.onNodeWithContentDescription("Hear a sample of Kokoro (Heart)").performScrollTo().assertExists()
+        composeTestRule.onAllNodesWithContentDescription("Hear a sample of Kokoro (Emma)").assertCountEquals(0)
     }
 
     @Test

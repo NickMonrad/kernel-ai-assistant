@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.settings
 
+import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
@@ -124,6 +126,7 @@ internal fun SpeakingSection(
     // Expanded again whenever the selected Piper voice changes, as the old per-voice selector was.
     var speakerSelectorExpanded by rememberSaveable(uiState.selectedSherpaVoice) { mutableStateOf(true) }
     val accentOutlinedColors = ButtonDefaults.outlinedButtonColors(contentColor = JandalTheme.colors.accent)
+    val debugBuild = (LocalContext.current.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     val options = speakingOptions(uiState)
     val engine = uiState.selectedOutputEngine
     val sherpaSelected = engine == VoiceOutputEngine.SherpaExperimental
@@ -431,7 +434,7 @@ internal fun SpeakingSection(
                                 uiState.kokoroWaitingForWifi -> "Waiting for Wi-Fi"
                                 downloading -> "Downloading ${(progress.coerceIn(0f, 1f) * 100).toInt()}%"
                                 failed -> "Download failed. Tap Retry."
-                                kokoroSelected && !ready -> "Selected. Download the pack first; other voices speak until then."
+                                kokoroSelected && !ready && debugBuild -> "Selected. Download the pack first; other voices speak until then."
                                 ready && !kokoroSelected && uiState.kokoroSpeed == KokoroSpeedUiState.Idle ->
                                     "Tap to check this phone can use Kokoro"
                                 else -> null
@@ -472,7 +475,7 @@ internal fun SpeakingSection(
                                     VoiceSampleButton(
                                         playing = uiState.activeVoiceSample == VoiceSampleCard.KOKORO,
                                         onClick = { onToggleVoiceSample(VoiceSampleCard.KOKORO) },
-                                        voiceName = VoiceOutputCopy.title(VoiceOutputEngine.KokoroExperimental),
+                                        voiceName = "Kokoro (${uiState.selectedKokoroVoice.displayName})",
                                         enabled = uiState.kokoroSpeed !is KokoroSpeedUiState.Checking,
                                     )
                                 }
