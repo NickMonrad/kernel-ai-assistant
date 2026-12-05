@@ -455,7 +455,8 @@ class SherpaOnnxStreamEndTest {
         every { prefs.selectedSherpaVoice } returns flowOf(voice)
 
         val gate = mockk<SherpaSpeedGate>()
-        coEvery { gate.voiceForSpeech(any()) } returns voice
+        coEvery { gate.voiceForSpeech() } returns voice
+        coEvery { gate.measureIfUndecided(any()) } returns null
         val controller = SherpaOnnxVoiceOutputController(context, prefs, gate)
         // Skip engine loading: mark the voice as initialised with a fake engine, so openStreamingSession
         // reaches the streaming worker.
