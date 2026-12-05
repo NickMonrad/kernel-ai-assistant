@@ -289,6 +289,34 @@ class SherpaOnnxStreamEndTest {
     }
 
     @Test
+    fun `warm-up through Fallback mid-reply, with the selected voice differing, does not cut the playing reply`() = runBlocking {
+        val release = CountDownLatch(1)
+        val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
+        try {
+            val tts = FakeOfflineTts { call -> if (call == 2) release.await() }
+            val sherpa = newController(tts, selected = SherpaPiperVoice.entries.last())
+            sherpa.synthesisBudgetMs = { 60_000L }
+            val fallback = fallbackOver(sherpa, androidTts)
+            val session = fallback.openStreamingSession(VoiceSpeakRequest(text = "unused"))
+            session.append("The first sentence.", isFinal = false)
+            session.append("The second sentence.", isFinal = true)
+            awaitCallCount(tts, 2)
+
+            // Chunk 2 is in native code and the reply is still playing. Warm-up must keep the reply's engine and voice.
+            fallback.warmUp()
+            release.countDown()
+
+            val line = awaitStreamEnd()
+            assertTrue(line.contains(" played=2 "))
+            assertTrue(line.contains(" playedToEnd=true"))
+            assertSame(tts, sherpa.getField("ttsInstance"))
+            coVerify(exactly = 0) { androidTts.warmUp() }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun `a new Sherpa reply that finds an earlier call still running goes to Android TTS`() = runBlocking {
         val release = CountDownLatch(1)
         val androidTts = mockk<AndroidTextToSpeechController>(relaxed = true)
@@ -475,6 +503,7 @@ class SherpaOnnxStreamEndTest {
         coEvery { gate.measureIfUndecided(any(), any()) } returns null
         val inference = mockk<com.kernel.ai.core.inference.InferenceEngine>()
         every { inference.isGenerating } returns kotlinx.coroutines.flow.MutableStateFlow(false)
+        every { inference.isReady } returns kotlinx.coroutines.flow.MutableStateFlow(true)
         val controller = SherpaOnnxVoiceOutputController(context, prefs, gate, inference)
         // Skip engine loading: mark the voice as initialised with a fake engine, so openStreamingSession
         // reaches the streaming worker.

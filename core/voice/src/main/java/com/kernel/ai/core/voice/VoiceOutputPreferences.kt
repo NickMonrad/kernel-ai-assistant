@@ -64,6 +64,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val pendingKokoroCheckKey = booleanPreferencesKey("pending_kokoro_check")
     private val kokoroSpeedPassKey = stringPreferencesKey("kokoro_speed_pass")
     private val sherpaSpeedGateKey = stringPreferencesKey("sherpa_speed_gate_result")
+    private val sherpaSpeedGateCandidateKey = stringPreferencesKey("sherpa_speed_gate_candidate")
     private val sherpaGateMediumRequestedKey = booleanPreferencesKey("sherpa_gate_medium_requested")
     private val sherpaGateMediumSuppressedKey = booleanPreferencesKey("sherpa_gate_medium_suppressed")
 
@@ -134,6 +135,7 @@ class VoiceOutputPreferences @Inject constructor(
                 decision = storedSherpaSpeedGateResult(prefs),
                 mediumDownloaded = SHERPA_SLOW_DEFAULT_VOICE.isDownloaded(context),
                 isReleaseBuild = isReleaseBuild,
+                applyDecision = SHERPA_SPEED_GATE_APPLY_DECISION,
             )
         }
 
@@ -191,6 +193,19 @@ class VoiceOutputPreferences @Inject constructor(
         }
     }
 
+    /** The speed gate's pending slow measurement for this app version, held until a second one confirms it (#2267). */
+    suspend fun sherpaSpeedGateCandidate(): SherpaSpeedGateResult? =
+        context.voiceOutputPrefsDataStore.data.first().let { prefs ->
+            SherpaSpeedGateResult.fromStorage(prefs[sherpaSpeedGateCandidateKey])
+        }
+
+    /** Stores or, with null, clears the speed gate's pending slow measurement (#2267). */
+    suspend fun setSherpaSpeedGateCandidate(result: SherpaSpeedGateResult?) {
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            if (result == null) prefs.remove(sherpaSpeedGateCandidateKey) else prefs[sherpaSpeedGateCandidateKey] = result.toStorage()
+        }
+    }
+
     /** True once the user deleted the medium pack the speed gate had requested; the gate then stops requesting it (#2370). */
     suspend fun isMediumDownloadSuppressed(): Boolean =
         context.voiceOutputPrefsDataStore.data.first()[sherpaGateMediumSuppressedKey] == true
@@ -203,10 +218,10 @@ class VoiceOutputPreferences @Inject constructor(
     }
 
     /**
-     * Called when a voice pack is deleted. Deleting the medium pack the gate requested suppresses the gate's future requests
-     * for it, so a removed pack does not return on the next launch (#2370).
+     * Called when the user removes a voice pack, by deleting it or cancelling its download. Removing the medium pack the gate
+     * requested suppresses the gate's future requests for it, so a removed pack does not return on the next launch (#2370).
      */
-    suspend fun recordVoicePackDeleted(voice: SherpaPiperVoice) {
+    suspend fun recordVoicePackRemovedByUser(voice: SherpaPiperVoice) {
         if (voice != SHERPA_SLOW_DEFAULT_VOICE) return
         context.voiceOutputPrefsDataStore.edit { prefs ->
             if (prefs[sherpaGateMediumRequestedKey] == true) prefs[sherpaGateMediumSuppressedKey] = true

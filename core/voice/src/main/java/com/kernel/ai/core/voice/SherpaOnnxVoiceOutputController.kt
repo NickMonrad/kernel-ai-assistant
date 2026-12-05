@@ -143,9 +143,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** Replies in progress: a streamed reply holds one while its playback is active, a one-shot reply while [speak] runs (#2370). */
     private val replies = MutableStateFlow(0)
 
-    /** Busy while a reply speaks or the LLM generates. The speed gate measures only while this is false (#2370). */
+    /**
+     * Busy while the chat model is not loaded, a reply speaks, or the LLM generates. The speed gate measures only while this is
+     * false and has stayed false for its settle window (#2370, #2267).
+     */
     private val speechBusy: Flow<Boolean> =
-        combine(inferenceEngine.isGenerating, replies) { generating, active -> generating || active > 0 }
+        combine(inferenceEngine.isReady, inferenceEngine.isGenerating, replies) { ready, generating, active ->
+            !ready || generating || active > 0
+        }
 
     /**
      * Generation counter for non-streaming [speak] calls. Incremented before each new
@@ -404,18 +409,21 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
     /**
      * Starts the speed gate's measurement in the background, once per app version and high-voice pack (#2370). It waits for
-     * the engine and replies to go idle, and its result is discarded if either becomes busy while it runs.
+     * the engine and replies to go idle and stay idle (#2267), and its result is discarded if either becomes busy while it runs.
      */
     private fun scheduleSpeedGateMeasurement() {
-        scope.launch { speedGate.measureIfUndecided(busy = speechBusy) { measureWarmUpRtfs() } }
+        scope.launch { speedGate.measureIfUndecided(busy = speechBusy) { shouldContinue -> measureWarmUpRtfs(shouldContinue) } }
     }
 
     /**
      * Synthesises the speed gate's warm-up sentences and returns each sentence's RTF (#2267). It runs on its own engine, so it
-     * never shares the reply path's instance, call slot or init lock (#2370). [SpeedGateWarmUp.NotReady] when the engine cannot
-     * load; [SpeedGateWarmUp.Failed] when a sentence times out, throws or produces no audio.
+     * never shares the reply path's instance, call slot or init lock (#2370). The whole warm-up, engine load included, ends at
+     * [SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS]; each native call gets only the time left. [shouldContinue] is checked before each
+     * sentence; false returns [SpeedGateWarmUp.NotReady]. [SpeedGateWarmUp.NotReady] also when the engine cannot load;
+     * [SpeedGateWarmUp.Failed] when a sentence times out, throws or produces no audio.
      */
-    private suspend fun measureWarmUpRtfs(): SpeedGateWarmUp = withContext(Dispatchers.IO) {
+    private suspend fun measureWarmUpRtfs(shouldContinue: () -> Boolean): SpeedGateWarmUp = withContext(Dispatchers.IO) {
+        val deadlineNs = System.nanoTime() + SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS * 1_000_000L
         val voice = SHERPA_SPEED_GATE_VOICE
         val engine = try {
             loadStandaloneEngine(voice)
@@ -434,11 +442,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
             val sid = effectiveSid(voice.speakerCount, activeSpeakerId.value)
             val rtfs = ArrayList<Double>(SHERPA_SPEED_GATE_WARM_UP_SENTENCES.size)
             for (sentence in SHERPA_SPEED_GATE_WARM_UP_SENTENCES) {
+                if (!shouldContinue()) return@withContext SpeedGateWarmUp.NotReady
+                val remainingMs = (deadlineNs - System.nanoTime()) / 1_000_000L
+                if (remainingMs <= 0L) return@withContext SpeedGateWarmUp.Failed
                 val spokenText = SherpaSpeechText.prepare(sentence)
                 val startNs = System.nanoTime()
                 val audio = withNativeSynthesisWatchdog(
                     "Sherpa",
-                    synthesisBudgetMs(spokenText.length),
+                    minOf(synthesisBudgetMs(spokenText.length), remainingMs),
                     capMs = synthesisCapMs,
                     onLateResult = { engine.tts.free() },
                 ) {

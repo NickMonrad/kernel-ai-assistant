@@ -1,16 +1,19 @@
 package com.kernel.ai.core.voice
 
+import android.os.PowerManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -20,13 +23,17 @@ class SherpaSpeedGateTest {
     private class Harness(
         var explicit: SherpaPiperVoice? = null,
         var stored: SherpaSpeedGateResult? = null,
+        var candidate: SherpaSpeedGateResult? = null,
         val mediumDownloaded: Boolean = true,
         val isRelease: Boolean = false,
         val versionCode: Long = 42L,
         val pack: String = "pack-1",
         val suppressed: Boolean = false,
+        val applyDecision: Boolean = true,
+        val settleMs: Long = 0L,
     ) {
         val busy = MutableStateFlow(false)
+        var thermal = 0
         var measureCalls = 0
         var downloadRequests = 0
         var downloadRecords = 0
@@ -36,30 +43,50 @@ class SherpaSpeedGateTest {
             readExplicitVoice = { explicit },
             readDecision = { stored?.takeIf { it.versionCode == versionCode && it.packStamp == pack } },
             saveDecision = { stored = it },
+            readCandidate = { candidate?.takeIf { it.versionCode == versionCode && it.packStamp == pack } },
+            saveCandidate = { candidate = it },
             versionCode = { versionCode },
             packStamp = { pack },
             mediumDownloaded = { mediumDownloaded },
             isMediumDownloadSuppressed = { suppressed },
             recordMediumDownloadRequested = { downloadRecords++ },
             requestMediumDownload = { downloadRequests++ },
+            thermalStatus = { thermal },
             isReleaseBuild = isRelease,
+            applyDecision = applyDecision,
+            settleMs = settleMs,
         )
 
-        fun measuring(rtfs: List<Double>): suspend () -> SpeedGateWarmUp = {
+        fun measuring(rtfs: List<Double>): suspend (() -> Boolean) -> SpeedGateWarmUp = {
             measureCalls++
             SpeedGateWarmUp.Measured(rtfs)
         }
     }
 
     @Test
-    fun `slow high-voice median picks the medium voice once measured`() = runBlocking {
+    fun `slow high-voice median picks the medium voice after a second slow measurement`() = runBlocking {
+        val harness = Harness()
+
+        harness.gate().measureIfUndecided(harness.busy, harness.measuring(listOf(1.0, 1.4, 0.9)))
+        assertNull(harness.stored)
+        // A fresh gate reads the persisted candidate, as after a restart.
+        harness.gate().measureIfUndecided(harness.busy, harness.measuring(listOf(1.1, 1.3, 1.2)))
+
+        assertEquals(SherpaPiperVoice.JennyDioco, harness.gate().voiceForSpeech())
+        assertEquals(1.0, harness.stored?.medianRtf)
+        assertNull(harness.candidate)
+    }
+
+    @Test
+    fun `a slow measurement followed by a fast one stores the fast decision`() = runBlocking {
         val harness = Harness()
         val gate = harness.gate()
 
-        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.0, 1.4, 0.9)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.3, 0.3, 0.3)))
 
-        assertEquals(SherpaPiperVoice.JennyDioco, gate.voiceForSpeech())
-        assertEquals(1.0, harness.stored?.medianRtf)
+        assertEquals(false, harness.stored?.slow)
+        assertEquals(SherpaPiperVoice.CoriHigh, gate.voiceForSpeech())
     }
 
     @Test
@@ -117,6 +144,28 @@ class SherpaSpeedGateTest {
     }
 
     @Test
+    fun `shadow mode keeps the high voice for an undecided phone with the medium pack on disk`() = runBlocking {
+        val harness = Harness(applyDecision = false)
+
+        assertEquals(SherpaPiperVoice.CoriHigh, harness.gate().voiceForSpeech())
+    }
+
+    @Test
+    fun `shadow mode measures and stores a slow decision but keeps the high voice and never requests the medium pack`() =
+        runBlocking {
+            val harness = Harness(mediumDownloaded = false, applyDecision = false)
+            val gate = harness.gate()
+
+            gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+            gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+
+            assertTrue(harness.stored?.slow == true)
+            assertEquals(SherpaPiperVoice.CoriHigh, gate.voiceForSpeech())
+            assertEquals(0, harness.downloadRequests)
+            assertEquals(0, harness.downloadRecords)
+        }
+
+    @Test
     fun `explicit user choice wins over a slow measurement and is never measured`() = runBlocking {
         val harness = Harness(explicit = SherpaPiperVoice.CoriHigh)
         val gate = harness.gate()
@@ -142,11 +191,11 @@ class SherpaSpeedGateTest {
         val harness = Harness()
         val gate = harness.gate()
 
-        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.5, 1.5, 1.5)))
         gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.1, 0.1, 0.1)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.5, 1.5, 1.5)))
 
         assertEquals(1, harness.measureCalls)
-        assertEquals(SherpaPiperVoice.JennyDioco, gate.voiceForSpeech())
+        assertEquals(SherpaPiperVoice.CoriHigh, gate.voiceForSpeech())
     }
 
     @Test
@@ -182,6 +231,7 @@ class SherpaSpeedGateTest {
         val gate = harness.gate()
 
         gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
         val first = gate.voiceForSpeech()
         val second = gate.voiceForSpeech()
 
@@ -192,7 +242,7 @@ class SherpaSpeedGateTest {
     }
 
     @Test
-    fun `a medium pack the user deleted is not requested again`() = runBlocking {
+    fun `a medium pack the user removed is not requested again`() = runBlocking {
         val harness = Harness(mediumDownloaded = false, suppressed = true)
         val gate = harness.gate()
         harness.stored = SherpaSpeedGateResult(versionCode = 42L, medianRtf = 1.2, packStamp = "pack-1")
@@ -215,12 +265,13 @@ class SherpaSpeedGateTest {
     }
 
     @Test
-    fun `a measurement that never returns is bounded, stores a failure, and is not measured again`() = runTest {
+    fun `a measurement that never returns is bounded, stores a failure after a second, and is not measured again`() = runTest {
         val harness = Harness()
         val gate = harness.gate()
 
         // Without a bound this call never returns; withTimeout fails the test at the bound plus slack.
-        withTimeout(SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS + 5_000L) {
+        withTimeout(2 * SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS + 5_000L) {
+            gate.measureIfUndecided(harness.busy) { awaitCancellation() }
             gate.measureIfUndecided(harness.busy) { awaitCancellation() }
         }
 
@@ -232,10 +283,12 @@ class SherpaSpeedGateTest {
     }
 
     @Test
-    fun `measurement error stores a failure and is not measured again`() = runBlocking {
+    fun `measurement error stores a failure after a second and is not measured again`() = runBlocking {
         val harness = Harness()
         val gate = harness.gate()
 
+        gate.measureIfUndecided(harness.busy) { throw IllegalStateException("synthesis failed") }
+        assertNull(harness.stored)
         gate.measureIfUndecided(harness.busy) { throw IllegalStateException("synthesis failed") }
 
         assertTrue(harness.stored?.slow == true)
@@ -251,10 +304,12 @@ class SherpaSpeedGateTest {
 
         gate.measureIfUndecided(harness.busy) { SpeedGateWarmUp.NotReady }
         assertNull(harness.stored)
+        assertNull(harness.candidate)
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.3, 1.3, 1.3)))
         gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.3, 1.3, 1.3)))
 
         assertEquals(SherpaPiperVoice.JennyDioco, gate.voiceForSpeech())
-        assertEquals(1, harness.measureCalls)
+        assertEquals(2, harness.measureCalls)
     }
 
     @Test
@@ -275,6 +330,41 @@ class SherpaSpeedGateTest {
     }
 
     @Test
+    fun `a measurement waits for busy to stay false for the whole settle window`() = runTest {
+        val harness = Harness(settleMs = 1_000L)
+        val gate = harness.gate()
+        harness.busy.value = true
+
+        val job = launch { gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.3))) }
+        runCurrent()
+        harness.busy.value = false
+        advanceTimeBy(900L)
+        runCurrent()
+        harness.busy.value = true
+        advanceTimeBy(200L)
+        runCurrent()
+        harness.busy.value = false
+        advanceTimeBy(999L)
+        runCurrent()
+        assertEquals(0, harness.measureCalls)
+
+        advanceTimeBy(2L)
+        job.join()
+
+        assertEquals(1, harness.measureCalls)
+    }
+
+    @Test
+    fun `a hot device is not measured and stores nothing`() = runBlocking {
+        val harness = Harness().apply { thermal = PowerManager.THERMAL_STATUS_MODERATE }
+
+        harness.gate().measureIfUndecided(harness.busy, harness.measuring(listOf(0.3, 0.3, 0.3)))
+
+        assertEquals(0, harness.measureCalls)
+        assertNull(harness.stored)
+    }
+
+    @Test
     fun `a reply that starts during the warm-up discards its result and stores nothing`() = runBlocking {
         val harness = Harness()
         val gate = harness.gate()
@@ -292,6 +382,39 @@ class SherpaSpeedGateTest {
         release.complete(Unit)
 
         assertNull(measurement.await())
+        assertNull(harness.stored)
+        assertNull(harness.candidate)
+    }
+
+    @Test
+    fun `a contended warm-up sees shouldContinue turn false and stops after three discards per process`() = runTest {
+        val harness = Harness()
+        val gate = harness.gate()
+        val seen = mutableListOf<() -> Boolean>()
+
+        repeat(3) {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val measurement = async {
+                gate.measureIfUndecided(harness.busy) { shouldContinue ->
+                    seen += shouldContinue
+                    started.complete(Unit)
+                    release.await()
+                    if (shouldContinue()) SpeedGateWarmUp.Measured(listOf(0.3)) else SpeedGateWarmUp.NotReady
+                }
+            }
+            started.await()
+            harness.busy.value = true
+            runCurrent()
+            assertFalse(seen.last()())
+            release.complete(Unit)
+            assertNull(measurement.await())
+            harness.busy.value = false
+            runCurrent()
+        }
+
+        assertNull(gate.measureIfUndecided(harness.busy) { seen += it; SpeedGateWarmUp.Measured(listOf(0.3)) })
+        assertEquals(3, seen.size)
         assertNull(harness.stored)
     }
 
