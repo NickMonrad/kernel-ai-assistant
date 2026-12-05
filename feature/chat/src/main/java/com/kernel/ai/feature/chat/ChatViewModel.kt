@@ -72,6 +72,8 @@ import com.kernel.ai.core.skills.intent.placeDidYouMeanQuestionWithin
 import com.kernel.ai.core.skills.intent.shapedAfter
 import com.kernel.ai.core.skills.intent.RecoveryResult
 import com.kernel.ai.core.skills.SkillResult
+import com.kernel.ai.core.skills.SettingsAction
+import com.kernel.ai.core.skills.SettingsDeepLink
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
@@ -86,6 +88,9 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestionComposeMode
 import com.kernel.ai.core.permissions.DenialOutcome
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
+import com.kernel.ai.core.permissions.repairsInAppPermissions
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.permissions.PermissionDenialClassifier
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceSpeakRequest
@@ -5070,8 +5075,19 @@ class ChatViewModel @Inject constructor(
                 )
             }
             else -> {
-                val message = capabilityRequiredMessage(result)
+                val message = result.capabilityKey.requiredReply()
                 appendAssistantMessage(convId = convId, content = message, shouldIndex = false, spokenSummary = message)
+                if (result.capabilityKey.repairsInAppPermissions) {
+                    _settingsActionState.value = SettingsActionState(
+                        message = message,
+                        actions = listOf(
+                            SettingsAction(
+                                label = "Open App Permissions",
+                                deepLink = SettingsDeepLink(destination = APP_PERMISSIONS_DESTINATION),
+                            ),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -5132,13 +5148,6 @@ class ChatViewModel @Inject constructor(
             "$need Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again."
         }
     }
-
-    private fun capabilityRequiredMessage(result: com.kernel.ai.core.skills.SkillResult.CapabilityRequired): String =
-        if (result.capabilityKey == CapabilityKey.WeatherCurrentLocation) {
-            "Jandal needs Location access for local weather. Turn on Location in app permissions, or ask for weather in a named city."
-        } else {
-            "Permission required for ${result.skillName}."
-        }
 
     private fun spokenSummaryFrom(result: SkillResult): String? = when (result) {
         is SkillResult.DirectReply -> result.spokenSummary ?: result.presentation?.toSpokenSummary()

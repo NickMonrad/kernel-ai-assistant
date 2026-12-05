@@ -27,6 +27,7 @@ import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.model.availability.GatedModelStatusRepository
+import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.js.JsSkillRunner
@@ -492,7 +493,7 @@ class ChatViewModelQuickIntentRouterTest {
     }
 
     @Test
-    fun `unrelated capability required keeps generic assistant guidance`() = runTest(dispatcher) {
+    fun `contact capability required gives human guidance instead of the skill name`() = runTest(dispatcher) {
         weatherSkillResult = SkillResult.CapabilityRequired(
             capabilityKey = CapabilityKey.ContactLookup,
             skillName = "get_weather",
@@ -504,7 +505,44 @@ class ChatViewModelQuickIntentRouterTest {
         advanceUntilIdle()
 
         assertNull(viewModel.weatherLocationState.value)
-        assertTrue(viewModel.getConversationAsText().contains("Permission required for get_weather."))
+        val text = viewModel.getConversationAsText()
+        assertTrue(text.contains("I need contact access to do that. Turn it on in Jandal Settings, under App Permissions."))
+        assertFalse(text.contains("Permission required"))
+    }
+
+    @Test
+    fun `dnd capability required shows human guidance without the toggle skill name`() = runTest(dispatcher) {
+        weatherSkillResult = SkillResult.CapabilityRequired(
+            capabilityKey = CapabilityKey.DoNotDisturbControl,
+            skillName = "toggle_dnd_off",
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("what's the weather")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val text = viewModel.getConversationAsText()
+        assertTrue(text.contains("I need Do Not Disturb access to do that. Turn it on in Jandal Settings, under App Permissions."))
+        assertFalse(text.contains("toggle_dnd_off"))
+        assertEquals("Open App Permissions", viewModel.settingsActionState.value?.actions?.single()?.label)
+        assertEquals(APP_PERMISSIONS_DESTINATION, viewModel.settingsActionState.value?.actions?.single()?.deepLink?.destination)
+    }
+
+    @Test
+    fun `capability without an App Permissions row offers no settings button`() = runTest(dispatcher) {
+        weatherSkillResult = SkillResult.CapabilityRequired(
+            capabilityKey = CapabilityKey.DefaultAssistant,
+            skillName = "get_weather",
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("what's the weather")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.getConversationAsText().contains("Choose Jandal in Android Settings."))
+        assertNull(viewModel.settingsActionState.value)
     }
 
     @Test

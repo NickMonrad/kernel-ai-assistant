@@ -3,6 +3,7 @@ package com.kernel.ai.feature.widget
 import android.content.Context
 import com.kernel.ai.core.memory.dao.QuickActionDao
 import com.kernel.ai.core.memory.entity.QuickActionEntity
+import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -244,6 +245,26 @@ class VoiceCommandServiceTest {
         handler.handle(transcript, context)
 
         coVerify { voiceOutputController.speak(VoiceSpeakRequest("I couldn't find a list called \"meeting\".")) }
+        verify(exactly = 0) { navigator.navigateToChat(any(), any()) }
+    }
+
+    @Test
+    fun `DND capability required speaks human guidance instead of the capability enum name`() = runTest {
+        val transcript = "turn off do not disturb"
+        val matchedIntent = QuickIntentRouter.MatchedIntent("toggle_dnd_off", emptyMap())
+        every { quickIntentRouter.route(transcript) } returns QuickIntentRouter.RouteResult.RegexMatch(matchedIntent)
+
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "toggle_dnd_off"
+        every { skillRegistry.get("toggle_dnd_off") } returns skill
+        coEvery { skill.execute(any()) } returns SkillResult.CapabilityRequired(
+            CapabilityKey.DoNotDisturbControl,
+            "toggle_dnd_off",
+        )
+
+        handler.handle(transcript, context)
+
+        coVerify { voiceOutputController.speak(VoiceSpeakRequest("I need Do Not Disturb access to do that. Turn it on in Jandal Settings, under App Permissions.")) }
         verify(exactly = 0) { navigator.navigateToChat(any(), any()) }
     }
 }
