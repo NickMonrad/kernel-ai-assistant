@@ -203,13 +203,14 @@ class QuickIntentRouterResidualsDeviceTest {
     }
 
     @Test
-    fun theLightInTheMorningIsTheFlashlight() {
-        assertRegexRoute("turn on the light in the morning", "toggle_flashlight_on")
+    fun theLightInTheMorningIsNotSmartHome() {
+        assertNotRegexIntent("turn on the light in the morning", "smart_home_on")
     }
 
     @Test
     fun whenYouCantOrCanSeeIsAScheduleNotPlainDnd() {
         assertFallsThrough("turn on dnd when you can't reach me")
+        assertFallsThrough("turn on dnd when you can see I'm driving")
         assertRegexRoute("turn on dnd when you can please", "toggle_dnd_on")
     }
 

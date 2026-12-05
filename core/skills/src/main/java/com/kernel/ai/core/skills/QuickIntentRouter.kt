@@ -26,13 +26,16 @@ internal const val WRITTEN_TEENS = "eleven|twelve|thirteen|fourteen|fifteen|sixt
 private const val WRITTEN_AMOUNT = """(?:$WRITTEN_TENS_COMPOUND|$WRITTEN_TEENS|ten|$WRITTEN_UNITS|an?)"""
 
 /**
- * A place after "the light": "in/at the|my|our <room>" or "upstairs/downstairs/outside/inside". A time of day ("in the
- * morning") is not a place. ICU-safe: lookahead and `\b` only.
+ * A listed room after "the light": "in/at/inside/outside the|my|our <room>". Only these rooms count, so "in the tent",
+ * "in the car" and "in the dark" stay the flashlight. ICU-safe: lookahead and `\b` only.
  */
-private const val LIGHT_PLACE = """\s+(?:(?:in|at)\s+(?:the|my|our)\b(?!\s+(?:morning|afternoon|evening|night)\b)|(?:upstairs|downstairs|outside|inside)\b)"""
+private const val LIGHT_ROOM = """(?:kitchen|bedroom|lounge|living\s+room|bathroom|hallway|hall|garage|office|study|dining\s+room|laundry|porch|garden)\b"""
 
-/** Not followed by a place. A phone phrase ("in my phone") is still the flashlight. */
-private const val LIGHT_NOT_PLACE = """(?!$LIGHT_PLACE(?!.*\b(?:phone|mobile)\b))"""
+/** A place: a listed room with an article, or a bare upstairs/downstairs/outside/inside (no article). */
+private const val LIGHT_PLACE = """\s+(?:(?:in|at|inside|outside)\s+(?:the|my|our)\s+$LIGHT_ROOM|(?:upstairs|downstairs|outside|inside)\b(?!\s+(?:the|my|our)\b))"""
+
+/** Not followed by a place. A phone is never a listed room, so "in my phone" stays the flashlight. */
+private const val LIGHT_NOT_PLACE = """(?!$LIGHT_PLACE)"""
 
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
@@ -1734,7 +1737,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_off",
             regex = Regex(
-                """(?:turn|switch)\s+(?:off\s+(?:silent|quiet)|(?:silent|quiet)\s+off)\b(?!\s+hours\s+(?:on|in|for)\b)""",
+                """(?:turn|switch)\s+(?:off\s+(?:silent|quiet)|(?:silent|quiet)\s+off)\b(?!\s+hours\s+(?:(?:on|in)\s+(?!(?:my|the)\s+(?:phone|mobile)\b)|for\b))""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -1742,7 +1745,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "toggle_dnd_on",
             regex = Regex(
-                """(?:turn|switch)\s+(?:on\s+(?:silent|quiet)|(?:silent|quiet)\s+on)\b(?!\s+hours\s+(?:on|in|for)\b)""",
+                """(?:turn|switch)\s+(?:on\s+(?:silent|quiet)|(?:silent|quiet)\s+on)\b(?!\s+hours\s+(?:(?:on|in)\s+(?!(?:my|the)\s+(?:phone|mobile)\b)|for\b))""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -3403,7 +3406,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "play_media_album",
             regex = Regex(
-                """^(?:play|start)\s+(?:the\s+)?(white\s+album)(?:\s+by\s+(.+?))?(?:\s+please)?\s*[?!.]*$""",
+                """^(?:play|start)\s+(?:the\s+)?(white\s+album)(?:\s+by\s+(.+?))?(?:,?\s+please)?\s*[?!.]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5943,7 +5946,7 @@ class QuickIntentRouter(
         // #2292 — a DND toggle is an immediate affirmative command. A negation or a schedule ("don't turn on DND",
         // "turn on DND when I get home", "DND at 10pm") is not, so it falls through. "do not disturb" is not a negation.
         private val DND_NEGATION_OR_SCHEDULE_RE = Regex(
-            """\b(?:don[\u2019']?t|does\s+not|do\s+not|never(?!\s+mind\b)|not(?!\s+sure\b))(?!\s+disturb\b)\s+(?:\w+\s+){0,2}?(?:turn|switch|put|enable|activate|start|silence|mute|hush|quieten?)\b|\b(?:whenever|once|after|before|tonight|tomorrow)\b|\bwhen\b(?!\s+you\s+can(?:\s+please)?[\s.!?]*$)|\bif\b(?!\s+possible\b)|\bat\s+(?:\d|noon|midnight)|\bfrom\s+\d|\b(?:until|till)\s+(?:\d|noon|midnight|morning|evening|night|tonight|tomorrow|\w+day\b)|\bin\s+(?:an?|\d+)\s+(?:hours?|minutes?)\b""",
+            """\b(?:don[\u2019']?t|does\s+not|do\s+not|never(?!\s+mind\b)|not(?!\s+sure\b))(?!\s+disturb\b)\s+(?:\w+\s+){0,2}?(?:turn|switch|put|enable|activate|start|silence|mute|hush|quieten?)\b|\b(?:whenever|once|after|before|tonight|tomorrow)\b|\bwhen\b(?!\s+you\s+can(?:[\s,]+(?:please|thanks|thank\s+you|cheers))*[\s.!?]*$)|\bif\b(?!\s+possible\b)|\bat\s+(?:\d|noon|midnight)|\bfrom\s+\d|\b(?:until|till)\s+(?:\d|noon|midnight|morning|evening|night|tonight|tomorrow|\w+day\b)|\bin\s+(?:an?|\d+)\s+(?:hours?|minutes?)\b""",
             RegexOption.IGNORE_CASE,
         )
         private val TRACK_WORD_RE = Regex("""\b(?:song|track)s?\b""", RegexOption.IGNORE_CASE)

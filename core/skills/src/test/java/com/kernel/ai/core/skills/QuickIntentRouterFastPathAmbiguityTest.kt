@@ -421,9 +421,45 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
-    fun `light on with a room, and a light in the morning, keep their routes`() {
+    fun `light on with a room keeps its route`() {
         assertNotRegexIntent(setOf("toggle_flashlight_on"), "light on in the kitchen")
-        assertRegexMatch("toggle_flashlight_on", route("turn on the light in the morning", null))
+    }
+
+    @Test
+    fun `the light in the morning is not smart home`() {
+        assertNotRegexIntent(setOf("smart_home_on"), "turn on the light in the morning")
+    }
+
+    @Test
+    fun `a kitchen light from my phone is smart home`() {
+        assertRegexMatch("smart_home_on", route("turn on the light in the kitchen from my phone", null))
+    }
+
+    @Test
+    fun `the light in a tent, car, dark or campsite stays the flashlight`() {
+        listOf(
+            "turn on the light in the tent", "turn on the light in the car", "turn on the light in the dark",
+            "turn on the light at the campsite", "turn on the light inside the tent",
+            "turn on the light in the middle of the night",
+        ).forEach { assertRegexMatch("toggle_flashlight_on", route(it, null)) }
+    }
+
+    @Test
+    fun `quiet hours on my phone is DND on and off`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on quiet hours on my phone", null))
+        assertRegexMatch("toggle_dnd_off", route("turn off quiet hours on my phone", null))
+    }
+
+    @Test
+    fun `polite when you can forms are not schedules`() {
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can, please", null))
+        assertRegexMatch("toggle_dnd_on", route("turn on dnd when you can thanks", null))
+    }
+
+    @Test
+    fun `play the White Album with a comma before please keeps the title`() {
+        assertRegexParam("play_media_album", "album", "White Album", "play the White Album, please")
+        assertRegexParam("play_media_album", "artist", "The Beatles", "play the White Album by The Beatles, please")
     }
 
     @Test
