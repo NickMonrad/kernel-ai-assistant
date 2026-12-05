@@ -456,8 +456,10 @@ class SherpaOnnxStreamEndTest {
 
         val gate = mockk<SherpaSpeedGate>()
         coEvery { gate.voiceForSpeech() } returns voice
-        coEvery { gate.measureIfUndecided(any()) } returns null
-        val controller = SherpaOnnxVoiceOutputController(context, prefs, gate)
+        coEvery { gate.measureIfUndecided(any(), any()) } returns null
+        val inference = mockk<com.kernel.ai.core.inference.InferenceEngine>()
+        every { inference.isGenerating } returns kotlinx.coroutines.flow.MutableStateFlow(false)
+        val controller = SherpaOnnxVoiceOutputController(context, prefs, gate, inference)
         // Skip engine loading: mark the voice as initialised with a fake engine, so openStreamingSession
         // reaches the streaming worker.
         val initAvailable = controller.javaClass.declaredClasses

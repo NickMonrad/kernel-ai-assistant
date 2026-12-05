@@ -9,6 +9,12 @@ import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SPEED_GATE_TAG = "SherpaSpeedGate"
@@ -34,22 +40,34 @@ internal val SHERPA_SPEED_GATE_WARM_UP_SENTENCES: List<String> = listOf(
  */
 internal const val SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS = 30_000L
 
-/** Interrupted warm-ups (the engine could not run, or a sentence was cut short) before the gate stores a failed decision (#2370). */
-internal const val SHERPA_SPEED_GATE_MAX_INTERRUPTIONS = 3
+/**
+ * What one warm-up produced.
+ * - [NotReady]: nothing could be measured (pack missing, engine would not load). Nothing is stored and nothing counts.
+ * - [Failed]: the engine ran but timed out, threw, or returned no audio. Stored as a failed (slow) decision.
+ * - [Measured]: one RTF per warm-up sentence.
+ */
+sealed interface SpeedGateWarmUp {
+    object NotReady : SpeedGateWarmUp
+    object Failed : SpeedGateWarmUp
+    data class Measured(val rtfs: List<Double>) : SpeedGateWarmUp
+}
 
 /**
- * The gate's stored decision: the high voice's median synthesis RTF, taken on [versionCode]. A null [medianRtf] records a
- * measurement that timed out or threw. It counts as slow, so the medium voice is used without measuring again. It is
- * reused until the app updates, when the next speech measures again.
+ * The gate's stored decision: the high voice's median synthesis RTF, taken on [versionCode] with the high voice pack in the
+ * state [packStamp] identifies. A null [medianRtf] records a measurement that timed out, threw or produced no audio. It counts
+ * as slow, so the medium voice is used without measuring again. It is reused until the app updates or the high voice pack
+ * changes, when the next idle reply measures again.
  */
-data class SherpaSpeedGateResult(val versionCode: Long, val medianRtf: Double?) {
+data class SherpaSpeedGateResult(val versionCode: Long, val medianRtf: Double?, val packStamp: String) {
     val slow: Boolean get() = medianRtf == null || medianRtf > SHERPA_SLOW_MEDIAN_RTF
 
-    fun toStorage(): String = "versionCode=$versionCode;medianRtf=${medianRtf ?: FAILED_STORAGE}"
+    fun toStorage(): String =
+        "versionCode=$versionCode;pack=$packStamp;medianRtf=${medianRtf ?: FAILED_STORAGE}"
 
     companion object {
         private const val FAILED_STORAGE = "failed"
 
+        /** Null for a missing, malformed, or pre-pack-stamp record: such a record is measured again. */
         fun fromStorage(value: String?): SherpaSpeedGateResult? {
             if (value == null) return null
             val fields = value.split(";").associate { part ->
@@ -57,10 +75,11 @@ data class SherpaSpeedGateResult(val versionCode: Long, val medianRtf: Double?) 
                 key to raw
             }
             val versionCode = fields["versionCode"]?.toLongOrNull() ?: return null
+            val pack = fields["pack"]?.takeIf { it.isNotEmpty() } ?: return null
             val raw = fields["medianRtf"] ?: return null
-            if (raw == FAILED_STORAGE) return SherpaSpeedGateResult(versionCode, null)
+            if (raw == FAILED_STORAGE) return SherpaSpeedGateResult(versionCode, null, pack)
             val medianRtf = raw.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
-            return SherpaSpeedGateResult(versionCode, medianRtf)
+            return SherpaSpeedGateResult(versionCode, medianRtf, pack)
         }
     }
 }
@@ -94,14 +113,12 @@ internal fun sherpaVoiceFor(
 }
 
 /**
- * Measures the high voice once per app version, off the speech path, and picks the default voice from the result (#2267,
- * #2370).
+ * Measures the high voice once per app version and pack, off the speech path, and picks the default voice from the result
+ * (#2267, #2370).
  *
- * [voiceForSpeech] never measures and never waits on a measurement. [measureIfUndecided] is the only measuring entry point;
- * the controller calls it in the background after a reply, and it does nothing when a decision is stored or an explicit
- * voice is chosen. A timed-out or failed measurement stores a failed decision (slow), so it is not run again this version.
- * An empty warm-up (the engine could not run, or a sentence was cut short) is an interruption: it stores nothing and is retried
- * after the next reply, up to [SHERPA_SPEED_GATE_MAX_INTERRUPTIONS] times per version.
+ * [voiceForSpeech] never measures and never waits on a measurement. [measureIfUndecided] is the only measuring entry point.
+ * It waits until the engine and the reply path are idle, runs the warm-up, and discards the result if anything became busy
+ * while it ran: a contended RTF is not a device speed. Only an uncontended result is stored.
  */
 @Singleton
 class SherpaSpeedGate(
@@ -109,7 +126,10 @@ class SherpaSpeedGate(
     private val readDecision: suspend () -> SherpaSpeedGateResult?,
     private val saveDecision: suspend (SherpaSpeedGateResult) -> Unit,
     private val versionCode: () -> Long,
+    private val packStamp: () -> String,
     private val mediumDownloaded: () -> Boolean,
+    private val isMediumDownloadSuppressed: suspend () -> Boolean,
+    private val recordMediumDownloadRequested: suspend () -> Unit,
     private val requestMediumDownload: () -> Unit,
     private val isReleaseBuild: Boolean,
 ) {
@@ -123,7 +143,10 @@ class SherpaSpeedGate(
         readDecision = voiceOutputPreferences::sherpaSpeedGateResult,
         saveDecision = voiceOutputPreferences::setSherpaSpeedGateResult,
         versionCode = { context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode },
+        packStamp = { SHERPA_SPEED_GATE_VOICE.installStamp(context) },
         mediumDownloaded = { SHERPA_SLOW_DEFAULT_VOICE.isDownloaded(context) },
+        isMediumDownloadSuppressed = voiceOutputPreferences::isMediumDownloadSuppressed,
+        recordMediumDownloadRequested = voiceOutputPreferences::recordMediumDownloadRequested,
         requestMediumDownload = { downloads.get().startDownload(SHERPA_SLOW_DEFAULT_VOICE) },
         isReleaseBuild = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0,
     )
@@ -131,21 +154,18 @@ class SherpaSpeedGate(
     private val measuring = AtomicBoolean(false)
     private val downloadRequested = AtomicBoolean(false)
 
-    // Interruptions counted for [interruptedVersion]. Only touched inside the measuring window, which orders the accesses.
-    private var interruptions = 0
-    private var interruptedVersion = -1L
-
     /**
      * Voice for a reply. Returns at once: with no stored decision it is the medium voice when its pack is on disk, else the
-     * high voice (#2370).
+     * high voice (#2370). A slow decision requests the medium pack once per process, unless the user deleted it (#2370).
      */
     suspend fun voiceForSpeech(): SherpaPiperVoice {
         val explicit = readExplicitVoice()
         if (explicit != null) return explicit
         val decision = readDecision()
         val mediumReady = mediumDownloaded()
-        if (decision?.slow == true && !mediumReady && (!isReleaseBuild || SHERPA_SLOW_DEFAULT_VOICE.releaseVisible)) {
-            if (downloadRequested.compareAndSet(false, true)) requestMediumDownload()
+        if (decision?.slow == true && !mediumReady && canRequestMediumDownload() && downloadRequested.compareAndSet(false, true)) {
+            recordMediumDownloadRequested()
+            requestMediumDownload()
         }
         return sherpaVoiceFor(
             explicit = null,
@@ -155,66 +175,80 @@ class SherpaSpeedGate(
         )
     }
 
+    private suspend fun canRequestMediumDownload(): Boolean =
+        (!isReleaseBuild || SHERPA_SLOW_DEFAULT_VOICE.releaseVisible) && !isMediumDownloadSuppressed()
+
     /**
-     * Measures the high voice when no decision is stored for this version and no explicit voice is chosen. [measure]
-     * returns the warm-up RTFs. Single-flight: a call while one runs returns null at once. Returns the stored decision,
-     * or null when nothing was stored.
+     * Measures the high voice when no decision is stored for this version and pack, and no explicit voice is chosen.
+     * [busy] is true while the engine or a reply is active. The gate waits for it to go idle, measures, and stores only if
+     * [busy] stayed false for the whole measurement. Single-flight: a call while one runs returns null at once. Returns the
+     * stored decision, or null when nothing was stored.
      */
-    suspend fun measureIfUndecided(measure: suspend () -> List<Double>): SherpaSpeedGateResult? {
+    suspend fun measureIfUndecided(busy: Flow<Boolean>, measure: suspend () -> SpeedGateWarmUp): SherpaSpeedGateResult? {
         if (!measuring.compareAndSet(false, true)) return null
         try {
             if (readExplicitVoice() != null || readDecision() != null) return null
-            return measureAndStore(measure)
+            if (isReleaseBuild && !SHERPA_SLOW_DEFAULT_VOICE.releaseVisible) return null
+            busy.first { !it }
+            return measureWhileIdle(busy, measure)
         } finally {
             measuring.set(false)
         }
     }
 
-    private suspend fun measureAndStore(measure: suspend () -> List<Double>): SherpaSpeedGateResult? {
-        // Null: the warm-up timed out or threw. Both are recorded as slow so the measurement never runs again this version.
-        val rtfs: List<Double>? = try {
-            withTimeoutOrNull(SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS) { measure() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(SPEED_GATE_TAG, "Speed gate warm-up threw", e)
-            null
+    private suspend fun measureWhileIdle(busy: Flow<Boolean>, measure: suspend () -> SpeedGateWarmUp): SherpaSpeedGateResult? =
+        coroutineScope {
+            val contended = AtomicBoolean(false)
+            val watch: Job = launch(start = CoroutineStart.UNDISPATCHED) {
+                busy.first { it }
+                contended.set(true)
+            }
+            try {
+                if (contended.get()) return@coroutineScope null
+                val pack = packStamp()
+                val outcome = try {
+                    withTimeoutOrNull(SHERPA_SPEED_GATE_MEASURE_TIMEOUT_MS) { measure() } ?: SpeedGateWarmUp.Failed
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(SPEED_GATE_TAG, "Speed gate warm-up threw", e)
+                    SpeedGateWarmUp.Failed
+                }
+                if (contended.get() || busy.first()) {
+                    Log.i(SPEED_GATE_TAG, "Speed gate: reply overlapped the warm-up; result discarded, will measure again")
+                    return@coroutineScope null
+                }
+                store(outcome, pack)
+            } finally {
+                watch.cancel()
+            }
         }
-        if (rtfs == null) {
-            Log.w(SPEED_GATE_TAG, "Speed gate warm-up timed out or failed; the medium voice is the default for this version")
-            val failed = SherpaSpeedGateResult(versionCode = versionCode(), medianRtf = null)
-            saveDecision(failed)
-            return failed
+
+    private suspend fun store(outcome: SpeedGateWarmUp, pack: String): SherpaSpeedGateResult? {
+        when (outcome) {
+            SpeedGateWarmUp.NotReady -> {
+                Log.i(SPEED_GATE_TAG, "Speed gate: high voice not ready; nothing measured")
+                return null
+            }
+            SpeedGateWarmUp.Failed -> return failed(pack)
+            is SpeedGateWarmUp.Measured -> {
+                val median = sherpaSpeedGateMedian(outcome.rtfs) ?: return failed(pack)
+                val result = SherpaSpeedGateResult(versionCode = versionCode(), medianRtf = median, packStamp = pack)
+                Log.i(
+                    SPEED_GATE_TAG,
+                    "Speed gate: ${SHERPA_SPEED_GATE_VOICE.displayName} medianRtf=${"%.2f".format(java.util.Locale.ROOT, median)} " +
+                        "slow=${result.slow} default=${if (result.slow) SHERPA_SLOW_DEFAULT_VOICE.displayName else SHERPA_SPEED_GATE_VOICE.displayName}",
+                )
+                saveDecision(result)
+                return result
+            }
         }
-        val median = sherpaSpeedGateMedian(rtfs) ?: return interrupted()
-        val result = SherpaSpeedGateResult(versionCode = versionCode(), medianRtf = median)
-        Log.i(
-            SPEED_GATE_TAG,
-            "Speed gate: ${SHERPA_SPEED_GATE_VOICE.displayName} medianRtf=${"%.2f".format(java.util.Locale.ROOT, median)} " +
-                "slow=${result.slow} default=${if (result.slow) SHERPA_SLOW_DEFAULT_VOICE.displayName else SHERPA_SPEED_GATE_VOICE.displayName}",
-        )
-        saveDecision(result)
-        return result
     }
 
-    /**
-     * The warm-up produced no RTF. Each interruption is retried after the next reply; the last one of
-     * [SHERPA_SPEED_GATE_MAX_INTERRUPTIONS] in a version stores a failed decision (slow), so it is not run again this version.
-     */
-    private suspend fun interrupted(): SherpaSpeedGateResult? {
-        val version = versionCode()
-        if (interruptedVersion != version) {
-            interruptedVersion = version
-            interruptions = 0
-        }
-        interruptions++
-        if (interruptions < SHERPA_SPEED_GATE_MAX_INTERRUPTIONS) {
-            Log.i(SPEED_GATE_TAG, "Speed gate: measurement interrupted, will retry")
-            return null
-        }
-        Log.w(SPEED_GATE_TAG, "Speed gate: interrupted $interruptions times; the medium voice is the default for this version")
-        val failed = SherpaSpeedGateResult(versionCode = version, medianRtf = null)
-        saveDecision(failed)
-        return failed
+    private suspend fun failed(pack: String): SherpaSpeedGateResult {
+        Log.w(SPEED_GATE_TAG, "Speed gate: warm-up failed; the medium voice is the default for this version")
+        val result = SherpaSpeedGateResult(versionCode = versionCode(), medianRtf = null, packStamp = pack)
+        saveDecision(result)
+        return result
     }
 }

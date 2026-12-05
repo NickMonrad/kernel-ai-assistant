@@ -314,6 +314,7 @@ fun ModelManagementScreen(
 
 private fun voiceStatusText(status: VoiceSectionStatus): String = when (status) {
     VoiceSectionStatus.READY -> ModelRoleCopy.VOICE_READY
+    VoiceSectionStatus.PREPARING -> ModelRoleCopy.VOICE_PREPARING
     VoiceSectionStatus.DOWNLOADING -> ModelRoleCopy.VOICE_DOWNLOADING
     VoiceSectionStatus.NOT_DOWNLOADED -> ModelRoleCopy.VOICE_NOT_DOWNLOADED
     VoiceSectionStatus.BUILT_IN -> ModelRoleCopy.VOICE_BUILT_IN

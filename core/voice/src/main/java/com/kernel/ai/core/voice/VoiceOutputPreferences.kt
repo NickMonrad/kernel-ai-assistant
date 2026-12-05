@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -63,6 +64,8 @@ class VoiceOutputPreferences @Inject constructor(
     private val pendingKokoroCheckKey = booleanPreferencesKey("pending_kokoro_check")
     private val kokoroSpeedPassKey = stringPreferencesKey("kokoro_speed_pass")
     private val sherpaSpeedGateKey = stringPreferencesKey("sherpa_speed_gate_result")
+    private val sherpaGateMediumRequestedKey = booleanPreferencesKey("sherpa_gate_medium_requested")
+    private val sherpaGateMediumSuppressedKey = booleanPreferencesKey("sherpa_gate_medium_suppressed")
 
     val spokenResponsesEnabled: Flow<Boolean> = context.voiceOutputPrefsDataStore.data
         .catch { e ->
@@ -74,6 +77,7 @@ class VoiceOutputPreferences @Inject constructor(
             }
         }
         .map { prefs -> prefs[spokenResponsesEnabledKey] ?: true }
+        .distinctUntilChanged()
 
     /** #2079 experimental: ask "Did you mean <place>?" for near-miss NZ place names. Off by default. */
     val placeDidYouMeanEnabled: Flow<Boolean> = context.voiceOutputPrefsDataStore.data
@@ -187,11 +191,35 @@ class VoiceOutputPreferences @Inject constructor(
         }
     }
 
+    /** True once the user deleted the medium pack the speed gate had requested; the gate then stops requesting it (#2370). */
+    suspend fun isMediumDownloadSuppressed(): Boolean =
+        context.voiceOutputPrefsDataStore.data.first()[sherpaGateMediumSuppressedKey] == true
+
+    /** Records that the speed gate asked for the medium pack, so a later user delete suppresses further requests (#2370). */
+    suspend fun recordMediumDownloadRequested() {
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            prefs[sherpaGateMediumRequestedKey] = true
+        }
+    }
+
+    /**
+     * Called when a voice pack is deleted. Deleting the medium pack the gate requested suppresses the gate's future requests
+     * for it, so a removed pack does not return on the next launch (#2370).
+     */
+    suspend fun recordVoicePackDeleted(voice: SherpaPiperVoice) {
+        if (voice != SHERPA_SLOW_DEFAULT_VOICE) return
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            if (prefs[sherpaGateMediumRequestedKey] == true) prefs[sherpaGateMediumSuppressedKey] = true
+        }
+    }
+
     private fun storedExplicitSherpaVoice(prefs: Preferences): SherpaPiperVoice? =
         prefs[selectedSherpaVoiceKey]?.let { resolveReleaseBuildVoice(SherpaPiperVoice.fromStorage(it), isReleaseBuild) }
 
     private fun storedSherpaSpeedGateResult(prefs: Preferences): SherpaSpeedGateResult? =
-        SherpaSpeedGateResult.fromStorage(prefs[sherpaSpeedGateKey])?.takeIf { it.versionCode == appVersionCode }
+        SherpaSpeedGateResult.fromStorage(prefs[sherpaSpeedGateKey])?.takeIf {
+            it.versionCode == appVersionCode && it.packStamp == SHERPA_SPEED_GATE_VOICE.installStamp(context)
+        }
 
     private val appVersionCode: Long by lazy {
         context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode

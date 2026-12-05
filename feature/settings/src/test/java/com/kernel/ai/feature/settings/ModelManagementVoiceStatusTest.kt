@@ -8,6 +8,7 @@ import com.kernel.ai.core.voice.Asr4AllInstall
 import com.kernel.ai.core.voice.SherpaSttModelSpec
 import com.kernel.ai.core.voice.VoiceInputEngine
 import com.kernel.ai.core.voice.VoiceOutputEngine
+import com.kernel.ai.core.voice.VoicePackDownloadState
 import com.kernel.ai.core.voice.asr4all.Asr4AllSize
 import com.kernel.ai.core.voice.kernelModels
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -25,6 +26,17 @@ class ModelManagementVoiceStatusTest {
     @Test
     fun `sherpa engine without its pack is not downloaded`() {
         assertEquals(VoiceSectionStatus.NOT_DOWNLOADED, voiceOutputStatusOf(VoiceOutputEngine.SherpaExperimental, null))
+    }
+
+    @Test
+    fun `cori ready while the medium pack downloads reads as preparing, not ready`() {
+        val cori = VoicePackDownloadState.Downloaded("/models/cori")
+        val medium = VoicePackDownloadState.Downloading(progress = 0.4f)
+
+        assertEquals(
+            VoiceSectionStatus.PREPARING,
+            voiceOutputStatusOf(VoiceOutputEngine.SherpaExperimental, cori, medium),
+        )
     }
 
     @Test

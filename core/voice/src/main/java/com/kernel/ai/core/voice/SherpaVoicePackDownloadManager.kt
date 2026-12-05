@@ -47,6 +47,7 @@ class SherpaVoicePackDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sherpaController: SherpaOnnxVoiceOutputController,
     private val downloadNetworkPreferences: DownloadNetworkPreferences,
+    private val voiceOutputPreferences: VoiceOutputPreferences,
 ) {
     private val workManager = WorkManager.getInstance(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -188,6 +189,7 @@ class SherpaVoicePackDownloadManager @Inject constructor(
     fun deleteVoice(voice: SherpaPiperVoice) {
         mobileDataVoices -= voice
         scope.launch {
+            voiceOutputPreferences.recordVoicePackDeleted(voice)
             withContext(Dispatchers.IO) {
                 val dir = voice.voiceDir(context)
                 if (dir.exists()) {

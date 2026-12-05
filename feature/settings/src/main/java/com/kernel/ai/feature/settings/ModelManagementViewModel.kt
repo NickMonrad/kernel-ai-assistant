@@ -90,7 +90,7 @@ data class ModelManagementUiState(
 )
 
 /** Read-only status for a voice section on the Models screen. Managed in Voice settings. */
-enum class VoiceSectionStatus { READY, DOWNLOADING, NOT_DOWNLOADED, BUILT_IN, OTHER_ENGINE, TERMS_NEEDED }
+enum class VoiceSectionStatus { READY, PREPARING, DOWNLOADING, NOT_DOWNLOADED, BUILT_IN, OTHER_ENGINE, TERMS_NEEDED }
 
 /**
  * The speech row follows the selected input engine (#1982): Android native is built in, Auto and asr4all
@@ -128,12 +128,18 @@ internal fun speechDetailOf(engine: VoiceInputEngine, asr4allSize: Asr4AllSize):
 }
 
 /** The voice-output row follows the selected engine. Only the Sherpa engine uses the Cori pack. */
-internal fun voiceOutputStatusOf(engine: VoiceOutputEngine, state: VoicePackDownloadState?): VoiceSectionStatus =
+internal fun voiceOutputStatusOf(
+    engine: VoiceOutputEngine,
+    state: VoicePackDownloadState?,
+    mediumState: VoicePackDownloadState? = null,
+): VoiceSectionStatus =
     when (engine) {
         VoiceOutputEngine.AndroidTts -> VoiceSectionStatus.BUILT_IN
-        VoiceOutputEngine.SherpaExperimental -> when (state) {
-            is VoicePackDownloadState.Downloaded -> VoiceSectionStatus.READY
-            is VoicePackDownloadState.Downloading -> VoiceSectionStatus.DOWNLOADING
+        VoiceOutputEngine.SherpaExperimental -> when {
+            state is VoicePackDownloadState.Downloaded && mediumState is VoicePackDownloadState.Downloading ->
+                VoiceSectionStatus.PREPARING
+            state is VoicePackDownloadState.Downloaded -> VoiceSectionStatus.READY
+            state is VoicePackDownloadState.Downloading -> VoiceSectionStatus.DOWNLOADING
             else -> VoiceSectionStatus.NOT_DOWNLOADED
         }
         else -> VoiceSectionStatus.OTHER_ENGINE
@@ -271,7 +277,7 @@ class ModelManagementViewModel @Inject constructor(
                 termsAccepted = termsAccepted,
             ),
             speechRecognitionDetail = speechDetailOf(inputEngine, asr4allSize),
-            voiceOutputStatus = voiceOutputStatusOf(engine, voicePacks[SherpaPiperVoice.CoriHigh]),
+            voiceOutputStatus = voiceOutputStatusOf(engine, voicePacks[SherpaPiperVoice.CoriHigh], voicePacks[SherpaPiperVoice.JennyDioco]),
             mobileDataAllowed = mobileDataAllowed,
             waitingForWifi = waitingForWifi,
         )

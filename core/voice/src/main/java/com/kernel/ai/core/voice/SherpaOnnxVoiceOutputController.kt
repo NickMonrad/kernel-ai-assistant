@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.AudioFocusRequest
 import android.util.Log
 import com.kernel.ai.core.inference.NATIVE_SYNTHESIS_MAX_BUDGET_MS
+import com.kernel.ai.core.inference.InferenceEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -21,9 +22,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -63,6 +68,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val voiceOutputPreferences: VoiceOutputPreferences,
     private val speedGate: SherpaSpeedGate,
+    private val inferenceEngine: InferenceEngine,
 ) : VoiceOutputController {
     private data class ActiveStreamingPlayback(
         val token: Long,
@@ -134,6 +140,13 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     @Volatile private var activeStreamingPlayback: ActiveStreamingPlayback? = null
     private val playbackLock = Any()
 
+    /** Replies in progress: a streamed reply holds one while its playback is active, a one-shot reply while [speak] runs (#2370). */
+    private val replies = MutableStateFlow(0)
+
+    /** Busy while a reply speaks or the LLM generates. The speed gate measures only while this is false (#2370). */
+    private val speechBusy: Flow<Boolean> =
+        combine(inferenceEngine.isGenerating, replies) { generating, active -> generating || active > 0 }
+
     /**
      * Generation counter for non-streaming [speak] calls. Incremented before each new
      * [playOnAudioTrack] invocation so any previous write loop can detect it has been superseded
@@ -153,9 +166,14 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private fun effectiveSid(speakerCount: Int, sid: Int): Int =
         if (speakerCount > 1) sid.coerceIn(0, speakerCount - 1) else 0
 
+    /**
+     * Initialises the engine on the voice in use. It never switches voice while one is initialised, so a decision stored
+     * during a reply does not cut that reply (#2370). The speed gate measures after the init, so the init does not inflate it.
+     */
     override suspend fun warmUp(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        val result = initialize(initializedVoice ?: voiceOutputPreferences.selectedSherpaVoice.first(), refuseBusy = false)
         scheduleSpeedGateMeasurement()
-        initialize(voiceOutputPreferences.selectedSherpaVoice.first(), refuseBusy = false)
+        result
     }
 
     /**
@@ -166,7 +184,16 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         initialize(speechVoice(), refuseBusy = true)
     }
 
-    override suspend fun speak(request: VoiceSpeakRequest): VoiceOutputResult =
+    override suspend fun speak(request: VoiceSpeakRequest): VoiceOutputResult {
+        replies.update { it + 1 }
+        try {
+            return speakNow(request)
+        } finally {
+            replies.update { it - 1 }
+        }
+    }
+
+    private suspend fun speakNow(request: VoiceSpeakRequest): VoiceOutputResult =
         withContext(Dispatchers.IO) {
             PronunciationLexicon.ensureLoaded(context)
             val initResult: VoiceOutputResult
@@ -297,13 +324,13 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         }
         // A worker cancelled before it ran, or one that returned early, still reports an outcome.
         worker.invokeOnCompletion { outcome.complete(StreamPlaybackOutcome.CANCELLED) }
-        synchronized(playbackLock) {
-            activeStreamingPlayback = ActiveStreamingPlayback(
+        setStreamingPlayback(
+            ActiveStreamingPlayback(
                 token = playbackToken,
                 chunks = chunks,
                 worker = worker,
-            )
-        }
+            ),
+        )
 
         return@withContext object : VoiceOutputStreamingSession, ReportsStreamPlaybackOutcome {
             private var closed = false
@@ -376,59 +403,59 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private suspend fun speechVoice(): SherpaPiperVoice = speedGate.voiceForSpeech()
 
     /**
-     * Starts the speed gate's measurement in the background, once per app version (#2370). Speech never waits on it, and a
-     * reply that starts while it runs does not cancel it: that reply speaks with the medium voice until the decision is stored.
+     * Starts the speed gate's measurement in the background, once per app version and high-voice pack (#2370). It waits for
+     * the engine and replies to go idle, and its result is discarded if either becomes busy while it runs.
      */
     private fun scheduleSpeedGateMeasurement() {
-        scope.launch { speedGate.measureIfUndecided { measureWarmUpRtfs() } }
+        scope.launch { speedGate.measureIfUndecided(busy = speechBusy) { measureWarmUpRtfs() } }
     }
 
     /**
      * Synthesises the speed gate's warm-up sentences and returns each sentence's RTF (#2267). It runs on its own engine, so it
-     * never shares the reply path's instance, call slot or init lock (#2370). Empty when the engine cannot run or a sentence
-     * produced no audio in time; the gate counts that as an interrupted attempt. A reply that runs beside it may inflate the
-     * RTFs; that is accepted so that a reply never cancels the measurement.
+     * never shares the reply path's instance, call slot or init lock (#2370). [SpeedGateWarmUp.NotReady] when the engine cannot
+     * load; [SpeedGateWarmUp.Failed] when a sentence times out, throws or produces no audio.
      */
-    private suspend fun measureWarmUpRtfs(): List<Double> = withContext(Dispatchers.IO) {
+    private suspend fun measureWarmUpRtfs(): SpeedGateWarmUp = withContext(Dispatchers.IO) {
         val voice = SHERPA_SPEED_GATE_VOICE
         val engine = try {
             loadStandaloneEngine(voice)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Speed gate engine failed to load", e)
             null
         } catch (e: LinkageError) {
             Log.w(TAG, "Speed gate engine unavailable (native link)", e)
             null
-        } ?: return@withContext emptyList()
-        // A native call still running when this returns may keep using the model, so the model is freed only when none is.
-        var nativeCallLeaked = false
+        } ?: return@withContext SpeedGateWarmUp.NotReady
+        // A native call still running when this returns may keep using the model; its late result then frees the model.
+        val inFlight = AtomicBoolean(false)
         try {
             val sid = effectiveSid(voice.speakerCount, activeSpeakerId.value)
             val rtfs = ArrayList<Double>(SHERPA_SPEED_GATE_WARM_UP_SENTENCES.size)
             for (sentence in SHERPA_SPEED_GATE_WARM_UP_SENTENCES) {
                 val spokenText = SherpaSpeechText.prepare(sentence)
                 val startNs = System.nanoTime()
-                val audio = try {
-                    withNativeSynthesisWatchdog(
-                        "Sherpa",
-                        synthesisBudgetMs(spokenText.length),
-                        awaitNativeOnCancel = false,
-                        capMs = synthesisCapMs,
-                    ) {
-                        engine.generate.invoke(engine.instance, spokenText, sid, sherpaSpeed.value)
+                val audio = withNativeSynthesisWatchdog(
+                    "Sherpa",
+                    synthesisBudgetMs(spokenText.length),
+                    capMs = synthesisCapMs,
+                    onLateResult = { engine.tts.free() },
+                ) {
+                    inFlight.set(true)
+                    try {
+                        engine.generate.invoke(engine.tts.instance, spokenText, sid, sherpaSpeed.value)
+                    } finally {
+                        inFlight.set(false)
                     }
-                } catch (e: Throwable) {
-                    nativeCallLeaked = true
-                    throw e
-                }
-                if (audio == null) return@withContext emptyList()
+                } ?: return@withContext SpeedGateWarmUp.Failed
                 val synthMs = (System.nanoTime() - startNs) / 1_000_000.0
                 val audioMs = reflectGetSamples(audio).size * 1000.0 / reflectGetSampleRate(audio).coerceAtLeast(1)
                 rtfs += synthMs / audioMs.coerceAtLeast(1.0)
             }
-            rtfs
+            SpeedGateWarmUp.Measured(rtfs)
         } finally {
-            if (!nativeCallLeaked) engine.free()
+            if (!inFlight.get()) engine.tts.free()
         }
     }
 
@@ -555,49 +582,86 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         }
     }
 
-    /** A loaded Sherpa engine and its reflected generate(). Frees only the native model it owns (#2370). */
-    private class SherpaEngine(val instance: Any, val generate: java.lang.reflect.Method) {
+    /** The reply path's loaded Sherpa instance and its reflected generate(). */
+    private class SherpaEngine(val instance: Any, val generate: java.lang.reflect.Method)
+
+    /**
+     * The speed gate's native instance. [free] releases the native model once, whichever of its owner and a late native
+     * result calls it first (#2370).
+     */
+    private class OwnedTts(val instance: Any) {
+        private val freed = AtomicBoolean(false)
+
         fun free() {
-            instance.javaClass.getMethod("free").invoke(instance)
+            if (freed.compareAndSet(false, true)) instance.javaClass.getMethod("free").invoke(instance)
         }
     }
 
-    /**
-     * Builds an engine for [modelDir]. Shared by the reply path's instance and the speed gate's standalone engine (#2370).
-     * Native model load, not a synthesis call; it is bounded by the base budget so a hung load cannot block init.
-     */
-    private fun buildEngine(ttsClass: Class<*>, modelDir: File, onStuck: () -> Unit): SherpaEngine {
+    /** The speed gate's standalone engine: its own instance, never the reply path's (#2370). */
+    private class StandaloneEngine(val tts: OwnedTts, val generate: java.lang.reflect.Method)
+
+    private fun newTtsInstance(ttsClass: Class<*>, modelDir: File): Any {
         val config = buildOfflineTtsConfig(modelDir)
         val configClass = Class.forName(SHERPA_OFFLINE_TTS_CONFIG_CLASS)
         val ctor = ttsClass.getConstructor(
             android.content.res.AssetManager::class.java,
             configClass,
         )
+        return ctor.newInstance(null, config)
+    }
+
+    /** Reflected generate(String, int, float); its signature is fixed for every Sherpa voice. */
+    private fun generateMethodOf(ttsClass: Class<*>): java.lang.reflect.Method = ttsClass.getDeclaredMethod(
+        "generate",
+        String::class.java,
+        Int::class.javaPrimitiveType,
+        Float::class.javaPrimitiveType,
+    )
+
+    /**
+     * Builds the reply path's engine for [modelDir]. Native model load, not a synthesis call; it is bounded by the base
+     * budget so a hung load cannot block init.
+     */
+    private fun buildEngine(ttsClass: Class<*>, modelDir: File, onStuck: () -> Unit): SherpaEngine {
         val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0), onStuck = onStuck) {
-            ctor.newInstance(null, config)
+            newTtsInstance(ttsClass, modelDir)
         }
-        // Cache reflected generate() — signature: generate(String, int, float)
-        val gen = ttsClass.getDeclaredMethod(
-            "generate",
-            String::class.java,
-            Int::class.javaPrimitiveType,
-            Float::class.javaPrimitiveType,
-        )
-        return SherpaEngine(instance, gen)
+        return SherpaEngine(instance, generateMethodOf(ttsClass))
     }
 
     /**
-     * Loads [voice]'s model into an engine of the speed gate's own (#2370). Null when its pack is missing. Throws when the
-     * native classes cannot load.
+     * Loads [voice]'s model into the speed gate's own engine (#2370). Null when its pack is missing. Throws when the native
+     * classes cannot load, or the load fails or times out. An instance whose load finishes after the caller gave up is freed
+     * by its late result, and one created before a cancellation is freed by the cancellation.
      */
-    private fun loadStandaloneEngine(voice: SherpaPiperVoice): SherpaEngine? {
+    private suspend fun loadStandaloneEngine(voice: SherpaPiperVoice): StandaloneEngine? {
         if (!voice.isDownloaded(context)) return null
         try {
             System.loadLibrary("onnxruntime")
         } catch (_: UnsatisfiedLinkError) {
             // Already loaded, or Class.forName below reports the missing runtime.
         }
-        return buildEngine(Class.forName(SHERPA_OFFLINE_TTS_CLASS), voice.voiceDir(context), onStuck = {})
+        val ttsClass = Class.forName(SHERPA_OFFLINE_TTS_CLASS)
+        val modelDir = voice.voiceDir(context)
+        val created = AtomicReference<OwnedTts?>(null)
+        val tts = try {
+            withNativeSynthesisWatchdog(
+                "Sherpa",
+                nativeSynthesisBudgetMs(0),
+                onLateResult = { result -> result.getOrNull()?.free() },
+            ) {
+                OwnedTts(newTtsInstance(ttsClass, modelDir)).also { created.set(it) }
+            }
+        } catch (e: CancellationException) {
+            created.get()?.free()
+            throw e
+        }
+        return try {
+            StandaloneEngine(tts, generateMethodOf(ttsClass))
+        } catch (e: Throwable) {
+            tts.free()
+            throw e
+        }
     }
 
     private fun resetForVoice(voice: SherpaPiperVoice) {
@@ -818,6 +882,13 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         }
     }
 
+    /** Sets the active streamed reply and keeps [replies] in step: one reply while a playback is active (#2370). */
+    private fun setStreamingPlayback(next: ActiveStreamingPlayback?) = synchronized(playbackLock) {
+        val wasActive = activeStreamingPlayback != null
+        activeStreamingPlayback = next
+        if (wasActive != (next != null)) replies.update { if (next != null) it + 1 else it - 1 }
+    }
+
     private fun allocatePlaybackToken(): Long = synchronized(playbackLock) {
         nextPlaybackToken += 1L
         nextPlaybackToken
@@ -828,12 +899,12 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     }
 
     private fun finishStreamingPlayback(playbackToken: Long) = synchronized(playbackLock) {
-        if (activeStreamingPlayback?.token == playbackToken) activeStreamingPlayback = null
+        if (activeStreamingPlayback?.token == playbackToken) setStreamingPlayback(null)
     }
 
     private fun clearStreamingPlayback(): Boolean = synchronized(playbackLock) {
         val active = activeStreamingPlayback ?: return@synchronized false
-        activeStreamingPlayback = null
+        setStreamingPlayback(null)
         active.chunks.close()
         active.worker.cancel()
         true

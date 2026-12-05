@@ -137,6 +137,15 @@ enum class SherpaPiperVoice(
         return hasRequiredSherpaVoicePackFiles(dir)
     }
 
+    /**
+     * Identity of the installed pack: its model file's size and modification time. Empty when the pack is not on disk. A
+     * re-download or re-extraction changes it, so a speed decision taken on the old pack is not reused (#2370).
+     */
+    fun installStamp(context: Context): String {
+        val model = File(voiceDir(context), SHERPA_MODEL_ONNX_FILE)
+        return if (model.isFile) "${model.length()}-${model.lastModified()}" else ""
+    }
+
     companion object {
         fun fromStorage(value: String?): SherpaPiperVoice =
             entries.firstOrNull { it.name == value } ?: CoriHigh
