@@ -4,8 +4,8 @@
 One phone (--listener) runs the debug Jandal build in chat. The other (--player) plays one clip per trial through
 VLC into the listener's microphone. Per trial:
   1. tap the chat PTT button on the listener (tap_ptt; PTT is idle-only, so it waits up to 20 s for it);
-  2. wait for the UI state "Listening, speak now" (wait_ui): the mic-open event for the chat path, which logs no
-     startListening line;
+  2. wait up to 8 s for the mic to open (wait_listening): the app's audio-focus request for voice, else the UI
+     state "Listening, speak now". listen_ms is logged per trial;
   3. only then play the clip on the player;
   4. wait for the final transcript line `STT glossary raw="..." corrected="..."` logged after this trial's start;
   5. record engine, word id, voice, raw text and corrected text. Chat one-shot capture ends on its own, so no release.
@@ -15,8 +15,13 @@ The engine and asr4all size come from the debug-only SttEngineProbeReceiver (DUM
 receiver, or it refused). The engine is restored first, then the size. Selecting an asr4all size deletes the other
 shipped size's files (one size on disk), so a size change is not reversible without a re-download. --size must already be
 fully downloaded; the receiver refuses partial downloads. Each trial's route is read from its log and checked against
---engine for fixed engines. The player's /sdcard/Music/stt2285 is removed. The transcript line is the existing
+--engine for fixed engines. A route that another engine answered is recorded as ROUTE_MISMATCH (not a measurement of
+--engine) and the run continues. The player's /sdcard/Music/stt2285 is removed. The transcript line is the existing
 SelectableVoiceInputController log.
+
+Playback level: the #2285 v4 measurement set the player's STREAM_MUSIC volume to 10 (`cmd media_session volume
+--stream 3 --set 10`) and restored it to 2 afterwards. At volume 2 the Asr4all voice-activity check never armed on the
+v4 renders (10 s no-speech); the driver does not set volume, so the operator must.
 
 Results are private: they hold heard text and are written under --out (never into git or issues). Publish only the
 aggregates from `--report`.
@@ -44,6 +49,8 @@ FINAL = re.compile(r'STT glossary raw="(.*)" corrected="(.*)"$')
 PROBE_LOG = re.compile(r"stt probe previous engine=(\S+) size=(\S+) -> engine=(\S+) size=(\S+)")
 ROUTE_AUTO = re.compile(r"Auto STT route=(\S+)")
 EXPECTED_ROUTE = {"AndroidNative": "native", "Asr4all": "asr4all"}
+LISTEN_TIMEOUT = 8.0
+MIC_OPEN = re.compile(r"MediaFocusControl: requestAudioFocus\(\) from uid/pid \d+/(\d+) AA=USAGE_VOICE_COMMUNICATION")
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
@@ -62,9 +69,10 @@ class Logcat:
         self.pids: set[int] = set()
         self.proc = subprocess.Popen(
             ["adb", "-s", serial, "logcat", "-v", "epoch", "-T", f"{since_epoch:.3f}",
-             "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "NativeVoiceInput:V", "*:S"],
+             "KernelAI:V", "Asr4allSTT:V", "SelectableVoiceInput:V", "NativeVoiceInput:V", "MediaFocusControl:I", "*:S"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self) -> None:
         for line in self.proc.stdout:
@@ -97,13 +105,22 @@ def ptt_point(serial: str) -> tuple[int, int] | None:
     return (a + c) // 2, (b + d) // 2
 
 
-def wait_ui(serial: str, text: str, timeout: float) -> bool:
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if f'text="{text}"' in ui_dump(serial):
-            return True
-        time.sleep(0.5)
-    return False
+def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: float) -> float | None:
+    """Seconds from t0 until the mic opens, or None. The app requests voice audio focus when it opens the mic; system_server
+    logs that for every engine, so it is the primary signal. The UI title is a fallback, checked only after 1 s with no
+    focus request: uiautomator answers "could not get idle state" while the Listening pulse animates, and a dump can block
+    for seconds, so it must never delay the focus signal."""
+    def opened() -> bool:
+        return any((m := MIC_OPEN.search(line)) and int(m.group(1)) in lc.pids for line in lc.lines[start:])
+
+    while True:
+        if opened():
+            return time.monotonic() - t0
+        if time.monotonic() - t0 >= timeout:
+            return None
+        time.sleep(0.25)
+        if time.monotonic() - t0 >= 1.0 and not opened() and 'text="Listening, speak now"' in ui_dump(serial):
+            return time.monotonic() - t0
 
 
 def cancel_point(serial: str) -> tuple[int, int] | None:
@@ -216,31 +233,37 @@ def run(args: argparse.Namespace) -> None:
                 rec["result"] = "NO_PTT_BUTTON"
                 (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(
                     ui_dump(args.listener))
-            elif not wait_ui(args.listener, "Listening, speak now", 15):
-                rec["result"] = "MIC_NOT_OPEN"
             else:
-                # UI state "Listening, speak now" is the mic-open event (chat path logs no startListening line).
-                time.sleep(0.15)
-                play(args.player, rel)
-                final = lc.wait_for(FINAL, start, args.timeout)
-                if final is None:
-                    rec["result"] = "NO_TRANSCRIPT"
+                t_tap = time.monotonic()
+                listen_s = wait_listening(args.listener, lc, start, t_tap, LISTEN_TIMEOUT)
+                if listen_s is None:
+                    rec["result"] = "MIC_NOT_OPEN"
                 else:
-                    m = FINAL.search(final)
-                    rec["raw"], rec["corrected"] = m.group(1), m.group(2)
-                    rec["result"] = "OK"
+                    rec["listen_ms"] = round(listen_s * 1000)
+                    time.sleep(0.15)
+                    play(args.player, rel)
+                    final = lc.wait_for(FINAL, start, args.timeout)
+                    if final is None:
+                        rec["result"] = "NO_TRANSCRIPT"
+                    else:
+                        m = FINAL.search(final)
+                        rec["raw"], rec["corrected"] = m.group(1), m.group(2)
+                        rec["result"] = "OK"
             rec["route"] = observed_route(lc.lines[start:]) or "none"
+            # A fixed-engine trial that another recogniser answered is not a measurement of --engine. Record it and
+            # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
+            expected = EXPECTED_ROUTE.get(args.engine)
+            if expected and rec["route"] not in ("none", expected):
+                rec["result"] = "ROUTE_MISMATCH"
             with results_path.open("a") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "route", "corrected")},
                              ensure_ascii=False))
-            expected = EXPECTED_ROUTE.get(args.engine)
-            if expected and rec["route"] not in ("none", expected):
-                raise SystemExit(f"trial {clip['word_id']} routed to {rec['route']}, but --engine {args.engine} "
-                                 f"expects {expected}; stopping")
             time.sleep(args.gap)
     finally:
         lc.proc.terminate()
+        lc.proc.wait()
+        lc.reader.join(timeout=5)
         (out / f"logcat_{args.label}.txt").write_text("\n".join(lc.lines))
         adb(args.player, "shell", "rm", "-rf", remote_dir)
         # Engine first. A size change is not reversible: selecting a size sweeps the other shipped one.
@@ -297,7 +320,8 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--listener", required=True)
-    r.add_argument("--player", required=True)
+    r.add_argument("--player", required=True,
+                   help="phone that plays each clip through VLC; the v4 measurement used STREAM_MUSIC volume 10 (see module doc)")
     r.add_argument("--engine", required=True, help="VoiceInputEngine name, e.g. AndroidNative, Asr4all, Auto")
     r.add_argument("--size", choices=["S", "M", "L"], help="asr4all size; only for Asr4all/Auto")
     r.add_argument("--label", required=True)
