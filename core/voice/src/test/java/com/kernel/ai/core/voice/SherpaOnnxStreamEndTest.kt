@@ -37,6 +37,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -408,6 +409,18 @@ class SherpaOnnxStreamEndTest {
         assertEquals(listOf("started:reply", "stopped"), events.toList())
     }
 
+    /** F2: warm-up must not switch the voice in use to the selected one; a switch would replace the engine. */
+    @Test
+    fun `warm-up keeps the voice in use when the selected voice differs`() = runBlocking {
+        val tts = FakeOfflineTts()
+        val controller = newController(tts = tts, selected = SherpaPiperVoice.entries.last())
+
+        controller.warmUp()
+
+        assertSame(tts, controller.getField("ttsInstance"))
+        assertEquals(SherpaPiperVoice.entries.first(), controller.getField("initializedVoice"))
+    }
+
     /** Fallback over the real Sherpa controller, with Sherpa selected and the other engines inert. */
     private fun fallbackOver(
         sherpa: SherpaOnnxVoiceOutputController,
@@ -439,7 +452,10 @@ class SherpaOnnxStreamEndTest {
         }
     }
 
-    private fun newController(tts: FakeOfflineTts = FakeOfflineTts()): SherpaOnnxVoiceOutputController {
+    private fun newController(
+        tts: FakeOfflineTts = FakeOfflineTts(),
+        selected: SherpaPiperVoice = SherpaPiperVoice.entries.first(),
+    ): SherpaOnnxVoiceOutputController {
         val context = mockk<Context>(relaxed = true)
         // No lexicon asset: PronunciationLexicon falls back to an empty table, as on a missing asset.
         every { context.assets } throws IOException("no assets in unit tests")
@@ -452,7 +468,7 @@ class SherpaOnnxStreamEndTest {
         every { prefs.voiceGain } returns flowOf(1f)
         every { prefs.activeSpeakerId } returns flowOf(0)
         every { prefs.verboseLogging } returns flowOf(false)
-        every { prefs.selectedSherpaVoice } returns flowOf(voice)
+        every { prefs.selectedSherpaVoice } returns flowOf(selected)
 
         val gate = mockk<SherpaSpeedGate>()
         coEvery { gate.voiceForSpeech() } returns voice
