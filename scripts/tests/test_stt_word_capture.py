@@ -12,9 +12,11 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import stt_word_capture as sw  # noqa: E402
 from stt_word_capture import (  # noqa: E402
     is_valid_trial,
     mic_open_index,
@@ -22,12 +24,15 @@ from stt_word_capture import (  # noqa: E402
     observed_route,
     report,
     score,
+    tap_ptt,
     wait_listening,
 )
 
 AUTO_ASR = "1796407100.1 15015 15015 I SelectableVoiceInput: Auto STT route=Asr4all mode=Dictation native=skipped"
 AUTO_NATIVE = "1796407100.1 15015 15015 I SelectableVoiceInput: Auto STT route=Native mode=Dictation native=true"
 ASR_ENGINE = "1796407101.0 15015 15100 I Asr4allSTT: asr4all engine loaded size=M threads=4"
+ASR_RELEASED = "1796407099.0 15015 15100 I Asr4allSTT: asr4all engine released"
+HANDOFF = "1796407101.5 15015 15015 W SelectableVoiceInput: Android native failed (x); handing capture to asr4all for this session"
 NATIVE_READY = "1796407101.0 15015 15015 I NativeVoiceInput: Android native STT ready: sessionId=7 mode=Dictation backend=Platform"
 NATIVE_TIMING = "1796407101.0 15015 15015 I NativeVoiceInput: STT_START_TIMING ready sessionId=7 mode=Dictation backend=Platform"
 NOISE = "1796407101.0 15015 15015 D ChatViewModel: voice error — silent retry 1/1"
@@ -84,6 +89,13 @@ class ObservedRouteTest(unittest.TestCase):
     def test_native_start_timing_line_counts_as_native(self):
         self.assertEqual(observed_route([NATIVE_TIMING]), "native")
 
+    def test_engine_release_from_previous_trial_is_not_asr4all(self):
+        # A native trial releases the engine an earlier hand-off loaded. That release is not an Asr4all route.
+        self.assertEqual(observed_route([ASR_RELEASED, NATIVE_START_LINE, NATIVE_READY_LINE]), "native")
+
+    def test_handoff_line_attributes_asr4all(self):
+        self.assertEqual(observed_route([NATIVE_START_LINE, HANDOFF]), "asr4all")
+
     def test_no_route_line_gives_none(self):
         self.assertIsNone(observed_route([NOISE]))
 
@@ -129,6 +141,53 @@ class MicOpenTest(unittest.TestCase):
         seconds, idx = wait_listening("unused", lc, 0, time.monotonic(), 0.2)
         self.assertEqual(idx, 2)
         self.assertLess(seconds, 0.2)
+
+    def test_focus_hit_is_rejected_when_native_start_arrives_during_recheck(self):
+        # Native's focus request is logged before its start line. The start line lands during the 0.2 s recheck.
+        lc = SimpleNamespace(lines=[FOCUS_APP], pids=OUR_PIDS)
+
+        def start_arrives(_):
+            if NATIVE_START_LINE not in lc.lines:
+                lc.lines.append(NATIVE_START_LINE)
+
+        with mock.patch.object(sw.time, "sleep", side_effect=start_arrives):
+            self.assertIsNone(wait_listening("unused", lc, 0, time.monotonic(), 0.5))
+
+    def test_focus_hit_is_kept_when_native_stays_silent(self):
+        lc = SimpleNamespace(lines=[FOCUS_APP], pids=OUR_PIDS)
+        _, idx = wait_listening("unused", lc, 0, time.monotonic(), 2.0)
+        self.assertEqual(idx, 0)
+
+
+class TapWindowTest(unittest.TestCase):
+    def test_window_starts_at_the_tap_so_a_previous_retry_is_excluded(self):
+        # PTT is absent for one poll; the previous trial's silent retry logs native focus, start and ready meanwhile.
+        lc = SimpleNamespace(lines=[NOISE], pids=OUR_PIDS)
+        stale = [FOCUS_APP, NATIVE_START_LINE, NATIVE_READY_LINE]
+
+        def retry_logs_during_wait(_):
+            if not lc.lines[1:]:
+                lc.lines.extend(stale)
+
+        with mock.patch.object(sw, "ptt_point", side_effect=[None, (100, 200)]), \
+                mock.patch.object(sw, "cancel_point", return_value=None), \
+                mock.patch.object(sw, "adb") as adb, \
+                mock.patch.object(sw.time, "sleep", side_effect=retry_logs_during_wait):
+            start = tap_ptt("unused", lc)
+        self.assertEqual(start, 1 + len(stale))
+        adb.assert_called_with("unused", "shell", "input", "tap", "100", "200")
+        self.assertIsNone(mic_open_index(lc.lines, start, OUR_PIDS))
+        self.assertIsNone(observed_route(lc.lines[start:]))
+
+    def test_missing_ptt_returns_none_without_tapping(self):
+        lc = SimpleNamespace(lines=[], pids=OUR_PIDS)
+        with mock.patch.object(sw, "ptt_point", return_value=None), \
+                mock.patch.object(sw, "cancel_point", return_value=None), \
+                mock.patch.object(sw, "adb") as adb, \
+                mock.patch.object(sw.time, "sleep"), \
+                mock.patch.object(sw.time, "time", side_effect=[0.0, 0.0, 25.0]):
+            self.assertIsNone(tap_ptt("unused", lc))
+        adb.assert_not_called()
 
 
 class ValidTrialTest(unittest.TestCase):

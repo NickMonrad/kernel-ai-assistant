@@ -3,9 +3,13 @@
 
 One phone (--listener) runs the debug Jandal build in chat. The other (--player) plays one clip per trial through
 VLC into the listener's microphone. Per trial:
-  1. tap the chat PTT button on the listener (tap_ptt; PTT is idle-only, so it waits up to 20 s for it);
-  2. wait up to 8 s for the mic to open (wait_listening): the app's audio-focus request for voice, else the UI
-     state "Listening, speak now". listen_ms is logged per trial;
+  1. tap the chat PTT button on the listener (tap_ptt; PTT is idle-only, so it waits up to 20 s for it). The trial's log
+     window starts just before that tap, so lines from a previous trial's retry stay outside it;
+  2. wait up to 8 s for the mic to open (wait_listening, mic_open_index). Native requests audio focus before its
+     recogniser is ready, so with its "STT_START_TIMING start" line in the window the mic counts as open only at a later
+     "ready" line from the app or a later voice focus request (Asr4all takeover). Without a native start line, the app's
+     first voice focus request opens it. The UI state "Listening, speak now" is a fallback only after 1 s with no native
+     start. A focus hit is confirmed after 0.2 s. listen_ms is logged per trial;
   3. only then play the clip on the player;
   4. wait for the final transcript line `STT glossary raw="..." corrected="..."` logged after this trial's start;
   5. record engine, word id, voice, raw text and corrected text. Chat one-shot capture ends on its own, so no release.
@@ -55,6 +59,8 @@ MIC_OPEN = re.compile(r"MediaFocusControl: requestAudioFocus\(\) from uid/pid \d
 # NativeAndroidVoiceInputController: focus is requested, then "start" is logged, then "ready" once the recogniser is ready.
 NATIVE_START = re.compile(r"NativeVoiceInput: STT_START_TIMING start ")
 NATIVE_READY = re.compile(r"NativeVoiceInput: STT_START_TIMING ready ")
+# Asr4all takes a trial only when its engine loads or Selectable hands capture to it. "engine released" is not a route.
+ASR4ALL_ROUTE = re.compile(r"Asr4allSTT: asr4all engine loaded|SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)")
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
@@ -155,6 +161,12 @@ def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: floa
     while True:
         idx = mic_open_index(lc.lines, start, lc.pids)
         if idx is not None:
+            # Native's own focus request is logged before its start line, and a poll can land in that gap. A focus hit
+            # counts only if native is still silent after a short wait and the hit has not moved.
+            if _focus_request(lc.lines[idx], lc.pids) and not native_started(lc.lines, start, lc.pids):
+                time.sleep(0.2)
+                if mic_open_index(lc.lines, start, lc.pids) != idx or native_started(lc.lines, start, lc.pids):
+                    continue
             return time.monotonic() - t0, idx
         if time.monotonic() - t0 >= timeout:
             return None
@@ -175,7 +187,11 @@ def cancel_point(serial: str) -> tuple[int, int] | None:
     return (a + c) // 2, (b + d) // 2
 
 
-def tap_ptt(serial: str) -> bool:
+def tap_ptt(serial: str, lc: Logcat) -> int | None:
+    """Tap PTT and return the log index just before that tap, or None when PTT never appears.
+
+    The index is taken after any cancel and wait, so lines the previous trial logs while PTT is absent (a silent retry)
+    fall before this trial's window."""
     # PTT is absent while a reply is streaming; cancel the running turn, then wait for PTT to return.
     t0 = time.time()
     pt = ptt_point(serial)
@@ -186,9 +202,10 @@ def tap_ptt(serial: str) -> bool:
         time.sleep(0.5)
         pt = ptt_point(serial)
     if pt is None:
-        return False
+        return None
+    start = len(lc.lines)
     adb(serial, "shell", "input", "tap", str(pt[0]), str(pt[1]))
-    return True
+    return start
 
 
 def play(player: str, remote_name: str) -> None:
@@ -237,13 +254,13 @@ def normalise(text: str) -> str:
 def observed_route(lines: list[str]) -> str | None:
     """The route a trial's log window shows: the Auto decision if logged, else the recogniser that logged.
 
-    None when neither logged (e.g. the mic never opened). Asr4all logs only when its engine loads, so a
-    trial in a fixed-Asr4all run is attributed by its Asr4allSTT line when present.
+    None when neither logged (e.g. the mic never opened). Asr4all is attributed only by its engine load or by Selectable
+    handing capture to it. Its release line is not evidence: a native trial releases an engine loaded by an earlier trial.
     """
     auto = [m.group(1).lower() for line in lines if (m := ROUTE_AUTO.search(line))]
     if auto:
         return auto[-1]
-    if any("Asr4allSTT" in line for line in lines):
+    if any(ASR4ALL_ROUTE.search(line) for line in lines):
         return "asr4all"
     if any("NativeVoiceInput" in line or "STT_START_TIMING" in line for line in lines):
         return "native"
@@ -276,9 +293,10 @@ def run(args: argparse.Namespace) -> None:
             if now_pids != lc.pids:
                 raise SystemExit(f"{PKG} pid changed {sorted(lc.pids)} -> {sorted(now_pids)} mid-session; results so far are "
                                  f"kept. Restart the run from a fresh session.")
-            start = len(lc.lines)
-            if not tap_ptt(args.listener):
+            start = tap_ptt(args.listener, lc)
+            if start is None:
                 rec["result"] = "NO_PTT_BUTTON"
+                rec["route"] = "none"
                 (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(
                     ui_dump(args.listener))
             else:
@@ -298,12 +316,12 @@ def run(args: argparse.Namespace) -> None:
                         m = FINAL.search(final)
                         rec["raw"], rec["corrected"] = m.group(1), m.group(2)
                         rec["result"] = "OK"
-            rec["route"] = observed_route(lc.lines[start:]) or "none"
-            # A fixed-engine trial that another recogniser answered is not a measurement of --engine. Record it and
-            # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
-            expected = EXPECTED_ROUTE.get(args.engine)
-            if expected and rec["route"] not in ("none", expected):
-                rec["result"] = "ROUTE_MISMATCH"
+                rec["route"] = observed_route(lc.lines[start:]) or "none"
+                # A fixed-engine trial that another recogniser answered is not a measurement of --engine. Record it and
+                # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
+                expected = EXPECTED_ROUTE.get(args.engine)
+                if expected and rec["route"] not in ("none", expected):
+                    rec["result"] = "ROUTE_MISMATCH"
             with results_path.open("a") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "route", "corrected")},
