@@ -502,9 +502,10 @@
         "switch the living room lights off",
         "turn off the heater",
         "deactivate the lights",
-        "can you turn off the light",
         "switch off my devices",
-        "kill the lights"
+        "kill the lights",
+        "can you turn off the lights",
+        "can you turn the light off in the bedroom"
       ]
     },
     "smart_home_on": {
@@ -518,9 +519,10 @@
         "switch the living room lights on",
         "turn on the heater",
         "activate the lights",
-        "can you turn on the light",
         "switch on my devices",
-        "light up the room"
+        "light up the room",
+        "can you turn on the lights",
+        "can you turn the light on in the living room"
       ]
     },
     "stop_media": {
@@ -624,6 +626,7 @@
         "switch off the torch",
         "flashlight off",
         "kill the light",
+        "can you turn off the light",
         "torch off",
         "turn the torch off",
         "lights out",
@@ -648,6 +651,7 @@
         "turn on the flashlight",
         "turn the torch on",
         "switch on the light",
+        "can you turn on the light",
         "flashlight on",
         "I need the torch",
         "can you light things up",
