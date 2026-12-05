@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
@@ -984,11 +985,7 @@ class KernelAIToolSet @Inject constructor(
                     (result.technicalDetail?.let { mapOf("detail" to it) } ?: emptyMap())
                 is SkillResult.ParseError -> mapOf("error" to "Parse error: ${result.reason}")
                 is SkillResult.UnknownSkill -> mapOf("error" to "Unknown skill: ${result.skillName}")
-                is SkillResult.CapabilityRequired -> mapOf(
-                    "capability_required" to result.capabilityKey.name,
-                    "skill" to result.skillName,
-                    "contextParams" to result.contextParams.entries.joinToString(",") { "${it.key}=${it.value}" },
-                )
+                is SkillResult.CapabilityRequired -> mapOf("error" to result.capabilityKey.requiredReply())
             }
             recordLocalToolResult(
                 diagnosticOrder,
