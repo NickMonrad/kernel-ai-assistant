@@ -962,7 +962,9 @@ class VoiceViewModel @Inject constructor(
                     VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, sherpaVoice = sherpaVoice),
                 )
                 VoiceSampleCard.INFLECT -> inflectMicroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
-                VoiceSampleCard.KOKORO -> kokoroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
+                VoiceSampleCard.KOKORO -> kokoroVoiceOutputController.speak(
+                    VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.selectedKokoroVoice),
+                )
                 VoiceSampleCard.PHONE -> androidTextToSpeechController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
             }
             // A cancelled sample ends silently: its tap already cleared the state, and a newer sample must not be cleared.
