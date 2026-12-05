@@ -50,12 +50,16 @@ PROBE_LOG = re.compile(r"stt probe previous engine=(\S+) size=(\S+) -> engine=(\
 ROUTE_AUTO = re.compile(r"Auto STT route=(\S+)")
 EXPECTED_ROUTE = {"AndroidNative": "native", "Asr4all": "asr4all"}
 LISTEN_TIMEOUT = 8.0
+# Voice audio-focus request by the app (system_server logs it with the caller pid, and the caller's package in callingPack).
 MIC_OPEN = re.compile(r"MediaFocusControl: requestAudioFocus\(\) from uid/pid \d+/(\d+) AA=USAGE_VOICE_COMMUNICATION")
+# NativeAndroidVoiceInputController: focus is requested, then "start" is logged, then "ready" once the recogniser is ready.
+NATIVE_START = re.compile(r"NativeVoiceInput: STT_START_TIMING start ")
+NATIVE_READY = re.compile(r"NativeVoiceInput: STT_START_TIMING ready ")
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
-def adb(serial: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True)
+def adb(serial: str, *args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True, timeout=timeout)
 
 
 def pids(serial: str) -> set[int]:
@@ -92,8 +96,12 @@ class Logcat:
         return None
 
 
-def ui_dump(serial: str) -> str:
-    return adb(serial, "exec-out", "uiautomator", "dump", "/dev/tty").stdout
+def ui_dump(serial: str, timeout: float | None = None) -> str:
+    # A dump can block for seconds while the UI animates; a timeout yields no match rather than a late success.
+    try:
+        return adb(serial, "exec-out", "uiautomator", "dump", "/dev/tty", timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        return ""
 
 
 def ptt_point(serial: str) -> tuple[int, int] | None:
@@ -105,22 +113,57 @@ def ptt_point(serial: str) -> tuple[int, int] | None:
     return (a + c) // 2, (b + d) // 2
 
 
-def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: float) -> float | None:
-    """Seconds from t0 until the mic opens, or None. The app requests voice audio focus when it opens the mic; system_server
-    logs that for every engine, so it is the primary signal. The UI title is a fallback, checked only after 1 s with no
-    focus request: uiautomator answers "could not get idle state" while the Listening pulse animates, and a dump can block
-    for seconds, so it must never delay the focus signal."""
-    def opened() -> bool:
-        return any((m := MIC_OPEN.search(line)) and int(m.group(1)) in lc.pids for line in lc.lines[start:])
+def _log_pid(line: str) -> int | None:
+    parts = line.split()
+    return int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
 
+
+def _focus_request(line: str, pids: set[int]) -> bool:
+    """A voice audio-focus request by the app: caller pid in the message, or the app's package (pid changes on restart)."""
+    m = MIC_OPEN.search(line)
+    return m is not None and (int(m.group(1)) in pids or f"callingPack={PKG}" in line)
+
+
+def _native_logged(line: str, pat: re.Pattern, pids: set[int]) -> bool:
+    return pat.search(line) is not None and _log_pid(line) in pids
+
+
+def native_started(lines: list[str], start: int, pids: set[int]) -> bool:
+    return any(_native_logged(line, NATIVE_START, pids) for line in lines[start:])
+
+
+def mic_open_index(lines: list[str], start: int, pids: set[int]) -> int | None:
+    """Index of the line showing the mic open for a trial whose window starts at `start`, or None.
+
+    Native requests audio focus before its recogniser is ready, so when its start line is in the window the mic counts
+    as open only at a later ready line or a later voice focus request (Asr4all takeover after native_not_ready).
+    Without a native start line the first focus request opens the mic (Asr4all)."""
+    window = range(start, len(lines))
+    native = next((i for i in window if _native_logged(lines[i], NATIVE_START, pids)), None)
+    if native is None:
+        return next((i for i in window if _focus_request(lines[i], pids)), None)
+    return next((i for i in range(native + 1, len(lines))
+                 if _native_logged(lines[i], NATIVE_READY, pids) or _focus_request(lines[i], pids)), None)
+
+
+def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: float) -> tuple[float, int] | None:
+    """(seconds from t0 until the mic opens, index of the line that shows it), or None at the timeout.
+
+    The focus signal and native readiness are read from the log first. The UI title is a fallback, checked only after
+    1 s and only when native has not started: uiautomator answers "could not get idle state" while the Listening pulse
+    animates. A dump is bounded by the remaining time, so a late success is never returned."""
     while True:
-        if opened():
-            return time.monotonic() - t0
+        idx = mic_open_index(lc.lines, start, lc.pids)
+        if idx is not None:
+            return time.monotonic() - t0, idx
         if time.monotonic() - t0 >= timeout:
             return None
         time.sleep(0.25)
-        if time.monotonic() - t0 >= 1.0 and not opened() and 'text="Listening, speak now"' in ui_dump(serial):
-            return time.monotonic() - t0
+        if time.monotonic() - t0 >= 1.0 and not native_started(lc.lines, start, lc.pids):
+            remaining = timeout - (time.monotonic() - t0)
+            if remaining > 0 and 'text="Listening, speak now"' in ui_dump(serial, timeout=remaining):
+                if time.monotonic() - t0 < timeout and not native_started(lc.lines, start, lc.pids):
+                    return time.monotonic() - t0, len(lc.lines)
 
 
 def cancel_point(serial: str) -> tuple[int, int] | None:
@@ -228,6 +271,11 @@ def run(args: argparse.Namespace) -> None:
             adb(args.player, "push", str(local), f"/sdcard/Music/{rel}")
             rec = {"label": args.label, "engine": args.engine, "size": args.size, "voice": clip["voice"],
                    "word_id": clip["word_id"], "target": clip["text"], "clip": clip["file"]}
+            # The app can restart mid-session: its pid changes and every pid-based match would silently miss.
+            now_pids = pids(args.listener)
+            if now_pids != lc.pids:
+                raise SystemExit(f"{PKG} pid changed {sorted(lc.pids)} -> {sorted(now_pids)} mid-session; results so far are "
+                                 f"kept. Restart the run from a fresh session.")
             start = len(lc.lines)
             if not tap_ptt(args.listener):
                 rec["result"] = "NO_PTT_BUTTON"
@@ -235,14 +283,15 @@ def run(args: argparse.Namespace) -> None:
                     ui_dump(args.listener))
             else:
                 t_tap = time.monotonic()
-                listen_s = wait_listening(args.listener, lc, start, t_tap, LISTEN_TIMEOUT)
-                if listen_s is None:
+                opened = wait_listening(args.listener, lc, start, t_tap, LISTEN_TIMEOUT)
+                if opened is None:
                     rec["result"] = "MIC_NOT_OPEN"
                 else:
+                    listen_s, open_idx = opened
                     rec["listen_ms"] = round(listen_s * 1000)
                     time.sleep(0.15)
                     play(args.player, rel)
-                    final = lc.wait_for(FINAL, start, args.timeout)
+                    final = lc.wait_for(FINAL, open_idx, args.timeout)
                     if final is None:
                         rec["result"] = "NO_TRANSCRIPT"
                     else:
@@ -297,12 +346,18 @@ def report(args: argparse.Namespace) -> None:
     rows = []
     for path in sorted(Path(args.out).glob("results_*.jsonl")):
         rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    rows = [r for r in rows if is_valid_trial(r)]
     meta: dict[str, tuple] = {}
-    by_label: dict = defaultdict(Counter)
-    per_word: dict = defaultdict(Counter)
+    invalid: dict = defaultdict(Counter)  # excluded trials per label, so an all-invalid session still shows
+    valid_rows = []
     for r in rows:
         meta.setdefault(r["label"], (r["engine"], r["size"]))
+        if is_valid_trial(r):
+            valid_rows.append(r)
+        else:
+            invalid[r["label"]][r["result"]] += 1
+    by_label: dict = defaultdict(Counter)
+    per_word: dict = defaultdict(Counter)
+    for r in valid_rows:
         for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
             c["valid"] += 1
         by_label[r["label"]][f"route:{r.get('route', 'none')}"] += 1
@@ -314,12 +369,15 @@ def report(args: argparse.Namespace) -> None:
             c["transcript"] += 1
             c["exact"] += exact
             c["overlap"] += overlap
-    print("label | engine | size | valid N | transcript | exact | overlap | no transcript | routes")
-    for label, c in sorted(by_label.items()):
+    print("label | engine | size | valid N | transcript | exact | overlap | no transcript | routes | invalid")
+    for label in sorted(set(by_label) | set(invalid)):
+        c = by_label[label]
         engine, size = meta[label]
         routes = ", ".join(f"{k.removeprefix('route:')}={v}" for k, v in sorted(c.items()) if k.startswith("route:"))
+        excluded = ", ".join(f"{k}={v}" for k, v in sorted(invalid[label].items())) or "-"
         print(f"{label} | {engine} | {size or '-'} | {c['valid']} | {c['transcript']} | "
-              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']} | {routes}")
+              f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']} | {routes} | "
+              f"{excluded}")
     print("\nlabel | word | target | valid N | exact | overlap")
     for (label, wid), c in sorted(per_word.items()):
         print(f"{label} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
