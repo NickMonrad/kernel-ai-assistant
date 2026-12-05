@@ -24,7 +24,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -39,26 +41,37 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
 /**
- * Records what the controller asks of its player. A track's [VoicePcmTrack.drain] returns once [done] is counted down,
- * which [silenceActive] does too: a silenced track ends at once, an unsilenced one waits for the test.
+ * Records what the controller asks of its player. Once a track is open, its [VoicePcmTrack.drain] returns when
+ * [releaseDrain] is counted down, and [silenceActive] counts it down too: a silenced track ends at once, an unsilenced
+ * one waits for the test. Before any track opens, [silenceActive] leaves the drain alone.
  */
 private class FakeSink : VoicePcmSink {
     val opened = CountDownLatch(1)
     val firstWrite = CountDownLatch(1)
+    val drainStarted = CountDownLatch(1)
+    val releaseDrain = CountDownLatch(1)
     val drained = CountDownLatch(1)
-    val done = CountDownLatch(1)
     val silenceCalls = AtomicInteger()
+    val writes = AtomicInteger()
     val discarded = AtomicBoolean(false)
 
+    @Volatile
+    private var trackOpen = false
+
     override fun open(sampleRate: Int, pitch: Float): VoicePcmTrack {
+        trackOpen = true
         opened.countDown()
         return object : VoicePcmTrack {
+            // Like AudioTrackVoicePcmSink, a write stops once the reply is no longer current.
             override fun write(samples: FloatArray, gain: Float, isCurrent: () -> Boolean) {
+                if (!isCurrent()) return
+                writes.incrementAndGet()
                 firstWrite.countDown()
             }
 
             override fun drain(isCurrent: () -> Boolean) {
-                done.await(5, TimeUnit.SECONDS)
+                drainStarted.countDown()
+                releaseDrain.await(5, TimeUnit.SECONDS)
                 drained.countDown()
             }
 
@@ -72,7 +85,7 @@ private class FakeSink : VoicePcmSink {
 
     override fun silenceActive() {
         silenceCalls.incrementAndGet()
-        done.countDown()
+        if (trackOpen) releaseDrain.countDown()
     }
 }
 
@@ -83,19 +96,50 @@ private class FakePhonemizer : KokoroPhonemizer {
     override fun close() = Unit
 }
 
-/** Engine whose native calls are replaced: loading counts, and every chunk returns a fixed waveform. */
+/** Phonemises every text to a long token run, so Kokoro splits one reply into several synthesis chunks. */
+private class LongPhonemizer : KokoroPhonemizer {
+    override fun phonemize(text: String): PhonemizedText =
+        PhonemizedText("a".repeat(LONG_PHONEMES), intArrayOf(0, text.length, 0, 1))
+
+    override fun close() = Unit
+
+    private companion object {
+        const val LONG_PHONEMES = 400
+    }
+}
+
+/**
+ * Engine whose native calls are replaced: loading counts, and every chunk returns a fixed waveform. Synthesis call
+ * [blockFromCall] onward blocks until [blockRelease] is counted down. Call 1 is the warm-up prime, so tests that gate
+ * the reply's own chunks use 2.
+ */
 private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : KokoroEngine(
     durationFile = File(modelsDir, "duration.pte"),
     synthesizerFile = File(modelsDir, "synth.pte"),
     phonemizer = phonemizer,
 ) {
     val initializations = AtomicInteger()
+    val synthesisCalls = AtomicInteger()
+    val blockRelease = CountDownLatch(1)
+    val blockEntered = CountDownLatch(1)
+    val blockReturned = CountDownLatch(1)
+
+    @Volatile
+    var blockFromCall = Int.MAX_VALUE
 
     override fun initialize(voiceFile: File) {
         initializations.incrementAndGet()
     }
 
-    override fun synthesizeChunk(chunk: String): FloatArray = FloatArray(WAVEFORM_SAMPLES)
+    override fun synthesizeChunk(chunk: String): FloatArray {
+        val call = synthesisCalls.incrementAndGet()
+        if (call >= blockFromCall) {
+            blockEntered.countDown()
+            blockRelease.await(5, TimeUnit.SECONDS)
+            blockReturned.countDown()
+        }
+        return FloatArray(WAVEFORM_SAMPLES)
+    }
 
     override fun close() = Unit
 
@@ -172,7 +216,7 @@ class KokoroVoiceOutputControllerTest {
     }
 
     @Test
-    fun `stop silences the reply that is playing and ends its playback`() = runBlocking {
+    fun `stop silences the reply that is playing, discards its track, and releases focus`() = runBlocking {
         val sink = FakeSink()
         val controller = controller(sink)
         val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) as KokoroReplySession
@@ -184,6 +228,28 @@ class KokoroVoiceOutputControllerTest {
 
         assertEquals(silencedBeforeStop + 1, sink.silenceCalls.get())
         withTimeout(5_000) { session.awaitPlayback() }
+        assertTrue(sink.discarded.get(), "stop must discard the playing track")
+        verify(atLeast = 1) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
+    @Test
+    fun `stop during synthesis ends the reply and writes no audio after the stop`() = runBlocking {
+        val sink = FakeSink()
+        val controller = controller(sink).apply {
+            engineFactory = { phonemizer -> FakeEngine(phonemizer, modelsDir).also { it.blockFromCall = 2; engines += it } }
+        }
+        // The warm-up prime runs inside openStreamingSession, before the gate on the reply's own chunk applies.
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there.")) as KokoroReplySession
+        val engine = engines.single()
+        session.append("Hello there.", isFinal = false)
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the reply's chunk did not reach synthesis")
+
+        controller.stop()
+        val writesAtStop = sink.writes.get()
+        engine.blockRelease.countDown()
+        withTimeout(5_000) { session.awaitPlayback() }
+
+        assertEquals(writesAtStop, sink.writes.get(), "audio was written after stop")
     }
 
     @Test
@@ -192,15 +258,47 @@ class KokoroVoiceOutputControllerTest {
         val controller = controller(sink)
         val caller = launch(Dispatchers.Default) { controller.speak(VoiceSpeakRequest(text = "Hello there.")) }
         assertTrue(sink.firstWrite.await(5, TimeUnit.SECONDS), "no audio was queued")
+        assertTrue(sink.drainStarted.await(5, TimeUnit.SECONDS), "playback did not reach its drain")
 
         val silencedBeforeCancel = sink.silenceCalls.get()
         caller.cancel()
         caller.join()
-        sink.done.countDown()
+        assertTrue(caller.isCancelled, "the caller was not cancelled")
+        sink.releaseDrain.countDown()
 
         assertTrue(sink.drained.await(5, TimeUnit.SECONDS), "queued audio was not drained after the cancel")
         assertEquals(silencedBeforeCancel, sink.silenceCalls.get())
         assertFalse(sink.discarded.get(), "queued audio was discarded by a caller cancel")
+    }
+
+    @Test
+    fun `cancelling the caller mid-reply synthesizes nothing more and finishes the chunk in flight`() = runBlocking {
+        val sink = FakeSink()
+        val enginePublished = CompletableDeferred<FakeEngine>()
+        val controller = controller(sink).apply {
+            phonemizerFactory = { LongPhonemizer() }
+            engineFactory = { phonemizer ->
+                FakeEngine(phonemizer, modelsDir).also {
+                    it.blockFromCall = 2
+                    engines += it
+                    enginePublished.complete(it)
+                }
+            }
+        }
+        val caller = launch(Dispatchers.Default) { controller.speak(VoiceSpeakRequest(text = "One. Two. Three. Four.")) }
+        val engine = withTimeout(5_000) { enginePublished.await() }
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the reply's first chunk did not reach synthesis")
+
+        caller.cancel()
+        caller.join()
+        engine.blockRelease.countDown()
+
+        assertTrue(engine.blockReturned.await(5, TimeUnit.SECONDS), "the chunk in flight did not finish")
+        // Let the producer run on after the in-flight chunk returns; a further synthesis would show up here.
+        delay(300)
+        // Call 1 is the prime, call 2 the chunk in flight at the cancel: nothing after it is synthesized.
+        assertEquals(2, engine.synthesisCalls.get())
+        assertTrue(sink.writes.get() <= 1, "more audio was queued than the chunk in flight")
     }
 
     @Test
@@ -212,6 +310,19 @@ class KokoroVoiceOutputControllerTest {
         assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "playback did not start")
 
         verify { Log.i("KernelAI", "Kokoro audio focus request: granted") }
+        controller.stop()
+    }
+
+    @Test
+    fun `a denied audio focus request is logged as a warning and playback still starts`() = runBlocking {
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_FAILED
+        val sink = FakeSink()
+        val controller = controller(sink)
+        val session = controller.openStreamingSession(VoiceSpeakRequest(text = "Hello there."))
+        session.append("Hello there.", isFinal = false)
+        assertTrue(sink.opened.await(5, TimeUnit.SECONDS), "playback did not start")
+
+        verify { Log.w("KernelAI", "Kokoro audio focus request not granted: failed") }
         controller.stop()
     }
 

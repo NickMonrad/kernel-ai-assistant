@@ -507,8 +507,13 @@ class KokoroVoiceOutputController internal constructor(
             .setOnAudioFocusChangeListener { }
             .build()
         audioFocusRequest = request
-        val granted = audioManager.requestAudioFocus(request)
-        Log.i(TAG, "Kokoro audio focus request: ${audioFocusResultName(granted)}")
+        val result = audioManager.requestAudioFocus(request)
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            Log.i(TAG, "Kokoro audio focus request: granted")
+        } else {
+            // Playback proceeds either way (#2328); the warning keeps a denied focus visible in logcat.
+            Log.w(TAG, "Kokoro audio focus request not granted: ${audioFocusResultName(result)}")
+        }
     }
 
     private fun releaseAudioFocus() {
