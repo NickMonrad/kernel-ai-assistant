@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.ImportantDateRecovery
 import com.kernel.ai.core.skills.SettingsDeepLink
@@ -57,6 +58,7 @@ internal val IMPORTANT_DATES_NAV_ARGS: List<NamedNavArgument> = IMPORTANT_DATES_
 internal fun settingsDeepLinkRoute(link: SettingsDeepLink): String? = when (link.destination) {
     ContactLookupRecovery.PEOPLE_DESTINATION -> routeWithQuery(ROUTE_CONTACT_ALIASES, CONTACT_ALIAS_ROUTE_ARGS, link)
     ImportantDateRecovery.IMPORTANT_DATES_DESTINATION -> routeWithQuery(ROUTE_IMPORTANT_DATES, IMPORTANT_DATES_ROUTE_ARGS, link)
+    APP_PERMISSIONS_DESTINATION -> ROUTE_APP_PERMISSIONS
     else -> null
 }
 

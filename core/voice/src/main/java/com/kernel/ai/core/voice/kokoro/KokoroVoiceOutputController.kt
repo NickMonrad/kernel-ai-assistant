@@ -2,6 +2,7 @@ package com.kernel.ai.core.voice.kokoro
 
 import android.content.Context
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
+import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
 import com.kernel.ai.core.inference.InferenceEngine
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -403,6 +404,11 @@ class KokoroVoiceOutputController @Inject constructor(
             } catch (error: Throwable) {
                 // Loading two ExecuTorch programs is the memory-heavy step (#1449); fall back instead of crashing.
                 candidate.close()
+                if (error.causedByExecuTorchLoadBusy()) {
+                    // Another native load holds the ExecuTorch lock (#2327). Nothing of this engine ran, so it is not wedged.
+                    Log.w(TAG, "Kokoro load waited on another native load", error)
+                    return VoiceOutputResult.Unavailable(KOKORO_LOAD_BUSY_MESSAGE)
+                }
                 return loadFailure("Kokoro model initialization failed", error)
             }
             timing?.mark("modelsLoaded")
