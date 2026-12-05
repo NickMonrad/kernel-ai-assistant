@@ -727,6 +727,16 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `kokoro sample speaks the voice just picked`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.setKokoroVoice(KokoroVoice.DANIEL)
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify { kokoroVoiceOutputController.speak(match { it.kokoroVoice == KokoroVoice.DANIEL }) }
+    }
+
+    @Test
     fun `a check that is too slow keeps the engine and names it on the card`() = runTest {
         modelDownloadStates.value = kokoroDownloaded()
         coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns slowKokoro()

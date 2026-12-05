@@ -2,6 +2,7 @@ package com.kernel.ai.feature.settings
 
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.VoiceOutputEngine
+import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -32,20 +33,12 @@ class SpeakingOptionsTest {
     }
 
     @Test
-    fun releaseBuildShowsOnlyCoriInflectAndPhoneVoiceWithoutKokoro() {
-        // Release: sherpaVoices is already filtered to Cori, and Kokoro is not in availableOutputEngines.
-        val options = speakingOptions(
-            state(
-                engines = listOf(
-                    VoiceOutputEngine.SherpaExperimental,
-                    VoiceOutputEngine.InflectMicroExperimental,
-                    VoiceOutputEngine.AndroidTts,
-                ),
-            ),
-        )
+    fun releaseBuildShowsCoriInflectKokoroAndPhoneVoice() {
+        val engines = VoiceOutputEngine.entriesForBuild(isRelease = true, inflectEligible = true)
+        val options = speakingOptions(state(engines = engines))
 
         assertEquals(
-            listOf("speaking_piper_CoriHigh", "speaking_inflect_micro", "speaking_phone_voice"),
+            listOf("speaking_piper_CoriHigh", "speaking_inflect_micro", "speaking_kokoro", "speaking_phone_voice"),
             options.map(::speakingCardTestTag),
         )
     }
@@ -60,5 +53,10 @@ class SpeakingOptionsTest {
             "speaking_kokoro" +
             "speaking_phone_voice"
         assertEquals(expected, options.map(::speakingCardTestTag))
+    }
+
+    @Test
+    fun kokoroSampleNameNamesTheSelectedVoice() {
+        assertEquals("Kokoro (Heart)", kokoroSampleVoiceName(KokoroVoice.HEART))
     }
 }
