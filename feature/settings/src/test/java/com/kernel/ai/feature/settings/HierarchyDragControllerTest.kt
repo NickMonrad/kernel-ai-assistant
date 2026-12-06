@@ -302,7 +302,7 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `a parent whose final child gap is below the fold takes the drop, and its line anchors to the parent bottom`() {
+    fun `a parent whose final child gap is below the fold takes the drop, its chip anchors to the parent bottom, and its line stays off-screen`() {
         // Solo (1), then ParL (2) with children 3..14: the final child gap lies below the 800 px viewport.
         val children = (3L..14L).map { item(it, "stable-2") }
         val model = ListModel(
@@ -318,12 +318,18 @@ class HierarchyDragControllerTest {
 
         assertEquals(HierarchyDropTarget.ParentRow(2L), session.hoverTarget)
         assertEquals((3L..14L).toList() + 1L, childrenOf(session.releasePlacement()!!, 2L))
-        val anchor = dropIndicatorY(
+        val chipAnchor = dropChipY(
             target = HierarchyDropTarget.ParentRow(2L),
             gapCenterOf = { key -> layout.gaps.firstOrNull { it.target.stableKey() == key }?.let { (it.top + it.bottom) / 2f } },
             rowBottomOf = { id -> layout.rows.firstOrNull { it.rowId == id }?.bottom },
         )
-        assertEquals(parent.bottom, anchor)
+        assertEquals(parent.bottom, chipAnchor)
+        // The line never falls back to the parent bottom (M8): its own gap is off-screen, so there is no line.
+        val lineAnchor = dropLineY(
+            target = HierarchyDropTarget.ParentRow(2L),
+            gapCenterOf = { key -> layout.gaps.firstOrNull { it.target.stableKey() == key }?.let { (it.top + it.bottom) / 2f } },
+        )
+        assertNull(lineAnchor)
     }
 
     @Test
@@ -349,7 +355,7 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `a 3dp jiggle on every 1dp of the list for 120 frames changes the hover target at most once`() {
+    fun `a 1dp jiggle inside the hysteresis band on every 1dp of the list for 120 frames changes the hover target at most once`() {
         val model = ListModel(mixedList())
         val layout = model.fullLayout()
 
@@ -358,14 +364,45 @@ class HierarchyDragControllerTest {
                 .resolveHover(layout, y.toFloat(), hysteresisPx)
             var changes = 0
             repeat(120) { frame ->
-                val jiggle = if (frame % 2 == 0) 3f else -3f
+                val jiggle = if (frame % 2 == 0) 1f else -1f
                 val before = session.hoverTarget
                 session = session.resolveHover(layout, y + jiggle, hysteresisPx)
                 if (session.hoverTarget != before) changes++
             }
-            // A band entered by the jiggle changes once and then holds; alternation would change every frame.
+            // Inside the band a jiggle changes once and holds; alternation would change every frame. A 3dp jiggle
+            // can alternate across a 6dp gap boundary, because the band is only 3px wide after the H3 cap.
             assertTrue(changes <= 1, "alternated $changes times at y=$y")
         }
+    }
+
+    @Test
+    fun `a 1dp sweep down and up over a mixed list visits every top-level and group-final gap the finger reaches`() {
+        val model = ListModel(mixedList())
+        val layout = model.fullLayout()
+        val ys = 0..(model.contentPx - paddingPx).toInt()
+        fun isFinalGap(target: HierarchyDropTarget?): Boolean = when (target) {
+            is HierarchyDropTarget.TopLevelInsertion -> true
+            is HierarchyDropTarget.ChildInsertion -> target.beforeChildRowId == null
+            else -> false
+        }
+        // Gaps the finger reaches with no hysteresis: the set a sweep must not skip (H3).
+        val reachable = ys.mapNotNull { y ->
+            startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
+                .resolveHover(layout, y.toFloat(), hysteresisPx = 0f).hoverTarget
+        }.filter(::isFinalGap).toSet()
+        assertTrue(reachable.size >= 4, "expected several gaps, got $reachable")
+
+        fun sweep(order: Iterable<Int>): Set<HierarchyDropTarget> {
+            val visited = HashSet<HierarchyDropTarget>()
+            var session = startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
+            for (y in order) {
+                session = session.resolveHover(layout, y.toFloat(), hysteresisPx)
+                session.hoverTarget?.let { visited += it }
+            }
+            return visited
+        }
+        assertEquals(emptySet<HierarchyDropTarget>(), reachable - sweep(ys), "downward sweep skipped gaps")
+        assertEquals(emptySet<HierarchyDropTarget>(), reachable - sweep(ys.reversed()), "upward sweep skipped gaps")
     }
 
     @Test

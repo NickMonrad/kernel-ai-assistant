@@ -169,6 +169,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
@@ -534,6 +535,8 @@ fun ListItemsScreen(
     var listRootTop by remember { mutableFloatStateOf(0f) }
     // Finger Y in list coordinates. A state holder, not drag state: moving the finger writes no session.
     val dragFingerY = remember(listId) { mutableFloatStateOf(0f) }
+    // Top of the lifted row in list coordinates; tracked only while it is the dragged row (H4).
+    val sourceRowTop = remember { mutableFloatStateOf(0f) }
     val itemDragInProgress = dragSession != null
     val dragSourceId = dragSession?.sourceRowId
     val groupDragSourceId = dragSession?.takeIf { it.groupDrag }?.sourceRowId
@@ -649,6 +652,7 @@ fun ListItemsScreen(
         val maxAutoscrollPx = with(density) { 1200.dp.toPx() }
         val hysteresisPx = with(density) { 8.dp.toPx() }
         var lastFrameMillis = -1L
+        var lastPlacementTarget: HierarchyDropTarget? = null
         while (true) {
             val frameMillis = withFrameMillis { it }
             val elapsedMillis = if (lastFrameMillis < 0L) 0L else frameMillis - lastFrameMillis
@@ -672,7 +676,8 @@ fun ListItemsScreen(
             // No suspension between this read and the write, so a finger move cannot be lost.
             val session = dragSession ?: break
             // A list still moving under the finger has no settled target: resolve once it stops.
-            if (abs(consumedPx) >= 0.5f) {
+            // A frame with no movement at a list end still resolves the end zone or top gap (M3).
+            if (autoscrollPx != 0f && consumedPx != 0f) {
                 dragSession = session.enterScroll()
                 continue
             }
@@ -683,8 +688,9 @@ fun ListItemsScreen(
             val next = session.resolveHover(layout, fingerY = dragFingerY.floatValue, hysteresisPx = hysteresisPx)
             if (next !== session) {
                 val target = next.placement?.target
-                if (target != null && target != session.placement?.target) {
-                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (target != null) {
+                    if (target != lastPlacementTarget) haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    lastPlacementTarget = target
                 }
                 dragSession = next
             }
@@ -1138,18 +1144,25 @@ fun ListItemsScreen(
                                         Surface(
                                             // A translucent overlay keeps the highlighted destination
                                             // and insertion target visible under the moving row.
-                                            modifier = Modifier.graphicsLayer {
-                                                alpha = if (isDragging) 0.9f else 1f
-                                                // The lifted row follows the finger; the list scrolls under it.
-                                                if (isDragging) {
-                                                    val session = dragSession
-                                                    val rowTop = lazyListState.layoutInfo.visibleItemsInfo
-                                                        .firstOrNull { it.key == entry.key }?.offset
-                                                    if (session != null && rowTop != null) {
-                                                        translationY = dragFingerY.floatValue - session.grabOffsetPx - rowTop
+                                            modifier = Modifier
+                                                .then(
+                                                    if (isDragging) {
+                                                        Modifier.onPlaced { sourceRowTop.floatValue = it.positionInRoot().y - listRootTop }
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                )
+                                                .graphicsLayer {
+                                                    alpha = if (isDragging) 0.9f else 1f
+                                                    // The lifted row follows the finger; the list scrolls under it.
+                                                    if (isDragging) {
+                                                        val session = dragSession
+                                                        if (session != null) {
+                                                            translationY =
+                                                                dragFingerY.floatValue - session.grabOffsetPx - sourceRowTop.floatValue
+                                                        }
                                                     }
-                                                }
-                                            },
+                                                },
                                             color = rowColor,
                                             shadowElevation = elevation,
                                         ) {
@@ -1213,12 +1226,14 @@ fun ListItemsScreen(
                                                                     // One drag at a time: a second finger on another handle is refused.
                                                                     val rowTop = lazyListState.layoutInfo.visibleItemsInfo
                                                                         .firstOrNull { it.key == item.id }?.offset?.toFloat()
-                                                                    if (dragSession != null || rowTop == null) {
+                                                                    if (dragSession != null || rowTop == null ||
+                                                                        pendingPlacement != null ||
+                                                                        viewModel.isHierarchyTransitionPending
+                                                                    ) {
                                                                         false
                                                                     } else {
                                                                         val fingerY = fingerRootY - listRootTop
                                                                         dragFingerY.floatValue = fingerY
-                                                                        pendingPlacement = null
                                                                         dragSession = startHierarchyDrag(
                                                                             sourceRowId = item.id,
                                                                             baseline = HierarchyDragBaseline(
@@ -1809,24 +1824,25 @@ private fun HierarchyDropLineOverlay(
     hint: String?,
 ) {
     val lineKey = target?.lineKey()
-    val anchor = remember(lazyListState, target) {
-        derivedStateOf { target?.let { anchorOf(lazyListState, it) } }
+    val lineAnchor = remember(lazyListState, target) {
+        derivedStateOf { target?.let { lineAnchorOf(lazyListState, it) } }
     }
-    val hasAnchor by remember(anchor) { derivedStateOf { anchor.value != null } }
-    // Last laid-out anchor of the line. A change of line glides from it; a line that was absent snaps.
-    val lastAnchor = remember { FloatArray(1) { Float.NaN } }
-    val glideFrom = remember(lineKey) { lastAnchor[0] }
-    val glide = remember { Animatable(0f) }
+    val chipAnchor = remember(lazyListState, target) {
+        derivedStateOf { target?.let { chipAnchorOf(lazyListState, it) } }
+    }
+    val hasLine by remember(lineAnchor) { derivedStateOf { lineAnchor.value != null } }
+    // Last laid-out line anchor. A change of line glides from it; a line that was absent snaps.
+    val lastLineAnchor = remember { FloatArray(1) { Float.NaN } }
     val reduceMotion = rememberReduceMotion()
+    val glideFrom = remember(lineKey) { lastLineAnchor[0] }
+    // Starts at the old line's offset during composition, so the new line is never drawn at its destination for a frame (L15).
+    val glide = remember(lineKey) {
+        Animatable(if (glideFrom.isNaN() || reduceMotion) 0f else glideFrom - (lineAnchor.value ?: glideFrom))
+    }
     LaunchedEffect(lineKey) {
-        val to = anchor.value
-        if (to == null) {
-            lastAnchor[0] = Float.NaN
-            glide.snapTo(0f)
-        } else if (glideFrom.isNaN() || reduceMotion) {
-            glide.snapTo(0f)
-        } else {
-            glide.snapTo(glideFrom - to)
+        if (lineAnchor.value == null) {
+            lastLineAnchor[0] = Float.NaN
+        } else if (glide.value != 0f) {
             glide.animateTo(0f, tween(durationMillis = 80))
         }
     }
@@ -1838,12 +1854,12 @@ private fun HierarchyDropLineOverlay(
         16.dp
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        if (hasAnchor) {
+        if (hasLine) {
             Box(
                 modifier = Modifier
                     .offset {
-                        val y = anchor.value ?: 0f
-                        lastAnchor[0] = y
+                        val y = lineAnchor.value ?: 0f
+                        lastLineAnchor[0] = y
                         IntOffset(0, (y + glide.value - 1.5.dp.toPx()).roundToInt())
                     }
                     .padding(start = indent, end = 16.dp)
@@ -1858,7 +1874,7 @@ private fun HierarchyDropLineOverlay(
                 modifier = Modifier
                     .offset {
                         val info = lazyListState.layoutInfo
-                        val anchorY = (anchor.value ?: fingerY.floatValue) + glide.value
+                        val anchorY = chipAnchor.value ?: fingerY.floatValue
                         IntOffset(
                             indent.toPx().roundToInt(),
                             dropChipTop(
@@ -1888,15 +1904,22 @@ private fun HierarchyDropLineOverlay(
     }
 }
 
-/** Viewport Y of the drop anchor for [target] in the live layout; null while its gap is off-screen. */
-private fun anchorOf(lazyListState: LazyListState, target: HierarchyDropTarget): Float? {
-    val visible = lazyListState.layoutInfo.visibleItemsInfo
-    return dropIndicatorY(
+/** Viewport Y of the insertion line for [target]; null while its own gap is off-screen. */
+private fun lineAnchorOf(lazyListState: LazyListState, target: HierarchyDropTarget): Float? =
+    dropLineY(target, gapCenterOf = { key -> visibleGapCenter(lazyListState, key) })
+
+/** Viewport Y of the chip anchor for [target]: its gap, else the parent row's bottom edge. */
+private fun chipAnchorOf(lazyListState: LazyListState, target: HierarchyDropTarget): Float? =
+    dropChipY(
         target = target,
-        gapCenterOf = { key -> visible.firstOrNull { it.key == key }?.let { (it.offset + it.size / 2).toFloat() } },
-        rowBottomOf = { id -> visible.firstOrNull { it.key == id }?.let { (it.offset + it.size).toFloat() } },
+        gapCenterOf = { key -> visibleGapCenter(lazyListState, key) },
+        rowBottomOf = { id ->
+            lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == id }?.let { (it.offset + it.size).toFloat() }
+        },
     )
-}
+
+private fun visibleGapCenter(lazyListState: LazyListState, key: String): Float? =
+    lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { (it.offset + it.size / 2).toFloat() }
 
 @Composable
 private fun rememberReduceMotion(): Boolean {

@@ -331,8 +331,11 @@ internal fun hierarchyPlacementResult(
                 else -> error("Unreachable drop target")
             }
             if (sourceHasChildren) {
-                // A child gap of the origin anchor is where a group drag returns to its origin.
-                if (target is HierarchyDropTarget.ChildInsertion && parentRowId == originAnchorParentId) {
+                // The origin anchor's final child gap is where a group drag returns to its origin.
+                if (target is HierarchyDropTarget.ChildInsertion &&
+                    parentRowId == originAnchorParentId &&
+                    target.beforeChildRowId == null
+                ) {
                     return HierarchyPlacementResult.Original
                 }
                 // A group's own child gaps sit inside its own slot: dropping there is the origin, not a refusal.

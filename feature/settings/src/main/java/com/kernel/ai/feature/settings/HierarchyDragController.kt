@@ -120,8 +120,10 @@ private fun gapCenter(gap: DragLayoutGap): Float = (gap.top + gap.bottom) / 2f
  * else the nearest insertion gap wins. Within a row that puts the upper half on the gap above it and
  * the lower half on the gap below, and a child row splits at its midpoint.
  *
- * Hysteresis: [current] is kept while the finger stays within [hysteresisPx] of its band, so a
- * finger jittering on a boundary does not flicker the target.
+ * Hysteresis: [current] is kept while the finger stays within its hold of the nearest gap, so a
+ * finger jittering on a boundary does not flicker the target. The hold is capped at half the spacing
+ * to the nearest gap ([hysteresisPx] or less): two gaps closer than the hysteresis would otherwise
+ * never hand over, and a downward drag could never show "Above" the lower one (H3).
  */
 internal fun hoverTargetAt(
     layout: DragLayout,
@@ -141,10 +143,9 @@ internal fun hoverTargetAt(
     val nearest = layout.gaps.minByOrNull { abs(gapCenter(it) - fingerY) } ?: return null
     if (current != null) {
         val currentGap = layout.gaps.firstOrNull { it.target == current }
-        if (currentGap != null &&
-            abs(gapCenter(currentGap) - fingerY) <= abs(gapCenter(nearest) - fingerY) + hysteresisPx
-        ) {
-            return current
+        if (currentGap != null) {
+            val hold = minOf(hysteresisPx, abs(gapCenter(currentGap) - gapCenter(nearest)) / 2f)
+            if (abs(gapCenter(currentGap) - fingerY) <= abs(gapCenter(nearest) - fingerY) + hold) return current
         }
     }
     return nearest.target
@@ -228,14 +229,21 @@ internal fun dragMustEnd(editingEnabled: Boolean, sourceListed: Boolean): Boolea
     !editingEnabled || !sourceListed
 
 /**
- * Viewport Y of the line or chip anchor for [target]. A gap that is off-screen (for example a parent's
- * final child gap below the fold) falls back to the parent row's bottom edge for a parent-row drop.
+ * Viewport Y of the insertion line for [target]: the centre of its own gap. Null while that gap is
+ * off-screen (for example a parent's final child gap below the fold). The line never falls back.
  */
-internal fun dropIndicatorY(
+internal fun dropLineY(target: HierarchyDropTarget, gapCenterOf: (String) -> Float?): Float? =
+    gapCenterOf(target.lineKey())
+
+/**
+ * Viewport Y of the chip anchor for [target]: the gap, else the parent row's bottom edge for a
+ * parent-row drop whose gap is off-screen. Null only when neither is visible.
+ */
+internal fun dropChipY(
     target: HierarchyDropTarget,
     gapCenterOf: (String) -> Float?,
     rowBottomOf: (Long) -> Float?,
-): Float? = gapCenterOf(target.lineKey())
+): Float? = dropLineY(target, gapCenterOf)
     ?: (target as? HierarchyDropTarget.ParentRow)?.let { rowBottomOf(it.parentRowId) }
 
 /** Top of a [chipHeightPx] chip centred on [anchorY], kept inside the viewport. */
