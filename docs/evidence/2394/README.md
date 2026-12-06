@@ -23,3 +23,9 @@ Device: Samsung S21 (`R5CR605B71K`), list `Zz-2394` (disposable).
 - Plan fixture names (Solo, ParL, T1–T5, F2, F4) do not exist on the `Zz-2394` list; any check would have mapped them to the current rows.
 
 Automated coverage for the same rules (not device): `HierarchyDragControllerTest` (21 JVM tests) and `HierarchyDragFrameTest` (androidTest, fixed-geometry harness, not the full screen).
+
+## Light and dark: chip and line (versionCode 5462)
+
+- `light-chip-line-5462.png`, `dark-chip-line-5462.png`: captured during a hold (finger down, 1.5 s). Both show the accent line and the chip "Top of list". The hold position (Pantry header, y≈623 px) sat inside the top autoscroll band, so the chip reads "Top of list", not "Into Pantry". Not a group-highlight capture.
+- Chip contrast (sampled from the screenshots): white text on #4F7942 background = 5.07:1 in both themes (WCAG 4.5:1 threshold met).
+- Night mode set with `cmd uimode night yes` for the dark capture and restored to `no` afterwards.
