@@ -9,6 +9,7 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
 
 /**
  * Distils a conversation into standalone episodic memory sentences on conversation close.
@@ -80,11 +81,14 @@ class EpisodicDistillationUseCase @Inject constructor(
      */
     suspend fun distil(conversationId: String, lastDistilledAt: Long?) {
         try {
-            val messages = if (lastDistilledAt != null) {
-                messageDao.getByConversationSince(conversationId, lastDistilledAt)
-            } else {
-                messageDao.getByConversation(conversationId)
-            }
+            // The interrupted-turn notice is not conversation content (#2389).
+            val messages = (
+                if (lastDistilledAt != null) {
+                    messageDao.getByConversationSince(conversationId, lastDistilledAt)
+                } else {
+                    messageDao.getByConversation(conversationId)
+                }
+                ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
 
             if (messages.size < MIN_TURNS) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${messages.size} messages (min $MIN_TURNS)")

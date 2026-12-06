@@ -153,6 +153,7 @@ abstract class MemoryModule {
                     KernelDatabase.MIGRATION_57_58,
                     KernelDatabase.MIGRATION_58_59,
                     KernelDatabase.MIGRATION_59_60,
+                    KernelDatabase.MIGRATION_60_61,
                 )
                 .addCallback(object : RoomDatabase.Callback() {
                     // SQLite disables FK enforcement by default; enable it per connection.

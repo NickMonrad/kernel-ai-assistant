@@ -25,6 +25,8 @@ import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
+import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
+import com.kernel.ai.core.memory.turn.ProcessToken
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
@@ -1381,8 +1383,6 @@ class ChatViewModelInitTest {
         coVerify(exactly = 0) { ragRepository.indexMessage("assistant-fallback-id", any(), any()) }
     }
 
-    private val TURN_IN_FLIGHT_KEY = "turnInFlightUserMsgId"
-
     private fun chatViewModel(savedStateHandle: SavedStateHandle) = ChatViewModel(
         savedStateHandle = savedStateHandle,
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
@@ -1419,27 +1419,71 @@ class ChatViewModelInitTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
     )
 
-    /** Keeps saved messages in a list, so a chat restored after process death reads back what the first chat saved. */
-    private fun backConversationStore(conversationId: String) {
-        val stored = mutableListOf<com.kernel.ai.core.memory.entity.MessageEntity>()
-        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } answers {
-            val id = "msg-${stored.size + 1}"
-            stored += com.kernel.ai.core.memory.entity.MessageEntity(
+    /**
+     * One conversation as Room holds it between process lifetimes: its messages and its in-flight marker.
+     * [simulateProcessDeath] re-stamps a marker with a token from a previous process. ProcessToken is per JVM, so a
+     * marker this test wrote would otherwise read as this process's own.
+     */
+    private class PersistedConversation {
+        val messages = mutableListOf<com.kernel.ai.core.memory.entity.MessageEntity>()
+        var pendingUserMsgId: String? = null
+        var pendingToken: String? = null
+
+        fun append(conversationId: String, role: String, content: String, thinkingText: String?): String {
+            val id = "msg-${messages.size + 1}"
+            messages += com.kernel.ai.core.memory.entity.MessageEntity(
                 id = id,
-                conversationId = firstArg<String>(),
-                role = secondArg<String>(),
-                content = thirdArg<String>(),
-                thinkingText = arg<String?>(3),
-                timestamp = stored.size + 1L,
+                conversationId = conversationId,
+                role = role,
+                content = content,
+                thinkingText = thinkingText,
+                timestamp = messages.size + 1L,
             )
-            id
+            return id
         }
-        coEvery { conversationRepository.getMessagesOnce(conversationId) } answers { stored.toList() }
+
+        fun simulateProcessDeath() {
+            if (pendingUserMsgId != null) pendingToken = "previous-process"
+        }
     }
 
-    /** Stands in for the process dying: only the saved state survives into the restored chat. */
-    private fun SavedStateHandle.surviveProcessDeath(): SavedStateHandle =
-        SavedStateHandle(keys().associateWith { get<Any?>(it) })
+    /**
+     * Backs the conversation repository with [PersistedConversation]. [ConversationRepository.recoverInterruptedTurn]
+     * is modelled by the same rule as the Room transaction (its own test covers the SQL): another process's marker
+     * whose user message is still the last message gets the notice, and the marker is cleared.
+     */
+    private fun backConversationStore(conversationId: String): PersistedConversation {
+        val store = PersistedConversation()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } answers {
+            store.append(firstArg<String>(), secondArg<String>(), thirdArg<String>(), arg<String?>(3))
+        }
+        coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any()) } answers {
+            val id = store.append(firstArg<String>(), "user", secondArg<String>(), null)
+            store.pendingUserMsgId = id
+            store.pendingToken = thirdArg<String>()
+            id
+        }
+        coEvery { conversationRepository.clearPendingReply(any(), any()) } answers {
+            if (secondArg<String>() == store.pendingUserMsgId) {
+                store.pendingUserMsgId = null
+                store.pendingToken = null
+            }
+        }
+        coEvery { conversationRepository.recoverInterruptedTurn(any(), any()) } answers {
+            val pending = store.pendingUserMsgId
+            val isInterrupted = pending != null &&
+                store.pendingToken != secondArg<String>() &&
+                store.messages.last().let { it.id == pending && it.role == "user" }
+            if (isInterrupted) {
+                store.append(firstArg<String>(), "assistant", INTERRUPTED_TURN_NOTICE, null)
+                store.pendingUserMsgId = null
+                store.pendingToken = null
+            }
+            isInterrupted
+        }
+        coEvery { conversationRepository.getMessagesOnce(conversationId) } answers { store.messages.toList() }
+        return store
+    }
 
     private fun routeEverythingToLlm() {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
@@ -1461,21 +1505,20 @@ class ChatViewModelInitTest {
 
     @Test
     fun `process death mid-turn restores interrupted notice without re-running the turn`() = runTest(dispatcher) {
-        backConversationStore("conv-existing")
+        val store = backConversationStore("conv-existing")
         routeEverythingToLlm()
         every { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Token("The capital is"))
             awaitCancellation()
         }
-        val beforeDeath = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
-        val chat = chatViewModel(beforeDeath)
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
         chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
         advanceUntilIdle()
-        assertNotNull(beforeDeath.get<String>(TURN_IN_FLIGHT_KEY))
+        assertNotNull(store.pendingUserMsgId)
 
-        val afterDeath = beforeDeath.surviveProcessDeath()
-        val restored = chatViewModel(afterDeath)
+        store.simulateProcessDeath()
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
         restored.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
         advanceUntilIdle()
@@ -1484,67 +1527,84 @@ class ChatViewModelInitTest {
         assertEquals(ChatMessage.Role.USER, messages[messages.size - 2].role)
         assertEquals(ChatMessage.Role.ASSISTANT, messages.last().role)
         assertEquals(INTERRUPTED_TURN_NOTICE, messages.last().content)
+        assertNull(store.pendingUserMsgId)
         verify(exactly = 1) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), INTERRUPTED_TURN_NOTICE) }
         coVerify(exactly = 0) { voiceOutputController.speak(any()) }
-        assertNull(afterDeath.get<String>(TURN_IN_FLIGHT_KEY))
     }
 
     @Test
-    fun `completed turn leaves no in-flight marker and no notice after restart`() = runTest(dispatcher) {
-        backConversationStore("conv-existing")
+    fun `completed turn clears the marker and leaves no notice after restart`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
         routeEverythingToLlm()
         every { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Wellington."), GenerationResult.Complete(durationMs = 1L))
-        val beforeRestart = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
-        val chat = chatViewModel(beforeRestart)
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
         chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
         advanceUntilIdle()
-        assertNull(beforeRestart.get<String>(TURN_IN_FLIGHT_KEY))
+        assertNull(store.pendingUserMsgId)
 
-        val restored = chatViewModel(beforeRestart.surviveProcessDeath())
+        store.simulateProcessDeath()
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
         val messages = visibleMessages(restored)
         assertEquals("Wellington.", messages.last().content)
-        coVerify(exactly = 0) { conversationRepository.addMessage(any(), "assistant", INTERRUPTED_TURN_NOTICE, any(), any()) }
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
     }
 
     @Test
-    fun `failed turn clears the in-flight marker`() = runTest(dispatcher) {
-        backConversationStore("conv-existing")
+    fun `failed turn clears the marker so a restart shows no notice`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
         routeEverythingToLlm()
         every { inferenceEngine.generate(any()) } returns flow {
             throw IllegalStateException("engine failed")
         }
-        val handle = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
-        val chat = chatViewModel(handle)
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
         chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
         advanceUntilIdle()
+        assertNull(store.pendingUserMsgId)
 
-        assertNull(handle.get<String>(TURN_IN_FLIGHT_KEY))
+        store.simulateProcessDeath()
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
     }
 
     @Test
-    fun `turn cancelled when the chat closes clears the in-flight marker`() = runTest(dispatcher) {
-        backConversationStore("conv-existing")
+    fun `turn cancelled when the chat closes clears the marker`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
         routeEverythingToLlm()
         every { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Token("The capital is"))
             awaitCancellation()
         }
-        val handle = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
-        val chat = chatViewModel(handle)
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
         chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
         advanceUntilIdle()
-        assertNotNull(handle.get<String>(TURN_IN_FLIGHT_KEY))
+        assertNotNull(store.pendingUserMsgId)
 
         clearViewModel(chat)
         advanceUntilIdle()
 
-        assertNull(handle.get<String>(TURN_IN_FLIGHT_KEY))
+        assertNull(store.pendingUserMsgId)
+    }
+
+    @Test
+    fun `a marker written by this process is not reported as interrupted`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        store.append("conv-existing", "user", "What is the capital of New Zealand?", null)
+        store.pendingUserMsgId = "msg-1"
+        store.pendingToken = ProcessToken.value
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+        assertEquals("msg-1", store.pendingUserMsgId)
     }
 
     private fun clearViewModel(viewModel: ChatViewModel) {

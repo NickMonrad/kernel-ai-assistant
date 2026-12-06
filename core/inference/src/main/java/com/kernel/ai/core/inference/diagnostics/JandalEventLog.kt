@@ -39,6 +39,9 @@ enum class IntentOutcome { SUCCESS, FAILURE, PARSE_ERROR, UNKNOWN_SKILL, CAPABIL
 /** Stages of one chat generation: start, first streamed token, end. Fixed enum values only (#2389). */
 enum class GenerationStage { START, FIRST_TOKEN, END }
 
+/** How a generation attempt ended, recorded with its END stage (#2389). */
+enum class GenerationOutcome { COMPLETE, ERROR, CANCELLED }
+
 /** Process exit reasons from ApplicationExitInfo, mapped to fixed names. Fixed enum values only (#2389). */
 enum class ProcessExitKind { LOW_MEMORY, ANR, CRASH, CRASH_NATIVE, SIGNALED, USER_REQUESTED, USER_STOPPED, EXCESSIVE_RESOURCE_USAGE, OTHER }
 
