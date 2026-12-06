@@ -44,7 +44,7 @@ class HierarchyDragFrameTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun hoverFlipsWithinTwoFramesOfBandCrossingAndHoldsWithoutInput() {
+    fun hoverSwitchesWithinTwoFramesOfBandCrossingAndHoldsWithoutInput() {
         composeTestRule.mainClock.autoAdvance = false
         composeTestRule.setContent { DragFrameHarness() }
         composeTestRule.mainClock.advanceTimeByFrame()
@@ -74,11 +74,11 @@ class HierarchyDragFrameTest {
 
         assertTrue("finger never crossed the ParentRow band", crossingMillis >= 0)
         assertTrue("hover never reached ParentRow(2)", changeMillis >= 0)
-        // The hover waits out the dwell (HIERARCHY_HOVER_DWELL_MILLIS) before it switches; the switch lands within two frames of it.
-        val dwellMillis = changeMillis - crossingMillis
+        // Entering the band switches the hover on that frame (M12): only a return to the target just left dwells.
+        val switchMillis = changeMillis - crossingMillis
         assertTrue(
-            "hover switched $dwellMillis ms after the band crossing, expected the ${HIERARCHY_HOVER_DWELL_MILLIS} ms dwell",
-            dwellMillis in HIERARCHY_HOVER_DWELL_MILLIS..(HIERARCHY_HOVER_DWELL_MILLIS + 2 * 16L),
+            "hover switched $switchMillis ms after the band crossing, expected within two frames",
+            switchMillis in 0..(2 * 16L),
         )
 
         val held = hoverText()

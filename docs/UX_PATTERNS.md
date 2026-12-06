@@ -491,6 +491,8 @@ delete the vector entries first to avoid orphaned RAG vectors.
 > **Exception — hierarchical lists (`ListItemsScreen`):** drag-to-reorder with parent/sub-item placement uses the in-house `HierarchyDragController` (`feature/settings`), not `sh.calvin.reorderable`. The reorderable library cannot express group moves or per-frame hover over child gaps. Flat lists stay on the library.
 >
 > Drop anchors split by purpose: the insertion line sits on its own gap's centre and is hidden while that gap is off-screen; the drop chip anchors to that gap, else to the parent row's bottom edge, else to the finger. A chip-only anchor never draws a line.
+>
+> Rows stay still during a drag: only the insertion line and the drop chip move. A hover switch to a new target applies at once; only a return to the target just left waits 100 ms, so a brisk drag highlights the target under the finger on the frame it stops. Within 64 dp of the top or bottom edge the list autoscrolls; at the start the top band drops "Top of list", at the end the end zone drops at the bottom. Two hints replace the chip when the target cannot be used: "Scrolling…" while the list moves under the finger, and "Can't drop here" for a refused target, which releases as no change.
 
 ### 2.3 Pinned section rendering
 

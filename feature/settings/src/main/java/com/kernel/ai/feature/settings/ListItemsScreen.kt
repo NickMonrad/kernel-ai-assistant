@@ -641,7 +641,11 @@ fun ListItemsScreen(
         dragSession = null
         val placement = if (cancelled) null else session?.releasePlacement()
         pendingPlacement = placement
-        if (placement != null) viewModel.moveItemFromDrag(listId, placement)
+        if (placement != null) {
+            viewModel.moveItemFromDrag(listId, placement) {
+                if (pendingPlacement === placement) pendingPlacement = null
+            }
+        }
     }
 
     // Drives an active drag each frame (#2394): autoscroll near the viewport edges, then the target
@@ -684,7 +688,12 @@ fun ListItemsScreen(
             val visible = lazyListState.layoutInfo.visibleItemsInfo.asSequence().map {
                 VisibleBounds(it.key, it.offset.toFloat(), (it.offset + it.size).toFloat())
             }
-            val layout = dragLayoutOf(visible, currentEntriesByKey.value)
+            val layout = dragLayoutOf(
+                visible,
+                currentEntriesByKey.value,
+                // At the list start the top zone is the edge band above the first row (M13).
+                topZoneBottom = if (lazyListState.canScrollBackward) null else edgePx,
+            )
             val next = session.resolveHover(
                 layout,
                 fingerY = dragFingerY.floatValue,

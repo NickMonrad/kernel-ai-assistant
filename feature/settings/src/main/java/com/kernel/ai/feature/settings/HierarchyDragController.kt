@@ -35,10 +35,14 @@ internal data class DragLayoutGap(
     val bottom: Float,
 )
 
-/** The static layout a drag resolves its target against. */
+/**
+ * The static layout a drag resolves its target against. [topZoneBottom] is set only while the list is at its
+ * start: the band above it drops at the top of the list, as the end zone does at the bottom (M13).
+ */
 internal data class DragLayout(
     val rows: List<DragLayoutRow>,
     val gaps: List<DragLayoutGap>,
+    val topZoneBottom: Float? = null,
 )
 
 /**
@@ -49,8 +53,8 @@ internal data class DragLayout(
  * [hoverTarget] is the target under the finger. [placement] is the change the UI highlights and release
  * commits, and it is null for an unchanged order. [disallowed] marks a target the group cannot reach.
  * [scrolling] is set while the list autoscrolls: no target resolves, and release commits nothing.
- * [pendingTarget] is a new target timing its dwell since [pendingSinceMillis]. The hover switches to it once
- * it has stayed the nearest for [HIERARCHY_HOVER_DWELL_MILLIS].
+ * [previousTarget] is the target the hover left last, and [returnSinceMillis] is when the hover started back to
+ * it. A switch to any other target applies at once; only a return to [previousTarget] waits for the dwell (M12).
  */
 internal data class HierarchyDragSession(
     val sourceRowId: Long,
@@ -61,8 +65,8 @@ internal data class HierarchyDragSession(
     val placement: PendingHierarchyPlacement?,
     val disallowed: Boolean,
     val scrolling: Boolean,
-    val pendingTarget: HierarchyDropTarget? = null,
-    val pendingSinceMillis: Long = 0L,
+    val previousTarget: HierarchyDropTarget? = null,
+    val returnSinceMillis: Long = -1L,
 )
 
 /** A visible entry's key and viewport bounds in pixels, as the lazy list reports them. */
@@ -91,6 +95,7 @@ internal fun HierarchyDropTarget.lineKey(): String = when (this) {
 internal fun dragLayoutOf(
     visible: Sequence<VisibleBounds>,
     entriesByKey: Map<Any, ActiveHierarchyEntry>,
+    topZoneBottom: Float? = null,
 ): DragLayout {
     val rows = ArrayList<DragLayoutRow>()
     val gaps = ArrayList<DragLayoutGap>()
@@ -106,7 +111,7 @@ internal fun dragLayoutOf(
             null -> Unit
         }
     }
-    return DragLayout(rows, gaps)
+    return DragLayout(rows, gaps, topZoneBottom)
 }
 
 /** The middle band of a top-level row that drops into it: the middle half, with [padPx] added each side. */
@@ -124,6 +129,9 @@ private fun gapCenter(gap: DragLayoutGap): Float = (gap.top + gap.bottom) / 2f
  * else the nearest insertion gap wins. Within a row that puts the upper half on the gap above it and
  * the lower half on the gap below, and a child row splits at its midpoint.
  *
+ * While the list is at its start, the top zone ([DragLayout.topZoneBottom]) resolves the first top-level row's
+ * top gap, so a hold at the top edge shows "Top of list" (M13).
+ *
  * Hysteresis: [current] is kept while the finger stays within its hold of the nearest gap, so a
  * finger jittering on a boundary does not flicker the target. The hold is capped at half the spacing
  * to the nearest gap ([hysteresisPx] or less): two gaps closer than the hysteresis would otherwise
@@ -136,6 +144,10 @@ internal fun hoverTargetAt(
     current: HierarchyDropTarget?,
     hysteresisPx: Float,
 ): HierarchyDropTarget? {
+    val topZone = layout.topZoneBottom
+    if (topZone != null && fingerY < topZone) {
+        layout.rows.firstOrNull { it.isTopLevel }?.let { return HierarchyDropTarget.TopLevelInsertion(it.rowId) }
+    }
     if (current is HierarchyDropTarget.ParentRow) {
         val row = layout.rows.firstOrNull { it.isTopLevel && it.rowId == current.parentRowId }
         if (row != null && fingerY in parentBand(row, hysteresisPx)) return current
@@ -200,15 +212,16 @@ internal fun startHierarchyDrag(
     scrolling = false,
 )
 
-/** A new hover target must stay the nearest for this long before the hover switches (#2394 H3). */
+/** A return to the target just left must stay the nearest for this long before the hover switches back (M12). */
 internal const val HIERARCHY_HOVER_DWELL_MILLIS = 100L
 
 /**
- * Re-resolves the target under [fingerY] at [frameMillis]. A change of target applies only after the new
- * candidate has stayed the nearest for [HIERARCHY_HOVER_DWELL_MILLIS]: a finger jittering across a gap
- * boundary never flips the target, while a sweep at 1 px per frame still reaches every gap. Returns
- * [this] unchanged while nothing changes and the list is not scrolling. A disallowed target highlights no
- * line and sets [HierarchyDragSession.disallowed].
+ * Re-resolves the target under [fingerY] at [frameMillis]. A switch to a new target applies on the frame it
+ * arrives, so a brisk drag highlights the target under the finger at once (M12). Only a return to
+ * [previousTarget], the target just left, waits [HIERARCHY_HOVER_DWELL_MILLIS]: a finger jittering across a
+ * gap boundary changes the target at most once, then holds. A slow sway at a junction, with each side held for
+ * 100 ms or more, still alternates (L19). Returns [this] unchanged while nothing changes and the list is not
+ * scrolling. A disallowed target highlights no line and sets [HierarchyDragSession.disallowed].
  */
 internal fun HierarchyDragSession.resolveHover(
     layout: DragLayout,
@@ -217,27 +230,24 @@ internal fun HierarchyDragSession.resolveHover(
     frameMillis: Long,
 ): HierarchyDragSession {
     val candidate = hoverTargetAt(layout, fingerY, sourceRowId, hoverTarget, hysteresisPx)
-    val dwelled = pendingTarget != null && candidate == pendingTarget &&
-        frameMillis - pendingSinceMillis >= HIERARCHY_HOVER_DWELL_MILLIS
-    // No target to flicker away from, a candidate that is already the hover, or a finished dwell: switch now.
-    val switches = hoverTarget == null || candidate == null || candidate == hoverTarget || dwelled
-    val target = if (switches) candidate else hoverTarget
-    val pending: HierarchyDropTarget?
-    val since: Long
-    when {
-        switches -> { pending = null; since = 0L }
-        candidate == pendingTarget -> { pending = pendingTarget; since = pendingSinceMillis }
-        else -> { pending = candidate; since = frameMillis }
+    val returning = hoverTarget != null && candidate != null && candidate != hoverTarget && candidate == previousTarget
+    val since = when {
+        !returning -> -1L
+        returnSinceMillis >= 0L -> returnSinceMillis
+        else -> frameMillis
     }
-    if (!scrolling && target == hoverTarget && pending == pendingTarget && since == pendingSinceMillis) return this
-    val result = target?.let { resultOf(it) }
+    val switches = candidate != hoverTarget && (!returning || frameMillis - since >= HIERARCHY_HOVER_DWELL_MILLIS)
+    if (!switches) {
+        return if (!scrolling && since == returnSinceMillis) this else copy(scrolling = false, returnSinceMillis = since)
+    }
+    val result = candidate?.let { resultOf(it) }
     return copy(
-        hoverTarget = target,
+        hoverTarget = candidate,
+        previousTarget = hoverTarget,
+        returnSinceMillis = -1L,
         placement = (result as? HierarchyPlacementResult.Placed)?.placement?.takeIf { it.changed },
         disallowed = result == HierarchyPlacementResult.Disallowed,
         scrolling = false,
-        pendingTarget = pending,
-        pendingSinceMillis = since,
     )
 }
 
@@ -248,8 +258,8 @@ internal fun HierarchyDragSession.enterScroll(): HierarchyDragSession =
         placement = null,
         disallowed = false,
         scrolling = true,
-        pendingTarget = null,
-        pendingSinceMillis = 0L,
+        previousTarget = null,
+        returnSinceMillis = -1L,
     )
 
 /** The placement release commits: exactly the highlighted one, and only when it changes the list. */
