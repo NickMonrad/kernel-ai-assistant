@@ -1,0 +1,126 @@
+# #2394 device evidence
+
+Device: Samsung S21 (`R5CR605B71K`), list `Zz-2394` (disposable).
+
+## Pinning proof (bottom-edge hold, 25 rows): PASS
+
+- Build: versionCode 5462 (`:app:assembleDebug -PversionCode=5462`).
+- Row01 held at the bottom edge for 5 s: list autoscrolled; dropped in the gap above Row20 (after Row19).
+- Result order: Row18, Row19, Row01, Row20, Row21. No pointercancel, no KernelAI:E in logcat.
+- Files: `pinning-proof-s21.mp4`, `pinning-hold-bottom-edge.png`, `pinning-target-above-row20.png`.
+
+## Owner case (versionCode 5461): PASS
+
+- `owner-case-before-5461.png`: Orange juice top-level below Pantry (Rice and Pasta are Pantry's sub-items).
+- `owner-case-mid-drag-5461.png`: finger held over Pantry's header; the line sits after Pasta and the chip reads "Into Pantry, after Pasta". Rows stay still.
+- `owner-case-after-5461.png`: Orange juice is a sub-item of Pantry after Pasta.
+
+## Device checks C1–C8: NOT COMPLETED
+
+- C2 (Row02 onto Pantry, 1.5 s hold, expected last sub-item of Pantry): the drag applied; Row02 is indented under Pantry after Rice, Pasta and Orange juice. Screenshot shows the result; no recording of the hold was kept.
+- C3–C8: not reliably run. Repeated attempts were interrupted: the notification shade returned after gestures and aborted the scripted runs, and interrupted runs left the list order changed (Row02 and Orange juice both still under Pantry). No pass/fail result is claimed for C3–C8.
+- C1 and C7 require per-frame indicator timing and a jiggle-highlight check that was not measured.
+- Plan fixture names (Solo, ParL, T1–T5, F2, F4) do not exist on the `Zz-2394` list; any check would have mapped them to the current rows.
+
+Automated coverage for the same rules (not device): `HierarchyDragControllerTest` (21 JVM tests) and `HierarchyDragFrameTest` (androidTest, fixed-geometry harness, not the full screen).
+
+## Light and dark: chip and line (versionCode 5462)
+
+- `light-chip-line-5462.png`, `dark-chip-line-5462.png`: captured during a hold (finger down, 1.5 s). Both show the accent line and the chip "Top of list". The hold position (Pantry header, y≈623 px) read "Top of list", not "Into Pantry". Cause unknown (see the correction below). Not a group-highlight capture.
+- Chip contrast (sampled from the screenshots): white text on #4F7942 background = 5.07:1 in both themes (WCAG 4.5:1 threshold met).
+- Night mode set with `cmd uimode night yes` for the dark capture and restored to `no` afterwards.
+
+## Device checks, second pass (heads-up set to 0 for the run, restored to 1 afterwards)
+
+Starting state was not re-seeded: the list had been left in an interrupted order (Row03 top-level; Pantry with Rice, Pasta, Row02, Orange juice). Each check read its own start order.
+
+- C1 (drag top-level row 420 dp down, ~2 s): recorded `c1-stall-drag-down-s21.mp4`. Chip read "Into Pantry, before Row02." during the drag. Per-frame timing NOT valid: first parser used wrong framestats columns; not re-measured for C1.
+- C3, C4, C5: gestures did not apply (no chip, order unchanged). C3 and C5 used the wrong handle x for child rows. Not counted as pass.
+- C6: started; list left the screen mid-run. Not counted.
+- C7 (jiggle): NOT RUN. C8 (collapsed group): NOT RUN.
+- Light/dark "Into Pantry" capture: NOT done in this pass.
+
+## Third pass: C3–C8 root cause, re-seeded list (S21, debug build 5463 with temporary KernelAI log, removed before commit)
+
+SUPERSEDED. The results below were measured on 5463. They are not re-verified on any later build, and the C4, C5 and C8 recordings were deleted: the mp4 files lacked a moov atom (`pkill` on the local adb process, not on-device), so they cannot be played.
+
+Re-seed start order (top to bottom, Zz-2394, 33 rows): Top01, Top02, Top03, Top04, Pantry (children Rice, Pasta, Orange_juice), Row01.–Row25.
+
+Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= committed=` (release). Every release logged highlighted == committed.
+
+- C3 (child to top gap of a top-level row): two failed attempts, both gesture problems, no app bug.
+  - Attempt 1: release point y≈2081 sat inside the bottom 64 dp autoscroll band. The list scrolled under the still finger, so the target swept ParentRow 83→75 (Row01→Row09) and the release committed Row09. The chip read "Into Row07" was stale by the time it was read.
+  - Attempt 2: y=1562 was inside Row08's middle parent band, so it committed "Into Row08" (highlight == release). Text-node bounds were used instead of row bounds, which caused the misestimate.
+  - Attempt 3 (y=1500, Row08 top gap): chip "Above Row08." held; release `TopLevelInsertion(beforeParentRowId=76)`. PASS.
+- C4 (top-level row to bottom edge, 4 s hold): chip "Move to end of list"; release committed Top01 last. PASS on 5463 (superseded). Recording deleted (corrupt).
+- C5 (top edge, 4 s hold): Top02 was already first, so no change and no chip (no-op, expected). Pantry to top edge: chip "Top of list"; release `TopLevelInsertion` at top, highlight == release. PASS on 5463 (superseded). Recording deleted (corrupt).
+- C6 (top-level row into Pantry): Top03 held over Pantry (y≈596). Light chip "Into Pantry, after Pasta", release `ParentRow(87)`. Dark chip "Into Pantry, after Top03", release `ParentRow(87)`. Captures: `into-pantry-light-s21.png`, `into-pantry-dark-s21.png`. Pantry sits in the top band region (y≈596), outside the autoscroll band but not mid-screen; the list cannot scroll Pantry lower because it is the first row.
+- C7 (3 s hold, ±8 px jiggle): NOT VALID. No target was ever entered (no log lines, empty chip), so the check tested nothing. Not claimed as a pass.
+- C8 (collapsed group below): NOT RUN.
+
+### Completion of C7 and C8 (same pass)
+
+- C7 PASS (hold and ±8 px jiggle, 40 moves): source Row02, target Row01 centre. Chip "Into Row01." before and after the jiggle; log shows no target transitions between entry (22:19:19.715) and release (22:19:35.995); release committed `ParentRow(83)`. Recording `c7-hold-and-jiggle-s21.mp4`. Earlier C7 attempts were invalid: a 3 s hold on the row long-pressed into multi-select mode, and that blocked drags. Selection was cleared with the close X.
+- C8 PASS on 5463 (superseded; collapsed group below): Row01 collapsed, Row05 dropped in the gap below it. Chip "Above Row03."; release `TopLevelInsertion(beforeParentRowId=81)`, highlight == release; order Row01, Row05, Row03 (Row05 not nested into the collapsed group). Recording deleted (corrupt).
+- Device restored: heads-up 1, night mode no, logcat stopped, lock released.
+
+## Fourth pass (versionCode 5465, Android 15, S21 `R5CR605B71K`)
+
+Build: `:app:assembleDebug -PversionCode=5465` on the H1/M1/M2/M3/H2/L-series changes. Android version `ro.build.version.release` = 15.
+
+- Gfx drag (`gfxinfo framestats`, scripted drag of row 1 over the 233-row `Zz-2394` list, 120 frames):
+  - Baseline 5464 (two runs): p50 11.85/10.49 ms, p90 32.66/31.72 ms, p99 38.65/42.13 ms, frames over 16.7 ms 34.2%/35.0%.
+  - 5465 (two runs): p50 11.06/10.59 ms, p90 30.45/27.97 ms, p99 116.48/111.97 ms, max 127.54/119.81 ms, frames over 16.7 ms 20.0%/15.8%.
+  - Read: fewer frames over budget, but a tail of about two frames near 110–120 ms that recurs in both runs. The cause is not isolated; it was not investigated further in this pass.
+- C3 (child to top gap of a top-level row): NOT PASSED in this pass. The gap above Top02 is also Pantry's trailing child gap, so the chip read "Into Pantry, after Top04". The gap above Row01 gave "Into Top02". Cause (H3): the hover hysteresis was 8 dp, wider than the 6 dp spacing between a group's final child gap and the next row's top gap, so the target could not hand over between them on a downward drag. The earlier explanation (rows shifting under a held finger) was wrong: a 5 s stillness check on 5465 showed no non-source row bounds changing. H3 is fixed in code; the device run on 5466 is not done.
+- C4, C5, C7, C8: NOT RUN in this pass. The scripted run stopped at C3 (its fixed item was absent). Results from the third pass (versionCode 5463) are not valid for 5465.
+- C9 (10-child parent, final child gap below the fold) and C10 (group over another parent's child gap, "Can't drop here"): NOT RUN. Covered by JVM tests only: `HierarchyDragControllerTest` (12-child parent, `dragMustEnd` truth table) and `ListHierarchyInteractionTest` (`group over a child gap is disallowed and release commits nothing`).
+- Device restored after the run: heads-up 1, night mode `no`, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
+
+Correction (L11, L17): the "Top of list" captures in the 5462 section were taken with the finger on the Pantry header during a hold, not as a group-highlight capture. The cause of the chip text is unknown: no per-frame log was kept. The autoscroll band is not an input to hover resolution (`hoverTargetAt` takes no scroll input), so the band is not an explanation for it.
+
+Automated: `:feature:settings:testDebugUnitTest` green (670 tests, 0 failures). `:feature:settings:compileDebugAndroidTestKotlin` compiles. The androidTest suite (`HierarchyDragFrameTest`, including `removingTheHandleMidDragEndsTheDragOnce`) was not run on a device.
+
+## Fifth pass (versionCode 5467, Android 15, S21 `R5CR605B71K`)
+
+Build: `:app:assembleDebug -PversionCode=5467`, includes the 100 ms hover dwell (`947f06b20`) on top of the H3 hysteresis cap.
+
+- C3 up (child Rice to gap above Top02): PASS. Hold chip "Above Top02"; release moved Rice to top level before Top02. Recording `C3up.mp4` (53 s).
+- C3 down (child Rice to gap above Row01): PASS. Hold chip "Above Row01."; release moved Rice to top level before Row01. Recording `C3down2.mp4` (45 s).
+- C4 (top-level Top03 to bottom end zone): PASS on order: Top03 ended after Row25. The "Move to end of list" hold chip was not logged by the script. Recording `C4.mp4` (45 s).
+- C7 (Top01 held over Pantry with jiggle): chip stayed "Into Pantry, after Orange juice" across all nine samples; release made Top01 a child of Pantry. Recording `C7.mp4` (35 s).
+- C5 (child Rice to top edge, release at Top01 top minus 24 px): PASS. Hold chip "Top of list"; release placed Rice top-level at the top of the list, before Top01. An earlier C5 run released at y=560 (over Top01, hold chip "Into Top01"); that was the wrong target and is not counted. Recording `C5c.mp4` (44 s).
+- C6 (top-level Top03 onto Pantry): PASS. Hold chip "Into Pantry, after Orange juice"; Top03 is now a child of Pantry after Orange juice. Recording `C6.mp4` (45 s).
+- C8, C9, C10, owner case: NOT RUN.
+- Screenshots: light, dark (night mode `yes`), and font 1.3 list states captured (`shot_light.png`, `shot_dark.png`, `shot_font13.png`, local only). The "Can't drop here" and "Scrolling…" states were NOT captured.
+- Framestats 60/120 Hz for head 5467 and the 50ce8e211 baseline (M10): NOT RUN.
+- H4 (first row of a 40-row list, screenrecord with frame grabs): NOT RUN. H4 is device-only; no androidTest covers it.
+- M11: `HierarchyDragFrameTest`, `HierarchyDisclosureAndDropTargetTest`, `HierarchySwipeRevealTest` on the S21 after wake and keyguard dismissal: 7/7 OK (`/tmp/2394_dev/m11_r3b.log`).
+- Recordings are local only (`/tmp/2394_dev/*.mp4`), not committed; each has a valid duration per ffprobe.
+- Device restored: heads-up 1, night mode `no`, font scale 1.0, androidTest APK removed, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
+
+Automated (this pass): `HierarchyDragControllerTest` 26/26, `ListHierarchyInteractionTest` 50/50, `:feature:settings:testDebugUnitTest` 672 tests, 0 failures.
+
+## Sixth pass (head `8fe3b2d72`, versionCode 5474, S21 `R5CR605B71K`)
+
+Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only dwell, M13 top zone, L18 unwritten-drop clear, L20 copy-on-change). Pushed to `origin/feat/2394-list-drag-controller`; CI on this head was not checked in this pass.
+
+- C5b (child Rice held at screen y=560, list at start): PASS. Hold chip "Top of list" (was "Into Top01" on 5467). Release committed Rice as top-level at index 0; DB `list_items` Rice `orderKey=-1`, `parentItemId` empty. Recording `C5b_head.mp4` (45 s). No state screenshot: the post-release capture caught the notification shade.
+- Note: after the top drop Compose keeps the first visible key (Top01), so Rice sits above the viewport until the user scrolls up. Not fixed in this pass; UX finding.
+- C3 down (Orange juice at human speed to gap above Row03): PASS on order: Orange juice between Row02 and Row03. Recording `C3_head.mp4` (46 s).
+- C3 brisk release (12 moves over ~200 ms, release on the stop frame): release at Row05 centre + 30 px is inside the row body, so the commit was a ParentRow nest under Row05 (DB `parentItemId` = Row05 id). The target was wrong, not the controller; the stop-frame highlight itself was not captured. Recording `C3brisk_head.mp4` (46 s). An earlier brisk attempt with 6 moves in 120 ms ended before the drag started (no move); not counted.
+- C4, C6, C7, owner case, C8, C9, C10, "Can't drop here" and "Scrolling…" captures, H4 40-row check: NOT RUN in this pass.
+- M11 (head `8fe3b2d72`): `HierarchyDragFrameTest`, `HierarchyDisclosureAndDropTargetTest`, `HierarchySwipeRevealTest`, `HandleAccessibilityActionsTest` on the S21: `OK (9 tests)` (`m11_head8fe_r2.log`). First run errored with "No compose hierarchies found" because the app was behind the notification shade; cleared by wake, dismiss-keyguard, collapse. Not a test failure.
+- M10 (debug build, head `8fe3b2d72`, one drag of 20 steps): 161 frames, janky 20.5%, p95 36 ms, p99 53 ms (`gfx_head8fe_debug.txt`). Earlier 5465 debug build p99 116 ms. Debug build only; the release baseline `50ce8e211` comparison was NOT run, so M10 is open.
+- Automated: `:feature:settings:testDebugUnitTest` for `HierarchyDragControllerTest` 30/30, `ListHierarchyInteractionTest` 50/50, `ListsItemSortPersistenceTest`, `ListsViewModelCheckedReminderTest` all green; `:feature:settings:compileDebugAndroidTestKotlin` and `:feature:settings:assembleDebugAndroidTest` compile.
+- Device restored after the run: heads-up 1, night mode `no`, font scale 1.0, no `screenrecord` running, `/tmp/jandal-s21.lock` released.
+- C4 (top-level Top03 held over the bottom edge at y=2200, then released on the "Move to end of list" zone): PASS. Chip reads "Move to end of list"; Top03 is the last row after release. Screenshot `scrolling_light_head8fe.png` taken during the bottom-edge hold shows the "Scrolling…" hint (light mode only; dark mode not captured).
+- Still NOT run: owner case, C8, C9, C10, H4 40-row check, "Can't drop here" capture, dark-mode captures, M10 release-build framestats (50ce8e211 baseline), C7 at a junction (L19), M7 (S23U, blocked by another agent).
+
+## Seventh pass (head `a3226aa3b8`, S21 `R5CR605B71K`, H5 and M14)
+- Build: `:app:assembleDebug -PversionCode=5480` from `a3226aa3b8` (drag-only top zone H5, scroll to a top drop M14). Installed with `install -r`.
+- Automated: `HierarchyDragControllerTest` 31/31, `ListHierarchyInteractionTest` 50/50, `ListsItemSortPersistenceTest` 24/24 (L23 onUnwritten cases), all green. `:feature:settings:compileDebugAndroidTestKotlin` compiles.
+- C5 (child Rice held at the top edge, y=560, list at start, H5): PASS. Hold chip "Top of list". Release placed Rice top-level at index 0; DB `orderKey=-1`, `parentItemId` empty (list id 15, `zz-2394`). Recording `C5_h5.mp4`; screenshots `h5_after_release.png`, `h5_reload.png` (after force-stop and relaunch: same order).
+- Owner case: Orange juice dragged onto Pantry. Chip "Into Pantry, after Pasta". DB: Orange juice `parentItemId`=Pantry, `orderKey` 2 (after Pasta 1). Recording `owner_case.mp4`.
+- Still NOT run in this pass: C11, C7 junction (L19), C8, C9, C10 captures, H4 40-row check, dark-mode captures, M10 head-versus-baseline framestats, M7.
+- Device state: heads-up set to 0 during runs; restore to 1 at end of run.
