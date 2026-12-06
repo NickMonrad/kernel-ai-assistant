@@ -178,3 +178,27 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - M15 owner case with all parents expanded (Row20 parent, Top01 dropped as its last child, Pantry below the fold, autoscroll): PASS, recorded earlier in this pass. The Pantry-specific variant is NOT RUN.
 - NOT RUN in this pass: M15 Pantry-specific case, L19 sway across a real junction, L25 60 Hz release frame (an earlier attempt aborted), L22 brisk real-speed run, M7 (S23U, held by another agent).
 - Device restore: heads-up 1, screen_off_timeout 30000, `peak_refresh_rate` and `min_refresh_rate` unset (null), night mode no, font scale 1.0, screenrecord stopped. Lock `/tmp/jandal-s21.lock` released.
+
+## Eleventh pass (round 6b: M15 Pantry-specific case, L19 sway, main androidTest comparison; S21 `R5CR605B71K`, head 5490 app)
+
+- M15 Pantry-specific case (all parents expanded, Pantry below the fold, bottom-edge autoscroll): PASS.
+  - Setup: Pantry group moved to the end of the list (bottom hold, chip "Move to end of list", released; DB `orderKey` 33).
+  - Orange juice lifted at the top of the list (Pantry off-screen), held at the bottom edge (y 2200). The list autoscrolled until Pantry's header was on screen.
+  - Release at Pantry's header (y 798): chip "Into Pantry, after Pasta".
+  - DB (`list_items`, `zz-2394`): Orange juice `parentItemId` = Pantry's `itemId` `4991e987-…`, `orderKey` 2, after Rice (0) and Pasta (1). Last child.
+  - Known observation: the chip set at release held two labels, "Into Pantry, after Pasta" and "Move to end of list". The UI shows both, not one. Not isolated; the release target was the Pantry chip.
+  - Contact sheet `m15_pantry_case_contact_sheet.png` (8 s per frame). Recording `m15p_b.mp4` local only.
+- L19 sway: PARTIAL.
+  - Lift Row25 (top-level, DB orderKey 32) to the Pantry-to-Rice seam (y 936). Sway ±8 px (3 dp at density 2.625), 10 cycles, 20 MOVE events.
+  - Measured per-side time, 115–172 ms (target 110–150 ms; the max 172 ms is over target). Each side was one `adb shell input motionevent` plus a 65 ms sleep.
+  - Chip read "Into Pantry, after Orange juice" before and after the sway (no per-cycle chip read).
+  - Contact sheet `l19_sway_contact_sheet.png` (4 s per frame). Per-cycle flicker is not visible at this sampling; the recording `l19.mp4` (local only) was not frame-analysed.
+  - Observation: the list autoscrolled during the recording (Row25 moved up about 2 rows over the frames) with the finger at y 936, not the bottom edge. Cause not isolated. Not counted as a pass.
+  - DB unchanged after the run: Row25 top-level orderKey 32, Pantry 33, children Rice, Pasta, Orange juice.
+- Main androidTest comparison (worktree `/home/lokhor/.omp/wt/main-2394` detached at `origin/main` `578969867`, `:feature:settings:assembleDebugAndroidTest`, test APK installed on S21):
+  - Test-only change in the temp worktree, not committed: `androidTestImplementation(libs.compose.ui.test.manifest)` added to `feature/settings/build.gradle.kts`. Main has the dependency as `debugImplementation` only; without this, every compose androidTest fails with "No compose hierarchies found" and the comparison would not be like for like.
+  - `ListsRowOverflowActionsTest` (class, 12 tests): 3 of 3 runs, 1 failure each, `strandedWorkOffersKeepOrDiscardInsteadOfAPlainCopy`, "Failed to inject touch input" (node `lists_row_discard_local_changes` not found). Logs `androidtest_main_rowoverflow_{1,2,3}.log`.
+  - `PermissionFlowContextualSmokeTest#handsFreeCalling_revokedShowsContextualSurface`: 3 of 3 runs FAIL, "Expected text not visible: Allow hands-free calling?". Logs `androidtest_main_permflow_{1,2,3}.log`.
+  - Result: both failures also occur on main. Neither is caused by this PR's hierarchy code. Head reproduced the row-overflow failure 1 of 12 in a class run; main reproduced it 3 of 3 class runs (small sample, different run conditions).
+- Device state: the main androidTest APK (`com.kernel.ai.feature.settings.test`) is now installed on the S21 in place of the head test APK. Reinstall the head test APK before the next head androidTest run.
+- Device restore: heads-up 1, screen_off_timeout 30000, screenrecord stopped, lock `/tmp/jandal-s21.lock` released. Heads-up 0 and screen timeout 1800000 during runs.
