@@ -191,12 +191,10 @@
       "category": "calendar",
       "turns": [
         {
-          "text": "What do I have on my calendar on Friday?",
           "text": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
           "expect": {
             "tool": "runIntent",
             "intent": "read_calendar_events"
-          }
           },
           "swapped_from_router": "What do I have on my calendar on Friday?"
         }
@@ -207,7 +205,6 @@
       "category": "calendar",
       "turns": [
         {
-          "text": "Put a dentist appointment in my calendar for next Tuesday at ten thirty in the morning.",
           "text": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
           "expect": {
             "tool": "runIntent",
@@ -216,7 +213,6 @@
               "title": "dentist",
               "time": "10:30"
             }
-          }
           },
           "swapped_from_router": "Put a dentist appointment in my calendar for next Tuesday at ten thirty in the morning."
         }
