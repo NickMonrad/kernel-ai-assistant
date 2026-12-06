@@ -18,6 +18,9 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** An interrupted turn that the restore check gave the notice to (#2389). */
+data class RecoveredTurn(val sameProcess: Boolean)
+
 @Singleton
 class ConversationRepository @Inject constructor(
     private val db: KernelDatabase,
@@ -84,12 +87,15 @@ class ConversationRepository @Inject constructor(
     }
 
     /**
-     * Saves a user message and marks its reply in flight, in one transaction (#2389). The marker is on the
-     * conversation row, so it survives process death. [processToken] identifies the process that owns the turn.
+     * Saves a user message and marks its reply in flight, in one transaction (#2389). The turn is registered as live
+     * inside that transaction, before the marker commits, so a restore that sees the marker also sees the turn as live.
+     * The marker is on the conversation row, so it survives process death. [processToken] identifies the process that
+     * owns the turn, for diagnostics.
      */
     suspend fun addUserMessageMarkingPending(conversationId: String, content: String, processToken: String): String =
         db.withTransaction {
             val id = addMessage(conversationId, "user", content)
+            LiveTurnRegistry.turnStarted(id)
             conversationDao.setPendingReply(conversationId, id, processToken)
             id
         }
@@ -101,20 +107,20 @@ class ConversationRepository @Inject constructor(
 
     /**
      * Restore check (#2389). When the last message is the user message of a marker whose turn is not running in this
-     * process, saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns true when the notice
-     * was saved. The marker's process token is not compared: a turn id is unique to the process that started it, so
-     * a turn absent from [LiveTurnRegistry] was cut off, whichever process wrote the marker.
+     * process, saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns null when no notice was
+     * saved; otherwise whether the marker was written by [processToken]'s process. Same process means the chat was
+     * closed while its turn ran, not a process death.
      */
-    suspend fun recoverInterruptedTurn(conversationId: String): Boolean =
+    suspend fun recoverInterruptedTurn(conversationId: String, processToken: String): RecoveredTurn? =
         db.withTransaction {
-            val conversation = conversationDao.getById(conversationId) ?: return@withTransaction false
-            val pendingId = conversation.pendingReplyUserMsgId ?: return@withTransaction false
-            if (LiveTurnRegistry.isTurnLive(pendingId)) return@withTransaction false
-            val last = messageDao.getLatestByConversation(conversationId) ?: return@withTransaction false
-            if (last.id != pendingId || last.role != "user") return@withTransaction false
+            val conversation = conversationDao.getById(conversationId) ?: return@withTransaction null
+            val pendingId = conversation.pendingReplyUserMsgId ?: return@withTransaction null
+            if (LiveTurnRegistry.isTurnLive(pendingId)) return@withTransaction null
+            val last = messageDao.getLatestByConversation(conversationId) ?: return@withTransaction null
+            if (last.id != pendingId || last.role != "user") return@withTransaction null
             addMessage(conversationId, "assistant", INTERRUPTED_TURN_NOTICE)
             conversationDao.clearPendingReply(conversationId, pendingId)
-            true
+            RecoveredTurn(sameProcess = conversation.pendingReplyProcessToken == processToken)
         }
 
     suspend fun updateMessage(id: String, content: String, thinkingText: String? = null) {

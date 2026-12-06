@@ -5,7 +5,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Identifies this process for the in-flight marker written with each pending turn (#2389). Created once per process.
- * Diagnostic only: whether a marker was cut off is decided by [LiveTurnRegistry], not by this value.
+ * Whether a marker was cut off is decided by [LiveTurnRegistry]; the token only tells a close in this process from a kill.
  */
 object ProcessToken {
     val value: String = UUID.randomUUID().toString()
