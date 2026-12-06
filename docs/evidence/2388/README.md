@@ -2,7 +2,7 @@
 
 ## Round 7 (current)
 
-See `round7/RESULTS.md`. Head `5920b09fe` (code identical to `6499a0c48`), APK versionCode 5451 (sha256 `60643c32…`) on SM-G991B (Android 15, serial R5CR605B71K).
+See `round7/RESULTS.md`. Head `9172ba9f2` (docs and evidence on top of `5920b09fe`; code identical to `6499a0c48`), APK versionCode 5451 (sha256 `60643c32…`) on SM-G991B (Android 15, serial R5CR605B71K). Round 7 ran on the S21 because the S23U was offline (`.docs/agents/risk-based-evidence-policy.md:9`); round 6 on the S23U ran the same code.
 
 | Check | Result |
 |---|---|
@@ -13,6 +13,18 @@ See `round7/RESULTS.md`. Head `5920b09fe` (code identical to `6499a0c48`), APK v
 | h. Logcat free of KernelAI:E and AndroidRuntime:E | PASS (logcat) |
 
 No frame strips in round 7: the screen recordings were not finalised on the device.
+
+Light-theme end zone (S21, `cmd uimode night no`; recorded state before was `no`, so nothing to restore; cropped to app content; list `Zz-1622-r7`):
+
+| Frame | File |
+|---|---|
+| Idle, list at rest | `round7/lt_endzone_idle_light.png` |
+| During a held drag: "Move to end of list" shown | `round7/lt_endzone_drag_light.png` |
+
+Dark-theme end zone: `round6/r6_dark_endzone_drag.png` (S23U, round 6).
+
+### Moved to #2394
+- Single-row end zone and autoscroll (check f) and the single-row drop onto the last parent's row (check e1): `check-e-single-row-onto-last-parent-attempt.png` shows the e1 attempt. Diagnosis: https://github.com/NickMonrad/kernel-ai-assistant/issues/2394#issuecomment-7452925591
 
 ## Round 6 (S23U)
 
