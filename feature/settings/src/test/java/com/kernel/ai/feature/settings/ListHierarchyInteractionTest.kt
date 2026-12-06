@@ -1006,6 +1006,31 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
+    fun `single-row end guard follows the moved preview not the baseline order`() {
+        val first = item(1)
+        val second = item(2)
+        val third = item(3)
+        // Preview after the dragged row (second) has moved past third: second is now the last row.
+        val movedPreview = listOf(
+            EffectiveHierarchyGroup(first, emptyList()),
+            EffectiveHierarchyGroup(third, emptyList()),
+            EffectiveHierarchyGroup(second, emptyList()),
+        )
+        fun itemEnabled(rowId: Long) =
+            isActiveEntryEnabledForDrag(
+                groupDragSourceId = null,
+                previewGroups = movedPreview,
+                isChildRow = false,
+                insertionTarget = null,
+                singleRowDragSourceId = second.id,
+                rowDropTarget = HierarchyDropTarget.ParentRow(rowId),
+            )
+
+        assertFalse(itemEnabled(second.id))
+        assertTrue(itemEnabled(third.id))
+    }
+
+    @Test
     fun `a single row dropped on the end-of-list target moves to the end`() {
         val first = item(1)
         val firstChild = item(2, parentItemId = first.itemId)
