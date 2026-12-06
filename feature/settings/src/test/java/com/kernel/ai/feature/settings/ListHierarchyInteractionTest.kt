@@ -38,13 +38,13 @@ class ListHierarchyInteractionTest {
         val dragged = item(3)
         val groups = listOf(first, second, dragged).map { EffectiveHierarchyGroup(it, emptyList()) }
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = groups,
             visibleGroups = groups,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = second.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(1L, 3L, 2L), placement?.resultGroups?.map { it.parent.id })
         assertNull(placement?.parentItemId)
@@ -65,13 +65,13 @@ class ListHierarchyInteractionTest {
         val collapsed = setOf(parent.itemId)
         val visible = visibleHierarchyGroups(complete, collapsed, "")
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = collapsed,
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ParentRow(parent.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(2L, 3L, 4L), placement?.resultGroups?.first()?.children?.map { it.id })
         assertEquals(parent.itemId, placement?.parentItemId)
@@ -107,13 +107,13 @@ class ListHierarchyInteractionTest {
         val collapsed = setOf(parent.itemId)
         val visible = visibleHierarchyGroups(complete, collapsed, "")
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = collapsed,
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ChildInsertion(parent.id, beforeChildRowId = null),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         val preview = hierarchyGroupsForDragPreview(
             placement = placement,
@@ -138,13 +138,13 @@ class ListHierarchyInteractionTest {
         val collapsed = setOf(destinationParent.itemId)
         val visible = visibleHierarchyGroups(complete, collapsed, searchQuery = "")
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = collapsed,
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ParentRow(destinationParent.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(1L, 3L), placement?.resultGroups?.map { it.parent.id })
         assertEquals(
@@ -168,13 +168,13 @@ class ListHierarchyInteractionTest {
             EffectiveHierarchyGroup(dragged, emptyList()),
         )
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = groups,
             visibleGroups = groups,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ChildInsertion(parent.id, second.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(2L, 4L, 3L), placement?.resultGroups?.first()?.children?.map { it.id })
         assertEquals(parent.itemId, placement?.parentItemId)
@@ -191,32 +191,32 @@ class ListHierarchyInteractionTest {
             EffectiveHierarchyGroup(sourceParent, listOf(dragged)),
             EffectiveHierarchyGroup(destination, emptyList()),
         )
-        val crossGroupInsertion = pendingHierarchyPlacement(
+        val crossGroupInsertion = (hierarchyPlacementResult(
             completeGroups = groups,
             visibleGroups = groups,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ChildInsertion(destination.id, beforeChildRowId = null),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertTrue(crossGroupInsertion?.reparents == true)
         assertEquals(destination.id, hierarchyDropTargetHighlightParentRowId(crossGroupInsertion))
 
         val sameParent = listOf(EffectiveHierarchyGroup(sourceParent, listOf(dragged)))
-        val parentRowTarget = pendingHierarchyPlacement(
+        val parentRowTarget = (hierarchyPlacementResult(
             completeGroups = sameParent,
             visibleGroups = sameParent,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ParentRow(sourceParent.id),
-        )
-        val sameParentInsertion = pendingHierarchyPlacement(
+        ) as? HierarchyPlacementResult.Placed)?.placement
+        val sameParentInsertion = (hierarchyPlacementResult(
             completeGroups = sameParent,
             visibleGroups = sameParent,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ChildInsertion(sourceParent.id, beforeChildRowId = null),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertFalse(parentRowTarget?.reparents == true)
         assertEquals(sourceParent.id, hierarchyDropTargetHighlightParentRowId(parentRowTarget))
@@ -231,13 +231,13 @@ class ListHierarchyInteractionTest {
         val dragged = item(4, parentItemId = parent.itemId)
         val groups = listOf(EffectiveHierarchyGroup(parent, listOf(first, second, dragged)))
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = groups,
             visibleGroups = groups,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ChildInsertion(parent.id, first.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(4L, 2L, 3L), placement?.resultGroups?.single()?.children?.map { it.id })
         assertEquals(parent.itemId, placement?.parentItemId)
@@ -254,13 +254,13 @@ class ListHierarchyInteractionTest {
             EffectiveHierarchyGroup(other, emptyList()),
         )
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = groups,
             visibleGroups = groups,
             collapsedParentItemIds = emptySet(),
             draggedRowId = parent.id,
             target = HierarchyDropTarget.ParentRow(other.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(3L, 1L), placement?.resultGroups?.map { it.parent.id })
         assertEquals(listOf(2L), placement?.resultGroups?.last()?.children?.map { it.id })
@@ -280,13 +280,13 @@ class ListHierarchyInteractionTest {
         )
         val collapsed = setOf(parent.itemId)
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visibleHierarchyGroups(complete, collapsed, ""),
             collapsedParentItemIds = collapsed,
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = parent.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(4L, 1L), placement?.resultGroups?.map { it.parent.id })
         assertEquals(listOf(2L, 3L), placement?.resultGroups?.last()?.children?.map { it.id })
@@ -481,13 +481,13 @@ class ListHierarchyInteractionTest {
         // The projection hides the ticked sub-item from the active list, so the drag sees only Salt.
         val visible = complete.map { group -> group.copy(children = group.children.filterNot { it.checked }) }
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = emptySet(),
             draggedRowId = dragged.id,
             target = HierarchyDropTarget.ParentRow(parent.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(salt.orderKey, placement?.lowerOrderKey)
         assertEquals(sumac.orderKey, placement?.upperOrderKey)
@@ -539,13 +539,13 @@ class ListHierarchyInteractionTest {
         val collapsed = setOf(first.itemId, second.itemId)
         val visible = visibleHierarchyGroups(complete, collapsed, "")
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = collapsed,
             draggedRowId = first.id,
             target = HierarchyDropTarget.ParentRow(second.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(3L, 1L, 5L), placement?.resultGroups?.map { it.parent.id })
         assertEquals(listOf(2L), placement?.resultGroups?.get(1)?.children?.map { it.id })
@@ -575,13 +575,13 @@ class ListHierarchyInteractionTest {
         val collapsed = setOf(first.itemId, second.itemId, third.itemId)
         val visible = visibleHierarchyGroups(complete, collapsed, "")
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = collapsed,
             draggedRowId = third.id,
             target = HierarchyDropTarget.ParentRow(second.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(1L, 5L, 3L), placement?.resultGroups?.map { it.parent.id })
         assertEquals(listOf(6L), placement?.resultGroups?.get(1)?.children?.map { it.id })
@@ -605,13 +605,13 @@ class ListHierarchyInteractionTest {
         )
         val visible = visibleHierarchyGroups(complete, emptySet(), "")
 
-        val placement = pendingHierarchyPlacement(
+        val placement = (hierarchyPlacementResult(
             completeGroups = complete,
             visibleGroups = visible,
             collapsedParentItemIds = emptySet(),
             draggedRowId = first.id,
             target = HierarchyDropTarget.ParentRow(second.id),
-        )
+        ) as? HierarchyPlacementResult.Placed)?.placement
 
         assertEquals(listOf(3L, 1L, 4L), placement?.resultGroups?.map { it.parent.id })
         assertEquals(listOf(2L), placement?.resultGroups?.get(1)?.children?.map { it.id })
@@ -816,6 +816,130 @@ class ListHierarchyInteractionTest {
         drag.hover(HierarchyDropTarget.ChildInsertion(parent.id, beforeChildRowId = 999L))
 
         assertNull(drag.preview)
+    }
+
+    @Test
+    fun `an expanded parent with children drags above a neighbouring parent as a whole group`() {
+        val first = item(1)
+        val second = item(2)
+        val secondChild = item(3, parentItemId = second.itemId)
+        val third = item(4)
+        val complete = listOf(
+            EffectiveHierarchyGroup(first, emptyList()),
+            EffectiveHierarchyGroup(second, listOf(secondChild)),
+            EffectiveHierarchyGroup(third, emptyList()),
+        )
+
+        val placement = (hierarchyPlacementResult(
+            completeGroups = complete,
+            visibleGroups = complete,
+            collapsedParentItemIds = emptySet(),
+            draggedRowId = second.id,
+            target = HierarchyDropTarget.ParentRow(first.id),
+        ) as? HierarchyPlacementResult.Placed)?.placement
+
+        assertEquals(listOf(2L, 1L, 4L), placement?.resultGroups?.map { it.parent.id })
+        assertEquals(listOf(3L), placement?.resultGroups?.get(0)?.children?.map { it.id })
+        assertNull(placement?.parentItemId)
+        assertTrue(placement?.changed == true)
+    }
+
+    @Test
+    fun `a collapsed group keeps its preview over a non-anchor parent's child gap`() {
+        val drag = collapsedThreeGroupDrag(draggedRow = 5L)
+
+        drag.hover(HierarchyDropTarget.ParentRow(1L))
+        assertEquals(listOf(5L, 1L, 3L), drag.order)
+        drag.hover(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = null))
+
+        assertTrue(drag.preview != null)
+        assertEquals(listOf(5L, 1L, 3L), drag.order)
+    }
+
+    @Test
+    fun `a group dropped on a top gap that leaves the baseline order is original`() {
+        val first = item(1)
+        val firstChild = item(2, parentItemId = first.itemId)
+        val second = item(3)
+        val third = item(4)
+        val complete = listOf(
+            EffectiveHierarchyGroup(first, listOf(firstChild)),
+            EffectiveHierarchyGroup(second, emptyList()),
+            EffectiveHierarchyGroup(third, emptyList()),
+        )
+
+        val result = hierarchyPlacementResult(
+            completeGroups = complete,
+            visibleGroups = complete,
+            collapsedParentItemIds = emptySet(),
+            draggedRowId = first.id,
+            target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = second.id),
+        )
+
+        assertEquals(HierarchyPlacementResult.Original, result)
+    }
+
+    @Test
+    fun `a group drag disables only the gaps that cannot move it, and keeps its parent rows`() {
+        val first = item(1)
+        val firstChild = item(2, parentItemId = first.itemId)
+        val second = item(3)
+        val secondChild = item(4, parentItemId = second.itemId)
+        val third = item(5)
+        val groups = listOf(
+            EffectiveHierarchyGroup(first, listOf(firstChild)),
+            EffectiveHierarchyGroup(second, listOf(secondChild)),
+            EffectiveHierarchyGroup(third, emptyList()),
+        )
+        fun enabled(insertionTarget: HierarchyDropTarget?, isChildRow: Boolean = false) =
+            isActiveEntryEnabledForDrag(
+                groupDragSourceId = first.id,
+                previewGroups = groups,
+                isChildRow = isChildRow,
+                insertionTarget = insertionTarget,
+            )
+
+        assertTrue(enabled(insertionTarget = null))
+        assertFalse(enabled(insertionTarget = null, isChildRow = true))
+        assertFalse(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = first.id)))
+        assertFalse(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = second.id)))
+        assertTrue(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = third.id)))
+        assertFalse(enabled(HierarchyDropTarget.ChildInsertion(first.id, beforeChildRowId = null)))
+        assertFalse(enabled(HierarchyDropTarget.ParentRow(second.id)))
+    }
+
+    @Test
+    fun `the end gap is disabled only when the dragged group is the last one`() {
+        val first = item(1)
+        val second = item(2)
+        val secondChild = item(3, parentItemId = second.itemId)
+        val groups = listOf(
+            EffectiveHierarchyGroup(first, emptyList()),
+            EffectiveHierarchyGroup(second, listOf(secondChild)),
+        )
+        val endGap = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)
+
+        assertFalse(
+            isActiveEntryEnabledForDrag(second.id, groups, isChildRow = false, insertionTarget = endGap),
+        )
+        assertTrue(
+            isActiveEntryEnabledForDrag(first.id, groups, isChildRow = false, insertionTarget = endGap),
+        )
+    }
+
+    @Test
+    fun `a single-row drag disables no entries`() {
+        val first = item(1)
+        val groups = listOf(EffectiveHierarchyGroup(first, emptyList()))
+
+        assertTrue(
+            isActiveEntryEnabledForDrag(
+                groupDragSourceId = null,
+                previewGroups = groups,
+                isChildRow = true,
+                insertionTarget = HierarchyDropTarget.ChildInsertion(first.id, beforeChildRowId = null),
+            ),
+        )
     }
 
     /** Three collapsed groups: 1 (child 2), 3 (child 4), 5 (child 6). */

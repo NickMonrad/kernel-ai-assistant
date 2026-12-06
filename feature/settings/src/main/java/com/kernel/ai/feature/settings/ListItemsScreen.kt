@@ -532,6 +532,9 @@ fun ListItemsScreen(
     var dragSourceId by remember { mutableStateOf<Long?>(null) }
     var pendingPlacement by remember(listId) { mutableStateOf<PendingHierarchyPlacement?>(null) }
     var dragBaseline by remember(listId) { mutableStateOf<HierarchyDragBaseline?>(null) }
+    val groupDragSourceId = dragSourceId?.takeIf { sourceId ->
+        dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isNotEmpty() } == true
+    }
     val previewActiveGroups = hierarchyGroupsForDragPreview(
         placement = pendingPlacement,
         visibleGroups = visibleActiveGroups,
@@ -1041,6 +1044,15 @@ fun ListItemsScreen(
                         ReorderableItem(
                             reorderState,
                             key = entry.key,
+                            enabled = isActiveEntryEnabledForDrag(
+                                groupDragSourceId = groupDragSourceId,
+                                previewGroups = previewActiveGroups,
+                                isChildRow = when (entry) {
+                                    is ActiveHierarchyEntry.Item -> entry.isChild
+                                    is ActiveHierarchyEntry.Insertion -> entry.isChild
+                                },
+                                insertionTarget = (entry as? ActiveHierarchyEntry.Insertion)?.target,
+                            ),
                             animateItemModifier = Modifier.animateItem(
                                 placementSpec = tween(
                                     durationMillis = 250,

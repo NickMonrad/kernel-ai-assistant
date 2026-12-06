@@ -178,7 +178,10 @@ private fun openChildShape(groups: List<EffectiveHierarchyGroup<ListItemEntity>>
 internal sealed interface HierarchyPlacementResult {
     data class Placed(val placement: PendingHierarchyPlacement) : HierarchyPlacementResult
 
-    /** A single row is back at its starting position, so its preview clears. */
+    /**
+     * The drag is back at its starting position: a single row at its origin, or a group whose order
+     * is unchanged. Its preview clears and no indicator shows.
+     */
     data object Original : HierarchyPlacementResult
 
     /** The target cannot take the row. A group drag keeps its current preview for this. */
@@ -186,29 +189,15 @@ internal sealed interface HierarchyPlacementResult {
 }
 
 /**
- * Calculates a complete destination from the effective hierarchy plus the current visible group
- * order. Collapsed groups take hidden children from the authoritative hierarchy; expanded groups
- * take their visible sibling order (including the active automatic-sort presentation).
- */
-internal fun pendingHierarchyPlacement(
-    completeGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-    visibleGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-    collapsedParentItemIds: Set<String>,
-    draggedRowId: Long,
-    target: HierarchyDropTarget,
-): PendingHierarchyPlacement? = (
-    hierarchyPlacementResult(completeGroups, visibleGroups, collapsedParentItemIds, draggedRowId, target)
-        as? HierarchyPlacementResult.Placed
-)?.placement
-
-/**
  * Resolves [target] for [draggedRowId] against the drag baseline.
  *
- * A row with children moves as its whole group, so it can only take a top-level gap. A parent row
- * maps to the gap before that group when it sits above the source in [previewGroups] (the current
- * preview order, or the baseline when there is none), and after it when below. Child-level targets
- * and the source's own rows are [HierarchyPlacementResult.Disallowed] for such a group. Deciding
- * direction from the preview is what lets dragging back restore the earlier order.
+ * A row with children moves as its whole group, so it only takes top-level gaps. A parent row maps
+ * to the gap before that group when it sits above the source in [previewGroups] (the current
+ * preview order, or the baseline when there is none), and after it when below. For such a group,
+ * the source's own rows and every child gap are [HierarchyPlacementResult.Disallowed], except the
+ * gaps of the origin anchor (the parent directly above the source's original slot), which return
+ * [HierarchyPlacementResult.Original]. Deciding direction from the preview is what lets dragging
+ * back restore the earlier order.
  */
 internal fun hierarchyPlacementResult(
     completeGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
@@ -316,6 +305,10 @@ internal fun hierarchyPlacementResult(
         ) {
             return HierarchyPlacementResult.Original
         }
+        // A group whose parent order is unchanged is back at its origin: clear the preview.
+        if (sourceHasChildren && result.map { it.parent.id } == baseline.map { it.parent.id }) {
+            return HierarchyPlacementResult.Original
+        }
         val lower = result.getOrNull(insertAt - 1)?.parent?.orderKey
         val upper = result.getOrNull(insertAt + 1)?.parent?.orderKey
         return HierarchyPlacementResult.Placed(
@@ -407,6 +400,37 @@ internal fun nextHierarchyDragPreview(
         is HierarchyPlacementResult.Placed -> result.placement
         HierarchyPlacementResult.Original -> null
         HierarchyPlacementResult.Disallowed -> keepCurrent
+    }
+}
+
+/**
+ * Whether an active-list entry stays a drop target while a group drag runs.
+ *
+ * The reorder library hit-tests only enabled items, in list order. The gaps that cannot move the
+ * group (its own top gap, the top gap below it, and every child-level gap) would catch the dragged
+ * row before the next parent row, so a one-row move would snap back. The group's own row and the
+ * parent rows stay enabled, so every move is still reached through one of them.
+ *
+ * @param groupDragSourceId the dragged row when it is a group with children, otherwise null.
+ * @param insertionTarget the target of an insertion entry, or null for a row entry.
+ * @param isChildRow true for a child row entry.
+ */
+internal fun isActiveEntryEnabledForDrag(
+    groupDragSourceId: Long?,
+    previewGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
+    isChildRow: Boolean,
+    insertionTarget: HierarchyDropTarget?,
+): Boolean {
+    val sourceId = groupDragSourceId ?: return true
+    val sourceIndex = previewGroups.indexOfFirst { it.parent.id == sourceId }
+    if (sourceIndex < 0) return true
+    val target = insertionTarget ?: return !isChildRow
+    return when (target) {
+        is HierarchyDropTarget.TopLevelInsertion ->
+            target.beforeParentRowId != sourceId &&
+                target.beforeParentRowId != previewGroups.getOrNull(sourceIndex + 1)?.parent?.id
+        is HierarchyDropTarget.ChildInsertion,
+        is HierarchyDropTarget.ParentRow -> false
     }
 }
 
