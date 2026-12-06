@@ -1147,8 +1147,10 @@ class LiteRtInferenceEngine @Inject constructor(
                     InferenceLoadingService.stop(context)
                 }
             } catch (error: CancellationException) {
-                if (engine == null || conversation == null) _isReady.value = false
-                JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.CANCELLED)
+                if (engine == null || conversation == null) {
+                    _isReady.value = false
+                    JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.CANCELLED)
+                }
                 throw error
             } catch (error: Exception) {
                 _isReady.value = false

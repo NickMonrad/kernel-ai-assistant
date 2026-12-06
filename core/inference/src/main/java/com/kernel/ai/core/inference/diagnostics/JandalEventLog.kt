@@ -81,7 +81,11 @@ enum class NativeFallbackReason { NATIVE_NOT_READY, NATIVE_ERROR }
 /** TTS engine family for the support export: Google's package or any other engine (#1870). */
 enum class TtsEngineKind { GOOGLE, OTHER }
 
-/** Model initialisation stages for the support export (#2390). Every init ends in one terminal stage. Fixed enum values only. */
+/**
+ * Model initialisation stages for the support export (#2390). START is followed by READY, FAILED or CANCELLED unless the
+ * process dies or an Error escapes; TIMED_OUT (per backend attempt) and SCREEN_WAIT_EXPIRED are intermediate.
+ * Fixed enum values only.
+ */
 enum class ModelInitStage { START, READY, FAILED, TIMED_OUT, CANCELLED, SCREEN_WAIT_EXPIRED }
 
 /** Enum constant names, e.g. `NATIVE`, `DOWNLOADING`. */

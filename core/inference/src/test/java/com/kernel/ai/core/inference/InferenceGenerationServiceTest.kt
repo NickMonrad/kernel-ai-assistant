@@ -53,10 +53,10 @@ class InferenceGenerationServiceTest {
     @Test
     fun `start reports refusal without throwing when no service is promoted and the process is background`() {
         processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
-        val before = refusedLineCount("held=false")
+        val mark = mark()
 
         assertFalse(InferenceGenerationService.start(context))
-        assertEquals(before + 1, refusedLineCount("held=false"))
+        assertEquals(1, refusedLines(mark, "held=false").size)
     }
 
     @Test
@@ -71,10 +71,10 @@ class InferenceGenerationServiceTest {
     @Test
     fun `start holds when another foreground service keeps the process at foreground-service importance`() {
         processImportance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
-        val before = refusedLineCount("held=true")
+        val mark = mark()
 
         assertTrue(InferenceGenerationService.start(context))
-        assertEquals(before + 1, refusedLineCount("held=true"))
+        assertEquals(1, refusedLines(mark, "held=true").size)
         verify(exactly = 0) { context.stopService(any()) }
     }
 
@@ -165,7 +165,15 @@ class InferenceGenerationServiceTest {
         assertEquals(1, stops)
     }
 
-    private fun refusedLineCount(held: String): Int =
-        JandalEvents.exportLines().count { it.contains("service generation_fg outcome=REFUSED $held") }
+    private fun mark(): Long = (System.nanoTime() % 999_999_999L).also { JandalEvents.record("test", "mark", "id" to it) }
+
+    private fun linesAfter(mark: Long): List<String> {
+        JandalEvents.awaitWritesForTest()
+        val exported = JandalEvents.exportLines()
+        return exported.drop(exported.indexOfLast { " test mark " in it && "id=$mark" in it } + 1)
+    }
+
+    private fun refusedLines(mark: Long, held: String): List<String> =
+        linesAfter(mark).filter { it.contains("service generation_fg outcome=REFUSED $held") }
 }
 
