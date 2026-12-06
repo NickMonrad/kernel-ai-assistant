@@ -1043,6 +1043,59 @@ class ListHierarchyInteractionTest {
         )
     }
 
+    @Test
+    fun `an expanded group drag previews its own group collapsed, as a collapsed group does`() {
+        val first = item(1)
+        val firstChild = item(2, parentItemId = first.itemId)
+        val second = item(3)
+        val groups = listOf(
+            EffectiveHierarchyGroup(first, listOf(firstChild)),
+            EffectiveHierarchyGroup(second, emptyList()),
+        )
+
+        val expandedDragPreview = hierarchyGroupsWithDragSourceCollapsed(
+            groups = hierarchyGroupsForDragPreview(
+                placement = null,
+                visibleGroups = groups,
+                collapsedParentItemIds = emptySet(),
+                searchQuery = "",
+            ),
+            groupDragSourceId = first.id,
+        )
+        val collapsedDragPreview = hierarchyGroupsForDragPreview(
+            placement = null,
+            visibleGroups = groups,
+            collapsedParentItemIds = setOf(first.itemId),
+            searchQuery = "",
+        )
+
+        assertEquals(collapsedDragPreview, expandedDragPreview)
+        assertTrue(expandedDragPreview.first().children.isEmpty())
+    }
+
+    @Test
+    fun `an expanded group keeps its expanded state after the drop`() {
+        val first = item(1)
+        val firstChild = item(2, parentItemId = first.itemId)
+        val second = item(3)
+        val groups = listOf(
+            EffectiveHierarchyGroup(first, listOf(firstChild)),
+            EffectiveHierarchyGroup(second, emptyList()),
+        )
+
+        val afterDrop = hierarchyGroupsWithDragSourceCollapsed(
+            groups = hierarchyGroupsForDragPreview(
+                placement = null,
+                visibleGroups = groups,
+                collapsedParentItemIds = emptySet(),
+                searchQuery = "",
+            ),
+            groupDragSourceId = null,
+        )
+
+        assertEquals(listOf(firstChild.id), afterDrop.first().children.map { it.id })
+    }
+
     /** Three collapsed groups: 1 (child 2), 3 (child 4), 5 (child 6). */
     private fun collapsedThreeGroupDrag(draggedRow: Long): Drag {
         val first = item(1)

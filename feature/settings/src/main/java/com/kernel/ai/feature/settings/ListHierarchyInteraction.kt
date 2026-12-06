@@ -139,6 +139,21 @@ internal fun hierarchyGroupsForDragPreview(
     previewedChildRowId = placement?.draggedRowId,
 )
 
+/**
+ * Renders a dragged group with children collapsed for the whole drag, so its first swap travels the
+ * same distance as a collapsed group. The saved collapse state is untouched: after the drop the group
+ * shows its own expanded or collapsed state again.
+ */
+internal fun hierarchyGroupsWithDragSourceCollapsed(
+    groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
+    groupDragSourceId: Long?,
+): List<EffectiveHierarchyGroup<ListItemEntity>> {
+    if (groupDragSourceId == null) return groups
+    return groups.map { group ->
+        if (group.parent.id == groupDragSourceId) group.copy(children = emptyList()) else group
+    }
+}
+
 /** Parent row to highlight as the active drop's destination, if it is a child placement. */
 internal fun hierarchyDropTargetHighlightParentRowId(
     placement: PendingHierarchyPlacement?,

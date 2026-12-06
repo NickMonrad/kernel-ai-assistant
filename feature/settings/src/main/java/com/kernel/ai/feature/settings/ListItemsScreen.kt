@@ -539,11 +539,14 @@ fun ListItemsScreen(
     val singleRowDragSourceId = dragSourceId?.takeIf { sourceId ->
         dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isEmpty() } == true
     }
-    val previewActiveGroups = hierarchyGroupsForDragPreview(
-        placement = pendingPlacement,
-        visibleGroups = visibleActiveGroups,
-        collapsedParentItemIds = collapsedParentItemIds,
-        searchQuery = searchQuery,
+    val previewActiveGroups = hierarchyGroupsWithDragSourceCollapsed(
+        groups = hierarchyGroupsForDragPreview(
+            placement = pendingPlacement,
+            visibleGroups = visibleActiveGroups,
+            collapsedParentItemIds = collapsedParentItemIds,
+            searchQuery = searchQuery,
+        ),
+        groupDragSourceId = groupDragSourceId,
     )
     val renderedActiveRows = previewActiveGroups.flatMap { listOf(it.parent) + it.children }
     val highlightedParentRowId = hierarchyDropTargetHighlightParentRowId(pendingPlacement)
@@ -1148,7 +1151,8 @@ fun ListItemsScreen(
                                                     containerColor = rowColor,
                                                     showDisclosure = item.itemId in completeParentItemIds,
                                                     doneChildCount = displayedHierarchy.doneChildCounts[item.id] ?: 0,
-                                                    isExpanded = item.itemId !in collapsedParentItemIds,
+                                                    isExpanded = item.itemId !in collapsedParentItemIds &&
+                                                        item.id != groupDragSourceId,
                                                     onToggleExpanded = {
                                                         val collapse = item.itemId !in collapsedParentItemIds
                                                         viewModel.setParentCollapsed(
