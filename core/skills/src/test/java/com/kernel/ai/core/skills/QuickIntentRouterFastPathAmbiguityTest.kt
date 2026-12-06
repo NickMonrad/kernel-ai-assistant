@@ -273,6 +273,13 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
+    fun `my light and a spoken lead-in still toggle the flashlight`() {
+        assertRegexMatch("toggle_flashlight_on", route("What? Turn on the light", null))
+        assertRegexMatch("toggle_flashlight_on", route("turn on my light", null))
+        assertRegexMatch("toggle_flashlight_off", route("turn off my light", null))
+    }
+
+    @Test
     fun `flash used as a noun other than the torch does not toggle the flashlight`() {
         listOf("turn on the flash drive", "turn on flash notifications", "turn on the flashcards", "turn off the flashing lights")
             .forEach { assertNotRegexIntent(setOf("toggle_flashlight_on", "toggle_flashlight_off"), it) }

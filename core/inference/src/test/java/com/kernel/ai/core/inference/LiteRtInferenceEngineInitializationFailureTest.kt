@@ -6,6 +6,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import com.google.ai.edge.litertlm.Engine
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.HardwareTier
@@ -90,6 +91,7 @@ class LiteRtInferenceEngineInitializationFailureTest {
     fun `native init cancellation closes failed candidates before backend fallback`() = runTest {
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
         var failure: Throwable? = null
+        val mark = mark()
 
         try {
             engine.initialize(
@@ -110,10 +112,12 @@ class LiteRtInferenceEngineInitializationFailureTest {
         )
         // FLOAT32 GPU, default-precision GPU retry (#2137), then CPU: each candidate is closed.
         verify(exactly = 3) { anyConstructed<Engine>().close() }
+        assertEquals(1, initStageCount(mark, "FAILED"))
     }
 
     @Test
     fun `parent cancellation propagates and closes active engine candidate`() = runTest {
+        val mark = mark()
         val enteredInitialize = CountDownLatch(1)
         val finishInitialize = CountDownLatch(1)
         every { anyConstructed<Engine>().initialize() } answers {
@@ -142,6 +146,7 @@ class LiteRtInferenceEngineInitializationFailureTest {
         assertTrue(initJob.isCancelled)
         verify(exactly = 1) { anyConstructed<Engine>().close() }
         verify(exactly = 1) { anyConstructed<Engine>().initialize() }
+        assertEquals(1, initStageCount(mark, "CANCELLED"))
     }
 
     @Test
@@ -306,6 +311,15 @@ class LiteRtInferenceEngineInitializationFailureTest {
             isAccessible = true
             set(target, value)
         }
+    }
+
+    private fun mark(): Long = (System.nanoTime() % 999_999_999L).also { JandalEvents.record("test", "mark", "id" to it) }
+
+    private fun initStageCount(mark: Long, stage: String): Int {
+        JandalEvents.awaitWritesForTest()
+        val exported = JandalEvents.exportLines()
+        val since = exported.drop(exported.indexOfLast { " test mark " in it && "id=$mark" in it } + 1)
+        return since.count { it.contains("engine init_stage stage=$stage") }
     }
 
 }
