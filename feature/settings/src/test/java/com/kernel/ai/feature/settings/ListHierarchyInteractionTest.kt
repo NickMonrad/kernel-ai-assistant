@@ -965,7 +965,7 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
-    fun `a single-row drag disables only the last top-level row's trailing gaps`() {
+    fun `a single-row drag disables the last top-level row's trailing gaps and its own parent row`() {
         val first = item(1)
         val firstChild = item(2, parentItemId = first.itemId)
         val second = item(3)
@@ -991,6 +991,18 @@ class ListHierarchyInteractionTest {
         assertTrue(enabled(null))
         assertTrue(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)))
         assertTrue(enabled(HierarchyDropTarget.ChildInsertion(third.id, beforeChildRowId = null), singleRowId = null))
+        // Item entries carry their parent row as rowDropTarget; the last row's own row is disabled too.
+        fun itemEnabled(rowDropTarget: HierarchyDropTarget) =
+            isActiveEntryEnabledForDrag(
+                groupDragSourceId = null,
+                previewGroups = groups,
+                isChildRow = false,
+                insertionTarget = null,
+                singleRowDragSourceId = second.id,
+                rowDropTarget = rowDropTarget,
+            )
+        assertFalse(itemEnabled(HierarchyDropTarget.ParentRow(third.id)))
+        assertTrue(itemEnabled(HierarchyDropTarget.ParentRow(first.id)))
     }
 
     @Test

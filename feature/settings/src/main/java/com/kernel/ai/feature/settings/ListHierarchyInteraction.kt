@@ -437,9 +437,10 @@ internal fun nextHierarchyDragPreview(
  * that row's last sub-item.
  *
  * @param groupDragSourceId the dragged row when it is a group with children, otherwise null.
- * @param insertionTarget the target of an insertion entry, or null for a row entry.
+ * @param insertionTarget the target of an insertion entry, or null for an item entry.
  * @param isChildRow true for a child row entry.
  * @param singleRowDragSourceId the dragged row when it is a top-level row without children, otherwise null.
+ * @param rowDropTarget the drop target of an item entry (its parent row), or null for an insertion entry.
  */
 internal fun isActiveEntryEnabledForDrag(
     groupDragSourceId: Long?,
@@ -447,14 +448,15 @@ internal fun isActiveEntryEnabledForDrag(
     isChildRow: Boolean,
     insertionTarget: HierarchyDropTarget?,
     singleRowDragSourceId: Long? = null,
+    rowDropTarget: HierarchyDropTarget? = null,
 ): Boolean {
     if (groupDragSourceId == null) {
         if (singleRowDragSourceId == null) return true
         val lastParentId = previewGroups.lastOrNull()?.parent?.id ?: return true
-        val isLastTrailingGap = when (insertionTarget) {
+        val isLastTrailingGap = when (val target = insertionTarget ?: rowDropTarget) {
             is HierarchyDropTarget.ChildInsertion ->
-                insertionTarget.parentRowId == lastParentId && insertionTarget.beforeChildRowId == null
-            is HierarchyDropTarget.ParentRow -> insertionTarget.parentRowId == lastParentId
+                target.parentRowId == lastParentId && target.beforeChildRowId == null
+            is HierarchyDropTarget.ParentRow -> target.parentRowId == lastParentId
             is HierarchyDropTarget.TopLevelInsertion, null -> false
         }
         return !isLastTrailingGap

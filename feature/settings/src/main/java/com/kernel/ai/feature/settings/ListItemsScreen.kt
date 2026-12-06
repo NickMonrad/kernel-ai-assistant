@@ -1061,6 +1061,7 @@ fun ListItemsScreen(
                                 },
                                 insertionTarget = (entry as? ActiveHierarchyEntry.Insertion)?.target,
                                 singleRowDragSourceId = singleRowDragSourceId,
+                                rowDropTarget = (entry as? ActiveHierarchyEntry.Item)?.dropTarget,
                             ),
                             animateItemModifier = Modifier.animateItem(
                                 placementSpec = tween(
