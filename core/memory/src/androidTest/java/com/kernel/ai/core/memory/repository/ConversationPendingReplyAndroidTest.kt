@@ -42,13 +42,25 @@ class ConversationPendingReplyAndroidTest {
 
     @After
     fun tearDown() {
+        startedTurns.forEach { LiveTurnRegistry.turnEnded(it) }
         database.close()
     }
+
+    /** Turns this test started, unregistered in teardown so the process-wide registry does not leak between tests. */
+    private val startedTurns = mutableListOf<String>()
+
+    /** Starts a turn in this process: its user message and marker are saved, and the turn is live. */
+    private suspend fun startTurn(convId: String, text: String): String =
+        repository.addUserMessageMarkingPending(convId, text, PROCESS_ONE).also { startedTurns += it }
+
+    /** Stands for process death: the turn is no longer running, so its marker is a cut-off turn. */
+    private fun processDied(userMsgId: String) = LiveTurnRegistry.turnEnded(userMsgId)
 
     @Test
     fun `turn killed mid-reply restores one notice in a later process`() = runBlocking {
         val convId = repository.createConversation()
-        repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
+        processDied(userMsgId)
 
         assertEquals(RecoveredTurn(sameProcess = true), repository.recoverInterruptedTurn(convId, PROCESS_ONE))
 
@@ -61,7 +73,8 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `a second restore does not add another notice`() = runBlocking {
         val convId = repository.createConversation()
-        repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
+        processDied(userMsgId)
         repository.recoverInterruptedTurn(convId, PROCESS_ONE)
 
         assertNull(repository.recoverInterruptedTurn(convId, PROCESS_ONE))
@@ -72,7 +85,7 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `marker from a turn still running in this process is left alone`() = runBlocking {
         val convId = repository.createConversation()
-        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
         LiveTurnRegistry.turnStarted(userMsgId)
         try {
             assertNull(repository.recoverInterruptedTurn(convId, PROCESS_ONE))
@@ -87,7 +100,7 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `marker from a turn this process has stopped running is reported`() = runBlocking {
         val convId = repository.createConversation()
-        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
         LiveTurnRegistry.turnStarted(userMsgId)
         LiveTurnRegistry.turnEnded(userMsgId)
 
@@ -100,7 +113,8 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `marker written by another process is reported as not from this process`() = runBlocking {
         val convId = repository.createConversation()
-        repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
+        processDied(userMsgId)
 
         assertEquals(RecoveredTurn(sameProcess = false), repository.recoverInterruptedTurn(convId, PROCESS_TWO))
     }
@@ -124,7 +138,7 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `completed turn clears its marker so a later process shows no notice`() = runBlocking {
         val convId = repository.createConversation()
-        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
         repository.addMessage(convId, "assistant", "Wellington.")
         repository.clearPendingReply(convId, userMsgId)
 
@@ -136,7 +150,7 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `failed or cancelled turn clears its marker so a later process shows no notice`() = runBlocking {
         val convId = repository.createConversation()
-        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = startTurn(convId, "What is the capital?")
         repository.clearPendingReply(convId, userMsgId)
 
         assertNull(repository.recoverInterruptedTurn(convId, PROCESS_ONE))
@@ -147,8 +161,8 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `clearing an older turn does not clear a newer marker`() = runBlocking {
         val convId = repository.createConversation()
-        val olderMsgId = repository.addUserMessageMarkingPending(convId, "First", PROCESS_ONE)
-        val newerMsgId = repository.addUserMessageMarkingPending(convId, "Second", PROCESS_ONE)
+        val olderMsgId = startTurn(convId, "First")
+        val newerMsgId = startTurn(convId, "Second")
 
         repository.clearPendingReply(convId, olderMsgId)
 
@@ -158,7 +172,7 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `marker whose user message is no longer last is not reported as interrupted`() = runBlocking {
         val convId = repository.createConversation()
-        repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        startTurn(convId, "What is the capital?")
         repository.addMessage(convId, "assistant", "Wellington.")
 
         assertNull(repository.recoverInterruptedTurn(convId, PROCESS_ONE))
