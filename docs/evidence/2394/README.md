@@ -39,3 +39,19 @@ Starting state was not re-seeded: the list had been left in an interrupted order
 - C6: started; list left the screen mid-run. Not counted.
 - C7 (jiggle): NOT RUN. C8 (collapsed group): NOT RUN.
 - Light/dark "Into Pantry" capture: NOT done in this pass.
+
+## Third pass: C3–C8 root cause, re-seeded list (S21, debug build 5463 with temporary KernelAI log, removed before commit)
+
+Re-seed start order (top to bottom, Zz-2394, 33 rows): Top01, Top02, Top03, Top04, Pantry (children Rice, Pasta, Orange_juice), Row01.–Row25.
+
+Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= committed=` (release). Every release logged highlighted == committed.
+
+- C3 (child to top gap of a top-level row): two failed attempts, both gesture problems, no app bug.
+  - Attempt 1: release point y≈2081 sat inside the bottom 64 dp autoscroll band. The list scrolled under the still finger, so the target swept ParentRow 83→75 (Row01→Row09) and the release committed Row09. The chip read "Into Row07" was stale by the time it was read.
+  - Attempt 2: y=1562 was inside Row08's middle parent band, so it committed "Into Row08" (highlight == release). Text-node bounds were used instead of row bounds, which caused the misestimate.
+  - Attempt 3 (y=1500, Row08 top gap): chip "Above Row08." held; release `TopLevelInsertion(beforeParentRowId=76)`. PASS.
+- C4 (top-level row to bottom edge, 4 s hold): chip "Move to end of list"; release committed Top01 last. PASS. Recording `c4-bottom-edge-to-end-s21.mp4`.
+- C5 (top edge, 4 s hold): Top02 was already first, so no change and no chip (no-op, expected). Pantry to top edge: chip "Top of list"; release `TopLevelInsertion` at top, highlight == release. PASS. Recording `c5-top-edge-hold-s21.mp4`.
+- C6 (top-level row into Pantry): Top03 held over Pantry (y≈596). Light chip "Into Pantry, after Pasta", release `ParentRow(87)`. Dark chip "Into Pantry, after Top03", release `ParentRow(87)`. Captures: `into-pantry-light-s21.png`, `into-pantry-dark-s21.png`. Pantry sits in the top band region (y≈596), outside the autoscroll band but not mid-screen; the list cannot scroll Pantry lower because it is the first row.
+- C7 (3 s hold, ±8 px jiggle): NOT VALID. No target was ever entered (no log lines, empty chip), so the check tested nothing. Not claimed as a pass.
+- C8 (collapsed group below): NOT RUN.
