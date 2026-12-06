@@ -136,6 +136,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
@@ -2592,6 +2593,7 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.addUserMessageMarkingPending(convId, text, ProcessToken.value)
             }
             turnInFlightUserMsgId = savedUserMsgId
+            if (turnInFlightUserMsgId.isNotEmpty()) ProcessToken.turnStarted(turnInFlightUserMsgId)
             // User indexing is deferred to the LLM Complete handler — skipped for non-indexable
             // device tools and safe debug probes.
 
@@ -4598,7 +4600,11 @@ class ChatViewModel @Inject constructor(
             }
         }.invokeOnCompletion {
             if (turnInFlightUserMsgId.isNotEmpty()) {
-                launchOutlivingTurn { conversationRepository.clearPendingReply(convId, turnInFlightUserMsgId) }
+                ProcessToken.turnEnded(turnInFlightUserMsgId)
+                // Closing the chat cancels a reply without saving it. The marker stays so the notice shows on reopen (#2389).
+                if (viewModelScope.isActive) {
+                    launchOutlivingTurn { conversationRepository.clearPendingReply(convId, turnInFlightUserMsgId) }
+                }
             }
             // A voice reply still speaking keeps the turn's hold until its speech ends; other turns end it here (#2000).
             if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {

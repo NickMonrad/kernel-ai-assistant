@@ -1430,7 +1430,7 @@ class ChatViewModelInitTest {
         var pendingToken: String? = null
 
         fun append(conversationId: String, role: String, content: String, thinkingText: String?): String {
-            val id = "msg-${messages.size + 1}"
+            val id = "msg-${System.nanoTime()}"
             messages += com.kernel.ai.core.memory.entity.MessageEntity(
                 id = id,
                 conversationId = conversationId,
@@ -1472,7 +1472,7 @@ class ChatViewModelInitTest {
         coEvery { conversationRepository.recoverInterruptedTurn(any(), any()) } answers {
             val pending = store.pendingUserMsgId
             val isInterrupted = pending != null &&
-                store.pendingToken != secondArg<String>() &&
+                (store.pendingToken != secondArg<String>() || !ProcessToken.isTurnLive(pending)) &&
                 store.messages.last().let { it.id == pending && it.role == "user" }
             if (isInterrupted) {
                 store.append(firstArg<String>(), "assistant", INTERRUPTED_TURN_NOTICE, null)
@@ -1573,11 +1573,10 @@ class ChatViewModelInitTest {
     }
 
     @Test
-    fun `turn cancelled when the chat closes clears the marker`() = runTest(dispatcher) {
+    fun `turn cut off by closing the chat is reported when the chat reopens in this process`() = runTest(dispatcher) {
         val store = backConversationStore("conv-existing")
         routeEverythingToLlm()
         every { inferenceEngine.generate(any()) } returns flow {
-            emit(GenerationResult.Token("The capital is"))
             awaitCancellation()
         }
         val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
@@ -1588,23 +1587,32 @@ class ChatViewModelInitTest {
 
         clearViewModel(chat)
         advanceUntilIdle()
-
-        assertNull(store.pendingUserMsgId)
-    }
-
-    @Test
-    fun `a marker written by this process is not reported as interrupted`() = runTest(dispatcher) {
-        val store = backConversationStore("conv-existing")
-        routeEverythingToLlm()
-        store.append("conv-existing", "user", "What is the capital of New Zealand?", null)
-        store.pendingUserMsgId = "msg-1"
-        store.pendingToken = ProcessToken.value
+        assertNotNull(store.pendingUserMsgId)
 
         chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
         advanceUntilIdle()
 
-        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
-        assertEquals("msg-1", store.pendingUserMsgId)
+        assertEquals(INTERRUPTED_TURN_NOTICE, store.messages.last().content)
+        assertNull(store.pendingUserMsgId)
+    }
+
+    @Test
+    fun `a marker from a turn still running in this process is not reported as interrupted`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        val userMsgId = store.append("conv-existing", "user", "What is the capital of New Zealand?", null)
+        store.pendingUserMsgId = userMsgId
+        store.pendingToken = ProcessToken.value
+        ProcessToken.turnStarted(userMsgId)
+        try {
+            chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+            advanceUntilIdle()
+
+            assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+            assertEquals(userMsgId, store.pendingUserMsgId)
+        } finally {
+            ProcessToken.turnEnded(userMsgId)
+        }
     }
 
     private fun clearViewModel(viewModel: ChatViewModel) {

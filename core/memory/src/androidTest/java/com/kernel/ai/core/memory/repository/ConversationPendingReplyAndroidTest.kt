@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.memory.KernelDatabase
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
+import com.kernel.ai.core.memory.turn.ProcessToken
 import com.kernel.ai.core.memory.vector.VectorSearchResult
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.runBlocking
@@ -70,14 +71,29 @@ class ConversationPendingReplyAndroidTest {
     }
 
     @Test
-    fun `marker from the same process is left alone`() = runBlocking {
+    fun `marker from a turn still running in this process is left alone`() = runBlocking {
         val convId = repository.createConversation()
-        repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", ProcessToken.value)
+        ProcessToken.turnStarted(userMsgId)
+        try {
+            assertFalse(repository.recoverInterruptedTurn(convId, ProcessToken.value))
 
-        assertFalse(repository.recoverInterruptedTurn(convId, PROCESS_ONE))
+            assertEquals(1, repository.getMessagesOnce(convId).size)
+            assertEquals(userMsgId, database.conversationDao().getById(convId)!!.pendingReplyUserMsgId)
+        } finally {
+            ProcessToken.turnEnded(userMsgId)
+        }
+    }
 
-        assertEquals(1, repository.getMessagesOnce(convId).size)
-        assertTrue(database.conversationDao().getById(convId)!!.pendingReplyUserMsgId != null)
+    @Test
+    fun `marker from a turn this process has stopped running is reported`() = runBlocking {
+        val convId = repository.createConversation()
+        repository.addUserMessageMarkingPending(convId, "What is the capital?", ProcessToken.value)
+
+        assertTrue(repository.recoverInterruptedTurn(convId, ProcessToken.value))
+
+        assertEquals(INTERRUPTED_TURN_NOTICE, repository.getMessagesOnce(convId).last().content)
+        assertNull(database.conversationDao().getById(convId)!!.pendingReplyUserMsgId)
     }
 
     @Test

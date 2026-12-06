@@ -1,6 +1,7 @@
 package com.kernel.ai.core.memory.turn
 
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Identifies this process. A reply marked pending under a different token was cut off by process death (#2389).
@@ -8,6 +9,19 @@ import java.util.UUID
  */
 object ProcessToken {
     val value: String = UUID.randomUUID().toString()
+
+    /** User message ids of turns this process is still running. A marker whose turn is not here was cut off. */
+    private val liveTurns: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    fun turnStarted(userMsgId: String) {
+        liveTurns.add(userMsgId)
+    }
+
+    fun turnEnded(userMsgId: String) {
+        liveTurns.remove(userMsgId)
+    }
+
+    fun isTurnLive(userMsgId: String): Boolean = userMsgId in liveTurns
 }
 
 /** Saved as the reply to a turn that process death cut off. Not indexed, not spoken, not replayed to the model (#2389). */
