@@ -53,6 +53,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.feature.chat.model.ChatUiState
+import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
@@ -73,11 +74,13 @@ import io.mockk.unmockkStatic
 import io.mockk.clearMocks
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -86,6 +89,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -1373,6 +1378,172 @@ class ChatViewModelInitTest {
         coVerify(atLeast = 1) { ragRepository.indexMessage("user-msg-id", any(), "hello") }
         // Fallback text must not be indexed.
         coVerify(exactly = 0) { ragRepository.indexMessage("assistant-fallback-id", any(), any()) }
+    }
+
+    private val TURN_IN_FLIGHT_KEY = "turnInFlightUserMsgId"
+
+    private fun chatViewModel(savedStateHandle: SavedStateHandle) = ChatViewModel(
+        savedStateHandle = savedStateHandle,
+        speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
+        chatPreferences = chatPreferences,
+        voiceInputPreferences = voiceInputPreferences,
+        authRepository = authRepository,
+        inferenceEngine = inferenceEngine,
+        downloadManager = downloadManager,
+        conversationRepository = conversationRepository,
+        ragRepository = ragRepository,
+        userProfileRepository = userProfileRepository,
+        memoryRepository = memoryRepository,
+        episodicDistillationUseCase = episodicDistillationUseCase,
+        modelSettingsRepository = modelSettingsRepository,
+        skillRegistry = skillRegistry,
+        skillExecutor = skillExecutor,
+        quickIntentRouter = quickIntentRouter,
+        intentRecoveryOrchestrator = intentRecoveryOrchestrator,
+        intentContractRegistry = IntentContractRegistry(),
+        slotFillerManager = slotFillerManager,
+        slotValidationRegistry = slotValidationRegistry,
+        kernelAIToolSet = kernelAIToolSet,
+        toolProvider = toolProvider,
+        embeddingEngine = embeddingEngine,
+        voiceInputController = voiceInputController,
+        voiceOutputController = voiceOutputController,
+        voiceOutputPreferences = voiceOutputPreferences,
+        jandalPersona = jandalPersona,
+        nzTruthSeedingService = nzTruthSeedingService,
+        verboseLoggingPreferenceUseCase = verboseLoggingPreferenceUseCase,
+        gatedModelStatusRepository = gatedModelStatusRepository,
+        startListeningCuePlayer = startListeningCuePlayer,
+        mealPlanSessionRepository = mealPlanSessionRepository,
+        mealPlannerCoordinator = mealPlannerCoordinator,
+    )
+
+    /** Keeps saved messages in a list, so a chat restored after process death reads back what the first chat saved. */
+    private fun backConversationStore(conversationId: String) {
+        val stored = mutableListOf<com.kernel.ai.core.memory.entity.MessageEntity>()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } answers {
+            val id = "msg-${stored.size + 1}"
+            stored += com.kernel.ai.core.memory.entity.MessageEntity(
+                id = id,
+                conversationId = firstArg<String>(),
+                role = secondArg<String>(),
+                content = thirdArg<String>(),
+                thinkingText = arg<String?>(3),
+                timestamp = stored.size + 1L,
+            )
+            id
+        }
+        coEvery { conversationRepository.getMessagesOnce(conversationId) } answers { stored.toList() }
+    }
+
+    /** Stands in for the process dying: only the saved state survives into the restored chat. */
+    private fun SavedStateHandle.surviveProcessDeath(): SavedStateHandle =
+        SavedStateHandle(keys().associateWith { get<Any?>(it) })
+
+    private fun routeEverythingToLlm() {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+    }
+
+    /** Subscribes to [viewModel]'s uiState so the WhileSubscribed flow computes, then returns the latest Ready messages. */
+    private fun TestScope.visibleMessages(viewModel: ChatViewModel): List<ChatMessage> {
+        val seen = mutableListOf<ChatUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect { seen += it } }
+        advanceUntilIdle()
+        val state = seen.last()
+        check(state is ChatUiState.Ready) { "uiState=$state" }
+        return state.messages
+    }
+
+    @Test
+    fun `process death mid-turn restores interrupted notice without re-running the turn`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("The capital is"))
+            awaitCancellation()
+        }
+        val beforeDeath = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
+        val chat = chatViewModel(beforeDeath)
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNotNull(beforeDeath.get<String>(TURN_IN_FLIGHT_KEY))
+
+        val afterDeath = beforeDeath.surviveProcessDeath()
+        val restored = chatViewModel(afterDeath)
+        advanceUntilIdle()
+        restored.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        val messages = visibleMessages(restored)
+        assertEquals(ChatMessage.Role.USER, messages[messages.size - 2].role)
+        assertEquals(ChatMessage.Role.ASSISTANT, messages.last().role)
+        assertEquals(INTERRUPTED_TURN_NOTICE, messages.last().content)
+        verify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), INTERRUPTED_TURN_NOTICE) }
+        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+        assertNull(afterDeath.get<String>(TURN_IN_FLIGHT_KEY))
+    }
+
+    @Test
+    fun `completed turn leaves no in-flight marker and no notice after restart`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Wellington."), GenerationResult.Complete(durationMs = 1L))
+        val beforeRestart = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
+        val chat = chatViewModel(beforeRestart)
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNull(beforeRestart.get<String>(TURN_IN_FLIGHT_KEY))
+
+        val restored = chatViewModel(beforeRestart.surviveProcessDeath())
+        advanceUntilIdle()
+        val messages = visibleMessages(restored)
+        assertEquals("Wellington.", messages.last().content)
+        coVerify(exactly = 0) { conversationRepository.addMessage(any(), "assistant", INTERRUPTED_TURN_NOTICE, any(), any()) }
+    }
+
+    @Test
+    fun `failed turn clears the in-flight marker`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            throw IllegalStateException("engine failed")
+        }
+        val handle = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
+        val chat = chatViewModel(handle)
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        assertNull(handle.get<String>(TURN_IN_FLIGHT_KEY))
+    }
+
+    @Test
+    fun `turn cancelled when the chat closes clears the in-flight marker`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("The capital is"))
+            awaitCancellation()
+        }
+        val handle = SavedStateHandle(mapOf("conversationId" to "conv-existing"))
+        val chat = chatViewModel(handle)
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNotNull(handle.get<String>(TURN_IN_FLIGHT_KEY))
+
+        clearViewModel(chat)
+        advanceUntilIdle()
+
+        assertNull(handle.get<String>(TURN_IN_FLIGHT_KEY))
     }
 
     private fun clearViewModel(viewModel: ChatViewModel) {
