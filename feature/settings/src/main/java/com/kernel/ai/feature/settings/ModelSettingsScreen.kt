@@ -33,6 +33,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -178,10 +179,8 @@ private fun ModelSettingsCard(
             valueRange = 4000f..32000f,
             steps = ((32000 - 4000) / 500) - 1,
             isInteger = true,
-            onValueChangeFinished = { newVal ->
-                val snapped = (newVal / 500).roundToInt() * 500
-                onSettingsChanged(settings.copy(contextWindowSize = snapped))
-            },
+            snap = ::snapContextWindow,
+            onDraftChange = { onSettingsChanged(settings.copy(contextWindowSize = it.roundToInt())) },
         )
 
         // Temperature
@@ -192,9 +191,8 @@ private fun ModelSettingsCard(
             valueRange = 0.1f..2.0f,
             steps = 18,
             isInteger = false,
-            onValueChangeFinished = { newVal ->
-                onSettingsChanged(settings.copy(temperature = (newVal * 10).roundToInt() / 10f))
-            },
+            snap = { (it * 10).roundToInt() / 10f },
+            onDraftChange = { onSettingsChanged(settings.copy(temperature = it)) },
         )
 
         // Top-P
@@ -205,9 +203,8 @@ private fun ModelSettingsCard(
             valueRange = 0.0f..1.0f,
             steps = 19,
             isInteger = false,
-            onValueChangeFinished = { newVal ->
-                onSettingsChanged(settings.copy(topP = (newVal * 20).roundToInt() / 20f))
-            },
+            snap = { (it * 20).roundToInt() / 20f },
+            onDraftChange = { onSettingsChanged(settings.copy(topP = it)) },
         )
 
         // Top-K
@@ -218,9 +215,8 @@ private fun ModelSettingsCard(
             valueRange = 1f..100f,
             steps = 98,
             isInteger = true,
-            onValueChangeFinished = { newVal ->
-                onSettingsChanged(settings.copy(topK = newVal.roundToInt()))
-            },
+            snap = { it.roundToInt().toFloat() },
+            onDraftChange = { onSettingsChanged(settings.copy(topK = it.roundToInt())) },
         )
 
         // Thinking toggle — shown for models that support thinking tokens (Gemma 4 E-2B and E-4B)
@@ -292,25 +288,28 @@ private fun SliderRow(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
     isInteger: Boolean = false,
-    onValueChangeFinished: (Float) -> Unit,
+    snap: (Float) -> Float,
+    onDraftChange: (Float) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     var sliderValue by remember(value) { mutableFloatStateOf(value) }
-    // Text field tracks what the user types; synced when slider moves or on commit
-    var textValue by remember(value) {
-        mutableStateOf(if (isInteger) value.roundToInt().toString() else "%.2f".format(value))
+    var textValue by remember { mutableStateOf(formatSliderText(value, isInteger)) }
+    // Draft value last pushed from typing. While it is still the draft, the text stays as typed.
+    var lastTypedValue by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(value) {
+        if (value != lastTypedValue) textValue = formatSliderText(value, isInteger)
     }
 
     fun commitText(raw: String) {
-        val parsed = if (isInteger) raw.trim().toIntOrNull()?.toFloat() else raw.trim().toFloatOrNull()
-        if (parsed != null) {
-            val clamped = parsed.coerceIn(valueRange.start, valueRange.endInclusive)
-            sliderValue = clamped
-            textValue = if (isInteger) clamped.roundToInt().toString() else "%.2f".format(clamped)
-            onValueChangeFinished(clamped)
+        val committed = committedSliderValue(raw, isInteger, valueRange, snap)
+        if (committed != null) {
+            sliderValue = committed
+            textValue = formatSliderText(committed, isInteger)
+            onDraftChange(committed)
         } else {
-            // Revert to current slider value on invalid input
-            textValue = if (isInteger) sliderValue.roundToInt().toString() else "%.2f".format(sliderValue)
+            // Revert to the current draft on invalid input
+            textValue = formatSliderText(sliderValue, isInteger)
         }
     }
 
@@ -347,9 +346,13 @@ private fun SliderRow(
                 value = sliderValue,
                 onValueChange = { newVal ->
                     sliderValue = newVal
-                    textValue = if (isInteger) newVal.roundToInt().toString() else "%.2f".format(newVal)
+                    textValue = formatSliderText(newVal, isInteger)
                 },
-                onValueChangeFinished = { onValueChangeFinished(sliderValue) },
+                onValueChangeFinished = {
+                    val snapped = snap(sliderValue)
+                    textValue = formatSliderText(snapped, isInteger)
+                    onDraftChange(snapped)
+                },
                 valueRange = valueRange,
                 steps = steps,
                 modifier = Modifier.weight(1f),
@@ -362,7 +365,13 @@ private fun SliderRow(
             Spacer(modifier = Modifier.width(8.dp))
             OutlinedTextField(
                 value = textValue,
-                onValueChange = { textValue = it },
+                onValueChange = { raw ->
+                    textValue = raw
+                    liveSliderValue(raw, isInteger, valueRange, snap)?.let { typed ->
+                        lastTypedValue = typed
+                        onDraftChange(typed)
+                    }
+                },
                 modifier = Modifier
                     .width(76.dp)
                     .onFocusChanged { focusState ->
