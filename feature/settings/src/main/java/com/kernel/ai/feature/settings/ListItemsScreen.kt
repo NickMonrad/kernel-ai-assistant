@@ -685,7 +685,12 @@ fun ListItemsScreen(
                 VisibleBounds(it.key, it.offset.toFloat(), (it.offset + it.size).toFloat())
             }
             val layout = dragLayoutOf(visible, currentEntriesByKey.value)
-            val next = session.resolveHover(layout, fingerY = dragFingerY.floatValue, hysteresisPx = hysteresisPx)
+            val next = session.resolveHover(
+                layout,
+                fingerY = dragFingerY.floatValue,
+                hysteresisPx = hysteresisPx,
+                frameMillis = frameMillis,
+            )
             if (next !== session) {
                 val target = next.placement?.target
                 if (target != null) {

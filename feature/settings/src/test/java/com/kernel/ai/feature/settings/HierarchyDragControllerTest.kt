@@ -76,7 +76,7 @@ class HierarchyDragControllerTest {
             val layout = fullLayout()
             val fingerY = layout.centreOf(target)
             return startHierarchyDrag(sourceId, baseline, grabOffsetPx = 0f)
-                .resolveHover(layout, fingerY, hysteresisPx).placement
+                .resolveHover(layout, fingerY, hysteresisPx, 0L).placement
         }
 
         /**
@@ -96,7 +96,7 @@ class HierarchyDragControllerTest {
                 session = if (abs(consumed) >= 0.5f) {
                     session.enterScroll()
                 } else {
-                    session.resolveHover(layoutAt(scroll), finger, hysteresisPx)
+                    session.resolveHover(layoutAt(scroll), finger, hysteresisPx, frame * frameMs)
                 }
             }
             return DragRun(session, scroll)
@@ -195,7 +195,7 @@ class HierarchyDragControllerTest {
 
         // Row 1 spans 6..78; its middle half is 24..60, which must not resolve to ParentRow(1).
         val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = 40f, hysteresisPx = hysteresisPx)
+            .resolveHover(layout, fingerY = 40f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 1L), session.hoverTarget)
         assertNull(session.releasePlacement())
@@ -244,9 +244,13 @@ class HierarchyDragControllerTest {
         var drag = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
         // Walk the finger down the whole list and back up; the placement must track the target.
         val path = (0..300 step 3).map { it.toFloat() } + (300 downTo 0 step 3).map { it.toFloat() }
-        path.forEach { y ->
-            drag = drag.resolveHover(layout, fingerY = y, hysteresisPx = 8f)
+        path.forEachIndexed { step, y ->
+            drag = drag.resolveHover(layout, fingerY = y, hysteresisPx = 8f, frameMillis = step * frameMs)
             drag.placement?.let { placement -> assertEquals(drag.hoverTarget, placement.target) }
+        }
+        // Let the final target dwell past 100 ms before release, as a held finger would.
+        repeat(8) { i ->
+            drag = drag.resolveHover(layout, fingerY = 0f, hysteresisPx = 8f, frameMillis = (path.size + i) * frameMs)
         }
         assertNull(drag.releasePlacement())
     }
@@ -277,7 +281,7 @@ class HierarchyDragControllerTest {
         val layout = model.fullLayout()
 
         val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = layout.centreOf(HierarchyDropTarget.TopLevelInsertion(1L)), hysteresisPx = hysteresisPx)
+            .resolveHover(layout, fingerY = layout.centreOf(HierarchyDropTarget.TopLevelInsertion(1L)), hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.TopLevelInsertion(1L), session.hoverTarget)
         assertFalse(session.disallowed)
@@ -314,7 +318,7 @@ class HierarchyDragControllerTest {
         assertTrue(layout.gaps.none { it.target.stableKey() == lineKey })
 
         val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = (parent.top + parent.bottom) / 2f, hysteresisPx = hysteresisPx)
+            .resolveHover(layout, fingerY = (parent.top + parent.bottom) / 2f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.ParentRow(2L), session.hoverTarget)
         assertEquals((3L..14L).toList() + 1L, childrenOf(session.releasePlacement()!!, 2L))
@@ -346,32 +350,31 @@ class HierarchyDragControllerTest {
 
         for (y in 0..(model.contentPx - paddingPx).toInt()) {
             var session = startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
-            val first = session.resolveHover(layout, y.toFloat(), hysteresisPx).hoverTarget
-            repeat(120) {
-                session = session.resolveHover(layout, y.toFloat(), hysteresisPx)
+            val first = session.resolveHover(layout, y.toFloat(), hysteresisPx, frameMillis = 0L).hoverTarget
+            repeat(120) { frame ->
+                session = session.resolveHover(layout, y.toFloat(), hysteresisPx, frameMillis = (frame + 1) * frameMs)
                 assertEquals(first, session.hoverTarget, "changed at y=$y")
             }
         }
     }
 
     @Test
-    fun `a 1dp jiggle inside the hysteresis band on every 1dp of the list for 120 frames changes the hover target at most once`() {
+    fun `a 3dp jiggle on every 1dp of the list for 120 frames never changes the hover target`() {
         val model = ListModel(mixedList())
         val layout = model.fullLayout()
 
         for (y in 0..(model.contentPx - paddingPx).toInt()) {
             var session = startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
-                .resolveHover(layout, y.toFloat(), hysteresisPx)
+                .resolveHover(layout, y.toFloat(), hysteresisPx, frameMillis = 0L)
             var changes = 0
             repeat(120) { frame ->
-                val jiggle = if (frame % 2 == 0) 1f else -1f
+                val jiggle = if (frame % 2 == 0) 3f else -3f
                 val before = session.hoverTarget
-                session = session.resolveHover(layout, y + jiggle, hysteresisPx)
+                session = session.resolveHover(layout, y + jiggle, hysteresisPx, frameMillis = (frame + 1) * frameMs)
                 if (session.hoverTarget != before) changes++
             }
-            // Inside the band a jiggle changes once and holds; alternation would change every frame. A 3dp jiggle
-            // can alternate across a 6dp gap boundary, because the band is only 3px wide after the H3 cap.
-            assertTrue(changes <= 1, "alternated $changes times at y=$y")
+            // Each jiggled candidate lasts one frame, far short of the 100 ms dwell, so the hover never flips.
+            assertEquals(0, changes, "changed $changes times at y=$y")
         }
     }
 
@@ -388,15 +391,15 @@ class HierarchyDragControllerTest {
         // Gaps the finger reaches with no hysteresis: the set a sweep must not skip (H3).
         val reachable = ys.mapNotNull { y ->
             startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
-                .resolveHover(layout, y.toFloat(), hysteresisPx = 0f).hoverTarget
+                .resolveHover(layout, y.toFloat(), hysteresisPx = 0f, frameMillis = 0L).hoverTarget
         }.filter(::isFinalGap).toSet()
         assertTrue(reachable.size >= 4, "expected several gaps, got $reachable")
 
         fun sweep(order: Iterable<Int>): Set<HierarchyDropTarget> {
             val visited = HashSet<HierarchyDropTarget>()
             var session = startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
-            for (y in order) {
-                session = session.resolveHover(layout, y.toFloat(), hysteresisPx)
+            for ((frame, y) in order.withIndex()) {
+                session = session.resolveHover(layout, y.toFloat(), hysteresisPx, frameMillis = frame * frameMs)
                 session.hoverTarget?.let { visited += it }
             }
             return visited
@@ -406,7 +409,7 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `the hover target changes on the first frame the finger enters a band, including the source's neighbours`() {
+    fun `a top-level row's band switches the hover only after the dwell, including the source's neighbours`() {
         // Source 2 sits between rows 1 and 3, so both of its neighbours are checked.
         val model = ListModel(threeLeaves())
         val layout = model.fullLayout()
@@ -414,12 +417,41 @@ class HierarchyDragControllerTest {
         for (row in layout.rows.filter { it.isTopLevel && it.rowId != 2L }) {
             val bandTop = row.top + (row.bottom - row.top) / 4f
             var session = startHierarchyDrag(2L, model.baseline, grabOffsetPx = 0f)
-                .resolveHover(layout, fingerY = bandTop - 40f, hysteresisPx = hysteresisPx)
+                .resolveHover(layout, fingerY = bandTop - 40f, hysteresisPx = hysteresisPx, frameMillis = 0L)
             assertFalse(session.hoverTarget is HierarchyDropTarget.ParentRow)
 
-            session = session.resolveHover(layout, fingerY = bandTop + 0.5f, hysteresisPx = hysteresisPx)
+            // The band is entered at 16 ms; it switches once it has dwelt for 100 ms, not on the first frame.
+            session = session.resolveHover(layout, fingerY = bandTop + 0.5f, hysteresisPx = hysteresisPx, frameMillis = 16L)
+            assertFalse(session.hoverTarget is HierarchyDropTarget.ParentRow)
+            session = session.resolveHover(
+                layout,
+                fingerY = bandTop + 0.5f,
+                hysteresisPx = hysteresisPx,
+                frameMillis = 16L + HIERARCHY_HOVER_DWELL_MILLIS,
+            )
             assertEquals(HierarchyDropTarget.ParentRow(row.rowId), session.hoverTarget)
         }
+    }
+
+    @Test
+    fun `a candidate that leaves before its dwell restarts the timer when it comes back`() {
+        val model = ListModel(threeLeaves())
+        val layout = model.fullLayout()
+        val row = layout.rows.single { it.rowId == 2L }
+        val bandTop = row.top + (row.bottom - row.top) / 4f
+        val gapAbove = layout.centreOf(HierarchyDropTarget.TopLevelInsertion(2L))
+        var session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, gapAbove, hysteresisPx, frameMillis = 0L)
+        assertEquals(HierarchyDropTarget.TopLevelInsertion(2L), session.hoverTarget)
+
+        // Five frames (80 ms) in the band, then back in the gap at 96 ms: the band's timer is dropped.
+        for (frame in 1..5) session = session.resolveHover(layout, bandTop + 1f, hysteresisPx, frame * frameMs)
+        session = session.resolveHover(layout, gapAbove, hysteresisPx, 6 * frameMs)
+        // A fresh dwell starts at 112 ms: still the gap at 208 ms (96 ms), the band at 224 ms (112 ms).
+        for (frame in 7..13) session = session.resolveHover(layout, bandTop + 1f, hysteresisPx, frame * frameMs)
+        assertEquals(HierarchyDropTarget.TopLevelInsertion(2L), session.hoverTarget)
+        session = session.resolveHover(layout, bandTop + 1f, hysteresisPx, 14 * frameMs)
+        assertEquals(HierarchyDropTarget.ParentRow(2L), session.hoverTarget)
     }
 
     @Test
@@ -457,7 +489,7 @@ class HierarchyDragControllerTest {
         val layout = model.layoutAt(model.maxScroll())
         val pantry = layout.rows.single { it.rowId == 100L }
         val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = (pantry.top + pantry.bottom) / 2f, hysteresisPx = hysteresisPx)
+            .resolveHover(layout, fingerY = (pantry.top + pantry.bottom) / 2f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.ParentRow(100L), session.hoverTarget)
         assertEquals(listOf(101L, 102L, 1L), childrenOf(session.releasePlacement()!!, 100L))
@@ -470,7 +502,7 @@ class HierarchyDragControllerTest {
         val rice = layout.rows.single { it.rowId == 2L }
 
         val session = startHierarchyDrag(4L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = rice.top + 10f, hysteresisPx = hysteresisPx)
+            .resolveHover(layout, fingerY = rice.top + 10f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = 2L), session.hoverTarget)
         assertEquals(listOf(4L, 2L, 3L), childrenOf(session.releasePlacement()!!, 1L))
@@ -489,11 +521,11 @@ class HierarchyDragControllerTest {
             val sourceId = sourceIds.random(random)
             var finger = random.nextFloat() * model.contentPx
             var session = startHierarchyDrag(sourceId, model.baseline, grabOffsetPx = 0f)
-            repeat(200) {
+            repeat(200) { step ->
                 if (random.nextInt(4) != 0) {
                     finger = (finger + random.nextFloat() * 240f - 120f).coerceIn(0f, model.contentPx - paddingPx)
                 }
-                session = session.resolveHover(layout, finger, hysteresisPx)
+                session = session.resolveHover(layout, finger, hysteresisPx, frameMillis = step * frameMs)
                 session.placement?.let { placement ->
                     assertEquals(
                         allIds,
@@ -517,7 +549,7 @@ class HierarchyDragControllerTest {
         val model = ListModel(pantryAndOrangeJuice(), collapsed = setOf("stable-1"))
         val pantry = model.fullLayout().rows.single { it.rowId == 1L }
         val session = startHierarchyDrag(4L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(model.fullLayout(), fingerY = pantry.top + 10f, hysteresisPx = hysteresisPx)
+            .resolveHover(model.fullLayout(), fingerY = pantry.top + 10f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.TopLevelInsertion(1L), session.hoverTarget)
         val placement = session.releasePlacement()!!
@@ -542,7 +574,7 @@ class HierarchyDragControllerTest {
         // Zed's last child (7) ends at a child gap; Pantry is a group and may not nest there.
         val zedChild = layout.rows.single { it.rowId == 7L }
         val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = zedChild.bottom + 2f, hysteresisPx = hysteresisPx)
+            .resolveHover(layout, fingerY = zedChild.bottom + 2f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.ChildInsertion(6L, beforeChildRowId = null), session.hoverTarget)
         assertTrue(session.disallowed)

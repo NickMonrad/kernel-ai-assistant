@@ -49,6 +49,8 @@ internal data class DragLayout(
  * [hoverTarget] is the target under the finger. [placement] is the change the UI highlights and release
  * commits, and it is null for an unchanged order. [disallowed] marks a target the group cannot reach.
  * [scrolling] is set while the list autoscrolls: no target resolves, and release commits nothing.
+ * [pendingTarget] is a new target timing its dwell since [pendingSinceMillis]. The hover switches to it once
+ * it has stayed the nearest for [HIERARCHY_HOVER_DWELL_MILLIS].
  */
 internal data class HierarchyDragSession(
     val sourceRowId: Long,
@@ -59,6 +61,8 @@ internal data class HierarchyDragSession(
     val placement: PendingHierarchyPlacement?,
     val disallowed: Boolean,
     val scrolling: Boolean,
+    val pendingTarget: HierarchyDropTarget? = null,
+    val pendingSinceMillis: Long = 0L,
 )
 
 /** A visible entry's key and viewport bounds in pixels, as the lazy list reports them. */
@@ -196,29 +200,57 @@ internal fun startHierarchyDrag(
     scrolling = false,
 )
 
+/** A new hover target must stay the nearest for this long before the hover switches (#2394 H3). */
+internal const val HIERARCHY_HOVER_DWELL_MILLIS = 100L
+
 /**
- * Re-resolves the target under [fingerY]. Returns [this] unchanged while the target is the same and
- * the list is not scrolling. A disallowed target highlights no line and sets [HierarchyDragSession.disallowed].
+ * Re-resolves the target under [fingerY] at [frameMillis]. A change of target applies only after the new
+ * candidate has stayed the nearest for [HIERARCHY_HOVER_DWELL_MILLIS]: a finger jittering across a gap
+ * boundary never flips the target, while a sweep at 1 px per frame still reaches every gap. Returns
+ * [this] unchanged while nothing changes and the list is not scrolling. A disallowed target highlights no
+ * line and sets [HierarchyDragSession.disallowed].
  */
 internal fun HierarchyDragSession.resolveHover(
     layout: DragLayout,
     fingerY: Float,
     hysteresisPx: Float,
+    frameMillis: Long,
 ): HierarchyDragSession {
-    val target = hoverTargetAt(layout, fingerY, sourceRowId, hoverTarget, hysteresisPx)
-    if (!scrolling && target == hoverTarget) return this
+    val candidate = hoverTargetAt(layout, fingerY, sourceRowId, hoverTarget, hysteresisPx)
+    val dwelled = pendingTarget != null && candidate == pendingTarget &&
+        frameMillis - pendingSinceMillis >= HIERARCHY_HOVER_DWELL_MILLIS
+    // No target to flicker away from, a candidate that is already the hover, or a finished dwell: switch now.
+    val switches = hoverTarget == null || candidate == null || candidate == hoverTarget || dwelled
+    val target = if (switches) candidate else hoverTarget
+    val pending: HierarchyDropTarget?
+    val since: Long
+    when {
+        switches -> { pending = null; since = 0L }
+        candidate == pendingTarget -> { pending = pendingTarget; since = pendingSinceMillis }
+        else -> { pending = candidate; since = frameMillis }
+    }
+    if (!scrolling && target == hoverTarget && pending == pendingTarget && since == pendingSinceMillis) return this
     val result = target?.let { resultOf(it) }
     return copy(
         hoverTarget = target,
         placement = (result as? HierarchyPlacementResult.Placed)?.placement?.takeIf { it.changed },
         disallowed = result == HierarchyPlacementResult.Disallowed,
         scrolling = false,
+        pendingTarget = pending,
+        pendingSinceMillis = since,
     )
 }
 
 /** Marks the drag as autoscrolling: no target is resolved, nothing is highlighted, release commits nothing. */
 internal fun HierarchyDragSession.enterScroll(): HierarchyDragSession =
-    if (scrolling) this else copy(hoverTarget = null, placement = null, disallowed = false, scrolling = true)
+    if (scrolling) this else copy(
+        hoverTarget = null,
+        placement = null,
+        disallowed = false,
+        scrolling = true,
+        pendingTarget = null,
+        pendingSinceMillis = 0L,
+    )
 
 /** The placement release commits: exactly the highlighted one, and only when it changes the list. */
 internal fun HierarchyDragSession.releasePlacement(): PendingHierarchyPlacement? =

@@ -14,7 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -167,8 +167,8 @@ class HierarchyDragFrameTest {
 
         LaunchedEffect(layout) {
             while (true) {
-                withFrameNanos {
-                    session = session?.resolveHover(layout, fingerY = fingerState.floatValue, hysteresisPx = 8f)
+                withFrameMillis { frameMillis ->
+                    session = session?.resolveHover(layout, fingerY = fingerState.floatValue, hysteresisPx = 8f, frameMillis = frameMillis)
                 }
             }
         }
