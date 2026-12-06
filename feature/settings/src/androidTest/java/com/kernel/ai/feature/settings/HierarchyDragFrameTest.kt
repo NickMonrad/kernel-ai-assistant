@@ -62,21 +62,23 @@ class HierarchyDragFrameTest {
         composeTestRule.mainClock.advanceTimeByFrame()
 
         var frames = 0
-        var crossingFrame = -1
-        var changeFrame = -1
-        while (changeFrame < 0 && frames < 60) {
+        var crossingMillis = -1L
+        var changeMillis = -1L
+        while (changeMillis < 0 && frames < 60) {
             handle.performTouchInput { moveBy(Offset(0f, stepPx)) }
             composeTestRule.mainClock.advanceTimeByFrame()
             frames++
-            if (crossingFrame < 0 && fingerY() >= parentBandTop) crossingFrame = frames
-            if (hoverText() == "drop_parent_2") changeFrame = frames
+            if (crossingMillis < 0 && fingerY() >= parentBandTop) crossingMillis = composeTestRule.mainClock.currentTime
+            if (hoverText() == "drop_parent_2") changeMillis = composeTestRule.mainClock.currentTime
         }
 
-        assertTrue("finger never crossed the ParentRow band", crossingFrame > 0)
-        assertTrue("hover never reached ParentRow(2)", changeFrame > 0)
+        assertTrue("finger never crossed the ParentRow band", crossingMillis >= 0)
+        assertTrue("hover never reached ParentRow(2)", changeMillis >= 0)
+        // The hover waits out the dwell (HIERARCHY_HOVER_DWELL_MILLIS) before it switches; the switch lands within two frames of it.
+        val dwellMillis = changeMillis - crossingMillis
         assertTrue(
-            "hover changed ${changeFrame - crossingFrame} frames after the band crossing",
-            changeFrame - crossingFrame in 0..2,
+            "hover switched $dwellMillis ms after the band crossing, expected the ${HIERARCHY_HOVER_DWELL_MILLIS} ms dwell",
+            dwellMillis in HIERARCHY_HOVER_DWELL_MILLIS..(HIERARCHY_HOVER_DWELL_MILLIS + 2 * 16L),
         )
 
         val held = hoverText()
