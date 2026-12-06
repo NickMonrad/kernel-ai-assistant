@@ -8,6 +8,9 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.EngineActivation
+import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.ModelInitStage
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -1122,7 +1125,9 @@ class LiteRtInferenceEngine @Inject constructor(
                             expectedBytes = estimateExpectedBytes(resolvedConfig.modelPath),
                         )
 
-                        val (eng, backendType) = createEngineWithFallback(resolvedConfig)
+                        val created = createEngineWithFallback(resolvedConfig)
+                        val eng = created.engine
+                        val backendType = created.backend
                         val createdConversation = try {
                             eng.createConversation(buildConversationConfig(backendType, resolvedConfig))
                         } catch (e: Throwable) {
@@ -1141,7 +1146,23 @@ class LiteRtInferenceEngine @Inject constructor(
                         _isReady.value = true
 
                         Log.i(TAG, "Engine ready — backend: $backendType, maxTokens: ${resolvedConfig.maxTokens}")
-                        JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.READY)
+                        val activation = when (created.activation) {
+                            null -> EngineActivation.DEFAULT
+                            ActivationDataType.FLOAT32 -> EngineActivation.FLOAT32
+                            else -> EngineActivation.OTHER
+                        }
+                        // Read after the conversation exists, so the figure includes its buffers (#2392).
+                        val memAvailableAfterBytes = readMemAvailableBytes()
+                        JandalEvents.record(
+                            "engine", "init_stage",
+                            "stage" to ModelInitStage.READY,
+                            "backend" to backendType,
+                            "activation" to activation,
+                            "reason" to created.reason,
+                            "total_ram_mb" to created.totalRamBytes / (1024 * 1024),
+                            "mem_before_mb" to created.memAvailableBeforeBytes?.div(1024 * 1024),
+                            "mem_after_mb" to memAvailableAfterBytes?.div(1024 * 1024),
+                        )
                     }
                 } finally {
                     InferenceLoadingService.stop(context)
@@ -2309,15 +2330,34 @@ class LiteRtInferenceEngine @Inject constructor(
 
     // -------------------------------------------------------------------------
     // Private helpers
-    private suspend fun createEngineWithFallback(config: ModelConfig): Pair<Engine, BackendType> {
+    /**
+     * Engine from [createEngineWithFallback] with the attempt that produced it and the fields the READY
+     * event logs (#2392). MemAvailable before init comes from [createEngineWithFallback]; the after read
+     * happens in [initialize], once the conversation exists.
+     */
+    private class CreatedEngine(
+        val engine: Engine,
+        val backend: BackendType,
+        val activation: ActivationDataType?,
+        val reason: EngineInitReason,
+        val totalRamBytes: Long,
+        val memAvailableBeforeBytes: Long?,
+    )
+
+    private suspend fun createEngineWithFallback(config: ModelConfig): CreatedEngine {
         val hardwareProfile = hardwareProfileDetector.profile
         val socManufacturer = hardwareProfile.socManufacturer
         val tier = hardwareProfile.tier
         val availMem = getAvailableMemoryBytes()
+        val memAvailableBeforeBytes = readMemAvailableBytes()
         val modelFile = File(config.modelPath)
         val modelSize = if (modelFile.exists()) modelFile.length() else 0L
         val memInfoMb = availMem / (1024 * 1024)
-        val gpuPreferred = BackendType.GPU.activationDataType(socManufacturer, tier)
+        val gpuPreferred = BackendType.GPU.activationDataType(socManufacturer, tier, hardwareProfile.totalRamBytes)
+
+        // Eligible on SoC and tier but under the RAM gate: the default precision is the gate, not the device.
+        val ramGated = gpuPreferred == null &&
+            BackendType.GPU.activationDataType(socManufacturer, tier, Long.MAX_VALUE) != null
         val attempts = planEngineAttempts(config.backendType, availMem, gpuPreferred)
         val gpuSkipped = config.backendType != BackendType.CPU && attempts.none { it.backend == BackendType.GPU }
         if (gpuSkipped) {
@@ -2353,7 +2393,14 @@ class LiteRtInferenceEngine @Inject constructor(
             "Engine path: backend=${attempt.backend} activation=${attempt.activation ?: "default"} " +
                 "reason=${attempt.reason} soc_manufacturer=$socManufacturer tier=${tier.name}",
         )
-        return Pair(initializedEngine, attempt.backend)
+        return CreatedEngine(
+            engine = initializedEngine,
+            backend = attempt.backend,
+            activation = attempt.activation,
+            reason = attempt.initReason(ramGated),
+            totalRamBytes = hardwareProfile.totalRamBytes,
+            memAvailableBeforeBytes = memAvailableBeforeBytes,
+        )
     }
 
     /** One engine-init attempt for [runEngineAttempts]: throws on failure after closing the candidate. */
@@ -2417,6 +2464,14 @@ class LiteRtInferenceEngine @Inject constructor(
             Long.MAX_VALUE
         }
     }
+
+    /** MemAvailable from /proc/meminfo in bytes, or null when unreadable. Logged with the READY event (#2392). */
+    private fun readMemAvailableBytes(): Long? = runCatching {
+        File("/proc/meminfo").useLines { lines ->
+            lines.firstOrNull { it.startsWith("MemAvailable:") }
+                ?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()?.times(1024L)
+        }
+    }.getOrNull()
 
     @OptIn(ExperimentalApi::class)
     private fun buildConversationConfig(

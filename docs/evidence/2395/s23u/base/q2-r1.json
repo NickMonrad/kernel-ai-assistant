@@ -1,0 +1,35 @@
+{
+  "id": "q2-r1",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+  "expected": "2007-2009; Hiphopopotamus vs Rhymenoceros; Binary Solo",
+  "reply": "",
+  "ui_nodes": [
+    "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+    "Thinking",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In which years did Flight of the Conchor…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 185.2,
+  "logcat": [
+    "12-06 16:27:26.292  3535  3662 I ActivityManager: Start proc 23368:com.google.android.permissioncontroller/u0a267 for bound-service {com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl}",
+    "12-06 16:27:26.359 22908 22908 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:27:26.437 23368 23368 D nativeloader: Configuring clns-shared-9 for other apk /apex/com.android.permission/priv-app/GooglePermissionController@371017160/GooglePermissionController.apk. target_sdk_version=37, uses_libraries=, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@371017160/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/0/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@371017160:/system/lib64:/system_ext/lib64",
+    "12-06 16:27:26.553 23368 23391 I PermissionControllerServiceImpl: Updating user sensitive for uid 10169",
+    "12-06 16:27:47.195 22908 23413 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:29:22.691 22908 23540 I LiteRtInferenceEngine: LiteRT benchmark: init=41.664730088s, TTFT=10.290306583s, prefill=2722 tokens @ 267.59360888303695 tokens/s, decode=685 tokens @ 8.462722357993357 tokens/s [backend=GPU]",
+    "12-06 16:29:25.935  3535  7751 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:29:25.936  3535  7751 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796538446132|service|wake_word|outcome=STARTED",
+    "1796538447137|engine|init_stage|stage=START",
+    "1796538447238|service|generation_fg|outcome=STARTED",
+    "1796538470355|engine|init_stage|stage=READY",
+    "1796538565696|service|generation_fg|outcome=STOPPED"
+  ]
+}

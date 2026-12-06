@@ -1,0 +1,53 @@
+{
+  "id": "d3-r3",
+  "build": "base",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+  "expected": "1586402937718462093514708263911548207316",
+  "reply": "",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+    "15864093718840235147369114208273",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 124.5,
+  "logcat": [
+    "12-06 16:54:25.162 28816 28816 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:54:26.223 28816 28816 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316') — below threshold: best=open_app score=0.248 threshold=0.5 top5=[open_app=0.248 | next_track=0.212 | send_sms=0.212 | set_volume=0.209 | make_call=0.205]",
+    "12-06 16:54:37.248 28816 28946 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 16:55:11.769 28816 29071 I LiteRtInferenceEngine: LiteRT benchmark: init=29.413413939999998s, TTFT=11.64830255175s, prefill=3143 tokens @ 274.1270675398793 tokens/s, decode=33 tokens @ 5.469958221828248 tokens/s [backend=GPU]",
+    "12-06 16:55:42.126  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:55:42.128  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:55:42.400  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:55:42.400  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:55:42.416  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:55:42.417  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:55:46.421  2010  2508 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:55:46.427  2010  2508 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:55:46.819  2273  3052 E BluetoothUtils: Permission denial: Need ACCESS_FINE_LOCATION permission to get scan results",
+    "12-06 16:55:46.965 22287 23856 I DigitalKey: [ProviderPermissionWorker] isPermissionGranted - migration info result: false",
+    "12-06 16:55:46.966 22287 23856 I DigitalKey: [ProviderPermissionWorker] isPermissionGranted - digital key privileged result: true",
+    "12-06 16:56:16.364  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:56:16.365  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:56:16.670  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:56:16.670  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:56:16.685  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:56:16.686  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:56:20.374  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 16:56:20.376  2010  2928 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 16:56:20.487  2273  3052 E BluetoothUtils: Permission denial: Need ACCESS_FINE_LOCATION permission to get scan results",
+    "12-06 16:56:20.647 22287 23856 I DigitalKey: [ProviderPermissionWorker] isPermissionGranted - migration info result: false",
+    "12-06 16:56:20.647 22287 23856 I DigitalKey: [ProviderPermissionWorker] isPermissionGranted - digital key privileged result: true"
+  ],
+  "events": [
+    "1796540065953|engine|init_stage|stage=START",
+    "1796540065977|service|generation_fg|outcome=STARTED",
+    "1796540085404|engine|init_stage|stage=READY",
+    "1796540122438|service|generation_fg|outcome=STOPPED"
+  ]
+}

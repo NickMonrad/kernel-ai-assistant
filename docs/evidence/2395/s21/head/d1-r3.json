@@ -1,0 +1,35 @@
+{
+  "id": "d1-r3",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "48173629513082748265093872610535",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "48173629513082748265093872610535",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 62.2,
+  "logcat": [
+    "12-06 17:06:10.818  4211  4211 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:06:11.615  4211  4211 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405') — below threshold: best=open_app score=0.228 threshold=0.5 top5=[open_app=0.228 | next_track=0.214 | set_volume=0.204 | send_sms=0.204 | make_call=0.200]",
+    "12-06 17:06:22.343  4211  4368 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 17:06:58.253  4211  4536 I LiteRtInferenceEngine: LiteRT benchmark: init=28.750740711s, TTFT=11.61319008325s, prefill=3143 tokens @ 275.4342599775883 tokens/s, decode=33 tokens @ 4.947587550620592 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540771425|engine|init_stage|stage=START",
+    "1796540771457|chat|turn_accepted|held=true",
+    "1796540771534|service|generation_fg|outcome=STARTED",
+    "1796540791125|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=4085|mem_after_mb=1629",
+    "1796540800078|generation|stage|stage=START",
+    "1796540814312|generation|stage|stage=FIRST_TOKEN",
+    "1796540829384|generation|stage|stage=END|outcome=COMPLETE",
+    "1796540829415|service|generation_fg|outcome=STOPPED"
+  ]
+}

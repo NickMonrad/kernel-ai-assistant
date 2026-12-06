@@ -1,0 +1,37 @@
+{
+  "id": "d3-r1",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+  "expected": "1586402937718462093514708263911548207316",
+  "reply": "convert_currency\nI can't tell which target currency 'NZDZS' is. Use an ISO code like NZD or a full name like New Zealand dollars.",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+    "convert_currency",
+    "I can't tell which target currency 'NZDZS' is. Use an ISO code like NZD or a full name like New Zealand dollars.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 59.2,
+  "logcat": [
+    "12-06 17:10:10.775  6415  6415 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:10:11.750  6415  6415 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316') — below threshold: best=open_app score=0.248 threshold=0.5 top5=[open_app=0.248 | next_track=0.212 | send_sms=0.212 | set_volume=0.209 | make_call=0.205]",
+    "12-06 17:10:22.179  6415  6547 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 17:10:59.840  6415  6679 I LiteRtInferenceEngine: LiteRT benchmark: init=27.969902325000003s, TTFT=11.67158209225s, prefill=75 tokens @ 104.34739055002206 tokens/s, decode=20 tokens @ 8.886187491840786 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796541011573|engine|init_stage|stage=START",
+    "1796541011612|chat|turn_accepted|held=true",
+    "1796541011699|service|generation_fg|outcome=STARTED",
+    "1796541030551|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=3849|mem_after_mb=1545",
+    "1796541039326|generation|stage|stage=START",
+    "1796541056841|skill|convert_currency|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796541057968|generation|stage|stage=FIRST_TOKEN",
+    "1796541064820|generation|stage|stage=END|outcome=COMPLETE",
+    "1796541064836|service|generation_fg|outcome=STOPPED"
+  ]
+}

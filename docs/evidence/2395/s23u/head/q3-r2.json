@@ -1,0 +1,38 @@
+{
+  "id": "q3-r2",
+  "build": "head",
+  "serial": "RFCW11265XH",
+  "prompt": "List the years 2001 through 2010 separated by commas, nothing else.",
+  "expected": "2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010",
+  "reply": "2000, 20, 0, 0, 0, 0,0, 0, 2,0",
+  "ui_nodes": [
+    "List the years 2001 through 2010 separated by commas, nothing else.",
+    "Thinking",
+    "2000, 20, 0, 0, 0, 0,0, 0, 2,0",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "List the years 2001 through 2010 separat…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 134.1,
+  "logcat": [
+    "12-06 17:15:37.373 16326 16326 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:16:12.450 16326 16588 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 17:16:31.746  3535  7196 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 17:16:31.746  3535  7196 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 17:17:42.969 16326 16771 I LiteRtInferenceEngine: LiteRT benchmark: init=71.906974348s, TTFT=15.845182818749999s, prefill=2627 tokens @ 167.28096231797008 tokens/s, decode=459 tokens @ 7.0889483259720905 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796541337272|service|wake_word|outcome=STARTED",
+    "1796541338186|engine|init_stage|stage=START",
+    "1796541338239|chat|turn_accepted|held=true",
+    "1796541338350|service|generation_fg|outcome=STARTED",
+    "1796541376910|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=RAM_GATE|total_ram_mb=11044|mem_before_mb=7269|mem_after_mb=2882",
+    "1796541382454|generation|stage|stage=START",
+    "1796541460204|generation|stage|stage=FIRST_TOKEN",
+    "1796541466185|generation|stage|stage=END|outcome=COMPLETE",
+    "1796541466196|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "q2-r1",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+  "expected": "2007-2009; Hiphopopotamus vs Rhymenoceros; Binary Solo",
+  "reply": "Kia ora.\nFlight of the Conchords aired on HBO from 207007 to 200009. Two of their songs are 'Business Time' and 'Hiphiphopotamus vs. Rhymenococeros'.",
+  "ui_nodes": [
+    "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+    "Kia ora.",
+    "Flight of the Conchords aired on HBO from 207007 to 200009. Two of their songs are 'Business Time' and 'Hiphiphopotamus vs. Rhymenococeros'.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In which years did Flight of the Conchor…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 59.2,
+  "logcat": [
+    "12-06 17:00:05.452 31807 31807 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:00:16.702 31807 31936 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 17:00:39.956  1457  4682 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 17:00:39.956  1457  4682 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 17:00:50.154 31807 32051 I LiteRtInferenceEngine: LiteRT benchmark: init=28.179613093999997s, TTFT=10.7945256935s, prefill=2612 tokens @ 245.58493812869446 tokens/s, decode=53 tokens @ 6.301424406443002 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540406227|engine|init_stage|stage=START",
+    "1796540406279|chat|turn_accepted|held=true",
+    "1796540406367|service|generation_fg|outcome=STARTED",
+    "1796540425525|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=4002|mem_after_mb=1615",
+    "1796540431019|generation|stage|stage=START",
+    "1796540444592|generation|stage|stage=FIRST_TOKEN",
+    "1796540461098|generation|stage|stage=END|outcome=COMPLETE",
+    "1796540461123|service|generation_fg|outcome=STOPPED"
+  ]
+}

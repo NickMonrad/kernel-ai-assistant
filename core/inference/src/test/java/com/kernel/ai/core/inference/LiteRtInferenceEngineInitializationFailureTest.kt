@@ -55,14 +55,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
         every { context.getSystemService(PowerManager::class.java) } returns powerManager
         every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns null
         every { context.cacheDir } returns File("/tmp")
-        every { hardwareProfileDetector.profile } returns HardwareProfile(
-            tier = HardwareTier.FLAGSHIP,
-            totalRamBytes = 12L * 1024 * 1024 * 1024,
-            socManufacturer = "Qualcomm",
-            socModel = "SM8550",
-            recommendedBackend = BackendType.GPU,
-            recommendedMaxTokens = 8192,
-        )
+        // 16 GB keeps FLOAT32 activations (#2392); below 14 GiB the attempt list has no FLOAT32 step.
+        every { hardwareProfileDetector.profile } returns profileWithRam(16L * 1024 * 1024 * 1024)
 
         mockkObject(InferenceLoadingService.Companion)
         every { InferenceLoadingService.start(any()) } just runs
@@ -296,6 +290,60 @@ class LiteRtInferenceEngineInitializationFailureTest {
         assertEquals(3, initializeCalls.get())
     }
 
+    private val s23uMemTotalBytes = 11_309_736L * 1024
+
+    @Test
+    fun `S23U MemTotal keeps the default precision and closes two candidates before CPU`() = runTest {
+        every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+
+        try {
+            engine.initialize(testConfig())
+        } catch (error: InferenceException) {
+            assertTrue(error.message?.contains("native init cancelled") == true, "got: $error")
+        }
+
+        // Default-precision GPU, then CPU. FLOAT32 is not planned below 14 GiB, so there is no third candidate.
+        verify(exactly = 2) { anyConstructed<Engine>().close() }
+    }
+
+    @Test
+    fun `READY event reports GPU, FLOAT32 and 16384 MB total RAM on an Honor-class phone`() = runTest {
+        every { anyConstructed<Engine>().initialize() } just runs
+        val mark = mark()
+
+        LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
+
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("backend=GPU"), ready)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        assertTrue(ready.contains("reason=NORMAL"), ready)
+        assertTrue(ready.contains("total_ram_mb=16384"), ready)
+    }
+
+    @Test
+    fun `READY event reports DEFAULT activation, RAM_GATE and 11044 MB total RAM on the S23U`() = runTest {
+        every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
+        every { anyConstructed<Engine>().initialize() } just runs
+        val mark = mark()
+
+        LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
+
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("activation=DEFAULT"), ready)
+        assertTrue(ready.contains("reason=RAM_GATE"), ready)
+        assertTrue(ready.contains("total_ram_mb=11044"), ready)
+    }
+
+    private fun profileWithRam(totalRamBytes: Long) = HardwareProfile(
+        tier = HardwareTier.FLAGSHIP,
+        totalRamBytes = totalRamBytes,
+        socManufacturer = "Qualcomm",
+        socModel = "SM8550",
+        recommendedBackend = BackendType.GPU,
+        recommendedMaxTokens = 8192,
+    )
+
     private fun enablePeriodicRestartForTest() {
         every { Settings.Global.getInt(any<ContentResolver>(), "pr1756_gpu_restart", 0) } returns 1
     }
@@ -315,11 +363,16 @@ class LiteRtInferenceEngineInitializationFailureTest {
 
     private fun mark(): Long = (System.nanoTime() % 999_999_999L).also { JandalEvents.record("test", "mark", "id" to it) }
 
-    private fun initStageCount(mark: Long, stage: String): Int {
+    private fun eventsSince(mark: Long): List<String> {
         JandalEvents.awaitWritesForTest()
         val exported = JandalEvents.exportLines()
-        val since = exported.drop(exported.indexOfLast { " test mark " in it && "id=$mark" in it } + 1)
-        return since.count { it.contains("engine init_stage stage=$stage") }
+        return exported.drop(exported.indexOfLast { " test mark " in it && "id=$mark" in it } + 1)
     }
+
+    private fun initStageCount(mark: Long, stage: String): Int =
+        eventsSince(mark).count { it.contains("engine init_stage stage=$stage") }
+
+    private fun readyLineSince(mark: Long): String =
+        checkNotNull(eventsSince(mark).lastOrNull { it.contains("engine init_stage stage=READY") }) { "no READY event" }
 
 }

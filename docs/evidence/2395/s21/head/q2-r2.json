@@ -1,0 +1,39 @@
+{
+  "id": "q2-r2",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+  "expected": "2007-2009; Hiphopopotamus vs Rhymenoceros; Binary Solo",
+  "reply": "Kia ora.\nFlight of the Conchords aired on HBO from 2008 to 09.\nTwo of their songs are:\n1. Business Time\n2\n1. Hopopotamus vs. Rhymen",
+  "ui_nodes": [
+    "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+    "Kia ora.",
+    "Flight of the Conchords aired on HBO from 2008 to 09.",
+    "Two of their songs are:",
+    "1. Business Time",
+    "2",
+    "1. Hopopotamus vs. Rhymen",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In which years did Flight of the Conchor…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 59.3,
+  "logcat": [
+    "12-06 17:01:07.884 32253 32253 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:01:19.320 32253 32365 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 17:01:52.716 32253 32503 I LiteRtInferenceEngine: LiteRT benchmark: init=28.47641721s, TTFT=10.884651358000001s, prefill=2618 tokens @ 244.2034570397671 tokens/s, decode=47 tokens @ 6.094498708234302 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540468590|engine|init_stage|stage=START",
+    "1796540468631|chat|turn_accepted|held=true",
+    "1796540468829|service|generation_fg|outcome=STARTED",
+    "1796540488139|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=3990|mem_after_mb=1553",
+    "1796540494194|generation|stage|stage=START",
+    "1796540507699|generation|stage|stage=FIRST_TOKEN",
+    "1796540521687|generation|stage|stage=END|outcome=COMPLETE",
+    "1796540521712|service|generation_fg|outcome=STOPPED"
+  ]
+}

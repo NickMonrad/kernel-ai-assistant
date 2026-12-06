@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -8,10 +9,10 @@ import kotlinx.coroutines.ensureActive
 internal const val MIN_AVAIL_MEM_FOR_GPU_BYTES = 2L * 1024 * 1024 * 1024
 
 /**
- * Extra MemAvailable required on top of [MIN_AVAIL_MEM_FOR_GPU_BYTES] when GPU runs FLOAT32
- * activations (#2137, follow-up of #2130). The S23U measured +1.4 GB PSS and +2.05 GB GL mtrack
- * with FLOAT32, while MemAvailable sat at 1.1-1.4 GB during chat, so FLOAT32 init gets its own
- * headroom (~1.6 GB).
+ * Extra MemAvailable required on top of [MIN_AVAIL_MEM_FOR_GPU_BYTES] before a FLOAT32 GPU init is
+ * attempted (#2137, follow-up of #2130). It gates init only, not steady state: during chat, with the
+ * model loaded, FLOAT32 leaves 1.1-1.4 GB of MemAvailable on the S23U, which is why #2392 limits
+ * FLOAT32 to 14 GiB+ total RAM.
  */
 internal const val FLOAT32_EXTRA_AVAIL_MEM_BYTES = 1_600L * 1024 * 1024
 
@@ -24,6 +25,19 @@ internal data class EngineAttempt(
     val activation: ActivationDataType?,
     val reason: String,
 )
+
+/**
+ * Fixed [EngineInitReason] for the attempt that produced the engine (#2392). [ramGated] means the
+ * default precision comes from the 14 GiB RAM gate, not from an SoC or tier choice.
+ */
+internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = when (reason) {
+    "requested", "float32" -> EngineInitReason.NORMAL
+    "default precision" -> if (ramGated) EngineInitReason.RAM_GATE else EngineInitReason.NORMAL
+    "float32 memory short" -> EngineInitReason.MEMORY_SHORT
+    "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
+    "cpu fallback" -> EngineInitReason.CPU_FALLBACK
+    else -> EngineInitReason.OTHER
+}
 
 /**
  * Ordered engine-init attempts for [requested]. [gpuPreferred] is the GPU activation this device
