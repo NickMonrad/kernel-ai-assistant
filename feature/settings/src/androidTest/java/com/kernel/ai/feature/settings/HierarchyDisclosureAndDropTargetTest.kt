@@ -1,9 +1,11 @@
 package com.kernel.ai.feature.settings
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
@@ -224,7 +226,7 @@ class HierarchyDisclosureAndDropTargetTest {
             MaterialTheme {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.height(400.dp),
+                    modifier = Modifier.height(800.dp),
                     contentPadding = PaddingValues(bottom = 144.dp),
                 ) {
                     if (topZone.value) {
@@ -240,11 +242,13 @@ class HierarchyDisclosureAndDropTargetTest {
                     items(rows, key = { it }) { id ->
                         Box(
                             modifier = Modifier
+                                .animateItem(placementSpec = tween(250))
                                 .fillMaxWidth()
                                 .height(72.dp)
                                 .testTag("row_$id"),
                         )
                     }
+                    item { Spacer(Modifier.height(88.dp)) }
                 }
             }
         }
