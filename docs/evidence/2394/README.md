@@ -1,10 +1,25 @@
 # #2394 device evidence
 
-Device: Samsung S21 (`R5CR605B71K`), debug build versionCode 5461 (`:app:assembleDebug -PversionCode=5461`), list `Zz-2394`.
+Device: Samsung S21 (`R5CR605B71K`), list `Zz-2394` (disposable).
+
+## Pinning proof (bottom-edge hold, 25 rows): PASS
+
+- Build: versionCode 5462 (`:app:assembleDebug -PversionCode=5462`).
+- Row01 held at the bottom edge for 5 s: list autoscrolled; dropped in the gap above Row20 (after Row19).
+- Result order: Row18, Row19, Row01, Row20, Row21. No pointercancel, no KernelAI:E in logcat.
+- Files: `pinning-proof-s21.mp4`, `pinning-hold-bottom-edge.png`, `pinning-target-above-row20.png`.
+
+## Owner case (versionCode 5461): PASS
 
 - `owner-case-before-5461.png`: Orange juice top-level below Pantry (Rice and Pasta are Pantry's sub-items).
 - `owner-case-mid-drag-5461.png`: finger held over Pantry's header; the line sits after Pasta and the chip reads "Into Pantry, after Pasta". Rows stay still.
 - `owner-case-after-5461.png`: Orange juice is a sub-item of Pantry after Pasta.
 
-Drag driven by `adb shell input motionevent` DOWN/MOVE/UP, focus checked before input.
-Not run on device: C1–C5, C7, C8 and the prototype pinning check.
+## Device checks C1–C8: NOT COMPLETED
+
+- C2 (Row02 onto Pantry, 1.5 s hold, expected last sub-item of Pantry): the drag applied; Row02 is indented under Pantry after Rice, Pasta and Orange juice. Screenshot shows the result; no recording of the hold was kept.
+- C3–C8: not reliably run. Repeated attempts were interrupted: the notification shade returned after gestures and aborted the scripted runs, and interrupted runs left the list order changed (Row02 and Orange juice both still under Pantry). No pass/fail result is claimed for C3–C8.
+- C1 and C7 require per-frame indicator timing and a jiggle-highlight check that was not measured.
+- Plan fixture names (Solo, ParL, T1–T5, F2, F4) do not exist on the `Zz-2394` list; any check would have mapped them to the current rows.
+
+Automated coverage for the same rules (not device): `HierarchyDragControllerTest` (21 JVM tests) and `HierarchyDragFrameTest` (androidTest, fixed-geometry harness, not the full screen).

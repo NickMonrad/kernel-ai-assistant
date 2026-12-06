@@ -130,6 +130,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -1209,6 +1211,27 @@ fun ListItemsScreen(
                                                                 onEnd = { cancelled -> finishDrag(cancelled) },
                                                             )
                                                         } else Modifier,
+                                                        depthAccessibilityActions = depthAccessibilityActions(
+                                                            canMakeSubItem = depthGesturesEnabled &&
+                                                                canMakeSubItemRow(renderedActiveRows, previewActiveGroups, item.id),
+                                                            canMoveToTopLevel = depthGesturesEnabled &&
+                                                                canMoveToTopLevelRow(previewActiveGroups, item.id),
+                                                            onMakeSubItem = {
+                                                                precedingRow?.let {
+                                                                    viewModel.makeSubItem(
+                                                                        visibleRowIds = renderedActiveRows.map(ListItemEntity::id),
+                                                                        item = item,
+                                                                        precedingRow = it,
+                                                                    )
+                                                                }
+                                                            },
+                                                            onMoveToTopLevel = {
+                                                                viewModel.moveToTopLevel(
+                                                                    visibleRowIds = renderedActiveRows.map(ListItemEntity::id),
+                                                                    item = item,
+                                                                )
+                                                            },
+                                                        ),
                                                         onToggle = { viewModel.toggleChecked(item) },
                                                         onEdit = { editingItem = item },
                                                         onToggleFavourite = { viewModel.toggleFavourite(item) },
@@ -1560,6 +1583,20 @@ internal fun NextcloudAccessBanner(
 }
 
 /**
+ * TalkBack equivalents of the horizontal depth swipes (#2394). They share the swipe's permission checks
+ * and actions, so an assistive user reaches the same two moves a swipe makes.
+ */
+internal fun depthAccessibilityActions(
+    canMakeSubItem: Boolean,
+    canMoveToTopLevel: Boolean,
+    onMakeSubItem: () -> Unit,
+    onMoveToTopLevel: () -> Unit,
+): List<CustomAccessibilityAction> = buildList {
+    if (canMakeSubItem) add(CustomAccessibilityAction("Make sub-item") { onMakeSubItem(); true })
+    if (canMoveToTopLevel) add(CustomAccessibilityAction("Move to top level") { onMoveToTopLevel(); true })
+}
+
+/**
  * The reveal behind a hierarchy depth gesture. It names the depth change and uses the neutral
  * secondary hierarchy treatment, so it cannot be mistaken for the archive/dismiss gesture.
  */
@@ -1688,7 +1725,7 @@ private fun DragRowPin(isDragging: Boolean) {
  * cannot feed back into the finger position.
  */
 @Composable
-private fun Modifier.hierarchyDragHandle(
+internal fun Modifier.hierarchyDragHandle(
     rowKey: Long,
     onStart: (fingerRootY: Float) -> Unit,
     onMove: (dragAmount: Float) -> Unit,
@@ -1949,6 +1986,7 @@ internal fun ListItemRow(
     onToggleFavourite: () -> Unit,
     onLongClick: () -> Unit = {},
     onSelectToggle: () -> Unit = {},
+    depthAccessibilityActions: List<CustomAccessibilityAction> = emptyList(),
 ) {
     val descriptionUrls = remember(item.description) { findListItemUrls(item.description) }
 
@@ -1993,6 +2031,7 @@ internal fun ListItemRow(
                     // horizontal make-sub-item / move-to-top-level gestures.
                     Icons.Default.OpenWith,
                     contentDescription = "Move item",
+                    modifier = Modifier.semantics { customActions = depthAccessibilityActions },
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
