@@ -74,6 +74,19 @@ def gemma_calls(lines):
 
 
 
+def deny_calendar_dialog(serial):
+    # Owner decision: deny calendar. Tap only the "Don't allow" button; never "Allow".
+    dump = subprocess.run(["adb", "-s", serial, "shell", "uiautomator dump /sdcard/perm.xml >/dev/null 2>&1; cat /sdcard/perm.xml"],
+                          capture_output=True, text=True).stdout
+    if "com.android.permissioncontroller" not in dump or 'text="Don\'t allow"' not in dump:
+        return False
+    m = re.search(r'text="Don\'t allow"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', dump)
+    x, y = (int(m.group(1)) + int(m.group(3))) // 2, (int(m.group(2)) + int(m.group(4))) // 2
+    subprocess.run(["adb", "-s", serial, "shell", f"input tap {x} {y}"], check=True)
+    time.sleep(2)
+    return True
+
+
 def main():
     serial, label = sys.argv[1], sys.argv[2]
     mode = sys.argv[sys.argv.index("--mode") + 1] if "--mode" in sys.argv else "early"
@@ -101,8 +114,13 @@ def main():
             level, temp = gate(serial, state)
             r.shell(serial, "input keyevent KEYCODE_WAKEUP") if "Dozing" in r.shell(
                 serial, "dumpsys power | grep -m1 mWakefulness") else None
+            denied = deny_calendar_dialog(serial)
             rec = r.run_turn(serial, label, {"id": f"{entry['id']}-t{i + 1}", "prompt": turn["text"],
                                              "timeout_s": 420}, out_dir=out_dir, wipe=(i == 0))
+            if "error" in rec:
+                # Do not read logcat: its buffer still holds the previous turn's tool calls.
+                raise SystemExit(f"STOP at {entry['id']}-t{i + 1}: {rec['error']} (not recorded)")
+            denied = denied or deny_calendar_dialog(serial)
             lines = logcat_kernel(serial)
             events = q.parse_events(rec.get("events", []))
             route, _ = q.classify(events)
@@ -113,6 +131,7 @@ def main():
                 "turn": i + 1, "prompt": turn["text"], "expect": turn.get("expect"),
                 "reply": rec.get("reply"), "generation_stopped": rec.get("generation_stopped"),
                 "wall_s": wall, "route": route, "gemma_tool_calls": calls,
+                "permission_denied": denied, "execution_note": "execution blocked: permission denied" if denied else None,
                 "config": config_lines(lines, events), "battery_level": level, "temp_c": temp,
                 "benchmark": q.benchmark(rec.get("logcat", [])),
             })
