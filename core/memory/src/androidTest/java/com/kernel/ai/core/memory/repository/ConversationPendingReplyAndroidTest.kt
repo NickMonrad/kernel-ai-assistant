@@ -5,7 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.memory.KernelDatabase
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
-import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.vector.VectorSearchResult
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.runBlocking
@@ -19,8 +19,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Real Room, in-memory. A "process" is a token passed to the repository, so one database can be read by a process
- * that started a turn and by a later process that restores it (#2389).
+ * Real Room, in-memory. A turn is live only while [LiveTurnRegistry] holds it, so a marker whose turn is not
+ * registered stands for a turn cut off by process death (#2389).
  */
 @RunWith(AndroidJUnit4::class)
 class ConversationPendingReplyAndroidTest {
@@ -51,7 +51,7 @@ class ConversationPendingReplyAndroidTest {
         val convId = repository.createConversation()
         repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
 
-        assertTrue(repository.recoverInterruptedTurn(convId, PROCESS_TWO))
+        assertTrue(repository.recoverInterruptedTurn(convId))
 
         val messages = repository.getMessagesOnce(convId)
         assertEquals(listOf("user", "assistant"), messages.map { it.role })
@@ -63,9 +63,9 @@ class ConversationPendingReplyAndroidTest {
     fun `a second restore does not add another notice`() = runBlocking {
         val convId = repository.createConversation()
         repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
-        repository.recoverInterruptedTurn(convId, PROCESS_TWO)
+        repository.recoverInterruptedTurn(convId)
 
-        assertFalse(repository.recoverInterruptedTurn(convId, PROCESS_THREE))
+        assertFalse(repository.recoverInterruptedTurn(convId))
 
         assertEquals(2, repository.getMessagesOnce(convId).size)
     }
@@ -73,24 +73,26 @@ class ConversationPendingReplyAndroidTest {
     @Test
     fun `marker from a turn still running in this process is left alone`() = runBlocking {
         val convId = repository.createConversation()
-        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", ProcessToken.value)
-        ProcessToken.turnStarted(userMsgId)
+        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        LiveTurnRegistry.turnStarted(userMsgId)
         try {
-            assertFalse(repository.recoverInterruptedTurn(convId, ProcessToken.value))
+            assertFalse(repository.recoverInterruptedTurn(convId))
 
             assertEquals(1, repository.getMessagesOnce(convId).size)
             assertEquals(userMsgId, database.conversationDao().getById(convId)!!.pendingReplyUserMsgId)
         } finally {
-            ProcessToken.turnEnded(userMsgId)
+            LiveTurnRegistry.turnEnded(userMsgId)
         }
     }
 
     @Test
     fun `marker from a turn this process has stopped running is reported`() = runBlocking {
         val convId = repository.createConversation()
-        repository.addUserMessageMarkingPending(convId, "What is the capital?", ProcessToken.value)
+        val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
+        LiveTurnRegistry.turnStarted(userMsgId)
+        LiveTurnRegistry.turnEnded(userMsgId)
 
-        assertTrue(repository.recoverInterruptedTurn(convId, ProcessToken.value))
+        assertTrue(repository.recoverInterruptedTurn(convId))
 
         assertEquals(INTERRUPTED_TURN_NOTICE, repository.getMessagesOnce(convId).last().content)
         assertNull(database.conversationDao().getById(convId)!!.pendingReplyUserMsgId)
@@ -103,7 +105,7 @@ class ConversationPendingReplyAndroidTest {
         repository.addMessage(convId, "assistant", "Wellington.")
         repository.clearPendingReply(convId, userMsgId)
 
-        assertFalse(repository.recoverInterruptedTurn(convId, PROCESS_TWO))
+        assertFalse(repository.recoverInterruptedTurn(convId))
 
         assertEquals("Wellington.", repository.getMessagesOnce(convId).last().content)
     }
@@ -114,7 +116,7 @@ class ConversationPendingReplyAndroidTest {
         val userMsgId = repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
         repository.clearPendingReply(convId, userMsgId)
 
-        assertFalse(repository.recoverInterruptedTurn(convId, PROCESS_TWO))
+        assertFalse(repository.recoverInterruptedTurn(convId))
 
         assertEquals(1, repository.getMessagesOnce(convId).size)
     }
@@ -136,7 +138,7 @@ class ConversationPendingReplyAndroidTest {
         repository.addUserMessageMarkingPending(convId, "What is the capital?", PROCESS_ONE)
         repository.addMessage(convId, "assistant", "Wellington.")
 
-        assertFalse(repository.recoverInterruptedTurn(convId, PROCESS_TWO))
+        assertFalse(repository.recoverInterruptedTurn(convId))
 
         assertEquals(2, repository.getMessagesOnce(convId).size)
     }
@@ -152,7 +154,5 @@ class ConversationPendingReplyAndroidTest {
 
     private companion object {
         const val PROCESS_ONE = "process-one"
-        const val PROCESS_TWO = "process-two"
-        const val PROCESS_THREE = "process-three"
     }
 }

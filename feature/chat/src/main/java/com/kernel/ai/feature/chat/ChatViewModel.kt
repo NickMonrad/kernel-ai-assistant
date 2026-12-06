@@ -45,6 +45,7 @@ import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.turn.ProcessToken
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
@@ -536,6 +537,8 @@ class ChatViewModel @Inject constructor(
     private var replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
     private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
+    /** User message id of the newest chat turn's in-flight marker; teardown ends that turn in [LiveTurnRegistry] (#2389). */
+    private var activeTurnUserMsgId = ""
     /** Voice hold a quick action passed in with its query; released once the turn holds the service (#2000). */
     private var pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
@@ -1355,7 +1358,7 @@ class ChatViewModel @Inject constructor(
             lastDistilledAt = conversation?.lastDistilledAt
 
             // A turn still in flight when the process died has no saved reply: say so once. It is not re-run (#2389).
-            if (conversationRepository.recoverInterruptedTurn(id, ProcessToken.value)) {
+            if (conversationRepository.recoverInterruptedTurn(id)) {
                 JandalEvents.record("chat", "turn_interrupted")
             }
             var persisted = conversationRepository.getMessagesOnce(id)
@@ -2593,7 +2596,8 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.addUserMessageMarkingPending(convId, text, ProcessToken.value)
             }
             turnInFlightUserMsgId = savedUserMsgId
-            if (turnInFlightUserMsgId.isNotEmpty()) ProcessToken.turnStarted(turnInFlightUserMsgId)
+            activeTurnUserMsgId = savedUserMsgId
+            if (turnInFlightUserMsgId.isNotEmpty()) LiveTurnRegistry.turnStarted(turnInFlightUserMsgId)
             // User indexing is deferred to the LLM Complete handler — skipped for non-indexable
             // device tools and safe debug probes.
 
@@ -4600,7 +4604,7 @@ class ChatViewModel @Inject constructor(
             }
         }.invokeOnCompletion {
             if (turnInFlightUserMsgId.isNotEmpty()) {
-                ProcessToken.turnEnded(turnInFlightUserMsgId)
+                LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
                 // Closing the chat cancels a reply without saving it. The marker stays so the notice shows on reopen (#2389).
                 if (viewModelScope.isActive) {
                     launchOutlivingTurn { conversationRepository.clearPendingReply(convId, turnInFlightUserMsgId) }
@@ -4955,6 +4959,9 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the
+        // restore check, even if its coroutine has not stopped yet (#2389).
+        if (activeTurnUserMsgId.isNotEmpty()) LiveTurnRegistry.turnEnded(activeTurnUserMsgId)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null

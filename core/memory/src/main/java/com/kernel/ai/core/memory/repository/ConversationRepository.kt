@@ -9,7 +9,7 @@ import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
-import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -100,18 +100,16 @@ class ConversationRepository @Inject constructor(
     }
 
     /**
-     * Restore check (#2389). When a turn marked pending by another process still has its user message as the last
-     * message, saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns true when the notice
-     * was saved. A marker from [processToken] is left alone only while its turn is still running in this process;
-     * one whose turn ended without clearing it (the chat was closed mid-reply) was cut off.
+     * Restore check (#2389). When the last message is the user message of a marker whose turn is not running in this
+     * process, saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns true when the notice
+     * was saved. The marker's process token is not compared: a turn id is unique to the process that started it, so
+     * a turn absent from [LiveTurnRegistry] was cut off, whichever process wrote the marker.
      */
-    suspend fun recoverInterruptedTurn(conversationId: String, processToken: String): Boolean =
+    suspend fun recoverInterruptedTurn(conversationId: String): Boolean =
         db.withTransaction {
             val conversation = conversationDao.getById(conversationId) ?: return@withTransaction false
             val pendingId = conversation.pendingReplyUserMsgId ?: return@withTransaction false
-            if (conversation.pendingReplyProcessToken == processToken && ProcessToken.isTurnLive(pendingId)) {
-                return@withTransaction false
-            }
+            if (LiveTurnRegistry.isTurnLive(pendingId)) return@withTransaction false
             val last = messageDao.getLatestByConversation(conversationId) ?: return@withTransaction false
             if (last.id != pendingId || last.role != "user") return@withTransaction false
             addMessage(conversationId, "assistant", INTERRUPTED_TURN_NOTICE)

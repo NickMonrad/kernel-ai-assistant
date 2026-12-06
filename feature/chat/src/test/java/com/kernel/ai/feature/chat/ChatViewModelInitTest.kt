@@ -26,7 +26,7 @@ import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
-import com.kernel.ai.core.memory.turn.ProcessToken
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
@@ -76,7 +76,9 @@ import io.mockk.unmockkStatic
 import io.mockk.clearMocks
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -1421,13 +1423,11 @@ class ChatViewModelInitTest {
 
     /**
      * One conversation as Room holds it between process lifetimes: its messages and its in-flight marker.
-     * [simulateProcessDeath] re-stamps a marker with a token from a previous process. ProcessToken is per JVM, so a
-     * marker this test wrote would otherwise read as this process's own.
+     * [simulateProcessDeath] ends the turns this process was running, as process death does.
      */
     private class PersistedConversation {
         val messages = mutableListOf<com.kernel.ai.core.memory.entity.MessageEntity>()
         var pendingUserMsgId: String? = null
-        var pendingToken: String? = null
 
         fun append(conversationId: String, role: String, content: String, thinkingText: String?): String {
             val id = "msg-${System.nanoTime()}"
@@ -1443,7 +1443,7 @@ class ChatViewModelInitTest {
         }
 
         fun simulateProcessDeath() {
-            if (pendingUserMsgId != null) pendingToken = "previous-process"
+            pendingUserMsgId?.let { LiveTurnRegistry.turnEnded(it) }
         }
     }
 
@@ -1460,24 +1460,20 @@ class ChatViewModelInitTest {
         coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any()) } answers {
             val id = store.append(firstArg<String>(), "user", secondArg<String>(), null)
             store.pendingUserMsgId = id
-            store.pendingToken = thirdArg<String>()
             id
         }
         coEvery { conversationRepository.clearPendingReply(any(), any()) } answers {
             if (secondArg<String>() == store.pendingUserMsgId) {
                 store.pendingUserMsgId = null
-                store.pendingToken = null
             }
         }
-        coEvery { conversationRepository.recoverInterruptedTurn(any(), any()) } answers {
+        coEvery { conversationRepository.recoverInterruptedTurn(any()) } answers {
             val pending = store.pendingUserMsgId
-            val isInterrupted = pending != null &&
-                (store.pendingToken != secondArg<String>() || !ProcessToken.isTurnLive(pending)) &&
+            val isInterrupted = pending != null && !LiveTurnRegistry.isTurnLive(pending) &&
                 store.messages.last().let { it.id == pending && it.role == "user" }
             if (isInterrupted) {
                 store.append(firstArg<String>(), "assistant", INTERRUPTED_TURN_NOTICE, null)
                 store.pendingUserMsgId = null
-                store.pendingToken = null
             }
             isInterrupted
         }
@@ -1597,22 +1593,53 @@ class ChatViewModelInitTest {
     }
 
     @Test
-    fun `a marker from a turn still running in this process is not reported as interrupted`() = runTest(dispatcher) {
+    fun `chat reopened while its turn is still generating in this process gets no notice`() = runTest(dispatcher) {
         val store = backConversationStore("conv-existing")
         routeEverythingToLlm()
-        val userMsgId = store.append("conv-existing", "user", "What is the capital of New Zealand?", null)
-        store.pendingUserMsgId = userMsgId
-        store.pendingToken = ProcessToken.value
-        ProcessToken.turnStarted(userMsgId)
-        try {
-            chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
-            advanceUntilIdle()
-
-            assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
-            assertEquals(userMsgId, store.pendingUserMsgId)
-        } finally {
-            ProcessToken.turnEnded(userMsgId)
+        every { inferenceEngine.generate(any()) } returns flow {
+            awaitCancellation()
         }
+        val running = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        running.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        val userMsgId = store.pendingUserMsgId!!
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+        assertEquals(userMsgId, store.pendingUserMsgId)
+        clearViewModel(running)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `turn cut off while its generation was still stopping is reported when the chat reopens`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        val generationStopped = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            // Native generation that ignores cancellation until it returns: the turn's coroutine outlives its ViewModel.
+            withContext(NonCancellable) { generationStopped.await() }
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        clearViewModel(chat)
+        advanceUntilIdle()
+        assertNotNull(store.pendingUserMsgId)
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+
+        assertEquals(INTERRUPTED_TURN_NOTICE, store.messages.last().content)
+        assertNull(store.pendingUserMsgId)
+        generationStopped.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, store.messages.count { it.role == "assistant" })
     }
 
     private fun clearViewModel(viewModel: ChatViewModel) {

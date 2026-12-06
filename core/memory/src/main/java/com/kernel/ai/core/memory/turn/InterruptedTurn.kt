@@ -4,13 +4,19 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Identifies this process. A reply marked pending under a different token was cut off by process death (#2389).
- * Created once per process; a restarted process gets a new value.
+ * Identifies this process for the in-flight marker written with each pending turn (#2389). Created once per process.
+ * Diagnostic only: whether a marker was cut off is decided by [LiveTurnRegistry], not by this value.
  */
 object ProcessToken {
     val value: String = UUID.randomUUID().toString()
+}
 
-    /** User message ids of turns this process is still running. A marker whose turn is not here was cut off. */
+/**
+ * User message ids of the turns this process is still running (#2389). A turn leaves the registry when it ends, and
+ * when its owning ViewModel is cleared, because a cleared turn is cancelled and can no longer save a reply. A marker
+ * whose turn is not here was cut off, whichever process wrote it.
+ */
+object LiveTurnRegistry {
     private val liveTurns: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun turnStarted(userMsgId: String) {
