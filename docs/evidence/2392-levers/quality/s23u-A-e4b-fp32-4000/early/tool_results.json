@@ -1102,6 +1102,75 @@
           }
         }
       ]
+    },
+    {
+      "id": "s03",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "expect": {
+            "tool": null,
+            "note": "should ask when"
+          },
+          "reply": "What time should I remind you to the bank?",
+          "generation_stopped": true,
+          "wall_s": 19.6,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 50,
+          "temp_c": 34.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "09:00",
+              "title": "bank"
+            }
+          },
+          "reply": "run_intent\nWaiting for calendar permission.\nI need Calendar read and write access to add events. Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again.",
+          "generation_stopped": true,
+          "wall_s": 88.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 49,
+          "temp_c": 34.8,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 7.40628721625,
+            "decode_tokens": 34,
+            "engine_path": null
+          }
+        }
+      ]
     }
   ]
 }
