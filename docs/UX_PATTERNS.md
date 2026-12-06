@@ -488,7 +488,9 @@ delete the vector entries first to avoid orphaned RAG vectors.
 > **Library:** `sh.calvin.reorderable:2.4.3` — already in the version catalog. Do not introduce
 > an alternative reordering library.
 >
-> **Exception — hierarchical lists (Lists screen):** drag-to-reorder with parent/sub-item placement uses the in-house `HierarchyDragController` (`feature/settings`), not `sh.calvin.reorderable`. The reorderable library cannot express group moves, per-frame hover over child gaps, or a drop chip anchored to an off-screen gap. Flat lists stay on the library.
+> **Exception — hierarchical lists (`ListItemsScreen`):** drag-to-reorder with parent/sub-item placement uses the in-house `HierarchyDragController` (`feature/settings`), not `sh.calvin.reorderable`. The reorderable library cannot express group moves or per-frame hover over child gaps. Flat lists stay on the library.
+>
+> Drop anchors split by purpose: the insertion line sits on its own gap's centre and is hidden while that gap is off-screen; the drop chip anchors to that gap, else to the parent row's bottom edge, else to the finger. A chip-only anchor never draws a line.
 
 ### 2.3 Pinned section rendering
 

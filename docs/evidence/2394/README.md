@@ -42,6 +42,8 @@ Starting state was not re-seeded: the list had been left in an interrupted order
 
 ## Third pass: C3–C8 root cause, re-seeded list (S21, debug build 5463 with temporary KernelAI log, removed before commit)
 
+SUPERSEDED. The results below were measured on 5463. They are not re-verified on any later build, and the C4, C5 and C8 recordings were deleted: the mp4 files lacked a moov atom (`pkill` on the local adb process, not on-device), so they cannot be played.
+
 Re-seed start order (top to bottom, Zz-2394, 33 rows): Top01, Top02, Top03, Top04, Pantry (children Rice, Pasta, Orange_juice), Row01.–Row25.
 
 Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= committed=` (release). Every release logged highlighted == committed.
@@ -50,8 +52,8 @@ Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= co
   - Attempt 1: release point y≈2081 sat inside the bottom 64 dp autoscroll band. The list scrolled under the still finger, so the target swept ParentRow 83→75 (Row01→Row09) and the release committed Row09. The chip read "Into Row07" was stale by the time it was read.
   - Attempt 2: y=1562 was inside Row08's middle parent band, so it committed "Into Row08" (highlight == release). Text-node bounds were used instead of row bounds, which caused the misestimate.
   - Attempt 3 (y=1500, Row08 top gap): chip "Above Row08." held; release `TopLevelInsertion(beforeParentRowId=76)`. PASS.
-- C4 (top-level row to bottom edge, 4 s hold): chip "Move to end of list"; release committed Top01 last. PASS. Recording `c4-bottom-edge-to-end-s21.mp4`.
-- C5 (top edge, 4 s hold): Top02 was already first, so no change and no chip (no-op, expected). Pantry to top edge: chip "Top of list"; release `TopLevelInsertion` at top, highlight == release. PASS. Recording `c5-top-edge-hold-s21.mp4`.
+- C4 (top-level row to bottom edge, 4 s hold): chip "Move to end of list"; release committed Top01 last. PASS on 5463 (superseded). Recording deleted (corrupt).
+- C5 (top edge, 4 s hold): Top02 was already first, so no change and no chip (no-op, expected). Pantry to top edge: chip "Top of list"; release `TopLevelInsertion` at top, highlight == release. PASS on 5463 (superseded). Recording deleted (corrupt).
 - C6 (top-level row into Pantry): Top03 held over Pantry (y≈596). Light chip "Into Pantry, after Pasta", release `ParentRow(87)`. Dark chip "Into Pantry, after Top03", release `ParentRow(87)`. Captures: `into-pantry-light-s21.png`, `into-pantry-dark-s21.png`. Pantry sits in the top band region (y≈596), outside the autoscroll band but not mid-screen; the list cannot scroll Pantry lower because it is the first row.
 - C7 (3 s hold, ±8 px jiggle): NOT VALID. No target was ever entered (no log lines, empty chip), so the check tested nothing. Not claimed as a pass.
 - C8 (collapsed group below): NOT RUN.
@@ -59,7 +61,7 @@ Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= co
 ### Completion of C7 and C8 (same pass)
 
 - C7 PASS (hold and ±8 px jiggle, 40 moves): source Row02, target Row01 centre. Chip "Into Row01." before and after the jiggle; log shows no target transitions between entry (22:19:19.715) and release (22:19:35.995); release committed `ParentRow(83)`. Recording `c7-hold-and-jiggle-s21.mp4`. Earlier C7 attempts were invalid: a 3 s hold on the row long-pressed into multi-select mode, and that blocked drags. Selection was cleared with the close X.
-- C8 PASS (collapsed group below): Row01 collapsed, Row05 dropped in the gap below it. Chip "Above Row03."; release `TopLevelInsertion(beforeParentRowId=81)`, highlight == release; order Row01, Row05, Row03 (Row05 not nested into the collapsed group). Recording `c8-collapsed-group-below-s21.mp4`.
+- C8 PASS on 5463 (superseded; collapsed group below): Row01 collapsed, Row05 dropped in the gap below it. Chip "Above Row03."; release `TopLevelInsertion(beforeParentRowId=81)`, highlight == release; order Row01, Row05, Row03 (Row05 not nested into the collapsed group). Recording deleted (corrupt).
 - Device restored: heads-up 1, night mode no, logcat stopped, lock released.
 
 ## Fourth pass (versionCode 5465, Android 15, S21 `R5CR605B71K`)
@@ -70,7 +72,7 @@ Build: `:app:assembleDebug -PversionCode=5465` on the H1/M1/M2/M3/H2/L-series ch
   - Baseline 5464 (two runs): p50 11.85/10.49 ms, p90 32.66/31.72 ms, p99 38.65/42.13 ms, frames over 16.7 ms 34.2%/35.0%.
   - 5465 (two runs): p50 11.06/10.59 ms, p90 30.45/27.97 ms, p99 116.48/111.97 ms, max 127.54/119.81 ms, frames over 16.7 ms 20.0%/15.8%.
   - Read: fewer frames over budget, but a tail of about two frames near 110–120 ms that recurs in both runs. The cause is not isolated; it was not investigated further in this pass.
-- C3 (child to top gap of a top-level row): NOT PASSED in this pass. The gap above Top02 is also Pantry's trailing child gap, so the chip read "Into Pantry, after Top04". The gap above Row01 gave "Into Top02". The live placement preview shifts rows under a held finger, so fixed coordinates were unreliable. An adaptive run ended by autoscroll with Rice moved to the list end. No recording counted as a pass.
+- C3 (child to top gap of a top-level row): NOT PASSED in this pass. The gap above Top02 is also Pantry's trailing child gap, so the chip read "Into Pantry, after Top04". The gap above Row01 gave "Into Top02". Cause (H3): the hover hysteresis was 8 dp, wider than the 6 dp spacing between a group's final child gap and the next row's top gap, so the target could not hand over between them on a downward drag. The earlier explanation (rows shifting under a held finger) was wrong: a 5 s stillness check on 5465 showed no non-source row bounds changing. H3 is fixed in code; the device run on 5466 is not done.
 - C4, C5, C7, C8: NOT RUN in this pass. The scripted run stopped at C3 (its fixed item was absent). Results from the third pass (versionCode 5463) are not valid for 5465.
 - C9 (10-child parent, final child gap below the fold) and C10 (group over another parent's child gap, "Can't drop here"): NOT RUN. Covered by JVM tests only: `HierarchyDragControllerTest` (12-child parent, `dragMustEnd` truth table) and `ListHierarchyInteractionTest` (`group over a child gap is disallowed and release commits nothing`).
 - Device restored after the run: heads-up 1, night mode `no`, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
