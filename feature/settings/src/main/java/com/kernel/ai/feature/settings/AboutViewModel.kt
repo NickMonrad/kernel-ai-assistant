@@ -256,6 +256,10 @@ class AboutViewModel @Inject constructor(
         _uiState.update { it.copy(supportEmailState = ExportState.Idle) }
     }
 
+    /** Event-log lines for the export. A seam so tests control which Jandal events are visible. */
+    @VisibleForTesting
+    internal var jandalEventLines: () -> List<String> = { JandalEvents.exportLines() }
+
     private suspend fun writeDiagnosticExport(buildInfo: DiagnosticBuildInfo, includeUserContent: Boolean): Uri {
         val content = buildDiagnosticExport(buildInfo, includeUserContent)
         val timestamp = LocalDateTime.now().format(TIMESTAMP_FORMATTER)
@@ -292,8 +296,8 @@ class AboutViewModel @Inject constructor(
         val scrubTrace: (String) -> String =
             if (includeUserContent) { text -> text } else DiagnosticLogRedactor::redactTraceText
 
-        val eventLines = JandalEvents.exportLines()
-        if (exitRecords.isEmpty() && logcat.output == null) {
+        val eventLines = jandalEventLines()
+        if (exitRecords.isEmpty() && logcat.output == null && eventLines.isEmpty()) {
             val detail = logcat.failureDetail ?: "no recent process exits were recorded"
             throw Exception(
                 "No useful diagnostics were available ($detail). This device may restrict " +
@@ -581,7 +585,7 @@ class AboutViewModel @Inject constructor(
     }
 
     private fun unavailable(warnings: MutableList<String>, detail: String): LogcatCapture {
-        warnings += "Current-process logcat unavailable: $detail"
+        warnings += "Current-process logcat unavailable: $detail. Some devices block app logcat; use ADB instead: adb logcat -s KernelAI"
         return LogcatCapture(null, detail)
     }
 
