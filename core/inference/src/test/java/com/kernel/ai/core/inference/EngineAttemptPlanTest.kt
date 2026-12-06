@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -126,5 +127,33 @@ class EngineAttemptPlanTest {
         }
 
         assertSame(cpuFailure, thrown)
+    }
+
+    @Test
+    fun `each planned attempt reason maps to its fixed init reason`() {
+        assertEquals(
+            EngineInitReason.NORMAL,
+            planEngineAttempts(BackendType.CPU, enoughForFloat32, null).single().initReason(ramGated = false),
+        )
+        assertEquals(
+            listOf(EngineInitReason.NORMAL, EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE),
+            planGpuAttempts(enoughForFloat32, ActivationDataType.FLOAT32).map { it.initReason(ramGated = false) },
+        )
+        assertEquals(
+            EngineInitReason.MEMORY_SHORT,
+            planGpuAttempts(enoughForDefaultOnly, ActivationDataType.FLOAT32).single().initReason(ramGated = false),
+        )
+        assertEquals(
+            EngineInitReason.CPU_FALLBACK,
+            planEngineAttempts(BackendType.GPU, belowGpuFloor, ActivationDataType.FLOAT32)
+                .single().initReason(ramGated = false),
+        )
+    }
+
+    @Test
+    fun `default precision under the RAM gate logs RAM_GATE, and an ungated default logs NORMAL`() {
+        val gpuDefault = planGpuAttempts(enoughForFloat32, null).single()
+        assertEquals(EngineInitReason.RAM_GATE, gpuDefault.initReason(ramGated = true))
+        assertEquals(EngineInitReason.NORMAL, gpuDefault.initReason(ramGated = false))
     }
 }

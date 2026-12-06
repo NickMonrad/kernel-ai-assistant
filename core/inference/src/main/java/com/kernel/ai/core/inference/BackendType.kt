@@ -41,10 +41,10 @@ private val GPU_ACTIVATION_DATA_TYPE: ActivationDataType = ActivationDataType.FL
 private val FLOAT32_SOC_MANUFACTURERS = setOf("qualcomm", "qti")
 
 /**
- * Total RAM needed for FLOAT32 activations (#2392). The S23U reports 11.3 GiB and takes the default
- * precision, which keeps about 1.4 GB more MemAvailable with Gemma loaded. 16 GB phones (Honor) stay
- * on FLOAT32. Total RAM rather than MemAvailable keeps the precision fixed for each phone across
- * launches. Revert: set this to 0.
+ * Total RAM needed for FLOAT32 activations (#2392). The S23U reports MemTotal 11_309_736 kB (10.8 GiB)
+ * and takes the default precision, which keeps about 1.4 GB more MemAvailable with Gemma loaded. 16 GB
+ * phones (Honor) stay on FLOAT32. Total RAM rather than MemAvailable keeps the precision fixed for each
+ * phone across launches. Revert: set this to 0.
  */
 internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 14L * 1024 * 1024 * 1024
 

@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -24,6 +25,19 @@ internal data class EngineAttempt(
     val activation: ActivationDataType?,
     val reason: String,
 )
+
+/**
+ * Fixed [EngineInitReason] for the attempt that produced the engine (#2392). [ramGated] means the
+ * default precision comes from the 14 GiB RAM gate, not from an SoC or tier choice.
+ */
+internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = when (reason) {
+    "requested", "float32" -> EngineInitReason.NORMAL
+    "default precision" -> if (ramGated) EngineInitReason.RAM_GATE else EngineInitReason.NORMAL
+    "float32 memory short" -> EngineInitReason.MEMORY_SHORT
+    "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
+    "cpu fallback" -> EngineInitReason.CPU_FALLBACK
+    else -> EngineInitReason.OTHER
+}
 
 /**
  * Ordered engine-init attempts for [requested]. [gpuPreferred] is the GPU activation this device

@@ -15,6 +15,8 @@ class BackendActivationDataTypeTest {
 
     private fun gib(value: Double): Long = (value * 1024 * 1024 * 1024).toLong()
 
+    private val s23uMemTotalBytes = 11_309_736L * 1024
+
     @Test
     fun `GPU on Qualcomm FLAGSHIP with 16 GB (Honor class) requests FLOAT32 activations`() {
         assertEquals(
@@ -24,8 +26,8 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `GPU on Qualcomm FLAGSHIP with 11_3 GB (S23U) keeps the LiteRT default`() {
-        assertNull(BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, gib(11.3)))
+    fun `GPU on Qualcomm FLAGSHIP with S23U MemTotal of 10_8 GiB keeps the LiteRT default`() {
+        assertNull(BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, s23uMemTotalBytes))
     }
 
     @Test
