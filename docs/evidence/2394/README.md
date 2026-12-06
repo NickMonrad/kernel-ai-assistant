@@ -124,3 +124,9 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - Owner case: Orange juice dragged onto Pantry. Chip "Into Pantry, after Pasta". DB: Orange juice `parentItemId`=Pantry, `orderKey` 2 (after Pasta 1). Recording `owner_case.mp4`.
 - Still NOT run in this pass: C11, C7 junction (L19), C8, C9, C10 captures, H4 40-row check, dark-mode captures, M10 head-versus-baseline framestats, M7.
 - Device state: heads-up set to 0 during runs; restore to 1 at end of run.
+
+## Eighth pass: C11 and C10 (debug build 5480, S21 R5CR605B71K)
+
+- C11, drop into first row of a short list (H5 regression): PASS on the target, with a finding. List `zz-short` (Charlie, Bravo, Alpha). Alpha dropped into Charlie: chip "Into Charlie", Alpha is now Charlie's child (`C11_after_release.png`, `C11_into_first_row_hold.png`). Finding: on this short list "Top of list" covers Charlie's band from about y 470 to 695; "Into Charlie" appears only at y 720 to 745. Reachable but narrow. Review H5 zone layout on short lists.
+- C10, "Can't drop here" on a group over its own children: captured light (`C10_cant_drop_light.png`, y 1956) and dark (`C10_cant_drop_dark.png`, y 1936). The refusal lands in the gap between Top04 and Row01, not inside Pantry's child gap as the spec describes. Release at the refusal left the order unchanged. Dark frames were taken with dark mode set before the drag; toggling night mode mid-drag cancels the drag.
+- Not run in this pass: C8, C9, H4, C7, M10.
