@@ -62,6 +62,7 @@ def config_lines(lines, events):
     if budget:
         m = re.search(r"app_context_window=(\d+)", budget[-1])
         cfg["app_context_window"] = int(m.group(1)) if m else None
+    return cfg
 
 def gemma_calls(lines):
     calls = []
