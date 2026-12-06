@@ -1,0 +1,34 @@
+{
+  "id": "d3-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "Reply in one sentence: why is the sky blue?",
+  "expected": null,
+  "reply": "Kia ora. The sky appears blue because of Rayleigh scattering, where shorter-wavelength blue light is scattered more effectively by the Earth's atmosphere.",
+  "ui_nodes": [
+    "Reply in one sentence: why is the sky blue?",
+    "Kia ora. The sky appears blue because of Rayleigh scattering, where shorter-wavelength blue light is scattered more effectively by the Earth's atmosphere.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Reply in one sentence: why is the sky bl…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 66.0,
+  "logcat": [
+    "12-06 20:08:53.282 10769 10769 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:09:05.937 10769 10883 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:09:42.374 10769 11044 I LiteRtInferenceEngine: LiteRT benchmark: init=31.195509169999998s, TTFT=9.94114011075s, prefill=2507 tokens @ 258.4978082813248 tokens/s, decode=29 tokens @ 4.118638285317522 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551734025|chat|turn_accepted|held=true",
+    "1796551734111|engine|init_stage|stage=START",
+    "1796551734127|service|generation_fg|outcome=STARTED",
+    "1796551754442|engine|init_stage|stage=READY",
+    "1796551765550|generation|stage|stage=START",
+    "1796551778129|generation|stage|stage=FIRST_TOKEN",
+    "1796551793324|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551793351|service|generation_fg|outcome=STOPPED"
+  ]
+}

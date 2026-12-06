@@ -1,0 +1,29 @@
+{
+  "id": "e5-t2",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "Take the grapes off that list.",
+  "expected": null,
+  "reply": "remove_from_list\nI couldn't find the grapes in your that.",
+  "ui_nodes": [
+    "Take the grapes off that list.",
+    "remove_from_list",
+    "I couldn't find the grapes in your that.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Take the grapes off that list.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 12.0,
+  "logcat": [
+    "12-06 20:21:52.992 15964 15964 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT"
+  ],
+  "events": [
+    "1796552513226|chat|turn_accepted|held=true",
+    "1796552513352|service|generation_fg|outcome=STARTED",
+    "1796552519029|intent|remove_from_list|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796552522373|service|generation_fg|outcome=STOPPED"
+  ]
+}

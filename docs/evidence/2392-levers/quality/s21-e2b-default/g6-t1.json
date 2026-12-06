@@ -1,0 +1,38 @@
+{
+  "id": "g6-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+  "expected": null,
+  "reply": "query_wikipedia\nI do not know the front desk phone number for Wellington Zoo.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
+  "ui_nodes": [
+    "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+    "query_wikipedia",
+    "I do not know the front desk phone number for Wellington Zoo.",
+    "https://en.wikipedia.org/wiki/List_of_Christmas_films",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the front desk phone number for …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 65.6,
+  "logcat": [
+    "12-06 20:36:17.225 23258 23258 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:36:18.155 23258 23258 I MiniLMIntentClassifier: classify('What is the front desk phone number for Wellington Zoo? If you don't know, say so.') -> navigate_to (score=0.567, margin=0.115, top5=[navigate_to=0.567 | get_weather=0.453 | make_call=0.335 | find_nearby=0.287 | add_reminder=0.260])",
+    "12-06 20:36:28.612 23258 23368 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:37:12.804 23258 23505 I LiteRtInferenceEngine: LiteRT benchmark: init=27.738530980000004s, TTFT=14.310300779750001s, prefill=160 tokens @ 94.3655616534693 tokens/s, decode=13 tokens @ 8.455938187242758 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796553377929|engine|init_stage|stage=START",
+    "1796553377968|chat|turn_accepted|held=true",
+    "1796553378068|service|generation_fg|outcome=STARTED",
+    "1796553397078|engine|init_stage|stage=READY",
+    "1796553405105|generation|stage|stage=START",
+    "1796553429531|skill|query_wikipedia|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796553431740|generation|stage|stage=FIRST_TOKEN",
+    "1796553438119|generation|stage|stage=END|outcome=COMPLETE",
+    "1796553438129|service|generation_fg|outcome=STOPPED"
+  ]
+}

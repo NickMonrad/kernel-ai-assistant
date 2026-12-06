@@ -1,0 +1,33 @@
+{
+  "id": "e3-t3",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "How much of my budget is left?",
+  "expected": null,
+  "reply": "Kia ora.\nBased on your memory, you've spent 6 on groceries today, and your budget for the week is 20.00.\nThat leaves you with $199.000 remaining for the week.",
+  "ui_nodes": [
+    "How much of my budget is left?",
+    "Kia ora.",
+    "Based on your memory, you've spent 6 on groceries today, and your budget for the week is 20.00.",
+    "That leaves you with $199.000 remaining for the week.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "How much of my budget is left?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 40.1,
+  "logcat": [
+    "12-06 20:17:34.449 14245 14245 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:18:00.834 14245 14584 I LiteRtInferenceEngine: LiteRT benchmark: init=20.158779484s, TTFT=9.75649881625s, prefill=2569 tokens @ 266.72133314019305 tokens/s, decode=51 tokens @ 8.01774657963654 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552254702|chat|turn_accepted|held=true",
+    "1796552254847|service|generation_fg|outcome=STARTED",
+    "1796552264785|generation|stage|stage=START",
+    "1796552274987|generation|stage|stage=FIRST_TOKEN",
+    "1796552289453|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552289467|service|generation_fg|outcome=STOPPED"
+  ]
+}

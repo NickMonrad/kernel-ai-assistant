@@ -1,0 +1,35 @@
+{
+  "id": "d6-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
+  "expected": null,
+  "reply": "Kia ora.\nRecursion is repeating itself.",
+  "ui_nodes": [
+    "Explain recursion to a 10 year old in no more than 50 words.",
+    "Kia ora.",
+    "Recursion is repeating itself.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Explain recursion to a 10 year old in no…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 52.9,
+  "logcat": [
+    "12-06 20:11:30.878 12074 12074 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:11:42.600 12074 12221 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:12:08.925 12074 12393 I LiteRtInferenceEngine: LiteRT benchmark: init=28.509182326s, TTFT=10.88376525375s, prefill=2598 tokens @ 247.04408594179247 tokens/s, decode=10 tokens @ 2.7216539032225633 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551891574|engine|init_stage|stage=START",
+    "1796551891604|chat|turn_accepted|held=true",
+    "1796551891727|service|generation_fg|outcome=STARTED",
+    "1796551911286|engine|init_stage|stage=READY",
+    "1796551914640|generation|stage|stage=START",
+    "1796551928092|generation|stage|stage=FIRST_TOKEN",
+    "1796551939081|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551939105|service|generation_fg|outcome=STOPPED"
+  ]
+}

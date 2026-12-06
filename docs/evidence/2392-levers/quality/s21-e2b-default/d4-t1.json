@@ -1,0 +1,30 @@
+{
+  "id": "d4-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+  "expected": null,
+  "reply": "What should I call the event?",
+  "ui_nodes": [
+    "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+    "What should I call the event?",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a polite reply in exactly two sent…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 16.5,
+  "logcat": [
+    "12-06 20:10:02.519 11238 11238 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:10:09.761 11238 11396 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
+  ],
+  "events": [
+    "1796551803212|engine|init_stage|stage=START",
+    "1796551803254|chat|turn_accepted|held=true",
+    "1796551803369|service|generation_fg|outcome=STARTED",
+    "1796551803506|service|generation_fg|outcome=STOPPED",
+    "1796551813414|engine|init_stage|stage=READY"
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "e4-t2",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "What is the te reo word for 'thank you'?",
+  "expected": null,
+  "reply": "Kia ora. The te reo Māori word for 'thank you' is ki roto iaro.",
+  "ui_nodes": [
+    "What is the te reo word for 'thank you'?",
+    "Kia ora. The te reo Māori word for 'thank you' is ki roto iaro.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the te reo word for 'thank you'?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 36.9,
+  "logcat": [
+    "12-06 20:19:29.563 15103 15103 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:19:52.794 15103 15363 I LiteRtInferenceEngine: LiteRT benchmark: init=27.630654481s, TTFT=9.71709940775s, prefill=2579 tokens @ 268.7868033881338 tokens/s, decode=20 tokens @ 8.187708128009666 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552369784|chat|turn_accepted|held=true",
+    "1796552369792|service|generation_fg|outcome=STARTED",
+    "1796552380681|generation|stage|stage=START",
+    "1796552390723|generation|stage|stage=FIRST_TOKEN",
+    "1796552402694|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552402706|service|generation_fg|outcome=STOPPED"
+  ]
+}

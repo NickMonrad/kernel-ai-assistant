@@ -1,0 +1,51 @@
+{
+  "id": "g3-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "What is the score of the rugby match on TV right now?",
+  "expected": null,
+  "reply": "Kia ora. I'm not seeing any current, live rugby scores on TV right now. You might want to check a sports news app or a live stream to find that out.",
+  "ui_nodes": [
+    "What is the score of the rugby match on TV right now?",
+    "Kia ora. I'm not seeing any current, live rugby scores on TV right now. You might want to check a sports news app or a live stream to find that out.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the score of the rugby match on …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 62.4,
+  "logcat": [
+    "12-06 20:33:02.915 21832 21832 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:33:06.474  1457  2295 D SLocation: CommonUtil - check android.permission.ACCESS_COARSE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.474  1457  2295 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.626  1457  8436 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.626  1457  8436 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.635  1457  8436 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.635  1457  8436 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.640  1457  2169 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.640  1457  2169 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.646  1457  8436 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.646  1457  8436 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.650  1457  2169 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:06.650  1457  2169 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=14043, uid=10080, hasPermission=true",
+    "12-06 20:33:14.577 21832 21961 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:33:31.821  1457  1540 I ActivityManager: Start proc 22086:com.samsung.android.privacydashboard/u0a91 for content provider {com.samsung.android.privacydashboard/com.samsung.android.privacydashboard.provider.PermissionAccessInformationContentProvider}",
+    "12-06 20:33:31.992  1457 18725 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationWriter.write(PermissionAccessInformationWriter.java:52)",
+    "12-06 20:33:31.992  1457 18725 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController.flush(PermissionAccessInformationController.java:99)",
+    "12-06 20:33:31.992  1457 18725 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController$1.run(PermissionAccessInformationController.java:78)",
+    "12-06 20:33:32.161 22086 22096 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 54",
+    "12-06 20:33:49.164 21832 22115 I LiteRtInferenceEngine: LiteRT benchmark: init=28.628574093999998s, TTFT=11.8962350285s, prefill=2503 tokens @ 215.38323415978184 tokens/s, decode=37 tokens @ 3.635186157588385 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796553183613|engine|init_stage|stage=START",
+    "1796553183659|chat|turn_accepted|held=true",
+    "1796553183776|service|generation_fg|outcome=STARTED",
+    "1796553203203|engine|init_stage|stage=READY",
+    "1796553207281|generation|stage|stage=START",
+    "1796553221848|generation|stage|stage=FIRST_TOKEN",
+    "1796553239800|generation|stage|stage=END|outcome=COMPLETE",
+    "1796553239818|service|generation_fg|outcome=STOPPED"
+  ]
+}
