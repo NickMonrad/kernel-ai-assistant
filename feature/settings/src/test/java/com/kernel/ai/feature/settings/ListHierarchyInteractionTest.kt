@@ -1188,6 +1188,54 @@ class ListHierarchyInteractionTest {
         return Drag(groups, draggedRowId = first.id)
     }
 
+    @Test
+    fun `single row walked down onto the last parent stays nested under it`() {
+        val parentM = item(1)
+        val m1 = item(2, parentItemId = parentM.itemId)
+        val m2 = item(3, parentItemId = parentM.itemId)
+        val f4 = item(4)
+        val solo = item(5)
+        val last = item(6)
+        val l1 = item(7, parentItemId = last.itemId)
+        val l2 = item(8, parentItemId = last.itemId)
+        val groups = listOf(
+            EffectiveHierarchyGroup(parentM, listOf(m1, m2)),
+            EffectiveHierarchyGroup(f4, emptyList()),
+            EffectiveHierarchyGroup(solo, emptyList()),
+            EffectiveHierarchyGroup(last, listOf(l1, l2)),
+        )
+        val drag = Drag(groups, draggedRowId = solo.id)
+        // Hover sequence as the library delivers it while the row moves down, then back over the gap above the last parent.
+        val walk = listOf(
+            HierarchyDropTarget.ChildInsertion(solo.id, beforeChildRowId = null),
+            HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = last.id),
+            HierarchyDropTarget.ParentRow(last.id),
+            HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = last.id),
+            HierarchyDropTarget.ParentRow(last.id),
+            HierarchyDropTarget.ChildInsertion(last.id, beforeChildRowId = l1.id),
+            HierarchyDropTarget.ChildInsertion(last.id, beforeChildRowId = null),
+        )
+        walk.forEach { target ->
+            val previewGroups = drag.preview?.resultGroups ?: groups
+            val nested = previewGroups.any { group -> group.children.any { it.id == solo.id } }
+            // The library only delivers targets whose entries are enabled.
+            val enabled = isActiveEntryEnabledForDrag(
+                groupDragSourceId = null,
+                previewGroups = previewGroups,
+                isChildRow = false,
+                insertionTarget = target,
+                singleRowDragSourceId = solo.id,
+            )
+            if (nested && target is HierarchyDropTarget.TopLevelInsertion) {
+                assertFalse(enabled, "gap above the nesting parent must not un-nest the row")
+            }
+            if (enabled) drag.hover(target)
+        }
+        assertEquals(listOf(7L, 8L, 5L), drag.preview?.resultGroups?.last()?.children?.map { it.id })
+        assertEquals(last.itemId, drag.preview?.parentItemId)
+        assertEquals(listOf(1L, 4L, 6L), drag.order)
+    }
+
     /** Replays hovers as the reorder callback does, carrying the preview from one hover to the next. */
     private class Drag(
         groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
