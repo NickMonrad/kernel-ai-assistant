@@ -1120,7 +1120,7 @@ fun ListItemsScreen(
                                             // A translucent overlay keeps the highlighted destination
                                             // and insertion target visible under the moving row.
                                             modifier = Modifier.graphicsLayer {
-                                                alpha = if (isDragging) 0.68f else 1f
+                                                alpha = if (isDragging) 0.9f else 1f
                                                 // The lifted row follows the finger; the list scrolls under it.
                                                 val session = dragSession
                                                 if (isDragging && session != null) {
