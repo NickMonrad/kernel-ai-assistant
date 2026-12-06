@@ -1046,7 +1046,9 @@ fun ListItemsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = lazyListState,
-                    contentPadding = PaddingValues(bottom = 136.dp),
+                    // Mic FAB (40dp) + 12dp gap + add FAB (56dp), 16dp FAB margin, 16dp clearance: the end
+                    // zone scrolls fully clear of both FABs and stays inside the content area.
+                    contentPadding = PaddingValues(bottom = 140.dp),
                 ) {
                     items(activeEntries, key = { it.key }) { entry ->
                         ReorderableItem(

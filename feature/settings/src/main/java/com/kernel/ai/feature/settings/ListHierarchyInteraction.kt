@@ -431,10 +431,10 @@ internal fun nextHierarchyDragPreview(
  * group's own row and the parent rows stay enabled, so every move is still reached through one of
  * them.
  *
- * During a single top-level row drag, the last top-level row's trailing child gap and its
- * parent-row insertion are disabled. Otherwise the row would stop there and never reach the
- * end-of-list target below it. The row's own parent row stays enabled, so the row can still become
- * that row's last sub-item.
+ * During a single top-level row drag, the last top-level row's trailing child gap and its parent row
+ * are disabled only while the dragged row is itself the last preview row, because they are then the
+ * dragged row's own gaps. Above the last parent they stay targets, so a row released on them becomes
+ * that parent's last sub-item. A row released below them reaches the end-of-list target.
  *
  * @param groupDragSourceId the dragged row when it is a group with children, otherwise null.
  * @param insertionTarget the target of an insertion entry, or null for an item entry.
@@ -453,6 +453,7 @@ internal fun isActiveEntryEnabledForDrag(
     if (groupDragSourceId == null) {
         if (singleRowDragSourceId == null) return true
         val lastParentId = previewGroups.lastOrNull()?.parent?.id ?: return true
+        if (lastParentId != singleRowDragSourceId) return true
         val isLastTrailingGap = when (val target = insertionTarget ?: rowDropTarget) {
             is HierarchyDropTarget.ChildInsertion ->
                 target.parentRowId == lastParentId && target.beforeChildRowId == null

@@ -801,6 +801,29 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
+    fun `single row dropped on the last parent's row or its trailing gap becomes that parent's last sub-item`() {
+        val first = item(1)
+        val firstChild = item(2, parentItemId = first.itemId)
+        val dragged = item(3)
+        val last = item(4)
+        val lastChild = item(5, parentItemId = last.itemId)
+        val groups = listOf(
+            EffectiveHierarchyGroup(first, listOf(firstChild)),
+            EffectiveHierarchyGroup(dragged, emptyList()),
+            EffectiveHierarchyGroup(last, listOf(lastChild)),
+        )
+        val onRow = Drag(groups, draggedRowId = dragged.id)
+        onRow.hover(HierarchyDropTarget.ParentRow(last.id))
+        val onTrailingGap = Drag(groups, draggedRowId = dragged.id)
+        onTrailingGap.hover(HierarchyDropTarget.ChildInsertion(last.id, beforeChildRowId = null))
+
+        listOf(onRow, onTrailingGap).forEach { drag ->
+            assertEquals(listOf(5L, 3L), drag.preview?.resultGroups?.last()?.children?.map { it.id })
+            assertEquals(last.itemId, drag.preview?.parentItemId)
+        }
+    }
+
+    @Test
     fun `single row disallowed target clears its preview`() {
         val parent = item(1)
         val child = item(2, parentItemId = parent.itemId)
@@ -965,7 +988,7 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
-    fun `a single-row drag disables the last top-level row's trailing gaps and its own parent row`() {
+    fun `a single-row drag keeps the last top-level row's trailing gaps and its own parent row as targets`() {
         val first = item(1)
         val firstChild = item(2, parentItemId = first.itemId)
         val second = item(3)
@@ -984,14 +1007,14 @@ class ListHierarchyInteractionTest {
                 singleRowDragSourceId = singleRowId,
             )
 
-        assertFalse(enabled(HierarchyDropTarget.ChildInsertion(third.id, beforeChildRowId = null)))
-        assertFalse(enabled(HierarchyDropTarget.ParentRow(third.id)))
+        assertTrue(enabled(HierarchyDropTarget.ChildInsertion(third.id, beforeChildRowId = null)))
+        assertTrue(enabled(HierarchyDropTarget.ParentRow(third.id)))
         assertTrue(enabled(HierarchyDropTarget.ChildInsertion(first.id, beforeChildRowId = null)))
         assertTrue(enabled(HierarchyDropTarget.ParentRow(first.id)))
         assertTrue(enabled(null))
         assertTrue(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)))
         assertTrue(enabled(HierarchyDropTarget.ChildInsertion(third.id, beforeChildRowId = null), singleRowId = null))
-        // Item entries carry their parent row as rowDropTarget; the last row's own row is disabled too.
+        // Item entries carry their parent row as rowDropTarget; the last row's own row stays a target too.
         fun itemEnabled(rowDropTarget: HierarchyDropTarget) =
             isActiveEntryEnabledForDrag(
                 groupDragSourceId = null,
@@ -1001,7 +1024,7 @@ class ListHierarchyInteractionTest {
                 singleRowDragSourceId = second.id,
                 rowDropTarget = rowDropTarget,
             )
-        assertFalse(itemEnabled(HierarchyDropTarget.ParentRow(third.id)))
+        assertTrue(itemEnabled(HierarchyDropTarget.ParentRow(third.id)))
         assertTrue(itemEnabled(HierarchyDropTarget.ParentRow(first.id)))
     }
 
