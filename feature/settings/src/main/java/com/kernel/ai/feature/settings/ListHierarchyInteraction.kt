@@ -255,6 +255,9 @@ internal fun hierarchyPlacementResult(
     val sourceGroup = baseline.getOrNull(sourceGroupIndex)
     val sourceHasChildren = sourceGroup?.children?.isNotEmpty() == true
     val currentParentItemId = baseline.getOrNull(sourceChildGroupIndex)?.parent?.itemId
+    // The row directly above the source's original slot. Its gaps are where a group drag returns
+    // to its origin, so they resolve to Original rather than holding a preview that has moved away.
+    val originAnchorParentId = baseline.getOrNull(sourceGroupIndex - 1)?.parent?.id
 
     fun groupsWithoutSource(): MutableList<EffectiveHierarchyGroup<ListItemEntity>> {
         val result = baseline.toMutableList()
@@ -305,6 +308,14 @@ internal fun hierarchyPlacementResult(
         } ?: result.size
         val movedGroup = sourceGroup ?: EffectiveHierarchyGroup(sourceItem, emptyList())
         result.add(insertAt, movedGroup)
+        // A group drag placing itself from the origin anchor's gap into the order it already previews is
+        // the active gap stalling it at the origin. Clear the preview so the stored order shows.
+        if (sourceHasChildren && previewGroups != null && originAnchorParentId != null &&
+            beforeParentRowId == originAnchorParentId &&
+            result.map { it.parent.id } == previewGroups.map { it.parent.id }
+        ) {
+            return HierarchyPlacementResult.Original
+        }
         val lower = result.getOrNull(insertAt - 1)?.parent?.orderKey
         val upper = result.getOrNull(insertAt + 1)?.parent?.orderKey
         return HierarchyPlacementResult.Placed(
@@ -323,6 +334,9 @@ internal fun hierarchyPlacementResult(
                 else -> error("Unreachable drop target")
             }
             if (sourceHasChildren) {
+                if (target is HierarchyDropTarget.ChildInsertion && parentRowId == originAnchorParentId) {
+                    return HierarchyPlacementResult.Original
+                }
                 if (target is HierarchyDropTarget.ChildInsertion || parentRowId == draggedRowId) {
                     return HierarchyPlacementResult.Disallowed
                 }

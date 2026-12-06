@@ -702,6 +702,60 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
+    fun `dragging up then back to the origin gap clears the preview`() {
+        val drag = collapsedThreeGroupDrag(draggedRow = 5L)
+
+        drag.hover(HierarchyDropTarget.ParentRow(3L))
+        drag.hover(HierarchyDropTarget.ParentRow(1L))
+        assertEquals(listOf(5L, 1L, 3L), drag.order)
+        drag.hover(HierarchyDropTarget.ParentRow(1L))
+        assertEquals(listOf(1L, 5L, 3L), drag.order)
+        drag.hover(HierarchyDropTarget.ChildInsertion(3L, beforeChildRowId = null))
+
+        assertNull(drag.preview)
+        assertEquals(listOf(1L, 3L, 5L), drag.order)
+    }
+
+    @Test
+    fun `dragging down then back to the origin gap clears the preview`() {
+        val drag = collapsedThreeGroupDrag(draggedRow = 3L)
+
+        drag.hover(HierarchyDropTarget.ParentRow(5L))
+        assertEquals(listOf(1L, 5L, 3L), drag.order)
+        drag.hover(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = null))
+
+        assertNull(drag.preview)
+        assertEquals(listOf(1L, 3L, 5L), drag.order)
+    }
+
+    @Test
+    fun `jiggling at the origin after returning keeps the preview cleared`() {
+        val drag = collapsedThreeGroupDrag(draggedRow = 3L)
+
+        drag.hover(HierarchyDropTarget.ParentRow(5L))
+        drag.hover(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = null))
+        repeat(3) {
+            drag.hover(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = null))
+            drag.hover(HierarchyDropTarget.ParentRow(3L))
+        }
+
+        assertNull(drag.preview)
+        assertEquals(listOf(1L, 3L, 5L), drag.order)
+    }
+
+    @Test
+    fun `returning onto the origin gap while a swapped preview shows clears it`() {
+        val drag = collapsedThreeGroupDrag(draggedRow = 5L)
+
+        drag.hover(HierarchyDropTarget.ParentRow(3L))
+        assertEquals(listOf(1L, 5L, 3L), drag.order)
+        drag.hover(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 3L))
+
+        assertNull(drag.preview)
+        assertEquals(listOf(1L, 3L, 5L), drag.order)
+    }
+
+    @Test
     fun `dragging up does not swap until the finger reaches the group above's row`() {
         val drag = collapsedThreeGroupDrag(draggedRow = 5L)
 
