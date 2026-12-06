@@ -600,4 +600,41 @@ class TranscriptNormaliserTest {
         assertEquals("set a time for 5 minutes for the meeting", TranscriptNormaliser.normalise("set a time for 5 minutes for the meeting"))
         assertEquals("what time is it", TranscriptNormaliser.normalise("what time is it"))
     }
+
+    // ── #2386 — "turn on the light" heard as "turn on the line" ────────────────
+
+    @Test
+    fun `turn on the line becomes turn on the light`() {
+        assertEquals("turn on the light", TranscriptNormaliser.normalise("turn on the line"))
+        assertEquals("Turn on the light", TranscriptNormaliser.normalise("Turn on the line."))
+        assertEquals("switch off the light", TranscriptNormaliser.normalise("switch off the line"))
+        assertEquals("turn off my light", TranscriptNormaliser.normalise("turn off my line"))
+    }
+
+    @Test
+    fun `turn on the line keeps the speaker's casing`() {
+        assertEquals("Turn On The Light", TranscriptNormaliser.normalise("Turn On The Line"))
+        assertEquals("TURN ON THE LIGHT", TranscriptNormaliser.normalise("TURN ON THE LINE"))
+    }
+
+    @Test
+    fun `turn on the line keeps a spoken lead-in`() {
+        assertEquals("What? Turn on the light", TranscriptNormaliser.normalise("What? Turn on the line."))
+        assertEquals("Hey Jandal, turn on the light", TranscriptNormaliser.normalise("Hey Jandal, turn on the line"))
+    }
+
+    @Test
+    fun `line rule leaves other line phrases and typed-looking sentences alone`() {
+        assertEquals("hold the line", TranscriptNormaliser.normalise("hold the line"))
+        assertEquals("I'm on the line", TranscriptNormaliser.normalise("I'm on the line"))
+        assertEquals("turn on the line numbers", TranscriptNormaliser.normalise("turn on the line numbers"))
+        assertEquals("turn on the lined paper", TranscriptNormaliser.normalise("turn on the lined paper"))
+        assertEquals("turn on the light", TranscriptNormaliser.normalise("turn on the light"))
+    }
+
+    @Test
+    fun `turn on the line rewrite is idempotent`() {
+        val once = TranscriptNormaliser.normalise("What? Turn on the line")
+        assertEquals(once, TranscriptNormaliser.normalise(once))
+    }
 }

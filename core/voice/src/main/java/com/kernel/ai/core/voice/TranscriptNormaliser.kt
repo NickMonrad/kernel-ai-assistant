@@ -12,6 +12,7 @@ import android.util.Log
  * - [KIWI_PHONETIC_REPLACEMENTS] — word-level Kiwi/Māori mishears (#935, #939, #1852)
  * - [STT_UNIT_ALIAS_REPLACEMENTS] — unit/abbreviation normalisations (#1017)
  * - [MISHEARD_SET_TIMER] — "set a timer" heard as "set a time"/"set a tim"/"see a timer" (#2167)
+ * - [MISHEARD_LIGHT_COMMAND] — "turn on the line" heard for "turn on the light" (#2386)
  * - [MISHEARD_ADD_LIST_COMMAND] — "add" misheard as "I've"/"I'd"/"ad" in list commands (#1820)
  * - [US_TO_NZ_SPELLING] — US→NZ spelling of words the recogniser writes (#2177)
  *
@@ -144,6 +145,17 @@ object TranscriptNormaliser {
     }
 
     /**
+     * "turn on the light" heard as "turn on the line" (#2386). Whole utterance only: a turn/switch on-or-off head,
+     * "the" or "my", "line", and an optional lead-in ("what?", "hey jandal", "ok") before it. Trailing punctuation is
+     * already stripped when this runs. "hold the line", "I'm on the line" and "turn on the line numbers" do not match.
+     * Only the voice controllers call [normalise], so typed text is never rewritten.
+     */
+    private val MISHEARD_LIGHT_COMMAND: Regex = Regex(
+        """^(\s*(?:what\??[,\s]+|(?:hey|hi|ok|okay)(?:\s+jandal)?[,\s]+)?)((?:turn|switch)\s+(?:on|off))\s+(the|my)\s+(line)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
      * Words that, straight after "I've"/"I'd", make an ordinary sentence rather than a list
      * item ("I'd stick to the list", "I've come back to my list"). Any word ending in -ed or
      * -ing is treated the same way.
@@ -223,6 +235,10 @@ object TranscriptNormaliser {
                 val head = "${m.groupValues[1].lowercase()}-${m.groupValues[3].lowercase()}"
                 Log.w(TAG, "MISHEARD_SET_TIMER applied head=$head duration=${if (m.groupValues[4].isNotEmpty()) "yes" else "no"}")
             }
+        }
+        MISHEARD_LIGHT_COMMAND.find(out)?.let { m ->
+            out = "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[3]} ${matchCase(m.groupValues[4], "light")}"
+            Log.w(TAG, "MISHEARD_LIGHT applied")
         }
         MISHEARD_ADD_LIST_COMMAND.matchEntire(out)?.takeUnless { looksLikeVerbStart(it.groupValues[1]) }?.let { m ->
             val before = out

@@ -243,8 +243,7 @@ class NativeIntentHandler @Inject constructor(
                 "get_list_items" -> getListItems(params)
                 "remove_from_list" -> removeFromList(params)
                 "add_reminder" -> addReminder(params)
-                "smart_home_on" -> handleSmartHome(params["device"] ?: "device", true)
-                "smart_home_off" -> handleSmartHome(params["device"] ?: "device", false)
+                "smart_home_on", "smart_home_off" -> handleSmartHome()
                 "get_weather" -> getWeather(params)
                 "get_date_diff" -> getDateDiff(params)
                 "calculate_arithmetic" -> calculateArithmetic(params)
@@ -2568,13 +2567,8 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Smart Home (stub — pending #311 / #312) ───────────────────────────────
 
-    private fun handleSmartHome(device: String, on: Boolean): SkillResult {
-        val action = if (on) "turn on" else "turn off"
-        return SkillResult.Failure(
-            "smart_home",
-            "Smart home control requires Home Assistant (#311) or Google Home (#312) integration. Cannot $action $device yet.",
-        )
-    }
+    private fun handleSmartHome(): SkillResult =
+        SkillResult.Failure("smart_home", "I can't control smart home devices yet.")
 
     // ── Cancel Alarm ──────────────────────────────────────────────────────────
 
