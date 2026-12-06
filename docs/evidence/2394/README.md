@@ -68,7 +68,7 @@ Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= co
 
 Build: `:app:assembleDebug -PversionCode=5465` on the H1/M1/M2/M3/H2/L-series changes. Android version `ro.build.version.release` = 15.
 
-- Gfx drag (`gfxinfo framestats`, scripted drag of row 1 over the 233-row `Zz-2394` list, 120 frames):
+- Gfx drag (`gfxinfo framestats`, scripted drag of row 1 over the 33-row `Zz-2394` list, 120 frames):
   - Baseline 5464 (two runs): p50 11.85/10.49 ms, p90 32.66/31.72 ms, p99 38.65/42.13 ms, frames over 16.7 ms 34.2%/35.0%.
   - 5465 (two runs): p50 11.06/10.59 ms, p90 30.45/27.97 ms, p99 116.48/111.97 ms, max 127.54/119.81 ms, frames over 16.7 ms 20.0%/15.8%.
   - Read: fewer frames over budget, but a tail of about two frames near 110–120 ms that recurs in both runs. The cause is not isolated; it was not investigated further in this pass.
@@ -141,7 +141,40 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - H4 (Rice, top level, held in the bottom band at y 2200 for 8 s): list autoscrolled to the end; chip "Move to end of list". Frames `h4_bottom_hold_t0.png` (t=2 s) and `h4_bottom_hold_t8.png` (t=10 s); full recording local only. The release was on the origin row after scroll, not a verified no-op: Rice was still top-level afterwards, but the bottom-list state was not verified row by row.
 - C8 (collapsed group, top-level drop below it): PASS on build 5483. The first attempt targeted "Below Pantry", which is not a chip the controller emits (gap chips are "Above <row>" and "Into <parent>…"); that attempt stays NOT PASS. Retry: Pantry collapsed via "Collapse sub-items"; Top04 dragged to the gap above Row09 (the first top-level row after the collapsed Pantry); chip "Above Row09.", released. Order after: Pantry, Top04, Row09. Screenshot `c8_collapsed_group_above_row09_after.png`.
 - C9 (10-child parent, chip and anchor): PASS on build 5483. Pantry was seeded to 10 children (Pasta, Orange juice, Row01–Row08; each drop released on an "Into Pantry" chip). Top03 was dragged onto Pantry's row: chip "Into Pantry, after Row08.", released; Top03 left the top level and sits below the Pantry children (not visible in the final screenshot). Screenshot `c9_pantry_10child_after.png` shows Pasta, Orange juice, Row01–Row03 indented under Pantry. The anchor was taken from the chip text; the final child, Top03, is below the fold and was not re-read.
-- M10 framestats (same script `gfx_drag.py 30`, 3 runs each, debug builds, one S21, 120 frames per run, `gfx_stats.py`): head `e54b7737e`/5483: p50 10.8, 9.6, 9.6 ms; p90 26.4, 24.6, 23.7 ms; p99 31.0, 30.2, 26.2 ms; over 16.7 ms 16.7%, 14.2%, 15.0%. Baseline `50ce8e211` (versionCode 5470, built from a detached worktree at `/home/lokhor/.omp/wt/m10-50ce8e211`): p50 27.8, 38.2, 43.4 ms; p90 53.8, 68.6, 87.2 ms; p99 75.2, 112.7, 191.4 ms; over 16.7 ms 67.5%, 91.7%, 90.0%. Raw framestats: `gfx_head_0.txt`, `gfx_base_0.txt`.
+- M10 framestats (same script `gfx_drag.py 30`, debug builds, one S21, 120 frames per run, `gfx_stats.py`): head `e54b7737e`/5483: p50 10.8, 9.6, 9.6 ms; p90 26.4, 24.6, 23.7 ms; p99 31.0, 30.2, 26.2 ms; over 16.7 ms 16.7%, 14.2%, 15.0%. `50ce8e211` (versionCode 5470, built from a detached worktree at `/home/lokhor/.omp/wt/m10-50ce8e211`) is an EARLY PR build (commit 9 of this PR, already on the own controller), NOT the library baseline: p50 27.8, 38.2, 43.4 ms; p90 53.8, 68.6, 87.2 ms; p99 75.2, 112.7, 191.4 ms. Raw framestats: `m10_120hz_5483_run1.txt`, `m10_120hz_early_pr_50ce8e211.txt`.
 - M10 caveats: list rows drifted between runs (each drag moved a row), so the two DB states differ; framestats are debug-only. Direction, not a controlled benchmark. Release-build comparison is still open.
 - C10 dark was captured on build 5480 (see eighth pass).
 - Device restore: heads-up set back to 1 at the end, lock `/tmp/jandal-s21.lock/` released (rmdir), screen_off_timeout restored to 30000.
+
+## Tenth pass (round 6: head `c5a9220314` M17 fix, androidTests, M10, L28; S21 `R5CR605B71K`)
+
+- M17 (top zone decided once, on the first drag frame): commit `c5a9220314`. JVM: `HierarchyDragControllerTest` 35/35, `ListHierarchyInteractionTest` 50/50, `ListsItemSortPersistenceTest` 24/24.
+- androidTest manifest: commit `e39458357e` adds `androidTestImplementation(libs.compose.ui.test.manifest)`. Before it, every compose androidTest failed with "No compose hierarchies found" (full package: 96 failures, `/tmp` log, not committed).
+- androidTests on S21 (`am instrument`, test APK from `e39458357e`):
+  - `HierarchyDisclosureAndDropTargetTest` + `HierarchyDragFrameTest`: OK (8 tests).
+  - Full package `com.kernel.ai.feature.settings`: 175 run, 173 pass, 2 fail. Neither is in this PR's diff; neither is proven on main:
+    - `ListsRowOverflowActionsTest.strandedWorkOffersKeepOrDiscardInsteadOfAPlainCopy`: "Failed to inject touch input" on the second `performClick` (fails 1 of 12 in a class run).
+    - `PermissionFlowContextualSmokeTest.handsFreeCalling_revokedShowsContextualSurface`: "Expected text not visible: Allow hands-free calling?".
+- S5 group-collapse replica (`liftingAGroupThatCollapsesToAShortListKeepsTheRowsAboveInPlace`; 800 dp viewport, 88 dp spacer, `animateItem(tween(250))`): it discriminates M17.
+  - Zone decided before the collapse: FAIL, "R1 must not move at 100 ms", R1 moved 61 px.
+  - Fixed order: PASS, R1 unchanged at 16, 100 and 300 ms.
+  - Limit: this is a replica, not the Robolectric scratch S5. The 48 dp end-gap growth during drag is not in it, so the 48 dp figure is not reproduced on device.
+- M10, 120 Hz, like for like (`m10_120hz_*.txt`; `gfx_stats.py` output):
+
+  | Build | Runs: p50 / p90 / p99 (ms) | Frames over 16.7 ms |
+  |---|---|---|
+  | 5464, library baseline (`origin/main` 578969867, built from `git archive` at `/tmp/m10-5464`) | 11.85, 10.49 / 32.7, 31.7 / 38.7, 42.1 | 34.2%, 35.0% |
+  | 5465, PR build (fourth pass) | 11.06, 10.59 / 30.5, 28.0 / 116.5, 112.0 | 20.0%, 15.8% |
+  | 5483, head at the time (`e54b7737e`), 3 runs | 10.78, 9.61, 9.63 / 26.4, 24.6, 23.7 / 31.0, 30.2, 26.2 | 16.7%, 14.2%, 15.0% |
+
+- M10 at 60 Hz (`settings put system peak_refresh_rate 60` and `min_refresh_rate 60`; values confirmed by `dumpsys display` fps=60):
+  - Head with M17 (`c5a9220314`, versionCode 5490), 2 runs, 120 frames each: p50 11.09, 11.59 ms; p90 20.59, 22.00 ms; p99 29.67, 30.70 ms; over 16.7 ms 19.2%, 21.7% (`m10_60hz_head_run1.txt`, `m10_60hz_head_run2.txt`).
+  - 5464 library baseline at 60 Hz: NOT obtained. The seed script fails on the library build (its Rice to Pantry drag does not engage), so the list state differed from the head run. Not reported as a baseline. The 60 Hz comparison the owner asked for is still open.
+  - Caveat: no 120 Hz run of the M17 head; the 120 Hz head rows are `e54b7737e`/5483.
+- L28 (scrolled list, row handle in the top 64 dp, lift and hold 2 s, then move up): PASS for the autoscroll gate.
+  - No chip during the 2 s hold (the list was not re-read during the hold).
+  - After the lift and an upward move, chip "Top of list" on the first poll.
+  - Release placed the row first: order `Row22., Top01, Top02, Top03, Top04, Pantry, Rice`.
+- M15 owner case with all parents expanded (Row20 parent, Top01 dropped as its last child, Pantry below the fold, autoscroll): PASS, recorded earlier in this pass. The Pantry-specific variant is NOT RUN.
+- NOT RUN in this pass: M15 Pantry-specific case, L19 sway across a real junction, L25 60 Hz release frame (an earlier attempt aborted), L22 brisk real-speed run, M7 (S23U, held by another agent).
+- Device restore: heads-up 1, screen_off_timeout 30000, `peak_refresh_rate` and `min_refresh_rate` unset (null), night mode no, font scale 1.0, screenrecord stopped. Lock `/tmp/jandal-s21.lock` released.
