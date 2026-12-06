@@ -61,3 +61,20 @@ Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= co
 - C7 PASS (hold and ±8 px jiggle, 40 moves): source Row02, target Row01 centre. Chip "Into Row01." before and after the jiggle; log shows no target transitions between entry (22:19:19.715) and release (22:19:35.995); release committed `ParentRow(83)`. Recording `c7-hold-and-jiggle-s21.mp4`. Earlier C7 attempts were invalid: a 3 s hold on the row long-pressed into multi-select mode, and that blocked drags. Selection was cleared with the close X.
 - C8 PASS (collapsed group below): Row01 collapsed, Row05 dropped in the gap below it. Chip "Above Row03."; release `TopLevelInsertion(beforeParentRowId=81)`, highlight == release; order Row01, Row05, Row03 (Row05 not nested into the collapsed group). Recording `c8-collapsed-group-below-s21.mp4`.
 - Device restored: heads-up 1, night mode no, logcat stopped, lock released.
+
+## Fourth pass (versionCode 5465, Android 15, S21 `R5CR605B71K`)
+
+Build: `:app:assembleDebug -PversionCode=5465` on the H1/M1/M2/M3/H2/L-series changes. Android version `ro.build.version.release` = 15.
+
+- Gfx drag (`gfxinfo framestats`, scripted drag of row 1 over the 233-row `Zz-2394` list, 120 frames):
+  - Baseline 5464 (two runs): p50 11.85/10.49 ms, p90 32.66/31.72 ms, p99 38.65/42.13 ms, frames over 16.7 ms 34.2%/35.0%.
+  - 5465 (two runs): p50 11.06/10.59 ms, p90 30.45/27.97 ms, p99 116.48/111.97 ms, max 127.54/119.81 ms, frames over 16.7 ms 20.0%/15.8%.
+  - Read: fewer frames over budget, but a tail of about two frames near 110–120 ms that recurs in both runs. The cause is not isolated; it was not investigated further in this pass.
+- C3 (child to top gap of a top-level row): NOT PASSED in this pass. The gap above Top02 is also Pantry's trailing child gap, so the chip read "Into Pantry, after Top04". The gap above Row01 gave "Into Top02". The live placement preview shifts rows under a held finger, so fixed coordinates were unreliable. An adaptive run ended by autoscroll with Rice moved to the list end. No recording counted as a pass.
+- C4, C5, C7, C8: NOT RUN in this pass. The scripted run stopped at C3 (its fixed item was absent). Results from the third pass (versionCode 5463) are not valid for 5465.
+- C9 (10-child parent, final child gap below the fold) and C10 (group over another parent's child gap, "Can't drop here"): NOT RUN. Covered by JVM tests only: `HierarchyDragControllerTest` (12-child parent, `dragMustEnd` truth table) and `ListHierarchyInteractionTest` (`group over a child gap is disallowed and release commits nothing`).
+- Device restored after the run: heads-up 1, night mode `no`, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
+
+Correction (L11): the "Top of list" captures in the 5462 section were taken during a hold inside the top autoscroll band, not as a group-highlight capture. The dark "Into Pantry" capture in the third pass dragged Top04, not Top03.
+
+Automated: `:feature:settings:testDebugUnitTest` green (670 tests, 0 failures). `:feature:settings:compileDebugAndroidTestKotlin` compiles. The androidTest suite (`HierarchyDragFrameTest`, including `removingTheHandleMidDragEndsTheDragOnce`) was not run on a device.
