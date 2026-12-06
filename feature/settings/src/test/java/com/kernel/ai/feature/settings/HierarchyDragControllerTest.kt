@@ -7,13 +7,15 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
  * Hover, autoscroll, release and label rules of the own drag controller (#2394), with the cases of the
  * plan's test table. A [ListModel] stacks the same [activeHierarchyEntries] the screen renders at the
  * heights the screen measures: 72 px rows, 6 px insertion gaps, a 48 px end-of-list zone and 144 px of
- * padding below it. Autoscroll and the frame loop replay the controller at 16 ms frames.
+ * padding below it. [ListModel.drag] replays the screen's frame loop: autoscroll, then a scroll that
+ * moved the list defers the target, otherwise the target re-resolves over the visible layout.
  */
 class HierarchyDragControllerTest {
 
@@ -34,6 +36,7 @@ class HierarchyDragControllerTest {
     ) {
         val visible = visibleHierarchyGroups(groups, collapsed, searchQuery = "")
         val entries = activeHierarchyEntries(visible, hierarchyEditingEnabled = true, activeParentRowTargetId = null)
+        val entriesByKey: Map<Any, ActiveHierarchyEntry> = entries.associateBy { it.key }
         val baseline = HierarchyDragBaseline(visible, groups, collapsed)
         private val bounds = HashMap<Any, Pair<Float, Float>>()
         val contentPx: Float
@@ -55,27 +58,46 @@ class HierarchyDragControllerTest {
         fun maxScroll(): Float = (contentPx - viewportPx).coerceAtLeast(0f)
 
         /** Entries that intersect the viewport at [scroll], in viewport pixels. */
-        fun layoutAt(scroll: Float, viewport: Float = viewportPx): DragLayout = dragLayoutOf(entries) { key ->
-            val (top, bottom) = bounds[key] ?: return@dragLayoutOf null
-            (top - scroll to bottom - scroll).takeIf { it.second > 0f && it.first < viewport }
-        }
+        fun layoutAt(scroll: Float, viewport: Float = viewportPx): DragLayout = dragLayoutOf(
+            visible = entries.asSequence().mapNotNull { entry ->
+                val (top, bottom) = bounds[entry.key] ?: return@mapNotNull null
+                val viewTop = top - scroll
+                val viewBottom = bottom - scroll
+                if (viewBottom > 0f && viewTop < viewport) VisibleBounds(entry.key, viewTop, viewBottom) else null
+            },
+            entriesByKey = entriesByKey,
+        )
 
         /** Every entry at scroll 0 with an unbounded viewport: the whole list, for geometry checks. */
         fun fullLayout(): DragLayout = layoutAt(0f, Float.MAX_VALUE)
 
+        /** The placement the drag from [sourceId] highlights when the finger rests on [target]. */
+        fun placementFor(sourceId: Long, target: HierarchyDropTarget): PendingHierarchyPlacement? {
+            val layout = fullLayout()
+            val fingerY = layout.centreOf(target)
+            return startHierarchyDrag(sourceId, baseline, grabOffsetPx = 0f)
+                .resolveHover(layout, fingerY, hysteresisPx).placement
+        }
+
         /**
-         * Runs [frames] of a drag from [startScroll]. Each frame the finger is at [fingerAt], the list
-         * autoscrolls by the controller's own step, and the target re-resolves over the visible layout.
+         * Runs [frames] of a drag from [startScroll]. Each frame the finger is at [fingerAt]; the list
+         * autoscrolls by the controller's step. A frame that moved the list enters scrolling, otherwise
+         * the target re-resolves over the visible layout.
          */
         fun drag(sourceId: Long, startScroll: Float, frames: Int, fingerAt: (Int) -> Float): DragRun {
             var scroll = startScroll
-            var session = startHierarchyDrag(sourceId, baseline, fingerY = fingerAt(0), rowTop = 0f)
+            var session = startHierarchyDrag(sourceId, baseline, grabOffsetPx = 0f)
             repeat(frames) { frame ->
                 val finger = fingerAt(frame)
-                session = session.copy(fingerY = finger)
                 val step = autoscrollDeltaPx(finger, 0f, viewportPx, edgePx, maxPxPerSecond, frameMs)
-                scroll = (scroll + step).coerceIn(0f, maxScroll())
-                session = session.resolveHover(layoutAt(scroll), hysteresisPx)
+                val next = (scroll + step).coerceIn(0f, maxScroll())
+                val consumed = next - scroll
+                scroll = next
+                session = if (abs(consumed) >= 0.5f) {
+                    session.enterScroll()
+                } else {
+                    session.resolveHover(layoutAt(scroll), finger, hysteresisPx)
+                }
             }
             return DragRun(session, scroll)
         }
@@ -83,17 +105,17 @@ class HierarchyDragControllerTest {
 
     private class DragRun(val session: HierarchyDragSession, val scroll: Float)
 
-    /** Stacks [groups] as the list renders them, with the drag's static pre-drag layout. */
-    private fun layoutOf(
-        groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-        collapsed: Set<String> = emptySet(),
-    ): DragLayout = ListModel(groups, collapsed).fullLayout()
+    /** Centre of the row or gap that [target] resolves from. */
+    private fun DragLayout.centreOf(target: HierarchyDropTarget): Float = when (target) {
+        is HierarchyDropTarget.ParentRow -> rows.single { it.rowId == target.parentRowId }.let { (it.top + it.bottom) / 2f }
+        else -> gaps.single { it.target == target }.let { (it.top + it.bottom) / 2f }
+    }
 
-    private fun session(
-        groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-        sourceId: Long,
-        fingerY: Float,
-    ): HierarchyDragSession = startHierarchyDrag(sourceId, baselineOf(groups), fingerY = fingerY, rowTop = 0f)
+    private fun baselineOf(groups: List<EffectiveHierarchyGroup<ListItemEntity>>) = HierarchyDragBaseline(
+        visibleGroups = groups,
+        completeGroups = groups,
+        collapsedParentItemIds = emptySet(),
+    )
 
     /** Top-level leaf rows 1..n. */
     private fun leaves(n: Int): List<EffectiveHierarchyGroup<ListItemEntity>> =
@@ -123,12 +145,6 @@ class HierarchyDragControllerTest {
         EffectiveHierarchyGroup(item(8), emptyList()),
     )
 
-    private fun baselineOf(groups: List<EffectiveHierarchyGroup<ListItemEntity>>) = HierarchyDragBaseline(
-        visibleGroups = groups,
-        completeGroups = groups,
-        collapsedParentItemIds = emptySet(),
-    )
-
     private fun item(id: Long, parentItemId: String? = null) = ListItemEntity(
         id = id,
         listId = 1L,
@@ -153,7 +169,7 @@ class HierarchyDragControllerTest {
 
     @Test
     fun `finger in the middle half of a top-level row drops into that row`() {
-        val layout = layoutOf(threeLeaves())
+        val layout = ListModel(threeLeaves()).fullLayout()
 
         // Row 2 spans 84..156; its middle half is 102..138.
         assertEquals(
@@ -164,7 +180,7 @@ class HierarchyDragControllerTest {
 
     @Test
     fun `finger in the upper quarter of a top-level row lands in the gap above it`() {
-        val layout = layoutOf(threeLeaves())
+        val layout = ListModel(threeLeaves()).fullLayout()
 
         assertEquals(
             HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 2L),
@@ -173,19 +189,21 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `the source row's own middle half never drops into itself`() {
-        val layout = layoutOf(threeLeaves())
+    fun `the source row's own middle half never drops into itself and its own gap releases nothing`() {
+        val model = ListModel(threeLeaves())
+        val layout = model.fullLayout()
 
         // Row 1 spans 6..78; its middle half is 24..60, which must not resolve to ParentRow(1).
-        val target = hoverTargetAt(layout, fingerY = 40f, sourceRowId = 1L, current = null, hysteresisPx = 8f)
+        val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = 40f, hysteresisPx = hysteresisPx)
 
-        assertEquals(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 1L), target)
-        assertNull(resolveDragPlacement(baselineOf(threeLeaves()), 1L, target, null, groupDrag = false))
+        assertEquals(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 1L), session.hoverTarget)
+        assertNull(session.releasePlacement())
     }
 
     @Test
     fun `a parent target holds until the finger leaves its band by the hysteresis`() {
-        val layout = layoutOf(threeLeaves())
+        val layout = ListModel(threeLeaves()).fullLayout()
         val row = layout.rows.single { it.rowId == 2L }
         val bandStart = row.top + (row.bottom - row.top) / 4f
         val held = hoverTargetAt(layout, fingerY = bandStart + 1f, sourceRowId = 1L, current = null, hysteresisPx = 8f)
@@ -210,25 +228,24 @@ class HierarchyDragControllerTest {
 
     @Test
     fun `dropping on a parent row appends after its last child and shows the line in that gap`() {
-        val groups = pantryAndOrangeJuice()
-        val baseline = baselineOf(groups)
+        val model = ListModel(pantryAndOrangeJuice())
         val target = HierarchyDropTarget.ParentRow(1L)
-        val placement = resolveDragPlacement(baseline, 4L, target, current = null, groupDrag = false)!!
+        val placement = model.placementFor(4L, target)!!
 
         assertEquals(listOf(2L, 3L, 4L), childrenOf(placement, 1L))
         assertEquals(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = null).lineKey(), target.lineKey())
-        assertEquals("Into Pantry, after Pasta", dropTargetLabel(target, baseline))
+        assertEquals("Into Pantry, after Pasta", dropTargetLabel(target, model.baseline))
     }
 
     @Test
     fun `release commits exactly the target under the finger for a single-row drag`() {
-        val groups = threeLeaves()
-        val layout = layoutOf(groups)
-        var drag = session(groups, sourceId = 1L, fingerY = 0f)
+        val model = ListModel(threeLeaves())
+        val layout = model.fullLayout()
+        var drag = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
         // Walk the finger down the whole list and back up; the placement must track the target.
         val path = (0..300 step 3).map { it.toFloat() } + (300 downTo 0 step 3).map { it.toFloat() }
         path.forEach { y ->
-            drag = drag.copy(fingerY = y).resolveHover(layout, hysteresisPx = 8f)
+            drag = drag.resolveHover(layout, fingerY = y, hysteresisPx = 8f)
             drag.placement?.let { placement -> assertEquals(drag.hoverTarget, placement.target) }
         }
         assertNull(drag.releasePlacement())
@@ -248,14 +265,23 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `a group dropped on the end gap it already occupies keeps the original order`() {
-        val groups = pantryAndOrangeJuice()
+    fun `a group dropped on the end gap it already occupies is not a placement`() {
+        val model = ListModel(pantryAndOrangeJuice())
 
-        val placement = resolveDragPlacement(
-            baselineOf(groups), 4L, HierarchyDropTarget.TopLevelInsertion(null), current = null, groupDrag = false,
-        )!!
+        assertNull(model.placementFor(4L, HierarchyDropTarget.TopLevelInsertion(null)))
+    }
 
-        assertFalse(placement.changed)
+    @Test
+    fun `a group over the top gap it already occupies is not a drop and releases nothing`() {
+        val model = ListModel(pantryAndOrangeJuice())
+        val layout = model.fullLayout()
+
+        val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = layout.centreOf(HierarchyDropTarget.TopLevelInsertion(1L)), hysteresisPx = hysteresisPx)
+
+        assertEquals(HierarchyDropTarget.TopLevelInsertion(1L), session.hoverTarget)
+        assertFalse(session.disallowed)
+        assertNull(session.releasePlacement())
     }
 
     @Test
@@ -276,15 +302,47 @@ class HierarchyDragControllerTest {
     }
 
     @Test
+    fun `a parent whose final child gap is below the fold takes the drop, and its line anchors to the parent bottom`() {
+        // Solo (1), then ParL (2) with children 3..14: the final child gap lies below the 800 px viewport.
+        val children = (3L..14L).map { item(it, "stable-2") }
+        val model = ListModel(
+            listOf(EffectiveHierarchyGroup(item(1), emptyList()), EffectiveHierarchyGroup(item(2), children)),
+        )
+        val layout = model.layoutAt(0f)
+        val parent = layout.rows.single { it.rowId == 2L }
+        val lineKey = HierarchyDropTarget.ParentRow(2L).lineKey()
+        assertTrue(layout.gaps.none { it.target.stableKey() == lineKey })
+
+        val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = (parent.top + parent.bottom) / 2f, hysteresisPx = hysteresisPx)
+
+        assertEquals(HierarchyDropTarget.ParentRow(2L), session.hoverTarget)
+        assertEquals((3L..14L).toList() + 1L, childrenOf(session.releasePlacement()!!, 2L))
+        val anchor = dropIndicatorY(
+            target = HierarchyDropTarget.ParentRow(2L),
+            gapCenterOf = { key -> layout.gaps.firstOrNull { it.target.stableKey() == key }?.let { (it.top + it.bottom) / 2f } },
+            rowBottomOf = { id -> layout.rows.firstOrNull { it.rowId == id }?.bottom },
+        )
+        assertEquals(parent.bottom, anchor)
+    }
+
+    @Test
+    fun `dragMustEnd ends the drag when editing is off or the source row has left the list`() {
+        assertTrue(dragMustEnd(editingEnabled = false, sourceListed = true))
+        assertTrue(dragMustEnd(editingEnabled = true, sourceListed = false))
+        assertFalse(dragMustEnd(editingEnabled = true, sourceListed = true))
+    }
+
+    @Test
     fun `holding still on every 1dp of the list for 120 frames never changes the hover target`() {
         val model = ListModel(mixedList())
         val layout = model.fullLayout()
 
         for (y in 0..(model.contentPx - paddingPx).toInt()) {
-            var session = startHierarchyDrag(8L, model.baseline, fingerY = y.toFloat(), rowTop = 0f)
-            val first = session.resolveHover(layout, hysteresisPx).hoverTarget
+            var session = startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
+            val first = session.resolveHover(layout, y.toFloat(), hysteresisPx).hoverTarget
             repeat(120) {
-                session = session.resolveHover(layout, hysteresisPx)
+                session = session.resolveHover(layout, y.toFloat(), hysteresisPx)
                 assertEquals(first, session.hoverTarget, "changed at y=$y")
             }
         }
@@ -296,13 +354,13 @@ class HierarchyDragControllerTest {
         val layout = model.fullLayout()
 
         for (y in 0..(model.contentPx - paddingPx).toInt()) {
-            var session = startHierarchyDrag(8L, model.baseline, fingerY = y.toFloat(), rowTop = 0f)
-            session = session.resolveHover(layout, hysteresisPx)
+            var session = startHierarchyDrag(8L, model.baseline, grabOffsetPx = 0f)
+                .resolveHover(layout, y.toFloat(), hysteresisPx)
             var changes = 0
             repeat(120) { frame ->
                 val jiggle = if (frame % 2 == 0) 3f else -3f
                 val before = session.hoverTarget
-                session = session.copy(fingerY = y + jiggle).resolveHover(layout, hysteresisPx)
+                session = session.resolveHover(layout, y + jiggle, hysteresisPx)
                 if (session.hoverTarget != before) changes++
             }
             // A band entered by the jiggle changes once and then holds; alternation would change every frame.
@@ -318,11 +376,11 @@ class HierarchyDragControllerTest {
 
         for (row in layout.rows.filter { it.isTopLevel && it.rowId != 2L }) {
             val bandTop = row.top + (row.bottom - row.top) / 4f
-            var session = startHierarchyDrag(2L, model.baseline, fingerY = bandTop - 40f, rowTop = 0f)
-            session = session.resolveHover(layout, hysteresisPx)
+            var session = startHierarchyDrag(2L, model.baseline, grabOffsetPx = 0f)
+                .resolveHover(layout, fingerY = bandTop - 40f, hysteresisPx = hysteresisPx)
             assertFalse(session.hoverTarget is HierarchyDropTarget.ParentRow)
 
-            session = session.copy(fingerY = bandTop + 0.5f).resolveHover(layout, hysteresisPx)
+            session = session.resolveHover(layout, fingerY = bandTop + 0.5f, hysteresisPx = hysteresisPx)
             assertEquals(HierarchyDropTarget.ParentRow(row.rowId), session.hoverTarget)
         }
     }
@@ -361,8 +419,8 @@ class HierarchyDragControllerTest {
 
         val layout = model.layoutAt(model.maxScroll())
         val pantry = layout.rows.single { it.rowId == 100L }
-        var session = startHierarchyDrag(1L, model.baseline, fingerY = (pantry.top + pantry.bottom) / 2f, rowTop = 0f)
-        session = session.resolveHover(layout, hysteresisPx)
+        val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = (pantry.top + pantry.bottom) / 2f, hysteresisPx = hysteresisPx)
 
         assertEquals(HierarchyDropTarget.ParentRow(100L), session.hoverTarget)
         assertEquals(listOf(101L, 102L, 1L), childrenOf(session.releasePlacement()!!, 100L))
@@ -371,10 +429,11 @@ class HierarchyDragControllerTest {
     @Test
     fun `an unparented row dropped into the upper half of a child row lands before that child`() {
         val model = ListModel(pantryAndOrangeJuice())
-        val rice = model.fullLayout().rows.single { it.rowId == 2L }
-        var session = startHierarchyDrag(4L, model.baseline, fingerY = rice.top + 10f, rowTop = 0f)
+        val layout = model.fullLayout()
+        val rice = layout.rows.single { it.rowId == 2L }
 
-        session = session.resolveHover(model.fullLayout(), hysteresisPx)
+        val session = startHierarchyDrag(4L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = rice.top + 10f, hysteresisPx = hysteresisPx)
 
         assertEquals(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = 2L), session.hoverTarget)
         assertEquals(listOf(4L, 2L, 3L), childrenOf(session.releasePlacement()!!, 1L))
@@ -392,14 +451,17 @@ class HierarchyDragControllerTest {
         repeat(1000) {
             val sourceId = sourceIds.random(random)
             var finger = random.nextFloat() * model.contentPx
-            var session = startHierarchyDrag(sourceId, model.baseline, fingerY = finger, rowTop = 0f)
+            var session = startHierarchyDrag(sourceId, model.baseline, grabOffsetPx = 0f)
             repeat(200) {
                 if (random.nextInt(4) != 0) {
                     finger = (finger + random.nextFloat() * 240f - 120f).coerceIn(0f, model.contentPx - paddingPx)
                 }
-                session = session.copy(fingerY = finger).resolveHover(layout, hysteresisPx)
+                session = session.resolveHover(layout, finger, hysteresisPx)
                 session.placement?.let { placement ->
-                    assertEquals(allIds, placement.resultGroups.flatMap { g -> listOf(g.parent.id) + g.children.map { c -> c.id } }.sorted())
+                    assertEquals(
+                        allIds,
+                        placement.resultGroups.flatMap { g -> listOf(g.parent.id) + g.children.map { c -> c.id } }.sorted(),
+                    )
                     // A group never nests: no child of any group is itself a parent with children.
                     placement.resultGroups.forEach { group ->
                         group.children.forEach { child ->
@@ -409,7 +471,7 @@ class HierarchyDragControllerTest {
                 }
             }
             // Release commits exactly the placement the UI highlights (chip, line and highlight read session.placement).
-            assertEquals(session.placement?.takeIf { it.changed }, session.releasePlacement())
+            assertEquals(session.placement, session.releasePlacement())
         }
     }
 
@@ -417,8 +479,8 @@ class HierarchyDragControllerTest {
     fun `a collapsed group above a neighbour keeps its children when the neighbour drops above it`() {
         val model = ListModel(pantryAndOrangeJuice(), collapsed = setOf("stable-1"))
         val pantry = model.fullLayout().rows.single { it.rowId == 1L }
-        val session = startHierarchyDrag(4L, model.baseline, fingerY = pantry.top + 10f, rowTop = 0f)
-            .resolveHover(model.fullLayout(), hysteresisPx)
+        val session = startHierarchyDrag(4L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(model.fullLayout(), fingerY = pantry.top + 10f, hysteresisPx = hysteresisPx)
 
         assertEquals(HierarchyDropTarget.TopLevelInsertion(1L), session.hoverTarget)
         val placement = session.releasePlacement()!!
@@ -430,24 +492,23 @@ class HierarchyDragControllerTest {
     fun `a collapsed group dropped on the end keeps its children and moves as a whole`() {
         val model = ListModel(pantryAndOrangeJuice(), collapsed = setOf("stable-1"))
 
-        val placement = resolveDragPlacement(
-            model.baseline, 1L, HierarchyDropTarget.TopLevelInsertion(null), current = null, groupDrag = true,
-        )!!
+        val placement = model.placementFor(1L, HierarchyDropTarget.TopLevelInsertion(null))!!
 
         assertEquals(listOf(4L, 1L), orderOf(placement))
         assertEquals(listOf(2L, 3L), childrenOf(placement, 1L))
     }
 
     @Test
-    fun `a group over a child gap shows not-allowed and release leaves the order unchanged`() {
+    fun `a group over a child gap is disallowed and release commits nothing`() {
         val model = ListModel(mixedList())
         val layout = model.fullLayout()
         // Zed's last child (7) ends at a child gap; Pantry is a group and may not nest there.
         val zedChild = layout.rows.single { it.rowId == 7L }
-        var session = startHierarchyDrag(1L, model.baseline, fingerY = zedChild.bottom + 2f, rowTop = 0f)
-        session = session.resolveHover(layout, hysteresisPx)
+        val session = startHierarchyDrag(1L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = zedChild.bottom + 2f, hysteresisPx = hysteresisPx)
 
         assertEquals(HierarchyDropTarget.ChildInsertion(6L, beforeChildRowId = null), session.hoverTarget)
+        assertTrue(session.disallowed)
         assertNull(session.placement)
         assertNull(session.releasePlacement())
     }

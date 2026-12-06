@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -97,6 +98,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -118,6 +120,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -152,11 +155,11 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.math.roundToInt
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import android.provider.Settings
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.widthIn
@@ -529,6 +532,8 @@ fun ListItemsScreen(
     var dragSession by remember(listId) { mutableStateOf<HierarchyDragSession?>(null) }
     var pendingPlacement by remember(listId) { mutableStateOf<PendingHierarchyPlacement?>(null) }
     var listRootTop by remember { mutableFloatStateOf(0f) }
+    // Finger Y in list coordinates. A state holder, not drag state: moving the finger writes no session.
+    val dragFingerY = remember(listId) { mutableFloatStateOf(0f) }
     val itemDragInProgress = dragSession != null
     val dragSourceId = dragSession?.sourceRowId
     val groupDragSourceId = dragSession?.takeIf { it.groupDrag }?.sourceRowId
@@ -624,8 +629,20 @@ fun ListItemsScreen(
 
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val currentEditingEnabled = rememberUpdatedState(hierarchyEditingEnabled)
+    val currentEntriesByKey = rememberUpdatedState(activeEntries.associateBy { it.key })
+
+    // Release commits the placement the UI highlighted, or drops it on cancel or when unchanged.
+    val finishDrag: (Boolean) -> Unit = { cancelled ->
+        val session = dragSession
+        dragSession = null
+        val placement = if (cancelled) null else session?.releasePlacement()
+        pendingPlacement = placement
+        if (placement != null) viewModel.moveItemFromDrag(listId, placement)
+    }
+
     // Drives an active drag each frame (#2394): autoscroll near the viewport edges, then the target
-    // under the finger, resolved against the static pre-drag layout. Runs only while a drag is live.
+    // under the finger, resolved against the live layout. Runs only while a drag is live.
     LaunchedEffect(dragSourceId) {
         if (dragSourceId == null) return@LaunchedEffect
         val edgePx = with(density) { 64.dp.toPx() }
@@ -637,39 +654,41 @@ fun ListItemsScreen(
             val elapsedMillis = if (lastFrameMillis < 0L) 0L else frameMillis - lastFrameMillis
             lastFrameMillis = frameMillis
             val current = dragSession ?: break
+            if (dragMustEnd(currentEditingEnabled.value, currentEntriesByKey.value.containsKey(current.sourceRowId))) {
+                finishDrag(true)
+                break
+            }
             val viewport = lazyListState.layoutInfo
             val autoscrollPx = autoscrollDeltaPx(
-                fingerY = current.fingerY,
+                fingerY = dragFingerY.floatValue,
                 viewportTop = viewport.viewportStartOffset.toFloat(),
                 viewportBottom = viewport.viewportEndOffset.toFloat(),
                 edgePx = edgePx,
                 maxPxPerSecond = maxAutoscrollPx,
                 frameMillis = elapsedMillis,
             )
-            if (autoscrollPx != 0f) lazyListState.scroll { scrollBy(autoscrollPx) }
+            var consumedPx = 0f
+            if (autoscrollPx != 0f) lazyListState.scroll { consumedPx = scrollBy(autoscrollPx) }
             // No suspension between this read and the write, so a finger move cannot be lost.
             val session = dragSession ?: break
-            val boundsByKey = lazyListState.layoutInfo.visibleItemsInfo.associateBy { it.key }
-            val layout = dragLayoutOf(currentActiveEntries.value) { key ->
-                boundsByKey[key]?.let { it.offset.toFloat() to (it.offset + it.size).toFloat() }
+            // A list still moving under the finger has no settled target: resolve once it stops.
+            if (abs(consumedPx) >= 0.5f) {
+                dragSession = session.enterScroll()
+                continue
             }
-            val next = session.resolveHover(layout, hysteresisPx)
+            val visible = lazyListState.layoutInfo.visibleItemsInfo.asSequence().map {
+                VisibleBounds(it.key, it.offset.toFloat(), (it.offset + it.size).toFloat())
+            }
+            val layout = dragLayoutOf(visible, currentEntriesByKey.value)
+            val next = session.resolveHover(layout, fingerY = dragFingerY.floatValue, hysteresisPx = hysteresisPx)
             if (next !== session) {
-                if (next.hoverTarget != null && next.hoverTarget != session.hoverTarget) {
+                val target = next.placement?.target
+                if (target != null && target != session.placement?.target) {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
                 dragSession = next
             }
         }
-    }
-
-    // Release commits the placement the UI highlighted, or drops it on cancel or when unchanged.
-    val finishDrag: (Boolean) -> Unit = { cancelled ->
-        val session = dragSession
-        dragSession = null
-        val placement = if (cancelled) null else session?.releasePlacement()
-        pendingPlacement = placement
-        if (placement != null) viewModel.moveItemFromDrag(listId, placement)
     }
 
     LaunchedEffect(Unit) {
@@ -1074,7 +1093,6 @@ fun ListItemsScreen(
                     ) {
                         items(activeEntries, key = { it.key }) { entry ->
                             val isDragging = entry is ActiveHierarchyEntry.Item && entry.row.id == dragSourceId
-                            val rowRootTop = remember(entry.key) { mutableFloatStateOf(0f) }
                             DragRowPin(isDragging = isDragging)
                             Box(
                                 modifier = Modifier
@@ -1084,7 +1102,6 @@ fun ListItemsScreen(
                                             easing = FastOutSlowInEasing,
                                         ),
                                     )
-                                    .onGloballyPositioned { rowRootTop.floatValue = it.positionInRoot().y }
                                     .zIndex(if (isDragging) 1f else 0f),
                             ) {
                                 when (entry) {
@@ -1124,10 +1141,13 @@ fun ListItemsScreen(
                                             modifier = Modifier.graphicsLayer {
                                                 alpha = if (isDragging) 0.9f else 1f
                                                 // The lifted row follows the finger; the list scrolls under it.
-                                                val session = dragSession
-                                                if (isDragging && session != null) {
-                                                    translationY = session.fingerY - session.grabOffsetPx -
-                                                        (rowRootTop.floatValue - listRootTop)
+                                                if (isDragging) {
+                                                    val session = dragSession
+                                                    val rowTop = lazyListState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.key == entry.key }?.offset
+                                                    if (session != null && rowTop != null) {
+                                                        translationY = dragFingerY.floatValue - session.grabOffsetPx - rowTop
+                                                    }
                                                 }
                                             },
                                             color = rowColor,
@@ -1190,24 +1210,29 @@ fun ListItemsScreen(
                                                             handleGestureModifier.hierarchyDragHandle(
                                                                 rowKey = item.id,
                                                                 onStart = { fingerRootY ->
-                                                                    pendingPlacement = null
-                                                                    dragSession = startHierarchyDrag(
-                                                                        sourceRowId = item.id,
-                                                                        baseline = HierarchyDragBaseline(
-                                                                            visibleGroups = currentVisibleActiveGroups.value,
-                                                                            completeGroups = currentCompleteActiveGroups.value,
-                                                                            collapsedParentItemIds =
-                                                                                currentCollapsedParentItemIds.value,
-                                                                        ),
-                                                                        fingerY = fingerRootY - listRootTop,
-                                                                        rowTop = rowRootTop.floatValue - listRootTop,
-                                                                    )
-                                                                },
-                                                                onMove = { dragAmount ->
-                                                                    dragSession = dragSession?.let {
-                                                                        it.copy(fingerY = it.fingerY + dragAmount)
+                                                                    // One drag at a time: a second finger on another handle is refused.
+                                                                    val rowTop = lazyListState.layoutInfo.visibleItemsInfo
+                                                                        .firstOrNull { it.key == item.id }?.offset?.toFloat()
+                                                                    if (dragSession != null || rowTop == null) {
+                                                                        false
+                                                                    } else {
+                                                                        val fingerY = fingerRootY - listRootTop
+                                                                        dragFingerY.floatValue = fingerY
+                                                                        pendingPlacement = null
+                                                                        dragSession = startHierarchyDrag(
+                                                                            sourceRowId = item.id,
+                                                                            baseline = HierarchyDragBaseline(
+                                                                                visibleGroups = currentVisibleActiveGroups.value,
+                                                                                completeGroups = currentCompleteActiveGroups.value,
+                                                                                collapsedParentItemIds =
+                                                                                    currentCollapsedParentItemIds.value,
+                                                                            ),
+                                                                            grabOffsetPx = fingerY - rowTop,
+                                                                        )
+                                                                        true
                                                                     }
                                                                 },
+                                                                onMove = { dragAmount -> dragFingerY.floatValue += dragAmount },
                                                                 onEnd = { cancelled -> finishDrag(cancelled) },
                                                             )
                                                         } else Modifier,
@@ -1337,11 +1362,17 @@ fun ListItemsScreen(
                     }
                     // Insertion line and label of the drag target (#2394 option B). Drawn over the list;
                     // it takes no pointer input, so touches still reach the rows beneath it.
+                    val session = dragSession
                     HierarchyDropLineOverlay(
                         lazyListState = lazyListState,
-                        target = dragSession?.placement?.target,
-                        label = dragSession?.let { session ->
-                            session.placement?.target?.let { dropTargetLabel(it, session.baseline) }
+                        fingerY = dragFingerY,
+                        target = session?.placement?.target,
+                        label = session?.placement?.target?.let { dropTargetLabel(it, session.baseline) },
+                        hint = when {
+                            session == null -> null
+                            session.scrolling -> "Scrolling…"
+                            session.disallowed -> "Can't drop here"
+                            else -> null
                         },
                     )
                 }
@@ -1727,94 +1758,144 @@ private fun DragRowPin(isDragging: Boolean) {
 @Composable
 internal fun Modifier.hierarchyDragHandle(
     rowKey: Long,
-    onStart: (fingerRootY: Float) -> Unit,
+    onStart: (fingerRootY: Float) -> Boolean,
     onMove: (dragAmount: Float) -> Unit,
     onEnd: (cancelled: Boolean) -> Unit,
 ): Modifier {
     val currentOnStart by rememberUpdatedState(onStart)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnEnd by rememberUpdatedState(onEnd)
-    var handleCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Root coordinates of the handle, kept without state: only the drag start reads them.
+    val handleRoot = remember { arrayOfNulls<LayoutCoordinates>(1) }
     return this
-        .onGloballyPositioned { handleCoordinates = it }
+        .onGloballyPositioned { handleRoot[0] = it }
         .pointerInput(rowKey) {
-            detectVerticalDragGestures(
-                onDragStart = { offset -> currentOnStart(handleCoordinates?.localToRoot(offset)?.y ?: 0f) },
-                onVerticalDrag = { change, dragAmount ->
-                    change.consume()
-                    currentOnMove(dragAmount)
-                },
-                onDragEnd = { currentOnEnd(false) },
-                onDragCancel = { currentOnEnd(true) },
-            )
+            var accepted = false
+            var overSlopPending = false
+            try {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        accepted = currentOnStart(handleRoot[0]?.localToRoot(offset)?.y ?: 0f)
+                        overSlopPending = true
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        if (accepted) {
+                            // The first delta is the touch-slop overshoot the start point already includes.
+                            if (overSlopPending) overSlopPending = false else currentOnMove(dragAmount)
+                        }
+                    },
+                    onDragEnd = { if (accepted) { accepted = false; currentOnEnd(false) } },
+                    onDragCancel = { if (accepted) { accepted = false; currentOnEnd(true) } },
+                )
+            } finally {
+                // A gesture removed mid-drag (row gone, editing off) still ends its own drag.
+                if (accepted) currentOnEnd(true)
+            }
         }
 }
 
 /**
- * The insertion line and label of the drag target (#2394 option B). The line glides to its gap in
- * 80 ms and snaps under reduced motion. Nothing here takes pointer input, so touches reach the rows.
+ * The insertion line and the chip of a drag (#2394). Both follow the live layout, so they scroll with
+ * the list. A change of line glides over 80 ms from where the line was, and reduced motion snaps. A
+ * hint chip (scrolling, can't drop) sits at the finger. Nothing here takes pointer input.
  */
 @Composable
 private fun HierarchyDropLineOverlay(
     lazyListState: LazyListState,
+    fingerY: MutableFloatState,
     target: HierarchyDropTarget?,
     label: String?,
+    hint: String?,
 ) {
     val lineKey = target?.lineKey()
-    val lineY by remember(lazyListState, lineKey) {
-        derivedStateOf {
-            lineKey?.let { key ->
-                lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
-                    ?.let { (it.offset + it.size / 2).toFloat() }
-            }
+    val anchor = remember(lazyListState, target) {
+        derivedStateOf { target?.let { anchorOf(lazyListState, it) } }
+    }
+    val hasAnchor by remember(anchor) { derivedStateOf { anchor.value != null } }
+    // Last laid-out anchor of the line. A change of line glides from it; a line that was absent snaps.
+    val lastAnchor = remember { FloatArray(1) { Float.NaN } }
+    val glideFrom = remember(lineKey) { lastAnchor[0] }
+    val glide = remember { Animatable(0f) }
+    val reduceMotion = rememberReduceMotion()
+    LaunchedEffect(lineKey) {
+        val to = anchor.value
+        if (to == null) {
+            lastAnchor[0] = Float.NaN
+            glide.snapTo(0f)
+        } else if (glideFrom.isNaN() || reduceMotion) {
+            glide.snapTo(0f)
+        } else {
+            glide.snapTo(glideFrom - to)
+            glide.animateTo(0f, tween(durationMillis = 80))
         }
     }
-    val reduceMotion = rememberReduceMotion()
-    val animatedY by animateFloatAsState(
-        targetValue = lineY ?: 0f,
-        animationSpec = tween(durationMillis = 80),
-        label = "drop_line_y",
-    )
-    val y = lineY ?: return
-    val drawnY = if (reduceMotion) y else animatedY
+    val chipHeight = 32.dp
+    val fabClearance = 144.dp
     val indent = if (target is HierarchyDropTarget.ChildInsertion || target is HierarchyDropTarget.ParentRow) {
         72.dp
     } else {
         16.dp
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(0, (drawnY - 1.5.dp.toPx()).roundToInt()) }
-                .padding(start = indent, end = 16.dp)
-                .fillMaxWidth()
-                .height(3.dp)
-                .background(MaterialTheme.colorScheme.primary),
-        )
-        if (label != null) {
-            Surface(
+        if (hasAnchor) {
+            Box(
                 modifier = Modifier
-                    .offset { IntOffset(indent.toPx().roundToInt(), (drawnY - 16.dp.toPx()).roundToInt()) }
+                    .offset {
+                        val y = anchor.value ?: 0f
+                        lastAnchor[0] = y
+                        IntOffset(0, (y + glide.value - 1.5.dp.toPx()).roundToInt())
+                    }
+                    .padding(start = indent, end = 16.dp)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+        val chipText = label ?: hint
+        if (chipText != null) {
+            Box(
+                modifier = Modifier
+                    .offset {
+                        val info = lazyListState.layoutInfo
+                        val anchorY = (anchor.value ?: fingerY.floatValue) + glide.value
+                        IntOffset(
+                            indent.toPx().roundToInt(),
+                            dropChipTop(
+                                anchorY = anchorY,
+                                viewportTop = info.viewportStartOffset.toFloat(),
+                                viewportBottom = info.viewportEndOffset.toFloat() - fabClearance.toPx(),
+                                chipHeightPx = chipHeight.toPx(),
+                            ).roundToInt(),
+                        )
+                    }
                     .widthIn(max = 280.dp)
-                    .height(32.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                    .heightIn(min = chipHeight)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Box(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    text = chipText,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
+}
+
+/** Viewport Y of the drop anchor for [target] in the live layout; null while its gap is off-screen. */
+private fun anchorOf(lazyListState: LazyListState, target: HierarchyDropTarget): Float? {
+    val visible = lazyListState.layoutInfo.visibleItemsInfo
+    return dropIndicatorY(
+        target = target,
+        gapCenterOf = { key -> visible.firstOrNull { it.key == key }?.let { (it.offset + it.size / 2).toFloat() } },
+        rowBottomOf = { id -> visible.firstOrNull { it.key == id }?.let { (it.offset + it.size).toFloat() } },
+    )
 }
 
 @Composable

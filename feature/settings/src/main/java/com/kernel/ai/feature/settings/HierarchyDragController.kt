@@ -42,19 +42,27 @@ internal data class DragLayout(
 )
 
 /**
- * One active drag. [fingerY] and [rowTop] are viewport pixels. [hoverTarget] is the resolved target
- * under the finger, and [placement] is the result the UI highlights and release commits. A group drag
- * keeps its last placement over disallowed targets so the highlight does not flicker.
+ * One active drag. The finger's viewport Y is not in here: the screen owns it as frame-loop state, so a
+ * finger move never copies the session. The session changes only when the resolved target, the
+ * disallowed flag or the autoscroll state changes.
+ *
+ * [hoverTarget] is the target under the finger. [placement] is the change the UI highlights and release
+ * commits, and it is null for an unchanged order. [disallowed] marks a target the group cannot reach.
+ * [scrolling] is set while the list autoscrolls: no target resolves, and release commits nothing.
  */
 internal data class HierarchyDragSession(
     val sourceRowId: Long,
     val baseline: HierarchyDragBaseline,
     val groupDrag: Boolean,
     val grabOffsetPx: Float,
-    val fingerY: Float,
     val hoverTarget: HierarchyDropTarget?,
     val placement: PendingHierarchyPlacement?,
+    val disallowed: Boolean,
+    val scrolling: Boolean,
 )
+
+/** A visible entry's key and viewport bounds in pixels, as the lazy list reports them. */
+internal data class VisibleBounds(val key: Any, val top: Float, val bottom: Float)
 
 /** Stable list key of an insertion gap. Parent-row drops show their line in the final child gap. */
 internal fun HierarchyDropTarget.stableKey(): String = when (this) {
@@ -73,25 +81,25 @@ internal fun HierarchyDropTarget.lineKey(): String = when (this) {
 }
 
 /**
- * Builds the static layout from the rendered entries and their viewport bounds. Entries without
- * bounds (off-screen) are skipped; the frame loop only needs the rows and gaps under the finger.
+ * Builds the layout from the entries currently in the viewport. Only visible bounds are walked, so a
+ * long list costs the same per frame as its screen. Off-screen gaps are absent from the layout.
  */
 internal fun dragLayoutOf(
-    entries: List<ActiveHierarchyEntry>,
-    boundsOf: (Any) -> Pair<Float, Float>?,
+    visible: Sequence<VisibleBounds>,
+    entriesByKey: Map<Any, ActiveHierarchyEntry>,
 ): DragLayout {
-    val rows = ArrayList<DragLayoutRow>(entries.size)
-    val gaps = ArrayList<DragLayoutGap>(entries.size)
-    entries.forEach { entry ->
-        val (top, bottom) = boundsOf(entry.key) ?: return@forEach
-        when (entry) {
+    val rows = ArrayList<DragLayoutRow>()
+    val gaps = ArrayList<DragLayoutGap>()
+    visible.forEach { bounds ->
+        when (val entry = entriesByKey[bounds.key]) {
             is ActiveHierarchyEntry.Item -> rows += DragLayoutRow(
                 rowId = entry.row.id,
-                top = top,
-                bottom = bottom,
+                top = bounds.top,
+                bottom = bounds.bottom,
                 isTopLevel = !entry.isChild,
             )
-            is ActiveHierarchyEntry.Insertion -> gaps += DragLayoutGap(entry.target, top, bottom)
+            is ActiveHierarchyEntry.Insertion -> gaps += DragLayoutGap(entry.target, bounds.top, bounds.bottom)
+            null -> Unit
         }
     }
     return DragLayout(rows, gaps)
@@ -161,66 +169,83 @@ internal fun autoscrollDeltaPx(
     return perSecond * frameMillis / 1000f
 }
 
-/**
- * Resolves [target] against the frozen baseline. A disallowed target keeps [current] for a group drag,
- * so its highlight does not flicker; a single-row drag clears it. A target that leaves the order
- * unchanged clears it too.
- */
-internal fun resolveDragPlacement(
-    baseline: HierarchyDragBaseline,
-    sourceRowId: Long,
-    target: HierarchyDropTarget?,
-    current: PendingHierarchyPlacement?,
-    groupDrag: Boolean,
-): PendingHierarchyPlacement? {
-    if (target == null) return if (groupDrag) current else null
-    return when (
-        val result = hierarchyPlacementResult(
-            completeGroups = baseline.completeGroups,
-            visibleGroups = baseline.visibleGroups,
-            collapsedParentItemIds = baseline.collapsedParentItemIds,
-            draggedRowId = sourceRowId,
-            target = target,
-        )
-    ) {
-        is HierarchyPlacementResult.Placed -> result.placement
-        HierarchyPlacementResult.Original -> null
-        HierarchyPlacementResult.Disallowed -> if (groupDrag) current else null
-    }
-}
+/** The placement [target] yields against the frozen baseline, for this drag's source row. */
+private fun HierarchyDragSession.resultOf(target: HierarchyDropTarget): HierarchyPlacementResult =
+    hierarchyPlacementResult(
+        completeGroups = baseline.completeGroups,
+        visibleGroups = baseline.visibleGroups,
+        collapsedParentItemIds = baseline.collapsedParentItemIds,
+        draggedRowId = sourceRowId,
+        target = target,
+    )
 
-/** Starts a drag on [sourceRowId] with the finger at [fingerY] over a row whose top is [rowTop]. */
+/** Starts a drag on [sourceRowId]; [grabOffsetPx] is the finger's offset inside the row at touch-down. */
 internal fun startHierarchyDrag(
     sourceRowId: Long,
     baseline: HierarchyDragBaseline,
-    fingerY: Float,
-    rowTop: Float,
+    grabOffsetPx: Float,
 ): HierarchyDragSession = HierarchyDragSession(
     sourceRowId = sourceRowId,
     baseline = baseline,
     groupDrag = baseline.completeGroups.any { it.parent.id == sourceRowId && it.children.isNotEmpty() },
-    grabOffsetPx = fingerY - rowTop,
-    fingerY = fingerY,
+    grabOffsetPx = grabOffsetPx,
     hoverTarget = null,
     placement = null,
+    disallowed = false,
+    scrolling = false,
 )
 
-/** Re-resolves the target under the finger. Returns [this] unchanged while the target is the same. */
+/**
+ * Re-resolves the target under [fingerY]. Returns [this] unchanged while the target is the same and
+ * the list is not scrolling. A disallowed target highlights no line and sets [HierarchyDragSession.disallowed].
+ */
 internal fun HierarchyDragSession.resolveHover(
     layout: DragLayout,
+    fingerY: Float,
     hysteresisPx: Float,
 ): HierarchyDragSession {
     val target = hoverTargetAt(layout, fingerY, sourceRowId, hoverTarget, hysteresisPx)
-    if (target == hoverTarget) return this
+    if (!scrolling && target == hoverTarget) return this
+    val result = target?.let { resultOf(it) }
     return copy(
         hoverTarget = target,
-        placement = resolveDragPlacement(baseline, sourceRowId, target, placement, groupDrag),
+        placement = (result as? HierarchyPlacementResult.Placed)?.placement?.takeIf { it.changed },
+        disallowed = result == HierarchyPlacementResult.Disallowed,
+        scrolling = false,
     )
 }
+
+/** Marks the drag as autoscrolling: no target is resolved, nothing is highlighted, release commits nothing. */
+internal fun HierarchyDragSession.enterScroll(): HierarchyDragSession =
+    if (scrolling) this else copy(hoverTarget = null, placement = null, disallowed = false, scrolling = true)
 
 /** The placement release commits: exactly the highlighted one, and only when it changes the list. */
 internal fun HierarchyDragSession.releasePlacement(): PendingHierarchyPlacement? =
     placement?.takeIf { it.draggedRowId == sourceRowId && it.changed }
+
+/** A drag ends when editing is switched off or its source row left the list. */
+internal fun dragMustEnd(editingEnabled: Boolean, sourceListed: Boolean): Boolean =
+    !editingEnabled || !sourceListed
+
+/**
+ * Viewport Y of the line or chip anchor for [target]. A gap that is off-screen (for example a parent's
+ * final child gap below the fold) falls back to the parent row's bottom edge for a parent-row drop.
+ */
+internal fun dropIndicatorY(
+    target: HierarchyDropTarget,
+    gapCenterOf: (String) -> Float?,
+    rowBottomOf: (Long) -> Float?,
+): Float? = gapCenterOf(target.lineKey())
+    ?: (target as? HierarchyDropTarget.ParentRow)?.let { rowBottomOf(it.parentRowId) }
+
+/** Top of a [chipHeightPx] chip centred on [anchorY], kept inside the viewport. */
+internal fun dropChipTop(
+    anchorY: Float,
+    viewportTop: Float,
+    viewportBottom: Float,
+    chipHeightPx: Float,
+): Float = (anchorY - chipHeightPx / 2f)
+    .coerceIn(viewportTop, (viewportBottom - chipHeightPx).coerceAtLeast(viewportTop))
 
 /**
  * Chip text for the insertion line during a drag (#2394): where the row lands, in words. Names come

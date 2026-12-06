@@ -300,7 +300,7 @@ internal fun hierarchyPlacementResult(
     fun topLevelPlacement(topLevel: HierarchyDropTarget.TopLevelInsertion): HierarchyPlacementResult {
         val beforeParentRowId = topLevel.beforeParentRowId
         if (beforeParentRowId == draggedRowId) {
-            return if (sourceHasChildren) HierarchyPlacementResult.Disallowed else HierarchyPlacementResult.Original
+            return HierarchyPlacementResult.Original
         }
         val result = groupsWithoutSource()
         val insertAt = beforeParentRowId?.let { parentId ->
@@ -335,9 +335,9 @@ internal fun hierarchyPlacementResult(
                 if (target is HierarchyDropTarget.ChildInsertion && parentRowId == originAnchorParentId) {
                     return HierarchyPlacementResult.Original
                 }
-                if (target is HierarchyDropTarget.ChildInsertion || parentRowId == draggedRowId) {
-                    return HierarchyPlacementResult.Disallowed
-                }
+                // A group's own child gaps sit inside its own slot: dropping there is the origin, not a refusal.
+                if (parentRowId == draggedRowId) return HierarchyPlacementResult.Original
+                if (target is HierarchyDropTarget.ChildInsertion) return HierarchyPlacementResult.Disallowed
                 val order = baseline
                 val sourceIndex = order.indexOfFirst { it.parent.id == draggedRowId }
                 val parentIndex = order.indexOfFirst { it.parent.id == parentRowId }
