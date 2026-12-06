@@ -172,6 +172,9 @@ internal class ReplyLingerGate(
         seq
     }
 
+    /** True while handoff [seq] is held; false once it has ended, been capped, or was never started (#2389). */
+    fun isHandoffLive(seq: Int): Boolean = synchronized(lock) { handoffs.containsKey(seq) }
+
     /** The owner of handoff [seq] ends it without a reply, or after its reply. A seq that is not live is ignored. */
     fun onHandoffEnd(seq: Int) {
         synchronized(lock) {
@@ -426,6 +429,9 @@ class InferenceGenerationService : Service() {
 
         /** True while any voice handoff hold is live (see [startVoiceHandoff]). */
         fun isVoiceHandoffPending(): Boolean = gate.isHandoffPending
+
+        /** True while handoff [seq] is still held: a refused start has already ended its hold (#2389). */
+        fun isVoiceHandoffLive(seq: Int): Boolean = gate.isHandoffLive(seq)
 
         /** True at foreground-service importance or higher: another foreground service keeps the process up. */
         internal fun isHeldAtForegroundServiceImportance(importance: Int): Boolean =

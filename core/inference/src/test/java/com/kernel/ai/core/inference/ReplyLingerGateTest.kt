@@ -39,6 +39,29 @@ class ReplyLingerGateTest {
     )
 
     @Test
+    fun `a live handoff reports live until it ends`() {
+        val seq = gate.onHandoffStart()
+
+        assertTrue(gate.isHandoffLive(seq))
+        gate.onHandoffEnd(seq)
+        assertFalse(gate.isHandoffLive(seq))
+    }
+
+    @Test
+    fun `a refused handoff start reports not live, as the foreground start failure leaves it (#2389)`() {
+        // startVoiceHandoff ends the hold at once when the OS refuses the start; the returned seq is then not live.
+        val seq = gate.onHandoffStart()
+        gate.onHandoffEnd(seq)
+
+        assertFalse(gate.isHandoffLive(seq))
+    }
+
+    @Test
+    fun `no-handoff sequence is never live`() {
+        assertFalse(gate.isHandoffLive(InferenceGenerationService.NO_HANDOFF))
+    }
+
+    @Test
     fun `completed reply ending screen-off lingers for the cap then stops`() {
         gate.onReplyStart()
         gate.onReplyEnd(lingerAfterCompletion = true)

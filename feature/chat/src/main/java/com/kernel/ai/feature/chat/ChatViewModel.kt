@@ -11,6 +11,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.InferenceGenerationService
+import com.kernel.ai.core.inference.diagnostics.GenerationOutcome
+import com.kernel.ai.core.inference.diagnostics.GenerationStage
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.BackgroundStartRefusedException
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
@@ -41,6 +44,9 @@ import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.repository.ConversationRepository
+import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
+import com.kernel.ai.core.memory.turn.ProcessToken
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
@@ -124,10 +130,14 @@ import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
@@ -145,6 +155,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -182,6 +193,18 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 /** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
 private const val HANDOFF_ACK_WAIT_MS = 6_000L
+
+/** A chat turn this ViewModel is running: its conversation and the stop request its user may make (#2389). */
+private class LiveTurn(val convId: String, val cancellationRequest: AtomicBoolean)
+
+/**
+ * Runs [block] to completion even after the turn's viewModelScope is cancelled, so the in-flight marker is always ended
+ * (#2389). Unconfined: the Room call suspends onto Room's own executor, so nothing blocks the caller's thread.
+ */
+@OptIn(DelicateCoroutinesApi::class)
+private fun launchOutlivingTurn(block: suspend CoroutineScope.() -> Unit) {
+    GlobalScope.launch(Dispatchers.Unconfined + NonCancellable, block = block)
+}
 
 internal fun shouldWaitForAppForegroundAfterEviction(currentState: Lifecycle.State): Boolean =
     currentState < Lifecycle.State.STARTED
@@ -517,6 +540,11 @@ class ChatViewModel @Inject constructor(
     private var replySpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Voice hold of the newest chat turn, for release paths outside the turn (cancel, init failure) (#2000). */
     private var activeTurnHandoffSeq = InferenceGenerationService.NO_HANDOFF
+    /**
+     * This ViewModel's turns still running, by user message id. Teardown ends them in [LiveTurnRegistry]; a turn the user
+     * stopped also clears its marker there (#2389).
+     */
+    private val liveTurns = mutableMapOf<String, LiveTurn>()
     /** Voice hold a quick action passed in with its query; released once the turn holds the service (#2000). */
     private var pendingQuickActionHoldSeq = InferenceGenerationService.NO_HANDOFF
     /** Set when a spoken reply is a slot question: a one-shot mic reopens once it has played (#2083). */
@@ -1132,7 +1160,7 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun buildSystemPrompt(
         historyTurns: List<Pair<String, String>> = emptyList(),
-        isFirstReply: Boolean = _messages.value.none { it.role == ChatMessage.Role.ASSISTANT },
+        isFirstReply: Boolean = conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT },
         identityTier: IdentityTier = IdentityTier.FULL,
         includeCurrentDateTime: Boolean = true,
         includeProfile: Boolean = true,
@@ -1335,7 +1363,11 @@ class ChatViewModel @Inject constructor(
             // Track lastDistilledAt for episodic distillation on close.
             lastDistilledAt = conversation?.lastDistilledAt
 
-            val persisted = conversationRepository.getMessagesOnce(id)
+            // A turn still in flight when the process died has no saved reply: say so once. It is not re-run (#2389).
+            conversationRepository.recoverInterruptedTurn(id, ProcessToken.value)?.let {
+                JandalEvents.record("chat", "turn_interrupted", "same_process" to it.sameProcess)
+            }
+            var persisted = conversationRepository.getMessagesOnce(id)
             if (persisted.isNotEmpty()) {
                 val thinkingCount = persisted.count { !it.thinkingText.isNullOrBlank() }
                 if (thinkingCount > 0) Log.d("KernelAI", "thinking_restore: $thinkingCount/${persisted.size} messages have thinkingText")
@@ -2476,9 +2508,12 @@ class ChatViewModel @Inject constructor(
         logTurnStage("accepted")
         // Holds the service from the accepted request, typed or spoken, until this turn ends (#2000, #2293).
         val handoffSeq = InferenceGenerationService.holdForAcceptedReply()
+        JandalEvents.record("chat", "turn_accepted", "held" to InferenceGenerationService.isVoiceHandoffLive(handoffSeq))
         activeTurnHandoffSeq = handoffSeq
         // The quick action's hold ends only now, after this turn holds the service (#2000).
         InferenceGenerationService.endVoiceHandoff(takeQuickActionHoldSeq())
+        // The turn's user message id while it is in flight; cleared when the turn ends (#2389).
+        var turnInFlightUserMsgId = ""
 
         viewModelScope.launch {
             logTurnStage("coroutine_started")
@@ -2559,10 +2594,15 @@ class ChatViewModel @Inject constructor(
                 content = text,
             )
             _messages.update { it + userMessage }
-            savedUserMsgId = if (safeRunIntentTest && !loadSkillAbortProbe) {
-                ""
-            } else {
-                conversationRepository.addMessage(convId, "user", text)
+            // The user message and its in-flight marker are saved together: if the process dies before the turn ends,
+            // the restored chat says so (#2389). The turn is tracked before the save, so a cancel during the save
+            // still ends it.
+            val marksTurn = !(safeRunIntentTest && !loadSkillAbortProbe)
+            if (marksTurn) {
+                turnInFlightUserMsgId = userMsgId
+                liveTurns[userMsgId] = LiveTurn(convId, turnCancellationRequest)
+                conversationRepository.addUserMessageMarkingPending(convId, userMsgId, text, ProcessToken.value)
+                savedUserMsgId = userMsgId
             }
             // User indexing is deferred to the LLM Complete handler — skipped for non-indexable
             // device tools and safe debug probes.
@@ -3513,7 +3553,8 @@ class ChatViewModel @Inject constructor(
             // 2. Gemma-4 streaming inference path.
             // Capture isFirstReply before adding the streaming placeholder — once the placeholder
             // is in _messages the ASSISTANT check would always return false.
-            val isFirstReply = safeRunIntentTest || _messages.value.none { it.role == ChatMessage.Role.ASSISTANT }
+            val isFirstReply = safeRunIntentTest ||
+                conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT }
             assistantMsgId = UUID.randomUUID().toString()
             val streamingPlaceholder = ChatMessage(
                 id = assistantMsgId,
@@ -3552,7 +3593,7 @@ class ChatViewModel @Inject constructor(
             val priorMessages = if (safeRunIntentTest || isPersonalMemoryRecall) {
                 emptyList()
             } else {
-                _messages.value.dropLast(2) // exclude just-added user + placeholder
+                conversationMessages(dropLast = 2) // exclude just-added user + placeholder
             }
             val previousAssistant = priorMessages.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content
             val previousUser = priorMessages.lastOrNull { it.role == ChatMessage.Role.USER }?.content
@@ -3659,7 +3700,7 @@ class ChatViewModel @Inject constructor(
                         }
                         emptyList()
                     }
-                    else -> _messages.value.dropLast(2) // exclude just-added user + placeholder
+                    else -> conversationMessages(dropLast = 2)
                 }
                 val rawTurns = contextWindowManager.extractTurns(
                     allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
@@ -3847,6 +3888,7 @@ class ChatViewModel @Inject constructor(
                 needsHallucinationRetry = false
                 kernelAIToolSet.resetAttemptState()
                 var generationResultReceived = false
+                var generationErrored = false
                 // estimatedTokensUsed already includes RAG; subtract it only once from this prompt.
                 val currentPromptTokens = (
                     contextWindowManager.estimateTokens(currentPrompt) - effectiveRagTokenCost
@@ -3888,6 +3930,7 @@ class ChatViewModel @Inject constructor(
                 }
 
             logTurnStage("generate_called")
+            JandalEvents.record("generation", "stage", "stage" to GenerationStage.START)
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
             val generation = when {
@@ -3901,10 +3944,22 @@ class ChatViewModel @Inject constructor(
                     inferenceEngine.generateWithDebugTrace(currentPrompt, debugGenerationId)
                 else -> inferenceEngine.generate(currentPrompt)
             }
-            generation.collect { result ->
+            // END is recorded however the flow ends: normal, error or cancel (#2389).
+            generation.onCompletion { cause ->
+                val outcome = when {
+                    cause is CancellationException -> GenerationOutcome.CANCELLED
+                    cause != null || generationErrored -> GenerationOutcome.ERROR
+                    turnCancellationRequest.get() -> GenerationOutcome.CANCELLED
+                    else -> GenerationOutcome.COMPLETE
+                }
+                JandalEvents.record("generation", "stage", "stage" to GenerationStage.END, "outcome" to outcome)
+            }.collect { result ->
                     when (result) {
                         is GenerationResult.Token -> {
-                            if (!firstTokenLogged) logTurnStage("first_token")
+                            if (!firstTokenLogged) {
+                                logTurnStage("first_token")
+                                JandalEvents.record("generation", "stage", "stage" to GenerationStage.FIRST_TOKEN)
+                            }
                             if (terminalToolStartOffset < 0 && kernelAIToolSet.terminalToolCalledInCurrentAttempt()) {
                                 terminalToolStartOffset = accumulatedContent.length
                             }
@@ -4388,6 +4443,7 @@ class ChatViewModel @Inject constructor(
 
                         is GenerationResult.Error -> {
                             generationResultReceived = true
+                            generationErrored = true
                             _voiceMode.value = null
                             pendingVoiceReply = false
                             _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -4551,6 +4607,19 @@ class ChatViewModel @Inject constructor(
                 }
             }
         }.invokeOnCompletion {
+            if (turnInFlightUserMsgId.isNotEmpty()) {
+                liveTurns.remove(turnInFlightUserMsgId)
+                // Closing the chat cancels a reply without saving it, so its marker stays and the notice shows on reopen.
+                // A user Stop is not a cut-off turn, so its marker clears even when the chat has already closed (#2389).
+                if (viewModelScope.isActive || turnCancellationRequest.get()) {
+                    launchOutlivingTurn {
+                        conversationRepository.clearPendingReply(convId, turnInFlightUserMsgId)
+                        LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
+                    }
+                } else {
+                    LiveTurnRegistry.turnEnded(turnInFlightUserMsgId)
+                }
+            }
             // A voice reply still speaking keeps the turn's hold until its speech ends; other turns end it here (#2000).
             if (submitMode == SubmitMode.Voice && awaitingVoicePlaybackCompletion) {
                 holdReplySpeech(handoffSeq)
@@ -4898,6 +4967,12 @@ class ChatViewModel @Inject constructor(
 
 
 
+    /** Conversation messages before the newest [dropLast]. The interrupted-reply notice is not conversation content (#2389). */
+    private fun conversationMessages(dropLast: Int): List<ChatMessage> =
+        _messages.value.dropLast(dropLast).filterNot {
+            it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE
+        }
+
     override fun onCleared() {
         super.onCleared()
         voicePresynthesis.discard()
@@ -4920,6 +4995,19 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.addMessage(convId, "assistant", content, thinking)
             }
         }
+        // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the
+        // restore check, even if its coroutine has not stopped yet (#2389).
+        liveTurns.forEach { (userMsgId, turn) ->
+            if (turn.cancellationRequest.get()) {
+                launchOutlivingTurn {
+                    conversationRepository.clearPendingReply(turn.convId, userMsgId)
+                    LiveTurnRegistry.turnEnded(userMsgId)
+                }
+            } else {
+                LiveTurnRegistry.turnEnded(userMsgId)
+            }
+        }
+        liveTurns.clear()
         // Fire-and-forget episodic distillation on conversation close.
         if (convId != null && !suppressCloseDistillationForSafeProbe) {
             val lastDistilled = lastDistilledAt

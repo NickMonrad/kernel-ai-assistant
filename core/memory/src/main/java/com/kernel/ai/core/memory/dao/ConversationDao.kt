@@ -79,6 +79,16 @@ interface ConversationDao {
     @Query("DELETE FROM conversations WHERE archivedAt IS NOT NULL AND archivedAt < :cutoffMs")
     suspend fun deleteArchivedOlderThan(cutoffMs: Long)
 
+    @Query("UPDATE conversations SET pendingReplyUserMsgId = :userMsgId, pendingReplyProcessToken = :processToken WHERE id = :id")
+    suspend fun setPendingReply(id: String, userMsgId: String, processToken: String)
+
+    /** Clears the marker only if it still names [userMsgId], so a late end of an older turn cannot clear a newer one. */
+    @Query(
+        "UPDATE conversations SET pendingReplyUserMsgId = NULL, pendingReplyProcessToken = NULL " +
+            "WHERE id = :id AND pendingReplyUserMsgId = :userMsgId",
+    )
+    suspend fun clearPendingReply(id: String, userMsgId: String)
+
     @Query("UPDATE conversations SET sort_order = :sortOrder WHERE id = :id")
     suspend fun updateSortOrder(id: String, sortOrder: Int)
 }
