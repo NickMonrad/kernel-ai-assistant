@@ -1,0 +1,18 @@
+# S23U owner case (M7), DB extract. Read-only copy of /tmp/2397_s23u/dbpull/kernel_db
+# Query: list_items rows that are Pantry (a6287650-...) or its children, plus top-level Alpha
+# Alpha (child) orderKey is "10"; the app's OrderKey.compare uses BigDecimal (ListSyncModels.kt:113), so it is last of 11 children.
+# A plain SQL sort on orderKey puts it mid-list; that is not the app comparator and is not placement evidence.
+text|itemId|parentItemId|orderKey
+Alpha|b3634bd6-0410-4377-b30d-bcfb441ea084||0
+Pantry|a6287650-1429-4a5d-ae74-d9280eedce29||3
+Rice|098c017f-190b-4aa5-9758-6b20cc1b62be|a6287650-1429-4a5d-ae74-d9280eedce29|0
+Pasta|d5c9c825-819b-4480-a90d-bbf7a653a796|a6287650-1429-4a5d-ae74-d9280eedce29|1
+Alpha|203bf3f2-28cb-42c9-a877-2331730b58db|a6287650-1429-4a5d-ae74-d9280eedce29|10
+Orange juice|ad312268-ba69-4709-a483-a03a4a183fba|a6287650-1429-4a5d-ae74-d9280eedce29|2
+Kiwi|eae3c55c-9940-4911-9ee6-f38e5f39ab21|a6287650-1429-4a5d-ae74-d9280eedce29|3
+Lemon|e64d3a32-4e12-4c5e-9457-84521d54aaaf|a6287650-1429-4a5d-ae74-d9280eedce29|4
+Mango|ac9e3145-3ae0-45cf-b3b2-1158838a64a7|a6287650-1429-4a5d-ae74-d9280eedce29|5
+Milk|4e86a3eb-66e2-4c05-a1ed-a97be5cbc474|a6287650-1429-4a5d-ae74-d9280eedce29|6
+Oats|f0dafcfd-8ee3-4341-bbaa-d2a41ab51a62|a6287650-1429-4a5d-ae74-d9280eedce29|7
+Plum|825c1354-b251-443c-b92d-c51f4305f7f5|a6287650-1429-4a5d-ae74-d9280eedce29|8
+Quinoa|496b1ebe-8b35-4409-a975-532be3e5fa50|a6287650-1429-4a5d-ae74-d9280eedce29|9
