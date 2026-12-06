@@ -169,7 +169,7 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 
 - M10 at 60 Hz (`settings put system peak_refresh_rate 60` and `min_refresh_rate 60`; values confirmed by `dumpsys display` fps=60):
   - Head with M17 (`c5a9220314`, versionCode 5490), 2 runs, 120 frames each: p50 11.09, 11.59 ms; p90 20.59, 22.00 ms; p99 29.67, 30.70 ms; over 16.7 ms 19.2%, 21.7% (`m10_60hz_head_run1.txt`, `m10_60hz_head_run2.txt`).
-  - 5464 library baseline at 60 Hz: NOT obtained. The seed script fails on the library build (its Rice to Pantry drag does not engage), so the list state differed from the head run. Not reported as a baseline. The 60 Hz comparison the owner asked for is still open.
+  - 5464 library baseline at 60 Hz on the S21: NOT obtained. No S21 60 Hz library run exists, so there is no valid S21 60 Hz comparison. The earlier explanation ("the seed script fails on the library build") was wrong: the M18 runs seeded with the head build and installed 5464 over that data without failing (`m18r8_seed_head.log`). The 60 Hz comparison is the S23U pair (S23U pass below).
   - Caveat: no 120 Hz run of the M17 head; the 120 Hz head rows are `e54b7737e`/5483.
 - L28 (scrolled list, row handle in the top 64 dp, lift and hold 2 s, then move up): PASS for the autoscroll gate.
   - No chip during the 2 s hold (the list was not re-read during the hold).
@@ -189,14 +189,14 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
   - Known observation: the chip set at release held two labels, "Into Pantry, after Pasta" and "Move to end of list". The UI shows both, not one. Not isolated; the release target was the Pantry chip.
   - Contact sheet `m15_pantry_case_contact_sheet.png` (8 s per frame). Recording `m15p_b.mp4` local only.
 - L19 sway: PARTIAL.
-  - Lift Row25 (top-level, DB orderKey 32) to the Pantry-to-Rice seam (y 936). Sway ±8 px (3 dp at density 2.625), 10 cycles, 20 MOVE events.
+  - Lift Row25 (top-level, DB orderKey 32) to the Pantry-to-Rice seam (y 936). Sway ±8 px (about 2.7 dp at density 3.0), 10 cycles, 20 MOVE events.
   - Measured per-side time, 115–172 ms (target 110–150 ms; the max 172 ms is over target). Each side was one `adb shell input motionevent` plus a 65 ms sleep.
   - Chip read "Into Pantry, after Orange juice" before and after the sway (no per-cycle chip read).
   - Contact sheet `l19_sway_contact_sheet.png` (4 s per frame). Per-cycle flicker is not visible at this sampling; the recording `l19.mp4` (local only) was not frame-analysed.
   - Observation: the list autoscrolled during the recording (Row25 moved up about 2 rows over the frames) with the finger at y 936, not the bottom edge. Cause not isolated. Not counted as a pass.
   - DB unchanged after the run: Row25 top-level orderKey 32, Pantry 33, children Rice, Pasta, Orange juice.
 - Main androidTest comparison (worktree `/home/lokhor/.omp/wt/main-2394` detached at `origin/main` `578969867`, `:feature:settings:assembleDebugAndroidTest`, test APK installed on S21):
-  - Test-only change in the temp worktree, not committed: `androidTestImplementation(libs.compose.ui.test.manifest)` added to `feature/settings/build.gradle.kts`. Main has the dependency as `debugImplementation` only; without this, every compose androidTest fails with "No compose hierarchies found" and the comparison would not be like for like.
+  - Test-only change in the temp worktree, not committed. Round 7 later showed that line is not needed: the merged androidTest manifest is identical with and without it, and the compose failures were device dozing (#1483). Earlier statement that every compose androidTest needed it is withdrawn.
   - `ListsRowOverflowActionsTest` (class, 12 tests): 3 of 3 runs, 1 failure each, `strandedWorkOffersKeepOrDiscardInsteadOfAPlainCopy`, "Failed to inject touch input" (node `lists_row_discard_local_changes` not found). Logs `androidtest_main_rowoverflow_{1,2,3}.log`.
   - `PermissionFlowContextualSmokeTest#handsFreeCalling_revokedShowsContextualSurface`: 3 of 3 runs FAIL, "Expected text not visible: Allow hands-free calling?". Logs `androidtest_main_permflow_{1,2,3}.log`.
   - Result: both failures also occur on main. Neither is caused by this PR's hierarchy code. Head reproduced the row-overflow failure 1 of 12 in a class run; main reproduced it 3 of 3 class runs (small sample, different run conditions).
@@ -208,12 +208,12 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - L31: `feature/settings/build.gradle.kts` ui-test-manifest line removed. The eleventh-pass "no-op" wording is corrected above: the removal is a dependency cleanup; the 96 compose failures were device dozing (#1483, `validation.md:36`).
 - L32: lowercase `c10_cant_drop_{light,dark}.png` (different content, unreferenced) renamed to `c10b_group_over_other_child_{light,dark}.png`. The uppercase `C10_cant_drop_*` files stay and are referenced at eighth-pass line 131.
 - L29: KDoc in `HierarchyDragController.kt` and `docs/UX_PATTERNS.md` line 495 now say a group drag collapses its children at lift; eighth-pass C11 bullet marked superseded.
-- M18 (60 Hz controlled pair, final run, `m18r7_*`): device seeded with head before each half; base half is `install -r -d` 5464 over the head-seeded data; selection cleared before each drag.
+- M18 (S21 base/head pair, final run, `m18r7_*`; measured at 120 Hz, not 60 Hz: vsync deltas 8.33 ms and the scripts set no refresh rate; see thirteenth pass): device seeded with head before each half; base half is `install -r -d` 5464 over the head-seeded data; selection cleared before each drag.
   - Head: warm-up discarded; run1 120 frames, p50 14.5 ms, p90 41.0, p99 52.9, max 57.1, over16.7 43 (35.8%); run2 120 frames, p50 14.2, p90 38.4, p99 42.7, max 42.9, over16.7 38 (31.7%).
   - Base 5464: warm-up discarded; run1 88 frames, p50 29.0, p90 80.7, p99 95.9, max 95.9, over16.7 83 (94.3%); run2 7 frames (p99 252 ms), NOT A VALID SAMPLE. The app drew only 7 frames across the drag window. Same failure in 3 of 3 base run2 attempts (see below).
   - Pair result: NOT COMPLETE. The base run2 is unusable, so the 5464 vs head comparison rests on one base run. Treat the base numbers as single-run.
   - Invalid attempts, kept out of the table: attempt1 (head seed failed, head install refused with downgrade, base ran on unseeded data); attempt2 (base run2 7 frames, selection state unknown); attempt3 (base run2 7 frames with "1 selected" state on screen, Row03 checked). Final run cleared selection before every drag and still got 7 frames.
-  - Observation (not diagnosed): on 5464 the second drag in the same session stops drawing after about 7 frames. logcat has `Choreographer: Skipped N frames` on other runs; no ANR was logged. Cause not isolated.
+  - Observation (not diagnosed): on 5464 the third drag in the session (after warm-up and run1) stops drawing after about 7 frames. logcat has `Choreographer: Skipped N frames` on other runs; no ANR was logged. Cause not isolated.
 - L28 (redo, can fail): lift past touch slop first (40 px over 10 steps), then hold 2.0 s, then move up 30 px. Script `l28b.py`, log `l28r7_hold_autoscroll_run.log`.
   - Lifted row moved with the finger (523 to 539). Reference row top stayed at 775 at 0.2 s and 2.0 s (no autoscroll during hold).
   - After the upward move, chip "Top of list" on the first poll (autoscroll triggered).
@@ -221,45 +221,54 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
   - Two false-positive bugs in my own assertion were found and fixed before this run (first-visible row changes when the lifted row leaves the flow). The final check tracks a non-dragged row.
 - M15 owner case rerun (`m15r7_owner_attempt_*`): NOT REPRODUCED.
   - Top01 dragged from the top toward Row20. The chip read "Into Row22." on every frame in the hover loop, never "Into Row20.".
-  - The script's fallback returned to origin and released. DB after: Top01 is now depth 1 with parent `c454b759-…` (the Row22 group). Before: top-level, orderKey 0.
-  - The drop into Row22 happened on a release the script did not intend to be a Row22 drop. This is an unexplained nested drop. It is an OPEN QUESTION for review, not a pass. The eleventh-pass owner case result is not reproduced by this run.
+  - The script's fallback returned to origin and released. DB after: Top01 is depth 1 with parent `c454b759-…`, which is Row19's itemId in list 34, not Row22 (see thirteenth pass, L34). Before: top-level, orderKey 0.
+  - The drop landed in Row19 (L34). The fallback released at a stale lift position. This is script targeting, not a controller defect; no chip was read at release.
   - Video `m15r.mp4` (29 MB) kept local, not committed.
 - L19 sway at the junction: NOT RUN this pass. Remains PARTIAL from the eleventh pass.
 - Not run: M7 (S23U, held by another agent; waits on owner), L22, L25.
 - Device restore: heads-up 1, screen_off_timeout 30000, night mode no, font 1.0, screenrecord stopped, lock `/tmp/jandal-s21.lock` removed. Device runs head 5490.
 
-## Thirteenth pass (round 8: M15 chip-aimed rerun, L19 junction sway, M18 base run2 retry; S21 `R5CR605B71K`, head 5490 app, base 5464 for M18)
+## Thirteenth pass (round 8: M15 chip-aimed rerun, L19 junction walk, M18 base run2 retry, L34 correction; S21 `R5CR605B71K`, head 5490 app, base 5464 for M18)
 
 - M15 owner case, chip-aimed rerun: PASS (`m15r8_owner_chip_aimed_run.log`, `m15r8_db_before.txt`, `m15r8_db_proof.txt`, `m15r8_owner_chip_aimed_recording.mp4`).
   - Sweep 700 to 1900 px in 16 px steps, 0.2 s settle, chip read each step. Released only on the exact chip "Into Row20." (y 1132, chip held 2 s, then released).
-  - DB: Top01 `parentItemId` = `f0ad603a-…`, which is Row20's `itemId` (orderKey 27). Top01 orderKey 0 is its only child. Before: Top01 top-level, orderKey 0.
+  - DB: Top01 `parentItemId` = `f0ad603a-…`, Row20's itemId (orderKey 27). Top01 orderKey 0 is its only child. Before: top-level, orderKey 0.
   - Order after: Row18, Row19, Row20, Top01, Row21, Row22, Row23.
   - The first attempt with a narrow sweep (±60 px around stale row bounds) read "Into Row21." across the band and did not release (`m15r8_first_attempt_no_match_run.log`, DB unchanged).
-  - The round-7 attempt (`m15r7_owner_attempt_*`) landed in Row22 because of script targeting, not a controller defect. The release chip matched the highlight at release time; the r7 script's fallback sweep aimed at a stale row position. The round-7 "unexplained nested drop" entry above is superseded by this explanation, which the logs support.
-- L19 junction sway (Pasta to Orange juice, ±8 px, 10 cycles): NOT A PASS. Observed chip flicker; cause not established.
-  - Setup: Top03 (top-level) lifted; junction measured after lift (Pasta 1778 to 1850, Orange juice 2030 to 2102, junction y 1940). Sway 20 half-cycles. Script `l19c.py`, log `l19r8_sway_run.log`.
-  - Chip label sequence from the 120 fps decode (`l19r8_chip_label_runs.txt`, crop y 1620 to 1880, label from chip right edge):
-    - 2.71 to 3.30 s: "Into Pantry, after Pasta" (visible 0.6 s)
-    - 3.31 to 3.81 s: no chip (0.5 s blank)
-    - 3.82 to 4.88 s: "Into Pantry, before Pasta"
-    - 4.89 to 14.97 s: "Into Pantry, after Pasta" (until the end-of-script release)
-    - 14.98 s onward: no chip
-  - Frame checks: 4.0 s reads "Into Pantry, before Pasta" (`l19r8_chip_before_pasta_t4s.png`); 6.0 s reads "Into Pantry, after Pasta" (`l19r8_chip_after_pasta_t6s.png`).
-  - Timing: logged per-side times 149 to 231 ms, median 169 ms (mev + 65 ms). The recording shows only three label changes across about 2 s, not 20 alternations, and the 4.89 to 14.97 s "after" run does not match the script's timeline (the release should follow the sway within about 1 s). Screenrecord is variable frame rate (83 source pts over 15 s), so per-side flips are not resolvable from this file.
-  - The release at the junction committed Top03 into Pantry after Pasta (test data).
-  - Reading: during a ±8 px sway the target flips between "after Pasta" and "before Pasta" and the indicator briefly disappears (0.5 s). That is a flicker candidate for review. I did not diagnose it and did not confirm the mechanism. Earlier L19 (round 6) was on the Pantry/Rice seam and is not comparable.
-- M18 base run2 retry (after force-stop and cold relaunch): FAIL, recorded as is. Base 5464, head-seeded data (seed exit 0 this time; logs `m18r8_seed_head.log`, `m18r8_run.log`).
-  - Base warm-up discarded; run1 90 frames, p50 21.94, p90 53.58, p99 71.22, max 71.22 ms, 63.3% over 16.7 ms; run2 7 frames (p99 259.5 ms, NOT A VALID SAMPLE). Same failure as the 3 earlier base run2 attempts (round 7) and now 4 of 4.
-  - Two earlier round-8 attempts are invalid and excluded: attempt 1 (seed failed "not on Lists screen" after a cold relaunch, base ran on stale data); attempt 2 (device had dozed to the always-on lock screen because screen timeout was 30 s; seed failed again). The fix was screen timeout 1800000 for the run, wake, and a cold launch checked for Lists before seeding.
-  - No head run was taken in this round; the head comparison rests on round 7 numbers.
-- Device: head 5490 reinstalled (`install -r`, versionCode 5490 confirmed). Heads-up 1, screen timeout 30000, night mode no, font 1.0, screenrecord stopped, lock `/tmp/jandal-s21.lock` removed.
-- Not run this pass: L22, L25; M7 (S23U owned by agent 3a86e90, see S23U pass).
+- L34 (correction to the round-7 M15 entry): the round-7 drop landed in Row19, not Row22. Its DB parent id `c454b759-…` is Row19's itemId in list 34 (`m15r7_owner_attempt_db_after.txt`). The round-7 UI order `Row17, Row18, Row19, Top01, Row20, Row22` agrees.
+  - Mechanism: the probes aimed at Row20's stale dump position (1669–1741) after the list had scrolled, so Row22 was under the finger ("Into Row22." on every probe). The fallback then moved to `sy` (Top01's pre-drag centre, about y 1095) and released. After the scroll, y 1095 is in Row19's band (1069–1175). The recording ends at 44.7 s, before the fallback.
+  - The round-7 claim that "the release chip matched the highlight" was never observed and is withdrawn: no chip was read at that release.
+  - Category: script targeting, not a controller defect.
+- L19 junction walk and sway (Pasta to Orange juice, ±8 px, 10 cycles, Top03 lifted): NOT EXERCISED. There is no alternation during the sway. All three label changes happen during the walk to the junction. My earlier "flicker" and "0.5 s blank" reading was wrong.
+  - Frame-by-frame reading of `l19r8_junction_sway_recording.mp4` (raw 120 fps source, 83 frames; the committed copy is 540 px wide). Finger Y is the dragged overlay's top plus the 108 px grab offset:
+
+  | Video time (s) | Finger Y (px) | Line / chip Y (px) | Label |
+  |---|---|---|---|
+  | 0–1.68 | 882–1093 | none | Source's own gaps: placement unchanged, so no chip |
+  | 1.70–2.42 | 1093–1270 | line 1232–1239 | "Into Top04" |
+  | 2.44–2.69 | 1270–1340 | line 1250–1257 | "Above Pantry" |
+  | 2.71–3.29 | 1340–1482 | chip clamped at 1728 | "Into Pantry, after Pasta" |
+  | 3.31–3.80 | 1482–1622 | line 1484–1491, chip 1439–1534 | "Into Pantry, first" |
+  | 3.82–4.86 | 1622–1870 | line 1718–1725, chip 1673–1768 | "Into Pantry, before Pasta" |
+  | 4.89–14.2 | 1870 → 1940; sway 1932/1948 at 8.14–11.44 s (20 frames) | chip clamped at 1728 | "Into Pantry, after Pasta" throughout the sway |
+  | 14.98 | — | none | released |
+
+  - The "blank" at 3.31–3.80 s is the "Into Pantry, first" chip at y 1439–1534. My decode crop (y 1620–1880, `l19c_label.py`) cut it off. Nothing in the code hides the chip: it is drawn whenever the label is set. The "disappears" reading is a crop artefact.
+  - The sway at 1932–1948 sits entirely on the "after Pasta" side. The gaps at the junction are "after Pasta" at 1946–1963 (centre 1955) and "Above Orange juice" at 1964–1981 (centre 1973). The hold is min(8 dp, half the gap spacing) = 9 px at density 3.0, so A to B needs the finger past 1968. No target boundary was crossed, so L19 was not exercised.
+  - Replay by the review (`Pr2397Round8L19ProbeTest`, the real resolver on the measured layout; scratch copy, not committed): a sway at 1932/1948 with 169 ms per side gives 0 changes. A sway at 1964 ± 8 px gives 1 change at 40–90 ms per side and 19 changes at 110 ms or more per side. That alternation is by design (KDoc `HierarchyDragController.kt:250-251`). Holding still with ±2 px tremor (50 ms per side) at any Y from 500 to 2200 gives at most 1 change.
+  - Ruling: movement-driven, not alternation at rest, and not a defect against AC2. Open: L19 is only exercised by a sway at y 1964 ± 8 px, which was not run in round 8. The owner needs to accept the documented 100 ms dwell, or that rerun is needed.
+  - Density: the S21 runs at density 3.0 (row 216 px = 72 dp; chip 96 px = 32 dp), not 2.625 as earlier sections said. ±8 px is about 2.7 dp.
+- M18 base run2 retry (after force-stop and cold relaunch): FAIL, recorded as is. Base 5464 installed over head-seeded data (seed exit 0; `m18r8_seed_head.log`, `m18r8_run.log`). Base warm-up discarded; run1 90 frames, p50 21.94, p90 53.58, p99 71.22, max 71.22 ms, 63.3% over 16.7 ms; run2 7 frames (p99 259.5 ms, NOT A VALID SAMPLE). That is 4 of 4 base run2 failures. The drag never engaged after the press. Cause not diagnosed.
+  - Refresh rate of all M18 runs: 120 Hz, not 60 Hz (see the M18 note in the twelfth pass). No head run this round.
+  - Excluded round-8 attempts: the first seed failed "not on Lists screen" after a cold relaunch; the second ran while the device had dozed to the always-on lock screen (30 s timeout). The final chain set the timeout to 1800000 for the run, woke the device, and required a cold launch to reach Lists before seeding.
+- Device: head 5490 reinstalled (versionCode 5490 confirmed). Heads-up 1, screen timeout 30000, night mode no, font 1.0, screenrecord stopped, lock removed.
+- Not run this pass: L22, L25, and the L19 sway at y 1964 ± 8 px.
 
 ## S23U pass (M7, owner case, C11, C12, M10 at 60 Hz, 120 Hz head runs; S23U `192.168.31.248:5555`, SM-S918B, head 5490, build 5464 for the main controls)
 
 Device lock `/tmp/jandal-s23u.lock` (owner `lokhor-2397-s23u`). Battery 44–46%, 34 °C. Refresh set to 60 or 120 Hz only for the framestats runs, then deleted (both `null` again).
 
-- Owner case: Alpha dragged into Pantry (expanded, 10 children) with chip "Into Pantry, after Quinoa" before release. DB proof: `list_items.parentItemId` of Alpha = `itemId` of Pantry (`a6287650-…`). UI order after release: Quinoa, then Alpha at the end of Pantry. Note: a plain SQL sort on `orderKey` puts Alpha mid-list; that query is not the app's comparator, so it is not used as placement evidence. `owner_s23u_after.png`, `owner_s23u_tail.png`, `owner_s23u_alpha_into_pantry.mp4`.
+- Owner case: Alpha dragged into Pantry (expanded, 10 children) with chip "Into Pantry, after Quinoa" before release. DB proof: `list_items.parentItemId` of Alpha = `itemId` of Pantry (`a6287650-…`). UI order after release: Quinoa, then Alpha at the end of Pantry. Note: a plain SQL sort on `orderKey` puts Alpha mid-list; that query is not the app's comparator, so it is not used as placement evidence. `owner_s23u_after.png`, `owner_s23u_tail.png`, `owner_s23u_alpha_into_pantry.mp4`. DB extract committed as `s23u_m7_owner_db_proof.txt`: Alpha (child) `orderKey` is "10", and the app's BigDecimal comparator puts it last of 11 children.
 - C11 on a 3-row list (`zz-short`, created on this device, rows Alpha, Bravo, Charlie): Charlie dropped with chip "Into Alpha" (the first-row target, the H5 case). Charlie is Alpha's child after release (indent x 384). `C11_s23u_after.png`, `C11_3row_s23u.mp4`.
 - C12 unscrolled group lift (Pantry, 10 children): Alpha and Charlie bounds unchanged at lift, hold and release; only "Move to end of list" appears. Kiwi is hidden during the lift (group collapsed). `C12_group_lift2.mp4`. A hold with no movement never lifted the group (touch slop); that run was discarded.
 - C12 scrolled control, same state, same script (`c12_scrolled.py`, scroll 100 px, lift Pantry): row above (Charlie) top 487 → 541 at lift on head 5490 and on 5464. Released Charlie top 541 on both. The earlier head-only figures (Alpha 487→516, Charlie 699→753 on a different list state) were not reproduced on main; the state had changed in between. Conclusion: the shift is not PR-specific. `C12s_head5490.mp4`, `C12s_main5464.mp4`.
@@ -272,7 +281,16 @@ Device lock `/tmp/jandal-s23u.lock` (owner `lokhor-2397-s23u`). Battery 44–46%
 | head 5490 | 1 | 8.88 | 35.35 | 47.88 | 51.03 | 28.3% |
 | head 5490 | 2 | 8.60 | 31.93 | 42.88 | 46.68 | 33.3% |
 
-  Trade-off, not a clear win: head has lower p99 and max, but a higher p90 and a higher share of over-budget frames. Decide against the M10 criterion.
+  Trade-off, not a clear win: head has lower p99 and max, but a higher p90 and a higher share of over-budget frames. These 120-frame windows are the LAST 120 frames drawn, so they cover different phases (library 2.9 s, head 7.0 s). Whole-gesture header stats (`Total frames rendered`, `Janky frames`, `99th percentile`) for the same runs (`s23u_m10_60hz_*_framestats.txt`):
+
+| Build | Run | Total frames | Janky frames | 99th percentile |
+|---|---|---|---|---|
+| 5464 | 1 | 374 | 31 (8.29%) | 77 ms |
+| 5464 | 2 | 205 | 42 (20.49%) | 69 ms |
+| head 5490 | 1 | 230 | 50 (21.74%) | 57 ms |
+| head 5490 | 2 | 228 | 55 (24.12%) | 53 ms |
+
+  Like for like on the whole gesture the head has more janky frames and a lower tail. Note the two 5464 gestures differ in length (374 and 205 frames), so this comparison is not clean. Neither debug build meets the checklist target of jank below 1%; the release build is not measured. Decide against the M10 criterion.
 - 120 Hz head runs, head 5490 (one warm-up discarded, 120 frames per run; budget 8.33 ms): run1 p50 6.58 / p90 15.70 / p99 37.58 / max 43.55 ms, 34.2% over 8.33 ms; run2 p50 6.59 / p90 15.40 / p99 35.28 / max 41.03 ms, 32.5% over 8.33 ms. No 120 Hz 5464 baseline in this pass; the 120 Hz figures in the PR body are from earlier passes.
 - Not run in this pass: L22, L25, a 120 Hz 5464 baseline. The scrolled C12 control is on the current list state only (see above).
 - Device settings left: `stay_on_while_plugged_in` unchanged (set earlier; the A/B run needs the screen on). Refresh settings unset. Raw framestats, mp4s and PNGs are in `s23u/`.
