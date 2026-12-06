@@ -1,0 +1,32 @@
+{
+  "id": "d1-r3",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Thinking",
+    "4817362950318274650193847261058392716405",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 142.4,
+  "logcat": [
+    "12-06 16:43:08.527 30594 30594 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:43:38.601 30594 30881 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:43:49.849  3535  7489 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:43:49.850  3535  7489 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:44:21.491 30594 31090 I LiteRtInferenceEngine: LiteRT benchmark: init=61.054525861s, TTFT=15.90364123675s, prefill=3178 tokens @ 201.59703651148521 tokens/s, decode=140 tokens @ 7.167399451099959 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796539389166|engine|init_stage|stage=START",
+    "1796539389173|service|generation_fg|outcome=STARTED",
+    "1796539422463|engine|init_stage|stage=READY",
+    "1796539464427|service|generation_fg|outcome=STOPPED"
+  ]
+}

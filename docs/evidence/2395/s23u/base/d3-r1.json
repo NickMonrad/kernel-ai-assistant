@@ -1,0 +1,33 @@
+{
+  "id": "d3-r1",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+  "expected": "1586402937718462093514708263911548207316",
+  "reply": "",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+    "Thinking",
+    "1586402937718462093514708263911548207316",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 144.5,
+  "logcat": [
+    "12-06 16:53:26.611  4246  4246 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:53:27.417  4246  4246 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316') — below threshold: best=open_app score=0.248 threshold=0.5 top5=[open_app=0.248 | next_track=0.212 | send_sms=0.212 | set_volume=0.209 | make_call=0.205]",
+    "12-06 16:53:55.634  4246  4462 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:54:40.365  3535  6373 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:54:40.366  3535  6373 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:54:43.228  4246  4636 I LiteRtInferenceEngine: LiteRT benchmark: init=59.097658155000005s, TTFT=18.653918046250002s, prefill=3178 tokens @ 171.70701553552595 tokens/s, decode=145 tokens @ 6.865919906599548 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540007281|engine|init_stage|stage=START",
+    "1796540007372|service|generation_fg|outcome=STARTED",
+    "1796540039679|engine|init_stage|stage=READY",
+    "1796540086355|service|generation_fg|outcome=STOPPED"
+  ]
+}

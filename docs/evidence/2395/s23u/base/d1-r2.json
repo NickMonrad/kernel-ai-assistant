@@ -1,0 +1,39 @@
+{
+  "id": "d1-r2",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Thinking",
+    "4817362950318274650193847261058392716405",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 157.1,
+  "logcat": [
+    "12-06 16:40:27.660 29359 29359 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:40:58.428 29359 29650 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:41:55.732 29359 29800 I LiteRtInferenceEngine: LiteRT benchmark: init=62.842237634s, TTFT=16.292472271s, prefill=3178 tokens @ 196.59292042352894 tokens/s, decode=255 tokens @ 7.868530879307047 tokens/s [backend=GPU]",
+    "12-06 16:42:32.678 30051 30051 I NotificationPermission_30051_30051: registerListener true true",
+    "12-06 16:42:32.759 30051 30063 I NotificationPermission_30051_30063: registerListener true true",
+    "12-06 16:42:32.854 30051 30051 I NotificationPermission_30051_30051: registerListener true true",
+    "12-06 16:42:33.053  3535  6788 E DatabaseUtils: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-06 16:42:33.053  3535  6788 E DatabaseUtils: \tat com.android.providers.settings.SettingsProvider.enforceHasAtLeastOnePermission(SettingsProvider.java:3707)",
+    "12-06 16:42:33.056 30051 30083 E SettingsPropertiesUtil_30051_30083: setString, error Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-06 16:42:33.056 30051 30083 E SettingsPropertiesUtil_30051_30083: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "血压#registerAlarmPermission(10)"
+  ],
+  "events": [
+    "1796539227414|service|wake_word|outcome=STARTED",
+    "1796539228261|engine|init_stage|stage=START",
+    "1796539228339|service|generation_fg|outcome=STARTED",
+    "1796539262948|engine|init_stage|stage=READY",
+    "1796539318862|service|generation_fg|outcome=STOPPED"
+  ]
+}

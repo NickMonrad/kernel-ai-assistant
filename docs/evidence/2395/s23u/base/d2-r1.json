@@ -1,0 +1,47 @@
+{
+  "id": "d2-r1",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+  "expected": "9023718465029371846202937158401926384710",
+  "reply": "",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+    "Thinking",
+    "9023718465029371846202937158401926384710",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 148.4,
+  "logcat": [
+    "12-06 16:45:34.621 31966 31980 W libc    : Unable to set property \"log.tag.ContactsProvider\" to \"\": connection failed: Permission denied",
+    "12-06 16:45:34.621 31966 31980 W libc    : Unable to set property \"log.tag.ContactsProvider\" to \"\": connection failed: Permission denied",
+    "12-06 16:45:34.621 31966 31980 W libc    : Unable to set property \"log.tag.ContactsProvider\" to \"\": connection failed: Permission denied",
+    "12-06 16:45:34.622 31966 31980 W libc    : Unable to set property \"db.log.slow_query_threshold\" to \"-1\": connection failed: Permission denied",
+    "12-06 16:45:34.622 31966 31980 W libc    : Unable to set property \"db.log.slow_query_threshold\" to \"-1\": connection failed: Permission denied",
+    "12-06 16:45:34.622 31966 31980 W libc    : Unable to set property \"db.log.slow_query_threshold\" to \"-1\": connection failed: Permission denied",
+    "12-06 16:45:34.790 31702 31702 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:45:35.291 32052 32062 W libc    : Unable to set property \"log.tag.ContactsProvider\" to \"\": connection failed: Permission denied",
+    "12-06 16:45:35.291 32052 32062 W libc    : Unable to set property \"log.tag.ContactsProvider\" to \"\": connection failed: Permission denied",
+    "12-06 16:45:35.291 32052 32062 W libc    : Unable to set property \"log.tag.ContactsProvider\" to \"\": connection failed: Permission denied",
+    "12-06 16:45:35.291 32052 32062 W libc    : Unable to set property \"db.log.slow_query_threshold\" to \"-1\": connection failed: Permission denied",
+    "12-06 16:45:35.291 32052 32062 W libc    : Unable to set property \"db.log.slow_query_threshold\" to \"-1\": connection failed: Permission denied",
+    "12-06 16:45:35.291 32052 32062 W libc    : Unable to set property \"db.log.slow_query_threshold\" to \"-1\": connection failed: Permission denied",
+    "12-06 16:45:35.544 31702 31702 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710') — below threshold: best=open_app score=0.230 threshold=0.5 top5=[open_app=0.230 | send_sms=0.205 | make_call=0.204 | set_volume=0.203 | next_track=0.192]",
+    "12-06 16:46:08.281 31702 32089 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:46:42.123 32288 32345 I SamsungAccount: [PermissionsUtils] checkPrivilegedPhonePermissionOfCallingPackage",
+    "12-06 16:46:42.124 32288 32345 I SamsungAccount: [PermissionsUtils] hasPrivilegedPhonePermission : true",
+    "12-06 16:46:55.173 31702 32247 I LiteRtInferenceEngine: LiteRT benchmark: init=68.475075338s, TTFT=17.2096867755s, prefill=3178 tokens @ 186.1463141021208 tokens/s, decode=155 tokens @ 7.294203124135227 tokens/s [backend=GPU]",
+    "12-06 16:47:13.096  3535  3571 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:47:13.096  3535  3571 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796539535381|engine|init_stage|stage=START",
+    "1796539535488|service|generation_fg|outcome=STARTED",
+    "1796539572515|engine|init_stage|stage=READY",
+    "1796539618232|service|generation_fg|outcome=STOPPED"
+  ]
+}
