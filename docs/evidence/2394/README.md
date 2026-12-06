@@ -26,7 +26,7 @@ Automated coverage for the same rules (not device): `HierarchyDragControllerTest
 
 ## Light and dark: chip and line (versionCode 5462)
 
-- `light-chip-line-5462.png`, `dark-chip-line-5462.png`: captured during a hold (finger down, 1.5 s). Both show the accent line and the chip "Top of list". The hold position (Pantry header, y≈623 px) sat inside the top autoscroll band, so the chip reads "Top of list", not "Into Pantry". Not a group-highlight capture.
+- `light-chip-line-5462.png`, `dark-chip-line-5462.png`: captured during a hold (finger down, 1.5 s). Both show the accent line and the chip "Top of list". The hold position (Pantry header, y≈623 px) read "Top of list", not "Into Pantry". Cause unknown (see the correction below). Not a group-highlight capture.
 - Chip contrast (sampled from the screenshots): white text on #4F7942 background = 5.07:1 in both themes (WCAG 4.5:1 threshold met).
 - Night mode set with `cmd uimode night yes` for the dark capture and restored to `no` afterwards.
 
@@ -77,6 +77,6 @@ Build: `:app:assembleDebug -PversionCode=5465` on the H1/M1/M2/M3/H2/L-series ch
 - C9 (10-child parent, final child gap below the fold) and C10 (group over another parent's child gap, "Can't drop here"): NOT RUN. Covered by JVM tests only: `HierarchyDragControllerTest` (12-child parent, `dragMustEnd` truth table) and `ListHierarchyInteractionTest` (`group over a child gap is disallowed and release commits nothing`).
 - Device restored after the run: heads-up 1, night mode `no`, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
 
-Correction (L11): the "Top of list" captures in the 5462 section were taken during a hold inside the top autoscroll band, not as a group-highlight capture. The dark "Into Pantry" capture in the third pass dragged Top04, not Top03.
+Correction (L11, L17): the "Top of list" captures in the 5462 section were taken with the finger on the Pantry header during a hold, not as a group-highlight capture. The cause of the chip text is unknown: no per-frame log was kept. The autoscroll band is not an input to hover resolution (`hoverTargetAt` takes no scroll input), so the band is not an explanation for it.
 
 Automated: `:feature:settings:testDebugUnitTest` green (670 tests, 0 failures). `:feature:settings:compileDebugAndroidTestKotlin` compiles. The androidTest suite (`HierarchyDragFrameTest`, including `removingTheHandleMidDragEndsTheDragOnce`) was not run on a device.
