@@ -1,25 +1,28 @@
-# #2388 device evidence (round 4)
+# #2388 device evidence (round 6)
 
-- Head under test: `15d6c47a2a` (APK built from it, `:app:assembleDebug`).
-- Device: Samsung SM-S918B (S23 Ultra), Android 17, serial redacted to the lab device.
-- Package: `ai.jandal.assistant.debug`.
-- List: disposable `Zz-1622-r4`, deleted after the run. Structure at start, top to bottom: six unparented rows, `Parent Expanded1` (expanded, 1 child), `Parent Solo` (no children), `Parent Expanded` (expanded, 2 children), `Parent Collapsed` (collapsed, 3 children), `Beta` and `Alpha Fruit` (unparented, last rows). About 18 rows, longer than the screen.
-- Screenshots are cropped to the list screen. No personal chats or account data are included.
+- Head under test: `b69f6ad31` (`origin/main` merged in, which brings schema 61). APK: CI `pr-2388` asset from run 47613420241, versionCode 5448, sha256 `eae53f1a4a47633e9ebbd6fab8ab4d088551aa056d46dd7c5f2694296d8a939a`, installed with `adb install -r`.
+- Device: Samsung SM-S918B (S23 Ultra), serial `RFCW11265XH`. Night mode on (`cmd uimode night` = yes). Stay-on and screen timeout were not changed.
+- Package: `ai.jandal.assistant.debug`. Launch after install: no crash, no migration error, data kept (no clear).
+- List: disposable `Zz-1622-r5` (kept from earlier rounds, not deleted). Structure at start, top to bottom: T5..T1 (plain), F1, F2, F3 (plain), `ParM` (M1, M2), F4, `Solo` (single row), `ParL` (L1, L2, last parent).
+- Screenshots are cropped to the list screen. No personal chats or account data.
+- Round-4 results (a, b, c, h) were not re-run on this build; see git history for `docs/evidence/2388` at `1a2e351f39`.
 
 ## Results
 
 | Check | Result | Evidence |
 |---|---|---|
-| a. Collapsed parent one row down, then one row up | PASS | Screen recordings (not committed): down moved `Parent Collapsed` below `Beta`; up restored the order. |
-| b. Expanded parent previews collapsed, moves one slot | PASS | `check-b-expanded-parent-down.png` (frame strip, 24 frames at 2 fps). Mid-drag the dragged row shows collapsed; after drop `Parent Expanded` sits below `Parent Collapsed` with Kid X and Kid Y intact and expanded. |
-| c. Force-stop and reopen | PASS for order | After `am force-stop` and relaunch, the order was unchanged. |
-| d. Jiggle while held | NOT RUN | No per-frame diff of the held row was performed. |
-| e. Single row released on a parent row becomes its last sub-item | PARTIAL | `Beta` (not the last row) dropped on the `Parent Expanded` row became its last sub-item (indented after Kid Y). `Alpha Fruit` (the last row) dropped on the same row did not move on two attempts (swipe and stepped drag). See `check-e-single-row-onto-last-parent-attempt.png`. **Open.** |
-| f. Drag to the end zone | PARTIAL | `Parent Collapsed` (group) dragged into the end zone landed after `Alpha Fruit`. Single-row end-zone drop not run separately. The end zone sat above the FABs in the captures; not measured. |
-| g. Autoscroll top/bottom | PARTIAL | `Alpha Fruit` dragged to the top edge with a 3 s hold landed at index 0; the list had scrolled to the top. Scroll speed not measured. Tracked in #2394. |
-| h. Logcat | PASS | `logcat -d -s KernelAI:E AndroidRuntime:E` was empty after the checks. |
+| d. Jiggle while held | PARTIAL | 8px drift held 3 s on T4's handle; order unchanged. This was not a back-and-forth jiggle and no per-frame diff was made. |
+| e1. Single row released on the last parent's ROW (`ParL`) | NO MOVE | `Solo` lifted, the "Move to end of list" zone appeared mid-drag, and `Solo` settled back above `ParL`. Order unchanged. `e_row_contact.png` (frames, 4 fps). **Open.** |
+| e2. Single row released over the last parent's CHILD (L1) | PASS | `Solo` nested under `ParL` before L1 (indent matches L1). Parent and children highlighted green during hover; settled with "Updated today". `e_child_contact.png`. |
+| f. Single row dragged into the end zone | FAIL in this run | `F4` released near the bottom; autoscroll moved the list and the drop resolved inside `ParL` (F4 now a child, between Solo and L2). The end zone was shown during the drag but was not reached at release. `f_contact.png`. **Open.** |
+| g. Single row dragged to the top (index 0) | NOT ACHIEVED | Attempt 1 (drag 1250px up): no move. Attempt 2 (drag 1490px up, 1.2 s hold): `F2` nested under `T5` (the first plain row), not above it. The group-first variant was not run. `g_top_contact.png`, `g2_top_contact.png`. **Open.** |
+| Dark-mode end zone | PASS (screenshot) | `r6_dark_endzone_drag.png`: "Move to end of list" on the dark surface during a held drag, with the child-insert hint. `r6_dark_endzone.png` is the list at rest for reference. |
+
+Round-6 tests on the code: `ListHierarchyInteractionTest` 59 tests, 0 failures (see PR body). The fix in this head restores the `15d6c47a2a` single-row rule (no `nestedUnder` block).
 
 ## Observations
 
-- During drags the "Move to end of list" hint appears while the pointer is over the list, even when the drop lands elsewhere (seen in check b). Not fixed here.
-- Stay-on and screen-timeout settings were not changed.
+- During drags the "Move to end of list" hint shows while the pointer is over the list, even when the drop lands elsewhere (seen in f). Not fixed here.
+- Autoscroll during a drag can move the list under the finger. The check f drop lost the end zone this way. Scroll speed is tracked in #2394.
+- Single-row flicker against its own gaps on `main` is tracked in #2394.
+- The `pr-2388` release body still names commit `fe968e0`; the asset itself was updated by this run's publish step (asset timestamp 05:41Z). The body is stale, not the APK.
