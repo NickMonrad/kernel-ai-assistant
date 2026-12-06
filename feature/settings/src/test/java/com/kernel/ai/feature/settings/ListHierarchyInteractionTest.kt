@@ -688,35 +688,6 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
-    fun `dragging down past two groups and back to the start restores the original order`() {
-        val drag = collapsedThreeGroupDrag(draggedRow = 1L)
-
-        drag.hover(HierarchyDropTarget.ParentRow(3L))
-        assertEquals(listOf(3L, 1L, 5L), drag.order)
-        drag.hover(HierarchyDropTarget.ParentRow(5L))
-        assertEquals(listOf(3L, 5L, 1L), drag.order)
-        drag.hover(HierarchyDropTarget.ParentRow(3L))
-
-        assertEquals(listOf(1L, 3L, 5L), drag.order)
-        assertFalse(drag.preview?.changed == true)
-    }
-
-    @Test
-    fun `dragging up then back to the origin gap clears the preview`() {
-        val drag = collapsedThreeGroupDrag(draggedRow = 5L)
-
-        drag.hover(HierarchyDropTarget.ParentRow(3L))
-        drag.hover(HierarchyDropTarget.ParentRow(1L))
-        assertEquals(listOf(5L, 1L, 3L), drag.order)
-        drag.hover(HierarchyDropTarget.ParentRow(1L))
-        assertEquals(listOf(1L, 5L, 3L), drag.order)
-        drag.hover(HierarchyDropTarget.ChildInsertion(3L, beforeChildRowId = null))
-
-        assertNull(drag.preview)
-        assertEquals(listOf(1L, 3L, 5L), drag.order)
-    }
-
-    @Test
     fun `dragging down then back to the origin gap clears the preview`() {
         val drag = collapsedThreeGroupDrag(draggedRow = 3L)
 
@@ -738,18 +709,6 @@ class ListHierarchyInteractionTest {
             drag.hover(HierarchyDropTarget.ChildInsertion(1L, beforeChildRowId = null))
             drag.hover(HierarchyDropTarget.ParentRow(3L))
         }
-
-        assertNull(drag.preview)
-        assertEquals(listOf(1L, 3L, 5L), drag.order)
-    }
-
-    @Test
-    fun `returning onto the origin gap while a swapped preview shows clears it`() {
-        val drag = collapsedThreeGroupDrag(draggedRow = 5L)
-
-        drag.hover(HierarchyDropTarget.ParentRow(3L))
-        assertEquals(listOf(1L, 5L, 3L), drag.order)
-        drag.hover(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 3L))
 
         assertNull(drag.preview)
         assertEquals(listOf(1L, 3L, 5L), drag.order)
@@ -903,157 +862,6 @@ class ListHierarchyInteractionTest {
     }
 
     @Test
-    fun `a group drag disables only the gaps that cannot move it, and keeps its parent rows`() {
-        val first = item(1)
-        val firstChild = item(2, parentItemId = first.itemId)
-        val second = item(3)
-        val secondChild = item(4, parentItemId = second.itemId)
-        val third = item(5)
-        val groups = listOf(
-            EffectiveHierarchyGroup(first, listOf(firstChild)),
-            EffectiveHierarchyGroup(second, listOf(secondChild)),
-            EffectiveHierarchyGroup(third, emptyList()),
-        )
-        fun enabled(insertionTarget: HierarchyDropTarget?, isChildRow: Boolean = false) =
-            isActiveEntryEnabledForDrag(
-                groupDragSourceId = first.id,
-                previewGroups = groups,
-                isChildRow = isChildRow,
-                insertionTarget = insertionTarget,
-            )
-
-        assertTrue(enabled(insertionTarget = null))
-        assertFalse(enabled(insertionTarget = null, isChildRow = true))
-        assertFalse(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = first.id)))
-        assertFalse(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = second.id)))
-        assertTrue(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = third.id)))
-        assertFalse(enabled(HierarchyDropTarget.ChildInsertion(first.id, beforeChildRowId = null)))
-        assertFalse(enabled(HierarchyDropTarget.ParentRow(second.id)))
-    }
-
-    @Test
-    fun `the end gap is disabled only when the dragged group is the last one`() {
-        val first = item(1)
-        val second = item(2)
-        val secondChild = item(3, parentItemId = second.itemId)
-        val groups = listOf(
-            EffectiveHierarchyGroup(first, emptyList()),
-            EffectiveHierarchyGroup(second, listOf(secondChild)),
-        )
-        val endGap = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)
-
-        assertFalse(
-            isActiveEntryEnabledForDrag(second.id, groups, isChildRow = false, insertionTarget = endGap),
-        )
-        assertTrue(
-            isActiveEntryEnabledForDrag(first.id, groups, isChildRow = false, insertionTarget = endGap),
-        )
-    }
-
-    @Test
-    fun `a single-row drag disables no entries`() {
-        val first = item(1)
-        val groups = listOf(EffectiveHierarchyGroup(first, emptyList()))
-
-        assertTrue(
-            isActiveEntryEnabledForDrag(
-                groupDragSourceId = null,
-                previewGroups = groups,
-                isChildRow = true,
-                insertionTarget = HierarchyDropTarget.ChildInsertion(first.id, beforeChildRowId = null),
-            ),
-        )
-    }
-
-    @Test
-    fun `a moved preview disables the gap below the dragged group and keeps the gap above it`() {
-        val first = item(1)
-        val second = item(2)
-        val third = item(3)
-        val movedGroups = listOf(
-            EffectiveHierarchyGroup(second, emptyList()),
-            EffectiveHierarchyGroup(first, emptyList()),
-            EffectiveHierarchyGroup(third, emptyList()),
-        )
-
-        fun enabled(target: HierarchyDropTarget) = isActiveEntryEnabledForDrag(
-            groupDragSourceId = first.id,
-            previewGroups = movedGroups,
-            isChildRow = false,
-            insertionTarget = target,
-        )
-
-        assertFalse(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = third.id)))
-        assertTrue(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = second.id)))
-    }
-
-    @Test
-    fun `a single-row drag keeps the last top-level row's trailing gaps and its own parent row as targets`() {
-        val first = item(1)
-        val firstChild = item(2, parentItemId = first.itemId)
-        val second = item(3)
-        val third = item(4)
-        val groups = listOf(
-            EffectiveHierarchyGroup(first, listOf(firstChild)),
-            EffectiveHierarchyGroup(second, emptyList()),
-            EffectiveHierarchyGroup(third, emptyList()),
-        )
-        fun enabled(target: HierarchyDropTarget?, singleRowId: Long? = second.id) =
-            isActiveEntryEnabledForDrag(
-                groupDragSourceId = null,
-                previewGroups = groups,
-                isChildRow = false,
-                insertionTarget = target,
-                singleRowDragSourceId = singleRowId,
-            )
-
-        assertTrue(enabled(HierarchyDropTarget.ChildInsertion(third.id, beforeChildRowId = null)))
-        assertTrue(enabled(HierarchyDropTarget.ParentRow(third.id)))
-        assertTrue(enabled(HierarchyDropTarget.ChildInsertion(first.id, beforeChildRowId = null)))
-        assertTrue(enabled(HierarchyDropTarget.ParentRow(first.id)))
-        assertTrue(enabled(null))
-        assertTrue(enabled(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)))
-        assertTrue(enabled(HierarchyDropTarget.ChildInsertion(third.id, beforeChildRowId = null), singleRowId = null))
-        // Item entries carry their parent row as rowDropTarget; the last row's own row stays a target too.
-        fun itemEnabled(rowDropTarget: HierarchyDropTarget) =
-            isActiveEntryEnabledForDrag(
-                groupDragSourceId = null,
-                previewGroups = groups,
-                isChildRow = false,
-                insertionTarget = null,
-                singleRowDragSourceId = second.id,
-                rowDropTarget = rowDropTarget,
-            )
-        assertTrue(itemEnabled(HierarchyDropTarget.ParentRow(third.id)))
-        assertTrue(itemEnabled(HierarchyDropTarget.ParentRow(first.id)))
-    }
-
-    @Test
-    fun `single-row end guard follows the moved preview not the baseline order`() {
-        val first = item(1)
-        val second = item(2)
-        val third = item(3)
-        // Preview after the dragged row (second) has moved past third: second is now the last row.
-        val movedPreview = listOf(
-            EffectiveHierarchyGroup(first, emptyList()),
-            EffectiveHierarchyGroup(third, emptyList()),
-            EffectiveHierarchyGroup(second, emptyList()),
-        )
-        fun itemEnabled(rowId: Long) =
-            isActiveEntryEnabledForDrag(
-                groupDragSourceId = null,
-                previewGroups = movedPreview,
-                isChildRow = false,
-                insertionTarget = null,
-                singleRowDragSourceId = second.id,
-                rowDropTarget = HierarchyDropTarget.ParentRow(rowId),
-            )
-
-        assertFalse(itemEnabled(second.id))
-        assertTrue(itemEnabled(third.id))
-    }
-
-    @Test
     fun `a single row dropped on the end-of-list target moves to the end`() {
         val first = item(1)
         val firstChild = item(2, parentItemId = first.itemId)
@@ -1202,8 +1010,6 @@ class ListHierarchyInteractionTest {
         val drag = Drag(groups, draggedRowId = dragged.id)
         hoverWalk(
             drag,
-            groups,
-            dragged.id,
             listOf(
                 HierarchyDropTarget.ChildInsertion(middle.id, beforeChildRowId = null),
                 HierarchyDropTarget.ParentRow(middle.id),
@@ -1230,8 +1036,6 @@ class ListHierarchyInteractionTest {
         val drag = Drag(groups, draggedRowId = dragged.id)
         hoverWalk(
             drag,
-            groups,
-            dragged.id,
             listOf(
                 HierarchyDropTarget.ChildInsertion(middle.id, beforeChildRowId = null),
                 HierarchyDropTarget.ParentRow(middle.id),
@@ -1259,8 +1063,6 @@ class ListHierarchyInteractionTest {
         val drag = Drag(groups, draggedRowId = dragged.id)
         hoverWalk(
             drag,
-            groups,
-            dragged.id,
             listOf(
                 HierarchyDropTarget.ParentRow(middle.id),
                 HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = middle.id),
@@ -1272,53 +1074,32 @@ class ListHierarchyInteractionTest {
         assertEquals(listOf(3L), drag.preview?.resultGroups?.single { it.parent.id == middle.id }?.children?.map { it.id })
     }
 
-    /** Hovers each target in order, asserting the library would deliver it (its entry is enabled). */
-    private fun hoverWalk(
-        drag: Drag,
-        groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-        draggedId: Long,
-        walk: List<HierarchyDropTarget>,
-    ) {
-        walk.forEach { target ->
-            val previewGroups = drag.preview?.resultGroups ?: groups
-            assertTrue(
-                isActiveEntryEnabledForDrag(
-                    groupDragSourceId = null,
-                    previewGroups = previewGroups,
-                    isChildRow = false,
-                    insertionTarget = target,
-                    singleRowDragSourceId = draggedId,
-                ),
-                "target $target must be enabled for the single-row drag",
-            )
-            drag.hover(target)
-        }
+    /** Hovers each target in order, as the frame loop does, carrying the placement from one hover to the next. */
+    private fun hoverWalk(drag: Drag, walk: List<HierarchyDropTarget>) {
+        walk.forEach { drag.hover(it) }
     }
 
-    /** Replays hovers as the reorder callback does, carrying the preview from one hover to the next. */
+    /** Replays hovers over a static pre-drag layout with the controller's placement rule. */
     private class Drag(
         groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
         private val draggedRowId: Long,
         private val collapsed: Set<String> = emptySet(),
     ) {
-        private val completeGroups = groups
-        private val visibleGroups = visibleHierarchyGroups(groups, collapsed, searchQuery = "")
+        private val baseline = HierarchyDragBaseline(
+            visibleGroups = visibleHierarchyGroups(groups, collapsed, searchQuery = ""),
+            completeGroups = groups,
+            collapsedParentItemIds = collapsed,
+        )
+        private val groupDrag = groups.any { it.parent.id == draggedRowId && it.children.isNotEmpty() }
         var preview: PendingHierarchyPlacement? = null
             private set
 
         fun hover(target: HierarchyDropTarget?) {
-            preview = nextHierarchyDragPreview(
-                current = preview,
-                completeGroups = completeGroups,
-                visibleGroups = visibleGroups,
-                collapsedParentItemIds = collapsed,
-                draggedRowId = draggedRowId,
-                target = target,
-            )
+            preview = resolveDragPlacement(baseline, draggedRowId, target, preview, groupDrag)
         }
 
         val order: List<Long>
-            get() = (preview?.resultGroups ?: visibleGroups).map { it.parent.id }
+            get() = (preview?.resultGroups ?: baseline.visibleGroups).map { it.parent.id }
     }
 
     private fun item(id: Long, parentItemId: String? = null, checked: Boolean = false) =

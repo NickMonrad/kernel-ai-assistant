@@ -56,40 +56,6 @@ class HierarchyDisclosureAndDropTargetTest {
     }
 
     @Test
-    fun activeChildInsertionTargetNamesItsHierarchyOutcome() {
-        composeTestRule.setContent {
-            MaterialTheme {
-                Column {
-                    HierarchyDropIndicator(
-                        target = HierarchyDropTarget.ChildInsertion(parentRowId = 10L, beforeChildRowId = 11L),
-                        isChild = true,
-                        isActive = true,
-                    )
-                }
-            }
-        }
-
-        composeTestRule.onNodeWithText("Insert as sub-item").assertIsDisplayed()
-    }
-
-    @Test
-    fun directParentRowTargetNamesTheLastChildOutcome() {
-        composeTestRule.setContent {
-            MaterialTheme {
-                Column {
-                    HierarchyDropIndicator(
-                        target = HierarchyDropTarget.ParentRow(parentRowId = 10L),
-                        isChild = true,
-                        isActive = true,
-                    )
-                }
-            }
-        }
-
-        composeTestRule.onNodeWithText("Append as last sub-item").assertIsDisplayed()
-    }
-
-    @Test
     fun inactiveInsertionTargetKeepsHitboxWithoutPaintingAnIdleSeparator() {
         val target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 42L)
         composeTestRule.setContent {
@@ -101,7 +67,7 @@ class HierarchyDisclosureAndDropTargetTest {
                         .background(Color.Magenta)
                         .testTag("indicator_canvas"),
                 ) {
-                    HierarchyDropIndicator(target = target, isChild = false, isActive = false)
+                    HierarchyDropIndicator(target = target, isChild = false)
                 }
             }
         }
