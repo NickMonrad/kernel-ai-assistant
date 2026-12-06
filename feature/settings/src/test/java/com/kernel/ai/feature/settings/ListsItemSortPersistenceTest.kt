@@ -719,7 +719,7 @@ class ListsItemSortPersistenceTest {
             requireNotNull(completeByParentId[parentId])
         }
         return requireNotNull(
-            pendingHierarchyPlacement(
+            (hierarchyPlacementResult(
                 completeGroups = completeGroups,
                 visibleGroups = visibleHierarchyGroups(
                     orderedGroups,
@@ -729,7 +729,7 @@ class ListsItemSortPersistenceTest {
                 collapsedParentItemIds = collapsedParentItemIds,
                 draggedRowId = draggedRowId,
                 target = target,
-            ),
+            ) as? HierarchyPlacementResult.Placed)?.placement,
         )
     }
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
@@ -532,11 +533,20 @@ fun ListItemsScreen(
     var dragSourceId by remember { mutableStateOf<Long?>(null) }
     var pendingPlacement by remember(listId) { mutableStateOf<PendingHierarchyPlacement?>(null) }
     var dragBaseline by remember(listId) { mutableStateOf<HierarchyDragBaseline?>(null) }
-    val previewActiveGroups = hierarchyGroupsForDragPreview(
-        placement = pendingPlacement,
-        visibleGroups = visibleActiveGroups,
-        collapsedParentItemIds = collapsedParentItemIds,
-        searchQuery = searchQuery,
+    val groupDragSourceId = dragSourceId?.takeIf { sourceId ->
+        dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isNotEmpty() } == true
+    }
+    val singleRowDragSourceId = dragSourceId?.takeIf { sourceId ->
+        dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isEmpty() } == true
+    }
+    val previewActiveGroups = hierarchyGroupsWithDragSourceCollapsed(
+        groups = hierarchyGroupsForDragPreview(
+            placement = pendingPlacement,
+            visibleGroups = visibleActiveGroups,
+            collapsedParentItemIds = collapsedParentItemIds,
+            searchQuery = searchQuery,
+        ),
+        groupDragSourceId = groupDragSourceId,
     )
     val renderedActiveRows = previewActiveGroups.flatMap { listOf(it.parent) + it.children }
     val highlightedParentRowId = hierarchyDropTargetHighlightParentRowId(pendingPlacement)
@@ -621,42 +631,22 @@ fun ListItemsScreen(
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         if (!hierarchyEditingEnabled) return@rememberReorderableLazyListState
         val draggedId = from.key as? Long ?: return@rememberReorderableLazyListState
-        val targetEntry = currentActiveEntries.value.firstOrNull { it.key == to.key }
-        if (targetEntry == null) {
-            if (pendingPlacement != null) {
-                pendingPlacement = null
-                awaitLayoutChange(lazyListState)
-            }
-            return@rememberReorderableLazyListState
-        }
-        val target = when (targetEntry) {
+        val baseline = dragBaseline ?: return@rememberReorderableLazyListState
+        val target = when (val targetEntry = currentActiveEntries.value.firstOrNull { it.key == to.key }) {
             is ActiveHierarchyEntry.Item -> targetEntry.dropTarget
             is ActiveHierarchyEntry.Insertion -> targetEntry.target
+            null -> null
         }
-        if (target == null) {
-            if (pendingPlacement != null) {
-                pendingPlacement = null
-                awaitLayoutChange(lazyListState)
-            }
-            return@rememberReorderableLazyListState
-        }
-        val baseline = dragBaseline ?: return@rememberReorderableLazyListState
-        val placement = pendingHierarchyPlacement(
+        val next = nextHierarchyDragPreview(
+            current = pendingPlacement,
             completeGroups = baseline.completeGroups,
             visibleGroups = baseline.visibleGroups,
             collapsedParentItemIds = baseline.collapsedParentItemIds,
             draggedRowId = draggedId,
             target = target,
         )
-        if (placement == null) {
-            if (pendingPlacement != null) {
-                pendingPlacement = null
-                awaitLayoutChange(lazyListState)
-            }
-            return@rememberReorderableLazyListState
-        }
-        if (placement != pendingPlacement) {
-            pendingPlacement = placement
+        if (next != pendingPlacement) {
+            pendingPlacement = next
             // Recompose the exact target slot before the reorderable modifier applies its layout
             // compensation, preserving smooth auto-scroll and avoiding a one-frame snap.
             awaitLayoutChange(lazyListState)
@@ -1056,11 +1046,25 @@ fun ListItemsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = lazyListState,
+                    // Mic FAB (40dp) + 12dp gap + add FAB (56dp), 16dp FAB margin, 16dp clearance = 140dp;
+                    // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
+                    contentPadding = PaddingValues(bottom = 144.dp),
                 ) {
                     items(activeEntries, key = { it.key }) { entry ->
                         ReorderableItem(
                             reorderState,
                             key = entry.key,
+                            enabled = isActiveEntryEnabledForDrag(
+                                groupDragSourceId = groupDragSourceId,
+                                previewGroups = previewActiveGroups,
+                                isChildRow = when (entry) {
+                                    is ActiveHierarchyEntry.Item -> entry.isChild
+                                    is ActiveHierarchyEntry.Insertion -> entry.isChild
+                                },
+                                insertionTarget = (entry as? ActiveHierarchyEntry.Insertion)?.target,
+                                singleRowDragSourceId = singleRowDragSourceId,
+                                rowDropTarget = (entry as? ActiveHierarchyEntry.Item)?.dropTarget,
+                            ),
                             animateItemModifier = Modifier.animateItem(
                                 placementSpec = tween(
                                     durationMillis = 250,
@@ -1070,11 +1074,18 @@ fun ListItemsScreen(
                         ) { isDragging ->
                             when (entry) {
                                 is ActiveHierarchyEntry.Insertion -> {
-                                    HierarchyDropIndicator(
-                                        target = entry.target,
-                                        isChild = entry.isChild,
-                                        isActive = pendingPlacement?.target == entry.target,
-                                    )
+                                    val target = entry.target
+                                    if (itemDragInProgress && target is HierarchyDropTarget.TopLevelInsertion &&
+                                        target.beforeParentRowId == null
+                                    ) {
+                                        EndOfListDropZone(isActive = pendingPlacement?.target == target)
+                                    } else {
+                                        HierarchyDropIndicator(
+                                            target = target,
+                                            isChild = entry.isChild,
+                                            isActive = pendingPlacement?.target == target && groupDragSourceId == null,
+                                        )
+                                    }
                                 }
                                 is ActiveHierarchyEntry.Item -> {
                                     val item = entry.row
@@ -1143,7 +1154,8 @@ fun ListItemsScreen(
                                                     containerColor = rowColor,
                                                     showDisclosure = item.itemId in completeParentItemIds,
                                                     doneChildCount = displayedHierarchy.doneChildCounts[item.id] ?: 0,
-                                                    isExpanded = item.itemId !in collapsedParentItemIds,
+                                                    isExpanded = item.itemId !in collapsedParentItemIds &&
+                                                        item.id != groupDragSourceId,
                                                     onToggleExpanded = {
                                                         val collapse = item.itemId !in collapsedParentItemIds
                                                         viewModel.setParentCollapsed(
@@ -1781,6 +1793,36 @@ internal fun HierarchyDropIndicator(
             )
     }
 }
+}
+
+@Composable
+internal fun EndOfListDropZone(isActive: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .padding(horizontal = 16.dp)
+            .background(
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                shape = RoundedCornerShape(8.dp),
+            )
+            .testTag(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null).stableKey()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Move to end of list",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
