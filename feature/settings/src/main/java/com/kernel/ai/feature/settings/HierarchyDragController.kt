@@ -7,10 +7,11 @@ import kotlin.math.abs
 /**
  * Own drag controller for the list items screen (#2394). It replaces the reorderable library there.
  *
- * Rows never move while a drag runs. The layout is the static pre-drag projection, and the drop
- * target is a pure function of the finger's viewport Y over that layout. A frame loop re-resolves the
- * target every frame, so autoscroll and hover do not depend on pointer events. Release commits
- * exactly the placement the UI highlights.
+ * Rows never move while a drag runs, except at lift: a group drag collapses its children, so the
+ * rows below it move up once. The layout is the static pre-drag projection, and the drop target is
+ * a pure function of the finger's viewport Y over that layout. A frame loop re-resolves the target
+ * every frame, so autoscroll and hover do not depend on pointer events. Release commits exactly the
+ * placement the UI highlights.
  */
 
 /** Frozen at drag start. Layout and placement are resolved against this, never a preview. */
