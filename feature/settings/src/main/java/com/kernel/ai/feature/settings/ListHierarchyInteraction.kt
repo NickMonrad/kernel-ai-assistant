@@ -299,6 +299,8 @@ internal fun hierarchyPlacementResult(
         result.add(insertAt, movedGroup)
         // A group drag placing itself from the origin anchor's gap into the order it already previews is
         // the active gap stalling it at the origin. Clear the preview so the stored order shows.
+        // Guards a one-frame-stale enabled set: after a swap the enabled entries can lag a frame, so a
+        // hit on the origin anchor may still arrive here. Otherwise the UI cannot reach this rule.
         if (sourceHasChildren && previewGroups != null && originAnchorParentId != null &&
             beforeParentRowId == originAnchorParentId &&
             result.map { it.parent.id } == previewGroups.map { it.parent.id }
@@ -327,6 +329,8 @@ internal fun hierarchyPlacementResult(
                 else -> error("Unreachable drop target")
             }
             if (sourceHasChildren) {
+                // Same one-frame-stale guard as the origin rule above: a child gap of the origin anchor
+                // can stay enabled for a frame after the drag starts. Otherwise unreachable during a drag.
                 if (target is HierarchyDropTarget.ChildInsertion && parentRowId == originAnchorParentId) {
                     return HierarchyPlacementResult.Original
                 }
@@ -404,30 +408,48 @@ internal fun nextHierarchyDragPreview(
 }
 
 /**
- * Whether an active-list entry stays a drop target while a group drag runs.
+ * Whether an active-list entry stays a drop target while a drag runs.
  *
- * The reorder library hit-tests only enabled items, in list order. The gaps that cannot move the
- * group (its own top gap, the top gap below it, and every child-level gap) would catch the dragged
- * row before the next parent row, so a one-row move would snap back. The group's own row and the
- * parent rows stay enabled, so every move is still reached through one of them.
+ * The reorder library hit-tests only enabled items, in list order. During a group drag, the gaps
+ * that cannot move the group (its own top gap, the top gap below it, and every child-level gap)
+ * would catch the dragged row before the next parent row, so a one-row move would snap back. The
+ * group's own row and the parent rows stay enabled, so every move is still reached through one of
+ * them.
+ *
+ * During a single top-level row drag, the last top-level row's trailing child gap and its
+ * parent-row insertion are disabled. Otherwise the row would stop there and never reach the
+ * end-of-list target below it. The row's own parent row stays enabled, so the row can still become
+ * that row's last sub-item.
  *
  * @param groupDragSourceId the dragged row when it is a group with children, otherwise null.
  * @param insertionTarget the target of an insertion entry, or null for a row entry.
  * @param isChildRow true for a child row entry.
+ * @param singleRowDragSourceId the dragged row when it is a top-level row without children, otherwise null.
  */
 internal fun isActiveEntryEnabledForDrag(
     groupDragSourceId: Long?,
     previewGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
     isChildRow: Boolean,
     insertionTarget: HierarchyDropTarget?,
+    singleRowDragSourceId: Long? = null,
 ): Boolean {
-    val sourceId = groupDragSourceId ?: return true
-    val sourceIndex = previewGroups.indexOfFirst { it.parent.id == sourceId }
+    if (groupDragSourceId == null) {
+        if (singleRowDragSourceId == null) return true
+        val lastParentId = previewGroups.lastOrNull()?.parent?.id ?: return true
+        val isLastTrailingGap = when (insertionTarget) {
+            is HierarchyDropTarget.ChildInsertion ->
+                insertionTarget.parentRowId == lastParentId && insertionTarget.beforeChildRowId == null
+            is HierarchyDropTarget.ParentRow -> insertionTarget.parentRowId == lastParentId
+            is HierarchyDropTarget.TopLevelInsertion, null -> false
+        }
+        return !isLastTrailingGap
+    }
+    val sourceIndex = previewGroups.indexOfFirst { it.parent.id == groupDragSourceId }
     if (sourceIndex < 0) return true
     val target = insertionTarget ?: return !isChildRow
     return when (target) {
         is HierarchyDropTarget.TopLevelInsertion ->
-            target.beforeParentRowId != sourceId &&
+            target.beforeParentRowId != groupDragSourceId &&
                 target.beforeParentRowId != previewGroups.getOrNull(sourceIndex + 1)?.parent?.id
         is HierarchyDropTarget.ChildInsertion,
         is HierarchyDropTarget.ParentRow -> false

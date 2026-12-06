@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
@@ -535,6 +536,9 @@ fun ListItemsScreen(
     val groupDragSourceId = dragSourceId?.takeIf { sourceId ->
         dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isNotEmpty() } == true
     }
+    val singleRowDragSourceId = dragSourceId?.takeIf { sourceId ->
+        dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isEmpty() } == true
+    }
     val previewActiveGroups = hierarchyGroupsForDragPreview(
         placement = pendingPlacement,
         visibleGroups = visibleActiveGroups,
@@ -1039,6 +1043,7 @@ fun ListItemsScreen(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = lazyListState,
+                    contentPadding = PaddingValues(bottom = 136.dp),
                 ) {
                     items(activeEntries, key = { it.key }) { entry ->
                         ReorderableItem(
@@ -1052,6 +1057,7 @@ fun ListItemsScreen(
                                     is ActiveHierarchyEntry.Insertion -> entry.isChild
                                 },
                                 insertionTarget = (entry as? ActiveHierarchyEntry.Insertion)?.target,
+                                singleRowDragSourceId = singleRowDragSourceId,
                             ),
                             animateItemModifier = Modifier.animateItem(
                                 placementSpec = tween(
@@ -1062,11 +1068,18 @@ fun ListItemsScreen(
                         ) { isDragging ->
                             when (entry) {
                                 is ActiveHierarchyEntry.Insertion -> {
-                                    HierarchyDropIndicator(
-                                        target = entry.target,
-                                        isChild = entry.isChild,
-                                        isActive = pendingPlacement?.target == entry.target,
-                                    )
+                                    val target = entry.target
+                                    if (itemDragInProgress && target is HierarchyDropTarget.TopLevelInsertion &&
+                                        target.beforeParentRowId == null
+                                    ) {
+                                        EndOfListDropZone(isActive = pendingPlacement?.target == target)
+                                    } else {
+                                        HierarchyDropIndicator(
+                                            target = target,
+                                            isChild = entry.isChild,
+                                            isActive = pendingPlacement?.target == target && groupDragSourceId == null,
+                                        )
+                                    }
                                 }
                                 is ActiveHierarchyEntry.Item -> {
                                     val item = entry.row
@@ -1773,6 +1786,36 @@ internal fun HierarchyDropIndicator(
             )
     }
 }
+}
+
+@Composable
+internal fun EndOfListDropZone(isActive: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .padding(horizontal = 16.dp)
+            .background(
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+                shape = RoundedCornerShape(8.dp),
+            )
+            .testTag(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null).stableKey()),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Move to end of list",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (isActive) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
