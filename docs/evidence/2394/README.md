@@ -55,3 +55,9 @@ Log: `2394-DBG target=` (hover change) and `2394-DBG release ... highlighted= co
 - C6 (top-level row into Pantry): Top03 held over Pantry (y≈596). Light chip "Into Pantry, after Pasta", release `ParentRow(87)`. Dark chip "Into Pantry, after Top03", release `ParentRow(87)`. Captures: `into-pantry-light-s21.png`, `into-pantry-dark-s21.png`. Pantry sits in the top band region (y≈596), outside the autoscroll band but not mid-screen; the list cannot scroll Pantry lower because it is the first row.
 - C7 (3 s hold, ±8 px jiggle): NOT VALID. No target was ever entered (no log lines, empty chip), so the check tested nothing. Not claimed as a pass.
 - C8 (collapsed group below): NOT RUN.
+
+### Completion of C7 and C8 (same pass)
+
+- C7 PASS (hold and ±8 px jiggle, 40 moves): source Row02, target Row01 centre. Chip "Into Row01." before and after the jiggle; log shows no target transitions between entry (22:19:19.715) and release (22:19:35.995); release committed `ParentRow(83)`. Recording `c7-hold-and-jiggle-s21.mp4`. Earlier C7 attempts were invalid: a 3 s hold on the row long-pressed into multi-select mode, and that blocked drags. Selection was cleared with the close X.
+- C8 PASS (collapsed group below): Row01 collapsed, Row05 dropped in the gap below it. Chip "Above Row03."; release `TopLevelInsertion(beforeParentRowId=81)`, highlight == release; order Row01, Row05, Row03 (Row05 not nested into the collapsed group). Recording `c8-collapsed-group-below-s21.mp4`.
+- Device restored: heads-up 1, night mode no, logcat stopped, lock released.
