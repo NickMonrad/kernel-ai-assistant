@@ -31,8 +31,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 
 class HierarchyDisclosureAndDropTargetTest {
     @get:Rule
@@ -91,33 +89,36 @@ class HierarchyDisclosureAndDropTargetTest {
 
         composeTestRule.setContent {
             val listState = rememberLazyListState()
-            val reorderState = rememberReorderableLazyListState(listState) { _, _ -> }
             MaterialTheme {
                 LazyColumn(state = listState) {
                     items(listOf(item), key = { it.id }) { row ->
-                        ReorderableItem(reorderState, key = row.id) {
-                            val handlePressed = remember(row.id) { mutableStateOf(false) }
-                            SwipeToChangeDepthRow(
-                                handleGesturesEnabled = true,
-                                canMakeSubItem = true,
-                                canMoveToTopLevel = false,
-                                onHandlePointerChanged = { handlePressed.value = it },
-                                onMakeSubItem = {},
-                                onMoveToTopLevel = {},
-                            ) { handleGestureModifier ->
-                                ListItemRow(
-                                    item = row,
-                                    dragHandleModifier = handleGestureModifier.draggableHandle(
-                                        onDragStarted = { dragStarts.value += 1 },
-                                    ),
-                                    showDragHandle = true,
-                                    isDragHandlePressed = handlePressed.value,
-                                    onToggle = {},
-                                    onEdit = {},
-                                    onToggleFavourite = {},
-                                    onLongClick = { rowLongClicks.value += 1 },
-                                )
-                            }
+                        val handlePressed = remember(row.id) { mutableStateOf(false) }
+                        SwipeToChangeDepthRow(
+                            handleGesturesEnabled = true,
+                            canMakeSubItem = true,
+                            canMoveToTopLevel = false,
+                            onHandlePointerChanged = { handlePressed.value = it },
+                            onMakeSubItem = {},
+                            onMoveToTopLevel = {},
+                        ) { handleGestureModifier ->
+                            ListItemRow(
+                                item = row,
+                                dragHandleModifier = handleGestureModifier.hierarchyDragHandle(
+                                    rowKey = row.id,
+                                    onStart = {
+                                        dragStarts.value += 1
+                                        true
+                                    },
+                                    onMove = {},
+                                    onEnd = {},
+                                ),
+                                showDragHandle = true,
+                                isDragHandlePressed = handlePressed.value,
+                                onToggle = {},
+                                onEdit = {},
+                                onToggleFavourite = {},
+                                onLongClick = { rowLongClicks.value += 1 },
+                            )
                         }
                     }
                 }

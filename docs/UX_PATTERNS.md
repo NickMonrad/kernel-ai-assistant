@@ -487,6 +487,8 @@ delete the vector entries first to avoid orphaned RAG vectors.
 
 > **Library:** `sh.calvin.reorderable:2.4.3` — already in the version catalog. Do not introduce
 > an alternative reordering library.
+>
+> **Exception — hierarchical lists (Lists screen):** drag-to-reorder with parent/sub-item placement uses the in-house `HierarchyDragController` (`feature/settings`), not `sh.calvin.reorderable`. The reorderable library cannot express group moves, per-frame hover over child gaps, or a drop chip anchored to an off-screen gap. Flat lists stay on the library.
 
 ### 2.3 Pinned section rendering
 
@@ -767,6 +769,7 @@ drawer-only. Settings is reachable from the primary-tab Settings cog and the dra
 
 ### Reorderable lists
 - Library: `sh.calvin.reorderable:2.4.3`.
+- Exception: hierarchical lists use `HierarchyDragController` (see the note under §2.2).
 - Always persist the new order to the database on drop — do not rely on in-memory state surviving process death.
 
 ### Scaffold / insets

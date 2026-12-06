@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +92,41 @@ class HierarchyDragFrameTest {
         composeTestRule.onNodeWithTag("released").assertTextEquals("drop_parent_2")
     }
 
+    @Test
+    fun removingTheHandleMidDragEndsTheDragOnce() {
+        composeTestRule.mainClock.autoAdvance = false
+        val ends = mutableListOf<Boolean>()
+        var showHandle by mutableStateOf(true)
+        composeTestRule.setContent {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (showHandle) {
+                    Box(
+                        Modifier
+                            .size(48.dp, ROW)
+                            .testTag("removable")
+                            .hierarchyDragHandle(
+                                rowKey = 1L,
+                                onStart = { true },
+                                onMove = {},
+                                onEnd = { ends += it },
+                            ),
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("removable").performTouchInput { down(center) }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("removable").performTouchInput { moveBy(Offset(0f, 200f)) }
+        composeTestRule.mainClock.advanceTimeByFrame()
+
+        // The row leaves composition while its drag runs: the drag must end once, as a cancel.
+        showHandle = false
+        composeTestRule.mainClock.advanceTimeByFrame()
+
+        assertEquals(listOf(true), ends)
+    }
+
     private fun hoverText(): String =
         composeTestRule.onNodeWithTag("hover_target").fetchSemanticsNode()
             .config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString("") { it.text }
@@ -127,10 +163,13 @@ class HierarchyDragFrameTest {
         }
         var session by remember { mutableStateOf<HierarchyDragSession?>(null) }
         var released by remember { mutableStateOf("none") }
+        val fingerState = remember { mutableFloatStateOf(0f) }
 
         LaunchedEffect(layout) {
             while (true) {
-                withFrameNanos { session = session?.resolveHover(layout, hysteresisPx = 8f) }
+                withFrameNanos {
+                    session = session?.resolveHover(layout, fingerY = fingerState.floatValue, hysteresisPx = 8f)
+                }
             }
         }
 
@@ -139,22 +178,26 @@ class HierarchyDragFrameTest {
                 Box(Modifier.height(GAP).fillMaxWidth())
                 HarnessRow(
                     id = 1L,
-                    onStart = { y -> session = startHierarchyDrag(1L, baseline, fingerY = y, rowTop = 0f) },
-                    onMove = { delta -> session = session?.let { it.copy(fingerY = it.fingerY + delta) } },
+                    onStart = { y ->
+                        fingerState.floatValue = y
+                        session = startHierarchyDrag(1L, baseline, grabOffsetPx = 0f)
+                        true
+                    },
+                    onMove = { delta -> fingerState.floatValue += delta },
                     onEnd = { cancelled ->
                         released = if (cancelled) "cancelled" else session?.hoverTarget?.stableKey() ?: "none"
                         session = null
                     },
                 )
                 Box(Modifier.height(GAP).fillMaxWidth())
-                HarnessRow(id = 2L, onStart = {}, onMove = {}, onEnd = {})
+                HarnessRow(id = 2L, onStart = { false }, onMove = {}, onEnd = {})
                 Box(Modifier.height(GAP).fillMaxWidth())
-                HarnessRow(id = 3L, onStart = {}, onMove = {}, onEnd = {})
+                HarnessRow(id = 3L, onStart = { false }, onMove = {}, onEnd = {})
                 Box(Modifier.height(END).fillMaxWidth())
             }
             Column(modifier = Modifier.align(Alignment.TopEnd)) {
                 Text(text = session?.hoverTarget?.stableKey() ?: "none", modifier = Modifier.testTag("hover_target"))
-                Text(text = "finger ${session?.fingerY ?: -1f}", modifier = Modifier.testTag("finger_y"))
+                Text(text = "finger ${fingerState.floatValue}", modifier = Modifier.testTag("finger_y"))
                 Text(text = released, modifier = Modifier.testTag("released"))
             }
         }
@@ -163,7 +206,7 @@ class HierarchyDragFrameTest {
     @Composable
     private fun HarnessRow(
         id: Long,
-        onStart: (Float) -> Unit,
+        onStart: (Float) -> Boolean,
         onMove: (Float) -> Unit,
         onEnd: (Boolean) -> Unit,
     ) {
