@@ -1,30 +1,48 @@
 # Evidence for PR #2393 (interrupted-reply notice)
 
-Samsung S21 (`R5CR605B71K`), debug build at commit `5dda4e996d`. Typed test prompts only.
+Head `ff71a03a58`. CI prerelease `pr-2393` APK, built from the PR merge ref `0ee508bb9` (head plus main). Local debug build sha256 prefix `b796ee5a28f53cac`, byte-identical to the prerelease APK. Typed prompts only.
 
 | File | Shows |
 |---|---|
-| `notice-a-r2.png` | Scenario (a): one notice after a kill mid-turn, before the first token |
+| `notice-a-r2.png` | Scenario (a) on S23U: one notice after kill mid-turn, before first token |
+| `s21-v60-sent.png` | S21 on the v60 build (main `debug-latest`): prompt sent, reply generating |
+| `s21-v60-typed-reply.png` | S21 on the v60 build: reply "Kia ora" complete, DB `user_version` 60 |
+| `s21-pr-upgrade-chat.png` | S21 after `install -r` of the PR APK: conversation intact, both messages present, no notice |
 
-## Device scenarios
-
-| Scenario | Steps | Result |
-|---|---|---|
-| (a) Home mid-turn, kill -9, relaunch | Send long prompt, Home while generating, kill -9 before first token, relaunch | PASS. One notice: "Jandal was closed before it could answer. Ask again to retry." |
-| (b) Completed turn, Home, kill, relaunch | Short prompt runs to completion, then Home, kill -9, relaunch | PASS. Reply kept, no notice. |
-| (d) Rotation mid-turn | Send poem prompt, set `accelerometer_rotation 0` and `user_rotation 1` while generating, restore to `1` and `0` | PASS. Reply completed, no notice. Both settings verified after restore. |
-| (e) BACK before first token, reopen from history | Send long prompt, BACK while generating, process stays alive, reopen from list | PASS with a limit. No notice. The partial text `Kia ora.` was saved as the assistant message on teardown, so the chat has content after the user message. Partial replies are out of scope for this PR. |
-
-Scenario (c), swipe from recents, was not reproduced on this build; the process survives the task swipe.
-
-## Instrumented and upgrade checks (head `7061e29f0d`)
+## S21 upgrade run (v60 → PR APK, head `ff71a03a58`)
 
 Samsung S21 (`R5CR605B71K`, SM-G991B), Android 15 (SDK 35), build AP3A.240905.015.A2.G991BXXSJHZC2.
 
-| Check | Result |
+| Step | Result |
 |---|---|
-| `KernelDatabaseMigration60To61Test` (`am instrument`) | OK (1 test) |
-| `ConversationPendingReplyAndroidTest` (`am instrument`) | OK (10 tests) |
-| DB upgrade v60 → v61 on device | PASS at DB level. `user_version` 60 → 61, `pendingReplyUserMsgId` and `pendingReplyProcessToken` present, seeded user and assistant messages intact, marker null, no notice row written. |
+| Install v60 debug build (`debug-latest`, versionCode 5424) | PASS. Onboarding completed on Wi-Fi (active network WIFI, unmetered). Gemma 4 E-2B (2,588,147,712 bytes) and Arctic Embed M v1.5 (113,850,784 bytes) downloaded. |
+| Typed conversation on v60 | PASS. Prompt "Say hi in one word." → reply "Kia ora". DB `user_version` 60, 1 conversation, 2 messages. |
+| `adb install -r` PR APK (versionCode 5437) | PASS. No `-d` needed: versionCode increased. |
+| Reopen conversation on PR build | PASS. Both messages intact, no "Jandal was closed…" notice. DB `user_version` 61, 2 messages. `jandal_events.log` has 0 `turn_interrupted` entries. |
 
-Upgrade method: the v60 database came from the `debug-latest` build (main). It was seeded with one conversation and two messages through `run-as` on the host copy, then the PR debug APK was installed with `-r -d`. `-d` is needed because the local build's versionCode is 1 and the CI baseline is 5424. The seed is not a typed conversation, because chat needs the 2.9 GB model download, which was not started. The UI result after upgrade was not captured; onboarding was still showing.
+A stray BACK press happened right after the first send attempt, before a turn started (the text was still in the field, nothing sent). The field was cleared, the prompt retyped and sent again. The v60 DB shows a single user message, so the stray press did not create a turn.
+
+## Instrumented checks (head `ff71a03a58`)
+
+| Check | Device | Result |
+|---|---|---|
+| `KernelDatabaseMigration60To61Test` (`am instrument`) | S21 | OK (1 test) |
+| `ConversationPendingReplyAndroidTest` (`am instrument`) | S21 | OK (10 tests) |
+
+## S23U scenarios (debug APK sha `b796ee5a…`)
+
+Samsung S23 Ultra (`RFCW11265XH`, SM-S918B), Android 17 (SDK 37), build CP2A.260605.016.S918BXXUAGZIF.
+
+| Scenario | Steps | Result |
+|---|---|---|
+| (a) kill -9 mid-turn, before first token, relaunch | Send long prompt, kill -9 while generating, relaunch | PASS. One notice "Jandal was closed before it could answer. Ask again to retry." Event `turn_interrupted\|same_process=false`. |
+| (b) completed reply, kill -9, relaunch | Short prompt completes, kill -9, relaunch | PASS. Reply kept, no notice, no new event. |
+| (e') BACK while thinking, process alive, reopen | BACK during generation, reopen | PASS. One notice. Event `same_process=true`. |
+| (f) Stop, then BACK, reopen | Stop the turn, BACK, reopen | PASS. No notice, no new event. |
+
+Scenario (c), swipe from recents, was not reproduced on this build; the process survives the task swipe.
+
+## Not run
+
+- Typed v60→v61 check on S23U. S21 is the only device run for that path.
+- Partial-reply persistence (scenario e text saved on teardown) is out of scope for this PR.
