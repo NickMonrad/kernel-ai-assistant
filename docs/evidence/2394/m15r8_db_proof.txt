@@ -1,0 +1,42 @@
+# M15 owner-case rerun aimed by live chip (r8). Zz-2394 list id 35. Release at y 1132, chip 'Into Row20.' held 2 s.
+# Before (q.sh, first 5 rows): Top01 top-level orderKey 0
+Top01|0||0
+Rice|1|217339d1-a613-4a50-894e-a774058071e7|0
+Pasta|1|217339d1-a613-4a50-894e-a774058071e7|1
+Pantry|0||4
+Orange juice|0||7
+# After: Top01 parentItemId f0ad603a-c46d-4632-941d-9ff76d5a282f = Row20.'s itemId (orderKey 27); Top01 orderKey 0 is its only child.
+# Full after-state rows (text|itemId|parentItemId|orderKey):
+Top01|0e1f8b00-61fd-4a9a-837f-219106c73de7|f0ad603a-c46d-4632-941d-9ff76d5a282f|0
+Rice|d1cef8df-29ed-4ac6-9e75-127abf066c62|217339d1-a613-4a50-894e-a774058071e7|0
+Top02|085ff11e-9de3-462c-b66a-f0bc38c47695||1
+Pasta|0ea25738-cf69-46e1-9579-df3cba1dfe9d|217339d1-a613-4a50-894e-a774058071e7|1
+Row03.|fbb988a8-7b8a-4b05-aa7b-bfa3cc5f46fe||10
+Row04.|47354a65-ede6-4bfd-98d6-79880422db4c||11
+Row05.|3fd04479-6b95-4a4e-bd7d-fa44f33ff72f||12
+Row06.|6646c526-cb23-448d-8f0c-992bce28c510||13
+Row07.|ac345157-b4b7-49a4-b9e6-7e985cc355b6||14
+Row08.|d26ea48f-b1eb-47d3-a131-922263cf8ec4||15
+Row09.|d7df3cc9-9c2e-407a-82fa-c90fef11e671||16
+Row10.|ea4a3bd8-31d6-4f74-8c4a-091741e24676||17
+Row11.|598747bf-43fe-4d40-9d0e-c5b38a68d6ea||18
+Row12.|840cea4a-4ce4-43e6-95fa-0e42bf1aa476||19
+Top03|3e87ae84-db37-4989-938b-2613e5c09402||2
+Row13.|e5dd4e08-518e-4d83-b7ba-aee09e79c311||20
+Row14.|6b305cb8-8f5b-4619-bee7-7e3fd53a2fe7||21
+Row15.|d6e40732-daca-4e05-8f6b-855e0d5a0465||22
+Row16.|faf9bb54-7656-4738-9122-4c494ccf48a0||23
+Row17.|7dfd9fbb-9a14-45c4-b119-bf31d20be91f||24
+Row18.|048f0930-eb48-4dd2-a0c1-91c45d326977||25
+Row19.|d11246f3-bef1-46e8-8de4-d3d05a928d46||26
+Row20.|f0ad603a-c46d-4632-941d-9ff76d5a282f||27
+Row21.|6b566ab9-607e-4e61-9030-5cf67186c0ce||28
+Row22.|a3c152a8-8f11-401b-b961-eae00990b0ac||29
+Top04|a8061837-bbc1-421b-8166-d2db84315799||3
+Row23.|2f8a7496-5cfd-4470-bc21-315c51c7dcce||30
+Row24.|b7a35eac-2c99-4191-8d8c-7422a5f41cf4||31
+Row25.|2ac3958c-49d8-4064-818a-4e1ea640769c||32
+Pantry|217339d1-a613-4a50-894e-a774058071e7||4
+Orange juice|06bd1359-dbf1-4b8e-86cd-24dde613dd73||7
+Row01.|b6dab7b7-75d4-41d2-aeb0-6a05d0775726||8
+Row02.|4de5927a-f08c-4f76-9941-1760bc4c168e||9

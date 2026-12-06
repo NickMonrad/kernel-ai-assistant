@@ -228,6 +228,33 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - Not run: M7 (S23U, held by another agent; waits on owner), L22, L25.
 - Device restore: heads-up 1, screen_off_timeout 30000, night mode no, font 1.0, screenrecord stopped, lock `/tmp/jandal-s21.lock` removed. Device runs head 5490.
 
+## Thirteenth pass (round 8: M15 chip-aimed rerun, L19 junction sway, M18 base run2 retry; S21 `R5CR605B71K`, head 5490 app, base 5464 for M18)
+
+- M15 owner case, chip-aimed rerun: PASS (`m15r8_owner_chip_aimed_run.log`, `m15r8_db_before.txt`, `m15r8_db_proof.txt`, `m15r8_owner_chip_aimed_recording.mp4`).
+  - Sweep 700 to 1900 px in 16 px steps, 0.2 s settle, chip read each step. Released only on the exact chip "Into Row20." (y 1132, chip held 2 s, then released).
+  - DB: Top01 `parentItemId` = `f0ad603a-…`, which is Row20's `itemId` (orderKey 27). Top01 orderKey 0 is its only child. Before: Top01 top-level, orderKey 0.
+  - Order after: Row18, Row19, Row20, Top01, Row21, Row22, Row23.
+  - The first attempt with a narrow sweep (±60 px around stale row bounds) read "Into Row21." across the band and did not release (`m15r8_first_attempt_no_match_run.log`, DB unchanged).
+  - The round-7 attempt (`m15r7_owner_attempt_*`) landed in Row22 because of script targeting, not a controller defect. The release chip matched the highlight at release time; the r7 script's fallback sweep aimed at a stale row position. The round-7 "unexplained nested drop" entry above is superseded by this explanation, which the logs support.
+- L19 junction sway (Pasta to Orange juice, ±8 px, 10 cycles): NOT A PASS. Observed chip flicker; cause not established.
+  - Setup: Top03 (top-level) lifted; junction measured after lift (Pasta 1778 to 1850, Orange juice 2030 to 2102, junction y 1940). Sway 20 half-cycles. Script `l19c.py`, log `l19r8_sway_run.log`.
+  - Chip label sequence from the 120 fps decode (`l19r8_chip_label_runs.txt`, crop y 1620 to 1880, label from chip right edge):
+    - 2.71 to 3.30 s: "Into Pantry, after Pasta" (visible 0.6 s)
+    - 3.31 to 3.81 s: no chip (0.5 s blank)
+    - 3.82 to 4.88 s: "Into Pantry, before Pasta"
+    - 4.89 to 14.97 s: "Into Pantry, after Pasta" (until the end-of-script release)
+    - 14.98 s onward: no chip
+  - Frame checks: 4.0 s reads "Into Pantry, before Pasta" (`l19r8_chip_before_pasta_t4s.png`); 6.0 s reads "Into Pantry, after Pasta" (`l19r8_chip_after_pasta_t6s.png`).
+  - Timing: logged per-side times 149 to 231 ms, median 169 ms (mev + 65 ms). The recording shows only three label changes across about 2 s, not 20 alternations, and the 4.89 to 14.97 s "after" run does not match the script's timeline (the release should follow the sway within about 1 s). Screenrecord is variable frame rate (83 source pts over 15 s), so per-side flips are not resolvable from this file.
+  - The release at the junction committed Top03 into Pantry after Pasta (test data).
+  - Reading: during a ±8 px sway the target flips between "after Pasta" and "before Pasta" and the indicator briefly disappears (0.5 s). That is a flicker candidate for review. I did not diagnose it and did not confirm the mechanism. Earlier L19 (round 6) was on the Pantry/Rice seam and is not comparable.
+- M18 base run2 retry (after force-stop and cold relaunch): FAIL, recorded as is. Base 5464, head-seeded data (seed exit 0 this time; logs `m18r8_seed_head.log`, `m18r8_run.log`).
+  - Base warm-up discarded; run1 90 frames, p50 21.94, p90 53.58, p99 71.22, max 71.22 ms, 63.3% over 16.7 ms; run2 7 frames (p99 259.5 ms, NOT A VALID SAMPLE). Same failure as the 3 earlier base run2 attempts (round 7) and now 4 of 4.
+  - Two earlier round-8 attempts are invalid and excluded: attempt 1 (seed failed "not on Lists screen" after a cold relaunch, base ran on stale data); attempt 2 (device had dozed to the always-on lock screen because screen timeout was 30 s; seed failed again). The fix was screen timeout 1800000 for the run, wake, and a cold launch checked for Lists before seeding.
+  - No head run was taken in this round; the head comparison rests on round 7 numbers.
+- Device: head 5490 reinstalled (`install -r`, versionCode 5490 confirmed). Heads-up 1, screen timeout 30000, night mode no, font 1.0, screenrecord stopped, lock `/tmp/jandal-s21.lock` removed.
+- Not run this pass: L22, L25; M7 (S23U owned by agent 3a86e90, see S23U pass).
+
 ## S23U pass (M7, owner case, C11, C12, M10 at 60 Hz, 120 Hz head runs; S23U `192.168.31.248:5555`, SM-S918B, head 5490, build 5464 for the main controls)
 
 Device lock `/tmp/jandal-s23u.lock` (owner `lokhor-2397-s23u`). Battery 44–46%, 34 °C. Refresh set to 60 or 120 Hz only for the framestats runs, then deleted (both `null` again).

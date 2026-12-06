@@ -1,0 +1,123 @@
+Applications Graphics Acceleration Info:
+Uptime: 123730871 Realtime: 123730871
+
+** Graphics info for pid 15026 [ai.jandal.assistant.debug] **
+
+Stats since: 123718589260201ns
+Total frames rendered: 7
+Janky frames: 5 (71.43%)
+Janky frames (legacy): 6 (85.71%)
+50th percentile: 21ms
+90th percentile: 250ms
+95th percentile: 250ms
+99th percentile: 250ms
+Number Missed Vsync: 1
+Number High input latency: 4
+Number Slow UI thread: 3
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 4
+Number Frame deadline missed: 5
+Number Frame deadline missed (legacy): 5
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=1 10ms=0 11ms=0 12ms=0 13ms=0 14ms=1 15ms=0 16ms=0 17ms=0 18ms=0 19ms=1 20ms=0 21ms=1 22ms=0 23ms=0 24ms=0 25ms=0 26ms=0 27ms=0 28ms=0 29ms=0 30ms=0 31ms=0 32ms=0 34ms=0 36ms=0 38ms=0 40ms=0 42ms=0 44ms=0 46ms=0 48ms=0 53ms=0 57ms=1 61ms=0 65ms=0 69ms=0 73ms=0 77ms=0 81ms=0 85ms=0 89ms=0 93ms=0 97ms=0 101ms=0 105ms=0 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=0 133ms=0 150ms=0 200ms=1 250ms=1 300ms=0 350ms=0 400ms=0 450ms=0 500ms=0 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 7ms
+90th gpu percentile: 10ms
+95th gpu percentile: 10ms
+99th gpu percentile: 10ms
+GPU HISTOGRAM: 1ms=0 2ms=0 3ms=0 4ms=0 5ms=0 6ms=3 7ms=3 8ms=0 9ms=0 10ms=1 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 4950ms=0
+
+Pipeline=Skia (OpenGL)
+Memory policy:
+  Max surface area: 2592000
+  Max resource usage: 124.42MB (x48)
+  Background retention: 50% (altUiHidden = true)
+  GPU Context timeout: 10
+Contexts: 1 (stopped = 0)
+CPU Caches:
+  Glyph Cache: 160.60 KB (1 entry)
+  Glyph Count: 14 
+Total CPU memory usage:
+  164452 bytes, 160.60 KB (0.00 bytes is purgeable)
+GPU Caches:
+  Other:
+    TextBlobCache: 16.83 KB (1 entry)
+    Buffer Object: 464.00 bytes (2 entries)
+    StencilAttachment: 16.00 KB (1 entry)
+  Image:
+    Texture: 703.69 KB (139 entries)
+  Scratch:
+    RenderTarget: 4.00 KB (1 entry)
+    Buffer Object: 78.00 KB (2 entries)
+    Texture: 2.00 MB (2 entries)
+Total GPU memory usage:
+  2935904 bytes, 2.80 MB (571.45 KB is purgeable)
+
+GraphicBufferAllocator buffers:
+        Handle |        Size |     W (Stride) x H | Layers |   Format |      Usage | Requestor
+0xb400007641aed410 | 10200.00 KiB | 1080 (1088) x 2400 |      1 |        1 | 0x40000000000b00 | VRI[MainActivity]@18a90ab#0(BLAST Consumer)0
+0xb400007641af7510 | 10200.00 KiB | 1080 (1088) x 2400 |      1 |        1 | 0x40000000000b00 | VRI[MainActivity]@18a90ab#0(BLAST Consumer)0
+0xb400007641af7890 | 10200.00 KiB | 1080 (1088) x 2400 |      1 |        1 | 0x40000000000b00 | VRI[MainActivity]@18a90ab#0(BLAST Consumer)0
+0xb400007641af8690 | 10200.00 KiB | 1080 (1088) x 2400 |      1 |        1 | 0x40000000000b00 | VRI[MainActivity]@18a90ab#0(BLAST Consumer)0
+Total allocated by GraphicBufferAllocator (estimate): 40800.00 KB
+Imported gralloc buffers:
++ name:VRI[MainActivity]@18a90ab#0(BLAST Consumer)0, id:4299262403518, size:10360.75KiB, w/h:1080x2400, usage: 0x40000000000b00, req fmt:1, fourcc/mod:875708993/576460752303423553, dataspace: 0x8810000, compressed: true
+	planes: R/G/B/A:	 w/h:1088x2400, stride:4352 bytes, size:10609408
++ name:VRI[MainActivity]@18a90ab#0(BLAST Consumer)0, id:4299262403519, size:10360.75KiB, w/h:1080x2400, usage: 0x40000000000b00, req fmt:1, fourcc/mod:875708993/576460752303423553, dataspace: 0x8810000, compressed: true
+	planes: R/G/B/A:	 w/h:1088x2400, stride:4352 bytes, size:10609408
++ name:VRI[MainActivity]@18a90ab#0(BLAST Consumer)0, id:4299262403517, size:10360.75KiB, w/h:1080x2400, usage: 0x40000000000b00, req fmt:1, fourcc/mod:875708993/576460752303423553, dataspace: 0x8810000, compressed: true
+	planes: R/G/B/A:	 w/h:1088x2400, stride:4352 bytes, size:10609408
++ name:VRI[MainActivity]@18a90ab#0(BLAST Consumer)0, id:4299262403516, size:10360.75KiB, w/h:1080x2400, usage: 0x40000000000b00, req fmt:1, fourcc/mod:875708993/576460752303423553, dataspace: 0x8810000, compressed: true
+	planes: R/G/B/A:	 w/h:1088x2400, stride:4352 bytes, size:10609408
+Total imported by gralloc: 41443.00KiB
+
+Profile data in ms:
+
+	ai.jandal.assistant.debug/com.kernel.ai.MainActivity/android.view.ViewRootImpl@866c8fb (visibility=0)
+Window: ai.jandal.assistant.debug/com.kernel.ai.MainActivity
+Stats since: 123718589259393ns
+Total frames rendered: 7
+Janky frames: 5 (71.43%)
+Janky frames (legacy): 6 (85.71%)
+50th percentile: 21ms
+90th percentile: 250ms
+95th percentile: 250ms
+99th percentile: 250ms
+Number Missed Vsync: 1
+Number High input latency: 4
+Number Slow UI thread: 3
+Number Slow bitmap uploads: 0
+Number Slow issue draw commands: 4
+Number Frame deadline missed: 5
+Number Frame deadline missed (legacy): 5
+HISTOGRAM: 5ms=0 6ms=0 7ms=0 8ms=0 9ms=1 10ms=0 11ms=0 12ms=0 13ms=0 14ms=1 15ms=0 16ms=0 17ms=0 18ms=0 19ms=1 20ms=0 21ms=1 22ms=0 23ms=0 24ms=0 25ms=0 26ms=0 27ms=0 28ms=0 29ms=0 30ms=0 31ms=0 32ms=0 34ms=0 36ms=0 38ms=0 40ms=0 42ms=0 44ms=0 46ms=0 48ms=0 53ms=0 57ms=1 61ms=0 65ms=0 69ms=0 73ms=0 77ms=0 81ms=0 85ms=0 89ms=0 93ms=0 97ms=0 101ms=0 105ms=0 109ms=0 113ms=0 117ms=0 121ms=0 125ms=0 129ms=0 133ms=0 150ms=0 200ms=1 250ms=1 300ms=0 350ms=0 400ms=0 450ms=0 500ms=0 550ms=0 600ms=0 650ms=0 700ms=0 750ms=0 800ms=0 850ms=0 900ms=0 950ms=0 1000ms=0 1050ms=0 1100ms=0 1150ms=0 1200ms=0 1250ms=0 1300ms=0 1350ms=0 1400ms=0 1450ms=0 1500ms=0 1550ms=0 1600ms=0 1650ms=0 1700ms=0 1750ms=0 1800ms=0 1850ms=0 1900ms=0 1950ms=0 2000ms=0 2050ms=0 2100ms=0 2150ms=0 2200ms=0 2250ms=0 2300ms=0 2350ms=0 2400ms=0 2450ms=0 2500ms=0 2550ms=0 2600ms=0 2650ms=0 2700ms=0 2750ms=0 2800ms=0 2850ms=0 2900ms=0 2950ms=0 3000ms=0 3050ms=0 3100ms=0 3150ms=0 3200ms=0 3250ms=0 3300ms=0 3350ms=0 3400ms=0 3450ms=0 3500ms=0 3550ms=0 3600ms=0 3650ms=0 3700ms=0 3750ms=0 3800ms=0 3850ms=0 3900ms=0 3950ms=0 4000ms=0 4050ms=0 4100ms=0 4150ms=0 4200ms=0 4250ms=0 4300ms=0 4350ms=0 4400ms=0 4450ms=0 4500ms=0 4550ms=0 4600ms=0 4650ms=0 4700ms=0 4750ms=0 4800ms=0 4850ms=0 4900ms=0 4950ms=0
+50th gpu percentile: 7ms
+90th gpu percentile: 10ms
+95th gpu percentile: 10ms
+99th gpu percentile: 10ms
+GPU HISTOGRAM: 1ms=0 2ms=0 3ms=0 4ms=0 5ms=0 6ms=3 7ms=3 8ms=0 9ms=0 10ms=1 11ms=0 12ms=0 13ms=0 14ms=0 15ms=0 16ms=0 17ms=0 18ms=0 19ms=0 20ms=0 21ms=0 22ms=0 23ms=0 24ms=0 25ms=0 4950ms=0
+
+
+
+---PROFILEDATA---
+Flags,FrameTimelineVsyncId,IntendedVsync,Vsync,InputEventId,HandleInputStart,AnimationStart,PerformTraversalsStart,DrawStart,FrameDeadline,FrameInterval,FrameStartTime,SyncQueued,SyncStart,IssueDrawCommandsStart,SwapBuffers,FrameCompleted,DequeueBufferDuration,QueueBufferDuration,GpuCompleted,SwapBuffersCompleted,DisplayPresentTime,CommandSubmissionCompleted,
+0,4975199,123718673634673,123718673634673,-725554055,123718674178239,123718674180470,123718674181509,123718674274816,123718681968006,123718674170239,16666666,123718678182663,123718678987586,123718679310701,123718682933355,123718689134547,26539,387539,123718689134547,123718684809393,123718707307509,123718682933355,
+0,4975222,123718773831616,123718773831616,0,123718775179239,123718775183701,123718775330624,123718775474316,123718782164949,123718775168778,8343965,123718781985586,123718782329893,123718782945355,123718786676201,123718795780393,42923,569577,123718795780393,123718789057739,123718807310355,123718786676201,
+0,4975230,123719174341936,123719174341936,0,123719180746854,123719180751431,123719320910777,123719320986931,123719182675269,123719180730662,8343965,123719388292085,123719388420624,123719388669816,123719428512816,123719433876431,16769,280423,123719433876431,123719429237893,123719449606470,123719428512816,
+0,4975237,123719216061761,123719382941061,0,123719391386624,123719391387700,123719409989931,123719410049624,123719449682149,123719390349200,8343965,123719414869431,123719429399700,123719429630585,123719434629508,123719440326047,8692,149423,123719440326047,123719435025739,123698388473216,123719434629508,
+0,4975254,123719407078430,123719448745095,0,123719453783008,123719453786162,123719454925854,123719454973931,123719466359447,123719452631970,8333333,123719458902854,123719459165008,123719459301277,123719460744624,123719466800316,9885,158385,123719466800316,123719461469777,123698396801331,123719460744624,
+0,4975269,123719466108160,123719466108160,0,123719467263124,123719467264008,123719467919624,123719467958085,123719482078427,123719467260624,16666666,123719468373816,123719468453624,123719468542547,123719470060547,123719475720200,7154,133039,123719475720200,123719470531047,123698463535639,123719470060547,
+0,4976276,123729800071452,123729800071452,-139202290,123729801857424,123729801862078,123729802011462,123729802196808,123729808404785,123729801844155,16666666,123729806411462,123729806609808,123729806900616,123729813554116,123729819993808,28115,573538,123729819993808,123729814882347,123698555280562,123729813554116,
+---PROFILEDATA---
+
+
+View hierarchy:
+
+  ai.jandal.assistant.debug/com.kernel.ai.MainActivity/android.view.ViewRootImpl@866c8fb
+  12 views, 22.41 kB of render nodes
+
+
+Total ViewRootImpl   : 1
+Total attached Views : 12
+Total RenderNode     : 22.41 kB (used) / 58.16 kB (capacity)
+
+  ProcessConfig={1.0 530mcc1mnc [en_AU,en_NZ] ldltr sw360dp w360dp h800dp 480dpi nrml long port finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1080, 2400) mAppBounds=Rect(0, 0 - 1080, 2400) mMaxBounds=Rect(0, 0 - 1080, 2400) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0 mStageConfig=undefined mPopOver=off mOverlappingWithCutout=false mCompatSandboxScale=-1.0 mDexTaskDockingState=none mFreeformTaskPinningState=unpinned} s.2398 fontWeightAdjustment=300 ff=0 bf=1 bts=0 cst=1.0 nightDim=0 desktop/d dm/n dc/d ?dcui themeSeq=0}
+  Application ResourcesConfig={1.0 530mcc1mnc [en_AU,en_NZ] ldltr sw360dp w360dp h800dp 480dpi nrml long port finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1080, 2400) mAppBounds=Rect(0, 0 - 1080, 2400) mMaxBounds=Rect(0, 0 - 1080, 2400) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0 mStageConfig=undefined mPopOver=off mOverlappingWithCutout=false mCompatSandboxScale=-1.0 mDexTaskDockingState=none mFreeformTaskPinningState=unpinned} s.2398 fontWeightAdjustment=300 ff=0 bf=1 bts=0 cst=1.0 nightDim=0 desktop/d dm/n dc/d ?dcui themeSeq=0}

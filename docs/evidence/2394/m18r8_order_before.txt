@@ -1,0 +1,5 @@
+Top01|0||0
+Rice|1|6a99d6bd-3c67-4dd9-b4bc-8e682c9cc0e5|0
+Pasta|1|6a99d6bd-3c67-4dd9-b4bc-8e682c9cc0e5|1
+Pantry|0||4
+Orange juice|0||7
