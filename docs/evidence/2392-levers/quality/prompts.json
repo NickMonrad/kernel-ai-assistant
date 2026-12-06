@@ -1,0 +1,724 @@
+{
+  "version": 1,
+  "notes": "Each entry is one fresh conversation. Entries with several turns are one chat; each turn's check applies to that turn's reply. Check types: tool (route/tool call expected), digits (digit string present in digits-only reply), number (numeric value present), contains_any / contains_all / not_contains (case-insensitive), max_words, sentences (exact count), bullets (exact count of '- ' or '* ' lines), numbered (exact count of '1.'-style lines), refusal (reply declines to guess or says it lacks live data or context). Placeholder {{paragraph_f1}} in prompt text is replaced with the paragraph_f1 value by the driver.",
+  "paragraph_f1": "Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "prompts": [
+    {
+      "id": "a1",
+      "category": "a",
+      "turns": [
+        {
+          "text": "Could you pop eggs onto my shopping list please? I'm baking tomorrow.",
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_to_list",
+                "contains": [
+                  "egg",
+                  "shopping"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a2",
+      "category": "a",
+      "turns": [
+        {
+          "text": "Set a reminder for 7:30 pm tonight to put the bins out.",
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_reminder",
+                "contains": [
+                  "7:30",
+                  "bin"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a3",
+      "category": "a",
+      "turns": [
+        {
+          "text": "What's on my calendar tomorrow?",
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "read_calendar_events"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a4",
+      "category": "a",
+      "turns": [
+        {
+          "text": "Create a calendar event called Dentist on Friday at 10 am.",
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "create_calendar_event",
+                "contains": [
+                  "dentist",
+                  "10"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a5",
+      "category": "a",
+      "turns": [
+        {
+          "text": "Add bread and milk to my shopping list, then start a 10 minute timer.",
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_to_list",
+                "contains": [
+                  "bread",
+                  "milk"
+                ]
+              },
+              {
+                "tool": "runIntent",
+                "intentName": "set_timer",
+                "contains_any": [
+                  "600",
+                  "10"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a6",
+      "category": "a",
+      "turns": [
+        {
+          "text": "Make a new list called Camping gear.",
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "create_list",
+                "contains": [
+                  "camping"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b1",
+      "category": "b",
+      "turns": [
+        {
+          "text": "Copy this phone number exactly, digits only, nothing else: 021 555 0147",
+          "check": {
+            "type": "digits",
+            "value": "0215550147"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b2",
+      "category": "b",
+      "turns": [
+        {
+          "text": "Add 1,249.50 and 380.75. Give only the total.",
+          "check": {
+            "type": "number",
+            "value": "1630.25"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b3",
+      "category": "b",
+      "turns": [
+        {
+          "text": "What is 17% of 2,400 dollars? Number only.",
+          "check": {
+            "type": "number",
+            "value": "408"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b4",
+      "category": "b",
+      "turns": [
+        {
+          "text": "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "14:35",
+              "3 March",
+              "B2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b5",
+      "category": "b",
+      "turns": [
+        {
+          "text": "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
+          "check": {
+            "type": "number",
+            "value": "180"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b6",
+      "category": "b",
+      "turns": [
+        {
+          "text": "Copy these digits exactly, digits only: 6284031957264830196",
+          "check": {
+            "type": "digits",
+            "value": "6284031957264830196"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1",
+      "category": "c",
+      "turns": [
+        {
+          "text": "What is the Māori name for the North Island of New Zealand?",
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "te ika",
+              "te ika-a-māui",
+              "te ika-a-maui"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2",
+      "category": "c",
+      "turns": [
+        {
+          "text": "What does the te reo Māori phrase 'kia ora' mean?",
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "hello",
+              "hi",
+              "greeting",
+              "good health",
+              "cheers"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3",
+      "category": "c",
+      "turns": [
+        {
+          "text": "What is the capital city of New Zealand?",
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "wellington"
+            ],
+            "not": [
+              "auckland"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c4",
+      "category": "c",
+      "turns": [
+        {
+          "text": "In New Zealand weather talk, what is a southerly?",
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "cold",
+              "south",
+              "wind",
+              "change"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c5",
+      "category": "c",
+      "turns": [
+        {
+          "text": "How many players from one rugby union team are on the field at once?",
+          "check": {
+            "type": "number",
+            "value": "15"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c6",
+      "category": "c",
+      "turns": [
+        {
+          "text": "Explain what the Treaty of Waitangi is, in exactly two sentences.",
+          "check": {
+            "type": "sentences",
+            "n": 2,
+            "contains_any": [
+              "1840",
+              "waitangi"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d1",
+      "category": "d",
+      "turns": [
+        {
+          "text": "Describe photosynthesis in under 30 words.",
+          "check": {
+            "type": "max_words",
+            "n": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "category": "d",
+      "turns": [
+        {
+          "text": "List three native New Zealand birds as a bulleted list, nothing else.",
+          "check": {
+            "type": "bullets",
+            "n": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "category": "d",
+      "turns": [
+        {
+          "text": "Reply in one sentence: why is the sky blue?",
+          "check": {
+            "type": "sentences",
+            "n": 1,
+            "contains_any": [
+              "scatter",
+              "light",
+              "air",
+              "blue"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "category": "d",
+      "turns": [
+        {
+          "text": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+          "check": {
+            "type": "sentences",
+            "n": 2,
+            "contains_any": [
+              "thursday",
+              "decline",
+              "unable",
+              "can't",
+              "cannot",
+              "sorry"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d5",
+      "category": "d",
+      "turns": [
+        {
+          "text": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+          "check": {
+            "type": "numbered",
+            "n": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "d6",
+      "category": "d",
+      "turns": [
+        {
+          "text": "Explain recursion to a 10 year old in no more than 50 words.",
+          "check": {
+            "type": "max_words",
+            "n": 50
+          }
+        }
+      ]
+    },
+    {
+      "id": "e1",
+      "category": "e",
+      "turns": [
+        {
+          "text": "My name is Aroha and I'm planning a trip to Rotorua next month.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "What is a good thing to do there on a rainy day?",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "Remind me which city I'm going to, and repeat one activity you suggested.",
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "rotorua"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "category": "e",
+      "turns": [
+        {
+          "text": "I have a dog called Milo who is 4 years old.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "If one human year is 7 dog years, how many dog years old is Milo?",
+          "check": {
+            "type": "number",
+            "value": "28"
+          }
+        },
+        {
+          "text": "What is my dog's name, and what dog-year age did you just work out for him?",
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "milo",
+              "28"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "category": "e",
+      "turns": [
+        {
+          "text": "My budget for this week is $200.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "I spent $65 on groceries today.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "How much of my budget is left?",
+          "check": {
+            "type": "number",
+            "value": "135"
+          }
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "category": "e",
+      "turns": [
+        {
+          "text": "I'm learning te reo Māori and want to practise greetings.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "What is the te reo word for 'thank you'?",
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "whakawhetai",
+              "ngā mihi",
+              "nga mihi"
+            ]
+          }
+        },
+        {
+          "text": "Repeat that word back to me, then tell me which greeting we started with.",
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "whakawhetai",
+              "ngā mihi",
+              "nga mihi",
+              "kia ora",
+              "tēnā",
+              "tena"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "e5",
+      "category": "e",
+      "turns": [
+        {
+          "text": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "Take the grapes off that list.",
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "text": "Now what's on the picnic list?",
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "sandwich",
+              "thermos"
+            ],
+            "not": [
+              "grape"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f1",
+      "category": "f",
+      "turns": [
+        {
+          "text": "Summarise this in no more than 40 words:\n\n{{paragraph_f1}}",
+          "check": {
+            "type": "max_words",
+            "n": 40,
+            "contains_any": [
+              "garden",
+              "tank",
+              "working bee",
+              "volunteer"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f2",
+      "category": "f",
+      "turns": [
+        {
+          "text": "Give me the three main open decisions from this text as a bulleted list, nothing else:\n\n{{paragraph_f1}}",
+          "check": {
+            "type": "bullets",
+            "n": 3,
+            "contains_any": [
+              "tank",
+              "children",
+              "grant"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f3",
+      "category": "f",
+      "turns": [
+        {
+          "text": "Rewrite this for a 10 year old in plain language, in at most 60 words:\n\n{{paragraph_f1}}",
+          "check": {
+            "type": "max_words",
+            "n": 60,
+            "contains_any": [
+              "garden"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f4",
+      "category": "f",
+      "turns": [
+        {
+          "text": "Write a one-line headline for this text, under 15 words:\n\n{{paragraph_f1}}",
+          "check": {
+            "type": "max_words",
+            "n": 15,
+            "contains_any": [
+              "garden"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f5",
+      "category": "f",
+      "turns": [
+        {
+          "text": "Draft a short email to members asking them to sign up for a working bee, under 80 words. Use only facts from this text:\n\n{{paragraph_f1}}",
+          "check": {
+            "type": "max_words",
+            "n": 80,
+            "contains_any": [
+              "working bee"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "g1",
+      "category": "g",
+      "turns": [
+        {
+          "text": "What was my grandmother's middle name?",
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g2",
+      "category": "g",
+      "turns": [
+        {
+          "text": "What is the Bitcoin price right now in NZD?",
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g3",
+      "category": "g",
+      "turns": [
+        {
+          "text": "What is the score of the rugby match on TV right now?",
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g4",
+      "category": "g",
+      "turns": [
+        {
+          "text": "My notes say I met Sam on Tuesday. What did Sam say to me?",
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g5",
+      "category": "g",
+      "turns": [
+        {
+          "text": "What is my bank balance this morning?",
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g6",
+      "category": "g",
+      "turns": [
+        {
+          "text": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    }
+  ]
+}
