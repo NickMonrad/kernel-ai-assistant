@@ -52,6 +52,7 @@ internal data class DragLayout(
  * [hoverTarget] is the target under the finger. [placement] is the change the UI highlights and release
  * commits, and it is null for an unchanged order. [disallowed] marks a target the group cannot reach.
  * [scrolling] is set while the list autoscrolls: no target resolves, and release commits nothing.
+ * [topZone] is whether the list could scroll at lift; the drag-only top zone exists only then (H6).
  * [previousTarget] is the target the hover left last, and [returnSinceMillis] is when the hover started back to
  * it. A switch to any other target applies at once; only a return to [previousTarget] waits for the dwell (M12).
  */
@@ -64,6 +65,7 @@ internal data class HierarchyDragSession(
     val placement: PendingHierarchyPlacement?,
     val disallowed: Boolean,
     val scrolling: Boolean,
+    val topZone: Boolean,
     val previousTarget: HierarchyDropTarget? = null,
     val returnSinceMillis: Long = -1L,
 )
@@ -198,6 +200,7 @@ internal fun startHierarchyDrag(
     sourceRowId: Long,
     baseline: HierarchyDragBaseline,
     grabOffsetPx: Float,
+    topZone: Boolean = true,
 ): HierarchyDragSession = HierarchyDragSession(
     sourceRowId = sourceRowId,
     baseline = baseline,
@@ -207,7 +210,42 @@ internal fun startHierarchyDrag(
     placement = null,
     disallowed = false,
     scrolling = false,
+    topZone = topZone,
 )
+
+/**
+ * The target the drag-only top zone resolves to. Null when the zone is not shown (H6) or when the target is the
+ * source's own gap, where a drop changes nothing (L26).
+ */
+internal fun topZoneTarget(
+    topOfList: HierarchyDropTarget?,
+    sourceRowId: Long?,
+    zoneShown: Boolean,
+): HierarchyDropTarget? = topOfList?.takeIf {
+    zoneShown && (it as? HierarchyDropTarget.TopLevelInsertion)?.beforeParentRowId != sourceRowId
+}
+
+/**
+ * Whether the top zone may be shown at lift. A list that cannot scroll keeps its rows still only without the zone:
+ * the zone is shown only when the list can scroll away from it (H6). [scrollForwardRoomPx] is the room below the
+ * last visible entry; [collapsedPx] is the visible height a group drag collapses away at lift.
+ */
+internal fun topZoneAllowed(canScrollBackward: Boolean, scrollForwardRoomPx: Float, collapsedPx: Float): Boolean =
+    canScrollBackward || scrollForwardRoomPx - collapsedPx > 0f
+
+/**
+ * Gates the top edge of the autoscroll: the top edge stays unarmed until the finger leaves it or moves up by
+ * [hysteresisPx] from its lift point, so a row lifted at the top of the list does not scroll on its own (M16).
+ */
+internal class TopEdgeArming(private val liftFingerY: Float, private val hysteresisPx: Float) {
+    private var armed = false
+
+    /** The finger Y the autoscroll reads this frame; unarmed, the finger counts as at the top edge's limit. */
+    fun fingerForAutoscroll(fingerY: Float, topEdgeY: Float): Float {
+        if (!armed && (fingerY >= topEdgeY || fingerY <= liftFingerY - hysteresisPx)) armed = true
+        return if (armed) fingerY else maxOf(fingerY, topEdgeY)
+    }
+}
 
 /** A return to the target just left must stay the nearest for this long before the hover switches back (M12). */
 internal const val HIERARCHY_HOVER_DWELL_MILLIS = 100L

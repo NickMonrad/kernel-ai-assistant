@@ -3,9 +3,11 @@ package com.kernel.ai.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -147,18 +149,26 @@ class HierarchyDisclosureAndDropTargetTest {
         assertEquals(1, rowLongClicks.value)
     }
 
-    @Test
-    fun liftingARowKeepsTheFirstRowInPlaceWhenTheTopZoneAppears() {
+    /**
+     * Lifts the first row of a [rowCount]-row list the way the screen does: the top zone is emitted only while the
+     * list can scroll (H6), and the first row must keep its bounds at lift.
+     */
+    private fun assertLiftKeepsFirstRowInPlace(rowCount: Int) {
         val dragging = mutableStateOf(false)
+        val listState = LazyListState()
         composeTestRule.setContent {
             MaterialTheme {
-                LazyColumn(modifier = Modifier.height(400.dp)) {
-                    if (dragging.value) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.height(400.dp),
+                    contentPadding = PaddingValues(bottom = 144.dp),
+                ) {
+                    if (dragging.value && (listState.canScrollForward || listState.canScrollBackward)) {
                         item(key = DROP_TOP_ZONE_KEY) {
                             Box(modifier = Modifier.fillMaxWidth().height(48.dp))
                         }
                     }
-                    items((1..8).toList(), key = { it }) { id ->
+                    items((1..rowCount).toList(), key = { it }) { id ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -176,4 +186,10 @@ class HierarchyDisclosureAndDropTargetTest {
 
         assertEquals("The top zone must not move the first row at lift", before, after)
     }
+
+    @Test
+    fun liftingTheFirstRowOfAListThatCannotScrollKeepsItInPlace() = assertLiftKeepsFirstRowInPlace(rowCount = 3)
+
+    @Test
+    fun liftingTheFirstRowOfAScrollableListKeepsItInPlace() = assertLiftKeepsFirstRowInPlace(rowCount = 8)
 }

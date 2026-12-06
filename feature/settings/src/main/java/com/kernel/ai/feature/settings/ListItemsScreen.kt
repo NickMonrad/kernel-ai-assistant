@@ -666,6 +666,7 @@ fun ListItemsScreen(
         val edgePx = with(density) { 64.dp.toPx() }
         val maxAutoscrollPx = with(density) { 1200.dp.toPx() }
         val hysteresisPx = with(density) { 8.dp.toPx() }
+        val topArming = TopEdgeArming(liftFingerY = dragFingerY.floatValue, hysteresisPx = hysteresisPx)
         var lastFrameMillis = -1L
         var lastPlacementTarget: HierarchyDropTarget? = null
         while (true) {
@@ -679,7 +680,10 @@ fun ListItemsScreen(
             }
             val viewport = lazyListState.layoutInfo
             val autoscrollPx = autoscrollDeltaPx(
-                fingerY = dragFingerY.floatValue,
+                fingerY = topArming.fingerForAutoscroll(
+                    dragFingerY.floatValue,
+                    topEdgeY = viewport.viewportStartOffset + edgePx,
+                ),
                 viewportTop = viewport.viewportStartOffset.toFloat(),
                 viewportBottom = viewport.viewportEndOffset.toFloat(),
                 edgePx = edgePx,
@@ -702,7 +706,7 @@ fun ListItemsScreen(
             val layout = dragLayoutOf(
                 visible,
                 currentEntriesByKey.value,
-                topZoneTarget = currentTopOfList.value,
+                topZoneTarget = topZoneTarget(currentTopOfList.value, session.sourceRowId, session.topZone),
             )
             val next = session.resolveHover(
                 layout,
@@ -1121,9 +1125,14 @@ fun ListItemsScreen(
                         // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
                         contentPadding = PaddingValues(bottom = 144.dp),
                     ) {
-                        if (itemDragInProgress && topOfList != null) {
+                        val dragTopZone = topZoneTarget(
+                            topOfList,
+                            dragSession?.sourceRowId,
+                            zoneShown = dragSession?.topZone == true,
+                        )
+                        if (dragTopZone != null) {
                             item(key = DROP_TOP_ZONE_KEY) {
-                                TopOfListDropZone(isActive = displayedPlacement?.target == topOfList)
+                                TopOfListDropZone(isActive = displayedPlacement?.target == dragTopZone)
                             }
                         }
                         items(activeEntries, key = { it.key }) { entry ->
@@ -1263,6 +1272,15 @@ fun ListItemsScreen(
                                                                     } else {
                                                                         val fingerY = fingerRootY - listRootTop
                                                                         dragFingerY.floatValue = fingerY
+                                                                        val topZone = topZoneAllowed(
+                                                                            canScrollBackward = lazyListState.canScrollBackward,
+                                                                            scrollForwardRoomPx = scrollForwardRoomPx(lazyListState),
+                                                                            collapsedPx = collapsedChildrenPx(
+                                                                                lazyListState.layoutInfo.visibleItemsInfo,
+                                                                                currentEntriesByKey.value,
+                                                                                item,
+                                                                            ),
+                                                                        )
                                                                         dragSession = startHierarchyDrag(
                                                                             sourceRowId = item.id,
                                                                             baseline = HierarchyDragBaseline(
@@ -1272,6 +1290,7 @@ fun ListItemsScreen(
                                                                                     currentCollapsedParentItemIds.value,
                                                                             ),
                                                                             grabOffsetPx = fingerY - rowTop,
+                                                                            topZone = topZone,
                                                                         )
                                                                         true
                                                                     }
@@ -2085,6 +2104,36 @@ internal fun TopOfListDropZone(isActive: Boolean) {
 /** The first top-level gap, which the top zone resolves to while the list starts with one. */
 internal fun topOfListTarget(entries: List<ActiveHierarchyEntry>): HierarchyDropTarget? =
     (entries.firstOrNull() as? ActiveHierarchyEntry.Insertion)?.takeIf { !it.isChild }?.target
+
+/** Room below the last visible entry, or unbounded while that entry is not the list's last. */
+internal fun scrollForwardRoomPx(state: LazyListState): Float {
+    val info = state.layoutInfo
+    val lastVisible = info.visibleItemsInfo.lastOrNull()
+    return when {
+        !state.canScrollForward -> 0f
+        lastVisible == null || lastVisible.index != info.totalItemsCount - 1 -> Float.MAX_VALUE
+        else -> (lastVisible.offset + lastVisible.size - info.viewportEndOffset).toFloat()
+    }
+}
+
+/** Visible height of the children and their gaps that collapse with [parent] when its group drags (H6). */
+internal fun collapsedChildrenPx(
+    visible: List<androidx.compose.foundation.lazy.LazyListItemInfo>,
+    entriesByKey: Map<Any, ActiveHierarchyEntry>,
+    parent: ListItemEntity,
+): Float = visible.sumOf { info ->
+    when (val entry = entriesByKey[info.key]) {
+        is ActiveHierarchyEntry.Item ->
+            if (entry.isChild && entry.row.parentItemId == parent.itemId) info.size else 0
+        is ActiveHierarchyEntry.Insertion ->
+            if (entry.isChild && (entry.target as? HierarchyDropTarget.ChildInsertion)?.parentRowId == parent.id) {
+                info.size
+            } else {
+                0
+            }
+        else -> 0
+    }
+}.toFloat()
 
 @Composable
 private fun DropZoneBox(isActive: Boolean, label: String, tag: String) {
