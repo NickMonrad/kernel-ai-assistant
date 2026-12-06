@@ -429,6 +429,11 @@ class KernelAIToolSet @Inject constructor(
         request: String,
         arguments: Map<String, String>?,
     ): Int? {
+        if (BuildConfig.DEBUG) {
+            // Debug-only (#2392): Gemma (Tier 3) reached this @Tool entry point, so the route is LLM.
+            // Parse errors happen inside LiteRT-LM before this point and are not visible here.
+            Log.d(TAG, "tool_call route=gemma skill=$name raw_args=$request")
+        }
         toolCalledInThisTurn = true
         setLastToolCall(name, request)
         attemptToolNames.add(name)
