@@ -13,6 +13,7 @@ import com.kernel.ai.core.memory.lists.ListLifecycle
 import com.kernel.ai.core.memory.notification.ListNotificationScheduler
 import com.kernel.ai.core.memory.nextcloud.NextcloudSyncAdapter
 import com.kernel.ai.core.memory.repository.AddedSubItem
+import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.kernel.ai.core.memory.repository.ListMutationRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -751,6 +752,82 @@ class ListsItemSortPersistenceTest {
         orderKey = orderKey,
         lifecycle = ListLifecycle.ACTIVE.name,
     )
+
+    @Test
+    fun `a drag whose row was deleted before the commit reports it unwritten, once`() {
+        val a = row(1L, "stable-a", "0")
+        val b = row(2L, "stable-b", "1")
+        val rows = listOf(a, b)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(a.id) } returns null
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            1L,
+            pendingPlacement(rows, draggedRowId = a.id, target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)),
+        ) { unwritten++ }
+
+        assertEquals(1, unwritten)
+        coVerify(exactly = 0) { listMutations.moveItem(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a drag released into another list reports it unwritten, once`() {
+        val a = row(1L, "stable-a", "0")
+        val b = row(2L, "stable-b", "1")
+        val rows = listOf(a, b)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(a.id) } returns a
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            2L,
+            pendingPlacement(rows, draggedRowId = a.id, target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)),
+        ) { unwritten++ }
+
+        assertEquals(1, unwritten)
+        coVerify(exactly = 0) { listMutations.moveItem(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a drag the repository refuses reports it unwritten, once`() {
+        val a = row(1L, "stable-a", "0")
+        val b = row(2L, "stable-b", "1")
+        val rows = listOf(a, b)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(a.id) } returns a
+        coEvery { listMutations.moveItem(any(), any(), any()) } throws ListMutationBlockedException()
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            1L,
+            pendingPlacement(rows, draggedRowId = a.id, target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)),
+        ) { unwritten++ }
+
+        assertEquals(1, unwritten)
+    }
+
+    @Test
+    fun `a drag that writes does not report it unwritten`() {
+        val a = row(1L, "stable-a", "0")
+        val b = row(2L, "stable-b", "1")
+        val rows = listOf(a, b)
+        coEvery { dao.getAllByListUnordered(1L) } returns rows
+        coEvery { dao.getById(a.id) } returns a
+        coEvery { listMutations.moveItem(any(), any(), any()) } returns CheckedStateMutation()
+        val viewModel = openList(1L).also { it.enterManualHierarchyEditing() }
+        var unwritten = 0
+
+        viewModel.moveItemFromDrag(
+            1L,
+            pendingPlacement(rows, draggedRowId = a.id, target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null)),
+        ) { unwritten++ }
+
+        assertEquals(0, unwritten)
+    }
 
     @Test
     fun `a list with no saved sort opens in created newest`() {

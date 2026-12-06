@@ -146,4 +146,34 @@ class HierarchyDisclosureAndDropTargetTest {
             }
         assertEquals(1, rowLongClicks.value)
     }
+
+    @Test
+    fun liftingARowKeepsTheFirstRowInPlaceWhenTheTopZoneAppears() {
+        val dragging = mutableStateOf(false)
+        composeTestRule.setContent {
+            MaterialTheme {
+                LazyColumn(modifier = Modifier.height(400.dp)) {
+                    if (dragging.value) {
+                        item(key = DROP_TOP_ZONE_KEY) {
+                            Box(modifier = Modifier.fillMaxWidth().height(48.dp))
+                        }
+                    }
+                    items((1..8).toList(), key = { it }) { id ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(72.dp)
+                                .testTag("row_$id"),
+                        )
+                    }
+                }
+            }
+        }
+        val before = composeTestRule.onNodeWithTag("row_1").fetchSemanticsNode().boundsInRoot
+        dragging.value = true
+        composeTestRule.waitForIdle()
+        val after = composeTestRule.onNodeWithTag("row_1").fetchSemanticsNode().boundsInRoot
+
+        assertEquals("The top zone must not move the first row at lift", before, after)
+    }
 }

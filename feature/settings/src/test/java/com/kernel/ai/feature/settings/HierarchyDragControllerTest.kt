@@ -55,19 +55,27 @@ class HierarchyDragControllerTest {
             contentPx = top + paddingPx
         }
 
-        fun maxScroll(): Float = (contentPx - viewportPx).coerceAtLeast(0f)
+        fun maxScroll(): Float = (contentPx + endPx - viewportPx).coerceAtLeast(0f)
 
-        /** Entries that intersect the viewport at [scroll], in viewport pixels. */
-        fun layoutAt(scroll: Float, viewport: Float = viewportPx, atStart: Boolean = false): DragLayout = dragLayoutOf(
-            visible = entries.asSequence().mapNotNull { entry ->
-                val (top, bottom) = bounds[entry.key] ?: return@mapNotNull null
-                val viewTop = top - scroll
-                val viewBottom = bottom - scroll
-                if (viewBottom > 0f && viewTop < viewport) VisibleBounds(entry.key, viewTop, viewBottom) else null
-            },
-            entriesByKey = entriesByKey,
-            topZoneBottom = if (atStart) edgePx else null,
-        )
+        /**
+         * Entries that intersect the viewport at [scroll], in viewport pixels. The drag-only top zone sits above the
+         * first row for the whole drag, as the screen emits it (H5), so every row is [endPx] lower.
+         */
+        fun layoutAt(scroll: Float, viewport: Float = viewportPx): DragLayout {
+            val visible = sequence {
+                val zoneTop = -scroll
+                if (zoneTop + endPx > 0f && zoneTop < viewport) {
+                    yield(VisibleBounds(DROP_TOP_ZONE_KEY, zoneTop, zoneTop + endPx))
+                }
+                entries.forEach { entry ->
+                    val (top, bottom) = bounds[entry.key] ?: return@forEach
+                    val viewTop = top + endPx - scroll
+                    val viewBottom = bottom + endPx - scroll
+                    if (viewBottom > 0f && viewTop < viewport) yield(VisibleBounds(entry.key, viewTop, viewBottom))
+                }
+            }
+            return dragLayoutOf(visible, entriesByKey, topZoneTarget = topOfListTarget(entries))
+        }
 
         /** Every entry at scroll 0 with an unbounded viewport: the whole list, for geometry checks. */
         fun fullLayout(): DragLayout = layoutAt(0f, Float.MAX_VALUE)
@@ -97,7 +105,7 @@ class HierarchyDragControllerTest {
                 session = if (abs(consumed) >= 0.5f) {
                     session.enterScroll()
                 } else {
-                    session.resolveHover(layoutAt(scroll, atStart = scroll <= 0f), finger, hysteresisPx, frame * frameMs)
+                    session.resolveHover(layoutAt(scroll), finger, hysteresisPx, frame * frameMs)
                 }
             }
             return DragRun(session, scroll)
@@ -106,10 +114,10 @@ class HierarchyDragControllerTest {
 
     private class DragRun(val session: HierarchyDragSession, val scroll: Float)
 
-    /** Centre of the row or gap that [target] resolves from. */
+    /** Centre of the row or gap that [target] resolves from; of the lower gap when the top zone shares its target. */
     private fun DragLayout.centreOf(target: HierarchyDropTarget): Float = when (target) {
         is HierarchyDropTarget.ParentRow -> rows.single { it.rowId == target.parentRowId }.let { (it.top + it.bottom) / 2f }
-        else -> gaps.single { it.target == target }.let { (it.top + it.bottom) / 2f }
+        else -> gaps.filter { it.target == target }.maxBy { it.top }.let { (it.top + it.bottom) / 2f }
     }
 
     private fun baselineOf(groups: List<EffectiveHierarchyGroup<ListItemEntity>>) = HierarchyDragBaseline(
@@ -172,10 +180,10 @@ class HierarchyDragControllerTest {
     fun `finger in the middle half of a top-level row drops into that row`() {
         val layout = ListModel(threeLeaves()).fullLayout()
 
-        // Row 2 spans 84..156; its middle half is 102..138.
+        // Row 2 spans 132..204 (the 48 dp top zone shifts rows down); its middle half is 150..186.
         assertEquals(
             HierarchyDropTarget.ParentRow(2L),
-            hoverTargetAt(layout, fingerY = 120f, sourceRowId = 1L, current = null, hysteresisPx = 8f),
+            hoverTargetAt(layout, fingerY = 168f, sourceRowId = 1L, current = null, hysteresisPx = 8f),
         )
     }
 
@@ -185,7 +193,7 @@ class HierarchyDragControllerTest {
 
         assertEquals(
             HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 2L),
-            hoverTargetAt(layout, fingerY = 90f, sourceRowId = 1L, current = null, hysteresisPx = 8f),
+            hoverTargetAt(layout, fingerY = 138f, sourceRowId = 1L, current = null, hysteresisPx = 8f),
         )
     }
 
@@ -488,12 +496,24 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `holding inside the top edge zone at the list start drops at the top of the list`() {
+    fun `a finger at the centre of the first row's band drops into that row, with the top zone present`() {
         val model = ListModel(leaves(60))
-        val layout = model.layoutAt(0f, atStart = true)
+        val layout = model.layoutAt(0f)
+        val row = layout.rows.first { it.rowId == 1L }
 
         val session = startHierarchyDrag(60L, model.baseline, grabOffsetPx = 0f)
-            .resolveHover(layout, fingerY = 32f, hysteresisPx = hysteresisPx, frameMillis = 0L)
+            .resolveHover(layout, fingerY = (row.top + row.bottom) / 2f, hysteresisPx = hysteresisPx, frameMillis = 0L)
+
+        assertEquals(HierarchyDropTarget.ParentRow(1L), session.hoverTarget)
+    }
+
+    @Test
+    fun `a hold at 8 dp from the top of the list drops at the top of the list`() {
+        val model = ListModel(leaves(60))
+        val layout = model.layoutAt(0f)
+
+        val session = startHierarchyDrag(60L, model.baseline, grabOffsetPx = 0f)
+            .resolveHover(layout, fingerY = 8f, hysteresisPx = hysteresisPx, frameMillis = 0L)
 
         assertEquals(HierarchyDropTarget.TopLevelInsertion(1L), session.hoverTarget)
     }

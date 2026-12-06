@@ -532,6 +532,7 @@ fun ListItemsScreen(
     // ── Own hierarchy drag controller (#2394) ────────────────────────────────────────────────────
     var dragSession by remember(listId) { mutableStateOf<HierarchyDragSession?>(null) }
     var pendingPlacement by remember(listId) { mutableStateOf<PendingHierarchyPlacement?>(null) }
+    var revealTopAfterDrop by remember(listId) { mutableStateOf(false) }
     var listRootTop by remember { mutableFloatStateOf(0f) }
     // Finger Y in list coordinates. A state holder, not drag state: moving the finger writes no session.
     val dragFingerY = remember(listId) { mutableFloatStateOf(0f) }
@@ -560,6 +561,9 @@ fun ListItemsScreen(
         hierarchyEditingEnabled,
         activeParentRowTargetId,
     )
+    // The drag-only "Move to top of list" zone resolves to the first top-level gap (H5).
+    val topOfList = topOfListTarget(activeEntries)
+    val currentTopOfList = rememberUpdatedState(topOfList)
 
     val lazyListState = rememberLazyListState()
     val currentDisplayedHierarchy = rememberUpdatedState(displayedHierarchy)
@@ -583,6 +587,10 @@ fun ListItemsScreen(
                     viewModel.itemSort == ItemSort.MANUAL &&
                     hierarchyPlacementSettled(persistedGroups, committedPreview.resultGroups)
             }.first { it }
+        }
+        if (revealTopAfterDrop) {
+            revealTopAfterDrop = false
+            lazyListState.requestScrollToItem(0)
         }
         if (pendingPlacement == committedPreview) pendingPlacement = null
     }
@@ -641,6 +649,9 @@ fun ListItemsScreen(
         dragSession = null
         val placement = if (cancelled) null else session?.releasePlacement()
         pendingPlacement = placement
+        // A drop at the top of the list lands above the viewport (M14): the settle effect scrolls to it.
+        revealTopAfterDrop = placement != null && placement.changed &&
+            placement.target == currentTopOfList.value && !lazyListState.canScrollBackward
         if (placement != null) {
             viewModel.moveItemFromDrag(listId, placement) {
                 if (pendingPlacement === placement) pendingPlacement = null
@@ -691,8 +702,7 @@ fun ListItemsScreen(
             val layout = dragLayoutOf(
                 visible,
                 currentEntriesByKey.value,
-                // At the list start the top zone is the edge band above the first row (M13).
-                topZoneBottom = if (lazyListState.canScrollBackward) null else edgePx,
+                topZoneTarget = currentTopOfList.value,
             )
             val next = session.resolveHover(
                 layout,
@@ -1111,6 +1121,11 @@ fun ListItemsScreen(
                         // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
                         contentPadding = PaddingValues(bottom = 144.dp),
                     ) {
+                        if (itemDragInProgress && topOfList != null) {
+                            item(key = DROP_TOP_ZONE_KEY) {
+                                TopOfListDropZone(isActive = displayedPlacement?.target == topOfList)
+                            }
+                        }
                         items(activeEntries, key = { it.key }) { entry ->
                             val isDragging = entry is ActiveHierarchyEntry.Item && entry.row.id == dragSourceId
                             DragRowPin(isDragging = isDragging)
@@ -2054,6 +2069,25 @@ internal fun HierarchyDropIndicator(
 
 @Composable
 internal fun EndOfListDropZone(isActive: Boolean) {
+    DropZoneBox(
+        isActive = isActive,
+        label = "Move to end of list",
+        tag = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null).stableKey(),
+    )
+}
+
+/** The drag-only zone above the first gap (H5): drops at the top of the list. */
+@Composable
+internal fun TopOfListDropZone(isActive: Boolean) {
+    DropZoneBox(isActive = isActive, label = "Move to top of list", tag = DROP_TOP_ZONE_KEY)
+}
+
+/** The first top-level gap, which the top zone resolves to while the list starts with one. */
+internal fun topOfListTarget(entries: List<ActiveHierarchyEntry>): HierarchyDropTarget? =
+    (entries.firstOrNull() as? ActiveHierarchyEntry.Insertion)?.takeIf { !it.isChild }?.target
+
+@Composable
+private fun DropZoneBox(isActive: Boolean, label: String, tag: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2067,11 +2101,11 @@ internal fun EndOfListDropZone(isActive: Boolean) {
                 },
                 shape = RoundedCornerShape(8.dp),
             )
-            .testTag(HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = null).stableKey()),
+            .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "Move to end of list",
+            text = label,
             style = MaterialTheme.typography.labelLarge,
             color = if (isActive) {
                 MaterialTheme.colorScheme.onSurface

@@ -35,14 +35,13 @@ internal data class DragLayoutGap(
     val bottom: Float,
 )
 
-/**
- * The static layout a drag resolves its target against. [topZoneBottom] is set only while the list is at its
- * start: the band above it drops at the top of the list, as the end zone does at the bottom (M13).
- */
+/** Key of the drag-only "Move to top of list" zone, emitted above the first gap while a drag is live (H5). */
+internal const val DROP_TOP_ZONE_KEY = "drop_top_zone"
+
+/** The static layout a drag resolves its target against: a top-level row's middle half drops into it. */
 internal data class DragLayout(
     val rows: List<DragLayoutRow>,
     val gaps: List<DragLayoutGap>,
-    val topZoneBottom: Float? = null,
 )
 
 /**
@@ -91,15 +90,20 @@ internal fun HierarchyDropTarget.lineKey(): String = when (this) {
 /**
  * Builds the layout from the entries currently in the viewport. Only visible bounds are walked, so a
  * long list costs the same per frame as its screen. Off-screen gaps are absent from the layout.
+ * [topZoneTarget] is what the drag-only top zone ([DROP_TOP_ZONE_KEY]) resolves to; null omits the zone.
  */
 internal fun dragLayoutOf(
     visible: Sequence<VisibleBounds>,
     entriesByKey: Map<Any, ActiveHierarchyEntry>,
-    topZoneBottom: Float? = null,
+    topZoneTarget: HierarchyDropTarget? = null,
 ): DragLayout {
     val rows = ArrayList<DragLayoutRow>()
     val gaps = ArrayList<DragLayoutGap>()
     visible.forEach { bounds ->
+        if (bounds.key == DROP_TOP_ZONE_KEY) {
+            topZoneTarget?.let { gaps += DragLayoutGap(it, bounds.top, bounds.bottom) }
+            return@forEach
+        }
         when (val entry = entriesByKey[bounds.key]) {
             is ActiveHierarchyEntry.Item -> rows += DragLayoutRow(
                 rowId = entry.row.id,
@@ -111,7 +115,7 @@ internal fun dragLayoutOf(
             null -> Unit
         }
     }
-    return DragLayout(rows, gaps, topZoneBottom)
+    return DragLayout(rows, gaps)
 }
 
 /** The middle band of a top-level row that drops into it: the middle half, with [padPx] added each side. */
@@ -129,9 +133,6 @@ private fun gapCenter(gap: DragLayoutGap): Float = (gap.top + gap.bottom) / 2f
  * else the nearest insertion gap wins. Within a row that puts the upper half on the gap above it and
  * the lower half on the gap below, and a child row splits at its midpoint.
  *
- * While the list is at its start, the top zone ([DragLayout.topZoneBottom]) resolves the first top-level row's
- * top gap, so a hold at the top edge shows "Top of list" (M13).
- *
  * Hysteresis: [current] is kept while the finger stays within its hold of the nearest gap, so a
  * finger jittering on a boundary does not flicker the target. The hold is capped at half the spacing
  * to the nearest gap ([hysteresisPx] or less): two gaps closer than the hysteresis would otherwise
@@ -144,10 +145,6 @@ internal fun hoverTargetAt(
     current: HierarchyDropTarget?,
     hysteresisPx: Float,
 ): HierarchyDropTarget? {
-    val topZone = layout.topZoneBottom
-    if (topZone != null && fingerY < topZone) {
-        layout.rows.firstOrNull { it.isTopLevel }?.let { return HierarchyDropTarget.TopLevelInsertion(it.rowId) }
-    }
     if (current is HierarchyDropTarget.ParentRow) {
         val row = layout.rows.firstOrNull { it.isTopLevel && it.rowId == current.parentRowId }
         if (row != null && fingerY in parentBand(row, hysteresisPx)) return current
