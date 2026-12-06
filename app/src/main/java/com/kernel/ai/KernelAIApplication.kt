@@ -209,7 +209,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
      * context on every app switch — not a memory emergency, just a visibility change.
      */
     override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
+        Log.i("KernelAI", "onTrimMemory level=$level")
         val shouldRelease = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         if (shouldRelease) {

@@ -57,7 +57,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
         every { context.cacheDir } returns File("/tmp")
         every { hardwareProfileDetector.profile } returns HardwareProfile(
             tier = HardwareTier.FLAGSHIP,
-            totalRamBytes = 12L * 1024 * 1024 * 1024,
+            // 16 GB keeps FLOAT32 activations (#2392); below 14 GiB the attempt list has no FLOAT32 step.
+            totalRamBytes = 16L * 1024 * 1024 * 1024,
             socManufacturer = "Qualcomm",
             socModel = "SM8550",
             recommendedBackend = BackendType.GPU,
