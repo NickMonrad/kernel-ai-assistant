@@ -36,18 +36,19 @@ three-tier risk classification and the minimum evidence expected for each tier.
   4. A lock whose owner timestamp is more than 25 minutes old is stale. Report it to the operator; agents must not remove it. Use the other phone if it is free, otherwise report the blocker.
   5. Never remove another agent's lock. Never `pkill` by broad pattern; stop only processes you started, by PID.
 - **Battery.** Long GPU runs (Gemma soaks, eval sets, memory measurements) can drain a phone faster than USB charges it. The S23U ran flat on 6 Dec 2026. After a reboot it needs the owner's PIN before Jandal can run, so a flat S23U blocks every agent until the owner is back.
-  - Check `adb -s <serial> shell dumpsys battery | grep -E "level|status|AC powered|USB powered|temperature"` before a device run, and every 15 minutes during any run longer than 15 minutes. Record it in the run log.
+  - Check `adb -s <serial> shell dumpsys battery | grep -E "level|status|AC powered|USB powered|temperature"` before a device run, and every 15 minutes during any run longer than 15 minutes. Record it in the run log. At each check, also refresh your lock timestamp so pauses don't make the lock look stale: `printf '%s\n%s\n' '<agent-id>' "$(date +%s)" > /tmp/jandal-<phone>.lock/owner`.
   - Don't start a long run below 40%. Below 25%, stop at the next turn boundary, release the lock, and report. Resume at 50% or more.
-  - If the level falls while plugged in (`status: 3`, discharging, with `USB powered: true`), the charger can't keep up. Add a 10-minute idle pause after every 20 minutes of generation and say so in the report.
+  - If `level` drops between two checks while `USB powered` or `AC powered` is `true`, the charger can't keep up. Samsung phones often still report `status: 2` (charging) then. Add a 10-minute idle pause after every 20 minutes of generation and say so in the report.
+  - Pauses never turn the S23U screen off: a screen-off PIN-locks it. Keep it awake as described under **Instrumented runs**.
   - Above 42 °C (`temperature: 420`), pause until it is below 38 °C. Heat throttles the GPU and skews timing results.
   - Run long GPU work on one phone at a time per agent, and never on the same phone in back-to-back agents without a charge check.
-- **Wake and unlock over adb** (same for both phones; shown for S21):
+- **Wake and unlock over adb** (S21; on the S23U these only wake it):
   ```
   adb -s R5CR605B71K shell input keyevent KEYCODE_WAKEUP
   adb -s R5CR605B71K shell wm dismiss-keyguard
   ```
-  A dozing S21 shows `mCurrentFocus=…NotificationShade` (its lock screen), which looks like a stuck notification shade. Check `adb -s <serial> shell dumpsys power | grep mWakefulness`; if it is `Dozing`, wake and unlock as above, then recheck focus. The S23U has a PIN: these commands only wake it, and only the owner can unlock it.
-- **Instrumented runs** keep the screen on: `adb -s <serial> shell svc power stayon usb`. First record `adb -s <serial> shell settings get global stay_on_while_plugged_in`; restore it afterwards (`svc power stayon false` if the recorded value was `0`).
+  A dozing S21 shows `mCurrentFocus=…NotificationShade` (its lock screen), which looks like a stuck notification shade. Check `adb -s <serial> shell dumpsys power | grep mWakefulness`; if it is `Dozing` or `Asleep`, wake and unlock as above, then recheck focus. The S23U has a PIN: these commands only wake it, and only the owner can unlock it.
+- **Instrumented runs** keep the screen on: `adb -s <serial> shell svc power stayon usb`. First record `adb -s <serial> shell settings get global stay_on_while_plugged_in`. On the S21, restore it afterwards (`svc power stayon false` if the recorded value was `0`). **On the S23U, never set it to `0` or "restore" it to `0`, and never run `svc power stayon false`.** Leave it at `2` or higher: if the screen times out, the S23U PIN-locks and only the owner can unlock it. This has happened four times.
 - **Debug install check:** after `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`, confirm with `adb -s <serial> shell dumpsys package ai.jandal.assistant.debug | grep lastUpdateTime`, then launch with `adb -s <serial> shell am start -n ai.jandal.assistant.debug/com.kernel.ai.MainActivity`.
 - **Committed screenshots must never show real names, contacts, calendar entries, birthdays, or messages.** The repo is public; use test data or redact before committing.
 
