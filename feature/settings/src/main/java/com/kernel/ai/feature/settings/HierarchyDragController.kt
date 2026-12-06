@@ -52,7 +52,7 @@ internal data class DragLayout(
  * [hoverTarget] is the target under the finger. [placement] is the change the UI highlights and release
  * commits, and it is null for an unchanged order. [disallowed] marks a target the group cannot reach.
  * [scrolling] is set while the list autoscrolls: no target resolves, and release commits nothing.
- * [topZone] is whether the list could scroll at lift; the drag-only top zone exists only then (H6).
+ * [topZone] is whether the drag-only top zone is shown; the first drag frame decides it, and it stays off unless the list can scroll (H6, M17).
  * [previousTarget] is the target the hover left last, and [returnSinceMillis] is when the hover started back to
  * it. A switch to any other target applies at once; only a return to [previousTarget] waits for the dwell (M12).
  */
@@ -200,7 +200,7 @@ internal fun startHierarchyDrag(
     sourceRowId: Long,
     baseline: HierarchyDragBaseline,
     grabOffsetPx: Float,
-    topZone: Boolean = true,
+    topZone: Boolean = false,
 ): HierarchyDragSession = HierarchyDragSession(
     sourceRowId = sourceRowId,
     baseline = baseline,
@@ -224,14 +224,6 @@ internal fun topZoneTarget(
 ): HierarchyDropTarget? = topOfList?.takeIf {
     zoneShown && (it as? HierarchyDropTarget.TopLevelInsertion)?.beforeParentRowId != sourceRowId
 }
-
-/**
- * Whether the top zone may be shown at lift. A list that cannot scroll keeps its rows still only without the zone:
- * the zone is shown only when the list can scroll away from it (H6). [scrollForwardRoomPx] is the room below the
- * last visible entry; [collapsedPx] is the visible height a group drag collapses away at lift.
- */
-internal fun topZoneAllowed(canScrollBackward: Boolean, scrollForwardRoomPx: Float, collapsedPx: Float): Boolean =
-    canScrollBackward || scrollForwardRoomPx - collapsedPx > 0f
 
 /**
  * Gates the top edge of the autoscroll: the top edge stays unarmed until the finger leaves it or moves up by

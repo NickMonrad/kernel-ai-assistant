@@ -257,14 +257,6 @@ class HierarchyDragControllerTest {
     }
 
     @Test
-    fun `the top zone is absent on a list that cannot scroll at lift, and needs scroll room beyond a group's collapse`() {
-        assertFalse(topZoneAllowed(canScrollBackward = false, scrollForwardRoomPx = 0f, collapsedPx = 0f))
-        assertFalse(topZoneAllowed(canScrollBackward = false, scrollForwardRoomPx = 100f, collapsedPx = 150f))
-        assertTrue(topZoneAllowed(canScrollBackward = false, scrollForwardRoomPx = 200f, collapsedPx = 150f))
-        assertTrue(topZoneAllowed(canScrollBackward = true, scrollForwardRoomPx = 0f, collapsedPx = 150f))
-    }
-
-    @Test
     fun `the first row's own gap is no top zone target, so the zone releases nothing for the first row`() {
         val model = ListModel(leaves(60))
 
