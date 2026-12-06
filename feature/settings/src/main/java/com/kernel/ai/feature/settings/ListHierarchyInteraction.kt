@@ -452,6 +452,16 @@ internal fun isActiveEntryEnabledForDrag(
 ): Boolean {
     if (groupDragSourceId == null) {
         if (singleRowDragSourceId == null) return true
+        // A single row nested under group G: the top-level gap directly above G would un-nest it, and
+        // hovering G's row would nest it again, so the two alternate. Keep that gap disabled.
+        val nestedUnder = previewGroups.firstOrNull { group ->
+            group.children.any { it.id == singleRowDragSourceId }
+        }?.parent?.id
+        if (nestedUnder != null &&
+            (insertionTarget as? HierarchyDropTarget.TopLevelInsertion)?.beforeParentRowId == nestedUnder
+        ) {
+            return false
+        }
         val lastParentId = previewGroups.lastOrNull()?.parent?.id ?: return true
         if (lastParentId != singleRowDragSourceId) return true
         val isLastTrailingGap = when (val target = insertionTarget ?: rowDropTarget) {
