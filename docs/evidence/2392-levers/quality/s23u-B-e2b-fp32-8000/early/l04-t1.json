@@ -1,0 +1,41 @@
+{
+  "id": "l04-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 155.5,
+  "logcat": [
+    "12-07 00:39:26.098 30358 30358 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 00:39:42.510  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:39:42.510  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:39:45.503 30358 30605 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 00:40:02.855  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:02.855  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:02.865  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:02.865  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:23.122  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:23.122  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:43.440  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:43.440  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:40:57.677 30358 30753 I LiteRtInferenceEngine: LiteRT benchmark: init=39.719533006s, TTFT=9.325174967999999s, prefill=20 tokens @ 24.588231944332637 tokens/s, decode=175 tokens @ 8.66565320637576 tokens/s [backend=GPU]",
+    "12-07 00:41:24.089  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:41:24.089  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:41:54.586  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 00:41:54.586  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796567966393|engine|init_stage|stage=START",
+    "1796567966400|chat|turn_accepted|held=true",
+    "1796567966461|service|generation_fg|outcome=STARTED",
+    "1796567988242|engine|init_stage|stage=READY",
+    "1796567989628|generation|stage|stage=START",
+    "1796568036645|intent|add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796568055161|generation|stage|stage=FIRST_TOKEN",
+    "1796568057846|generation|stage|stage=END|outcome=COMPLETE",
+    "1796568057881|service|generation_fg|outcome=STOPPED"
+  ]
+}

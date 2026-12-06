@@ -1,0 +1,255 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "mode": "early",
+  "note": "router took these: not Gemma (Tier 2)",
+  "results": [
+    {
+      "id": "t02",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Wake me at quarter to seven tomorrow morning, I have an early flight.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_alarm",
+            "args": {
+              "time": "06:45"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.7,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 39,
+          "temp_c": 39.1,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t03",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Cancel the timer I just started, I don't need it any more.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_timer"
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.8,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 38,
+          "temp_c": 39.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t04",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Please switch off the six o'clock alarm for the morning.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_alarm",
+            "args": {
+              "time": "06:00"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.5,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 38,
+          "temp_c": 40.2,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r01",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me to ring the plumber on Thursday at half past two.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "14:30",
+              "title": "plumber"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.5,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 38,
+          "temp_c": 40.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l01",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Put oat milk, two lemons and coriander on my grocery list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "oat milk",
+              "list_name": "groceries"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 63.7,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 36,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l02",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Take the lemons off the shopping list, we already have them.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_from_list",
+            "args": {
+              "item": "lemon"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.9,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 35,
+          "temp_c": 41.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l03",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Start a new list for the Waikato trip called Waikato packing.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_list",
+            "args": {
+              "list_name": "Waikato packing"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 71.7,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 35,
+          "temp_c": 41.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l04",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add socks to the packing list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "socks",
+              "list_name": "packing"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 63.8,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 35,
+          "temp_c": 42.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+"""Tool-calling run for #2392 A vs B.
+
+Usage: tool_run.py <serial> <label> [--mode early|deep] [--only ids]
+
+Reuses run_turns.run_turn per turn; reads KernelAI logcat after each turn for
+  tool_call route=gemma skill=<name> raw_args=<json>      (debug build, #2392 logging)
+and the JandalEvents stream for engine init_stage READY (config verification).
+Battery/heat rules: start >=40% (wait), stop <25%, pause 10 min per 20 min of generation,
+pause 10 min above 42 C.
+"""
+
+import json, os, re, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
+import run_turns as r  # noqa: E402
+import quality_run as q  # noqa: E402
+
+PROMPTS = os.path.join(HERE, "tool_prompts.json")
+GEN_CAP_S = 20 * 60
+PAUSE_S = 10 * 60
+
+
+def battery(serial):
+    out = subprocess.run(["adb", "-s", serial, "shell", "dumpsys battery"], capture_output=True, text=True).stdout
+    level = int(re.search(r"level: (\d+)", out).group(1))
+    status = int(re.search(r"status: (\d+)", out).group(1))
+    temp = int(re.search(r"temperature: (\d+)", out).group(1)) / 10
+    usb = "USB powered: true" in out
+    return level, status, temp, usb
+
+
+def gate(serial, state):
+    while True:
+        level, status, temp, usb = battery(serial)
+        if level < 25:
+            raise SystemExit(f"STOP: battery {level}% below 25%")
+        if temp > 42.0:
+            print(f"pause: {temp} C above 42", flush=True)
+            time.sleep(PAUSE_S)
+            continue
+        if state["gen_s"] >= GEN_CAP_S:
+            print("pause: 10 min after 20 min generation", flush=True)
+            state["gen_s"] = 0
+            time.sleep(PAUSE_S)
+            continue
+        return level, temp
+
+
+def logcat_kernel(serial):
+    return subprocess.run(["adb", "-s", serial, "logcat", "-d", "-s", "KernelAI"],
+                          capture_output=True, text=True).stdout.splitlines()
+
+
+TOOL_LINE = re.compile(r"tool_call route=gemma skill=(\S+) raw_args=(.*)$")
+
+
+def config_lines(lines, events):
+    ready = [e["raw"] for e in events if e["name"] == "init_stage" and "stage=READY" in e["raw"]]
+    budget = [l for l in lines if "generation_context_budget" in l]
+    cfg = {"ready": ready[-1].split("|", 3)[-1] if ready else None, "app_context_window": None}
+    if budget:
+        m = re.search(r"app_context_window=(\d+)", budget[-1])
+        cfg["app_context_window"] = int(m.group(1)) if m else None
+
+def gemma_calls(lines):
+    calls = []
+    for l in lines:
+        m = TOOL_LINE.search(l)
+        if m:
+            calls.append({"skill": m.group(1), "raw_args": m.group(2)})
+    return calls
+
+
+
+
+def main():
+    serial, label = sys.argv[1], sys.argv[2]
+    mode = sys.argv[sys.argv.index("--mode") + 1] if "--mode" in sys.argv else "early"
+    only = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else None
+    chunk_s = int(sys.argv[sys.argv.index("--chunk-min") + 1]) * 60 if "--chunk-min" in sys.argv else None
+    prompts = json.load(open(PROMPTS))["prompts"]
+    out_dir = os.path.join(HERE, label, mode)
+    os.makedirs(out_dir, exist_ok=True)
+    out_path = os.path.join(out_dir, "tool_results.json")
+    # Resume: keep finished prompts, skip them (owner: do not restart finished prompts).
+    results = json.load(open(out_path))["results"] if os.path.exists(out_path) else []
+    done_ids = {e["id"] for e in results}
+    state = {"gen_s": 0}
+    chunk_t0 = time.time()
+    for entry in prompts:
+        if only and entry["id"] not in only:
+            continue
+        if entry["id"] in done_ids:
+            continue
+        if chunk_s and time.time() - chunk_t0 >= chunk_s:
+            print("chunk limit reached; resume with the same command", flush=True)
+            break
+        turns_out = []
+        for i, turn in enumerate(entry["turns"]):
+            level, temp = gate(serial, state)
+            r.shell(serial, "input keyevent KEYCODE_WAKEUP") if "Dozing" in r.shell(
+                serial, "dumpsys power | grep -m1 mWakefulness") else None
+            rec = r.run_turn(serial, label, {"id": f"{entry['id']}-t{i + 1}", "prompt": turn["text"],
+                                             "timeout_s": 420}, out_dir=out_dir, wipe=(i == 0))
+            lines = logcat_kernel(serial)
+            events = q.parse_events(rec.get("events", []))
+            route, _ = q.classify(events)
+            calls = gemma_calls(lines)
+            wall = rec.get("wall_s") or 0
+            state["gen_s"] += wall
+            turns_out.append({
+                "turn": i + 1, "prompt": turn["text"], "expect": turn.get("expect"),
+                "reply": rec.get("reply"), "generation_stopped": rec.get("generation_stopped"),
+                "wall_s": wall, "route": route, "gemma_tool_calls": calls,
+                "config": config_lines(lines, events), "battery_level": level, "temp_c": temp,
+                "benchmark": q.benchmark(rec.get("logcat", [])),
+            })
+            print(json.dumps({"entry": entry["id"], "turn": i + 1, "route": route,
+                              "calls": [c["skill"] for c in calls], "wall_s": wall}), flush=True)
+        results.append({"id": entry["id"], "category": entry["category"], "turns": turns_out})
+        with open(os.path.join(out_dir, "tool_results.json"), "w") as f:
+            json.dump({"label": label, "mode": mode, "serial": serial, "results": results},
+                      f, indent=2, ensure_ascii=False)
+    print("done", label, mode, flush=True)
+
+
+if __name__ == "__main__":
+    main()
