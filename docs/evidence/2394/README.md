@@ -80,3 +80,22 @@ Build: `:app:assembleDebug -PversionCode=5465` on the H1/M1/M2/M3/H2/L-series ch
 Correction (L11, L17): the "Top of list" captures in the 5462 section were taken with the finger on the Pantry header during a hold, not as a group-highlight capture. The cause of the chip text is unknown: no per-frame log was kept. The autoscroll band is not an input to hover resolution (`hoverTargetAt` takes no scroll input), so the band is not an explanation for it.
 
 Automated: `:feature:settings:testDebugUnitTest` green (670 tests, 0 failures). `:feature:settings:compileDebugAndroidTestKotlin` compiles. The androidTest suite (`HierarchyDragFrameTest`, including `removingTheHandleMidDragEndsTheDragOnce`) was not run on a device.
+
+## Fifth pass (versionCode 5467, Android 15, S21 `R5CR605B71K`)
+
+Build: `:app:assembleDebug -PversionCode=5467`, includes the 100 ms hover dwell (`947f06b20`) on top of the H3 hysteresis cap.
+
+- C3 up (child Rice to gap above Top02): PASS. Hold chip "Above Top02"; release moved Rice to top level before Top02. Recording `C3up.mp4` (53 s).
+- C3 down (child Rice to gap above Row01): PASS. Hold chip "Above Row01."; release moved Rice to top level before Row01. Recording `C3down2.mp4` (45 s).
+- C4 (top-level Top03 to bottom end zone): PASS on order: Top03 ended after Row25. The "Move to end of list" hold chip was not logged by the script. Recording `C4.mp4` (45 s).
+- C7 (Top01 held over Pantry with jiggle): chip stayed "Into Pantry, after Orange juice" across all nine samples; release made Top01 a child of Pantry. Recording `C7.mp4` (35 s).
+- C5 (child to top edge): NOT VALID. The script released at Pantry's top minus 8 px ("Above Pantry"), not at the top edge. Top-edge behaviour is not verified on device.
+- C6, C8, C9, C10, owner case: NOT RUN.
+- Screenshots (light/dark "Can't drop here", "Scrolling…", font 1.3): NOT RUN.
+- Framestats 60/120 Hz for head 5467 and the 50ce8e211 baseline (M10): NOT RUN.
+- H4 (first row of a 40-row list, screenrecord with frame grabs): NOT RUN. H4 is device-only; no androidTest covers it.
+- M11: `HierarchyDragFrameTest`, `HierarchyDisclosureAndDropTargetTest`, `HierarchySwipeRevealTest` on the S21 after wake and keyguard dismissal: 7/7 OK (`/tmp/2394_dev/m11_r3b.log`).
+- Recordings are local only (`/tmp/2394_dev/*.mp4`), not committed; each has a valid duration per ffprobe.
+- Device restored: heads-up 1, night mode `no`, font scale 1.0, androidTest APK removed, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
+
+Automated (this pass): `HierarchyDragControllerTest` 26/26, `ListHierarchyInteractionTest` 50/50, `:feature:settings:testDebugUnitTest` 672 tests, 0 failures.
