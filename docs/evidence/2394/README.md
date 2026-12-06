@@ -89,8 +89,9 @@ Build: `:app:assembleDebug -PversionCode=5467`, includes the 100 ms hover dwell 
 - C3 down (child Rice to gap above Row01): PASS. Hold chip "Above Row01."; release moved Rice to top level before Row01. Recording `C3down2.mp4` (45 s).
 - C4 (top-level Top03 to bottom end zone): PASS on order: Top03 ended after Row25. The "Move to end of list" hold chip was not logged by the script. Recording `C4.mp4` (45 s).
 - C7 (Top01 held over Pantry with jiggle): chip stayed "Into Pantry, after Orange juice" across all nine samples; release made Top01 a child of Pantry. Recording `C7.mp4` (35 s).
-- C5 (child to top edge): NOT VALID. The script released at Pantry's top minus 8 px ("Above Pantry"), not at the top edge. Top-edge behaviour is not verified on device.
-- C6, C8, C9, C10, owner case: NOT RUN.
+- C5 (child Rice to top edge, release at Top01 top minus 24 px): PASS. Hold chip "Top of list"; release placed Rice top-level at the top of the list, before Top01. An earlier C5 run released at y=560 (over Top01, hold chip "Into Top01"); that was the wrong target and is not counted. Recording `C5c.mp4` (44 s).
+- C6 (top-level Top03 onto Pantry): PASS. Hold chip "Into Pantry, after Orange juice"; Top03 is now a child of Pantry after Orange juice. Recording `C6.mp4` (45 s).
+- C8, C9, C10, owner case: NOT RUN.
 - Screenshots (light/dark "Can't drop here", "Scrolling…", font 1.3): NOT RUN.
 - Framestats 60/120 Hz for head 5467 and the 50ce8e211 baseline (M10): NOT RUN.
 - H4 (first row of a 40-row list, screenrecord with frame grabs): NOT RUN. H4 is device-only; no androidTest covers it.
