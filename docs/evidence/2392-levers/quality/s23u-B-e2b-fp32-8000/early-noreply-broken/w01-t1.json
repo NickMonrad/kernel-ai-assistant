@@ -1,0 +1,32 @@
+{
+  "id": "w01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Is it going to rain in Taupō tomorrow?",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 68.1,
+  "logcat": [
+    "12-07 04:08:59.977 30488 30488 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 04:09:13.721  3325  8323 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 04:09:13.721  3325  8323 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 04:09:20.589 30488 30675 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 04:09:23.903 30919 30944 I PersistentAlarmManagerL: [AnalyzeDatabaseAlarmListener] scheduling exact alarm for: 1796667570000 hasManagerPermission: true",
+    "12-07 04:09:23.928 30919 30944 I PersistentAlarmManagerL: [MessageBackupListener] scheduling exact alarm for: 1796659815000 hasManagerPermission: true",
+    "12-07 04:09:23.970 30919 30944 I PersistentAlarmManagerL: [AnalyzeDatabaseAlarmListener] scheduling exact alarm for: 1796667570000 hasManagerPermission: true",
+    "12-07 04:09:41.548  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 04:09:41.548  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 04:09:41.581  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 04:09:41.581  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796580540318|engine|init_stage|stage=START",
+    "1796580540333|chat|turn_accepted|held=true",
+    "1796580540382|service|generation_fg|outcome=STARTED",
+    "1796580542575|skill|get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796580542597|service|generation_fg|outcome=STOPPED",
+    "1796580563388|engine|init_stage|stage=READY"
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "id": "n02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Write me a four line poem about the sea.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 116.8,
+  "logcat": [
+    "12-07 05:17:02.123 23543 23543 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 05:17:21.414 23543 23849 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 05:17:27.307  3325  8323 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:17:27.307  3325  8323 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:17:47.662  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:17:47.662  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:17:53.451 23543 23974 I LiteRtInferenceEngine: LiteRT benchmark: init=39.605964516s, TTFT=8.95732647s, prefill=2614 tokens @ 294.17849059564367 tokens/s, decode=269 tokens @ 13.973379294742891 tokens/s [backend=GPU]",
+    "12-07 05:18:18.138  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:18:18.138  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796584622433|engine|init_stage|stage=START",
+    "1796584622448|chat|turn_accepted|held=true",
+    "1796584622495|service|generation_fg|outcome=STARTED",
+    "1796584644158|engine|init_stage|stage=READY",
+    "1796584645267|generation|stage|stage=START",
+    "1796584670943|generation|stage|stage=FIRST_TOKEN",
+    "1796584675751|generation|stage|stage=END|outcome=COMPLETE",
+    "1796584675761|service|generation_fg|outcome=STOPPED"
+  ]
+}

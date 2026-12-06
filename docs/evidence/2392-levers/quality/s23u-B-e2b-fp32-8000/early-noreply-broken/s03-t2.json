@@ -1,0 +1,37 @@
+{
+  "id": "s03-t2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Tomorrow at nine.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 260.0,
+  "logcat": [
+    "12-07 05:30:58.403 29013 29013 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 05:31:10.532  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:10.532  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:10.566  3325  4329 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:10.566  3325  4329 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:30.869  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:30.869  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:41.077  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:31:41.077  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:32:32.492 29013 29773 I LiteRtInferenceEngine: LiteRT benchmark: init=38.540833005s, TTFT=9.461559650249999s, prefill=2627 tokens @ 280.47568415522386 tokens/s, decode=847 tokens @ 10.490007080154482 tokens/s [backend=GPU]",
+    "12-07 05:34:03.439  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:34:03.440  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:34:14.205 29013 29773 I LiteRtInferenceEngine: LiteRT benchmark: init=38.540833005s, TTFT=9.461559650249999s, prefill=304 tokens @ 143.67515478528512 tokens/s, decode=938 tokens @ 9.420879510813306 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796585458565|chat|turn_accepted|held=true",
+    "1796585458694|service|generation_fg|outcome=STARTED",
+    "1796585462333|generation|stage|stage=START",
+    "1796585548597|generation|stage|stage=FIRST_TOKEN",
+    "1796585552506|generation|stage|stage=END|outcome=COMPLETE",
+    "1796585552507|generation|stage|stage=START",
+    "1796585650155|generation|stage|stage=FIRST_TOKEN",
+    "1796585654234|service|generation_fg|outcome=STOPPED",
+    "1796585654296|generation|stage|stage=END|outcome=COMPLETE"
+  ]
+}

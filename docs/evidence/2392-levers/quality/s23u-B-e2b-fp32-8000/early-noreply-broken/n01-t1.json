@@ -1,0 +1,34 @@
+{
+  "id": "n01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Tell me a joke about sheep.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 120.4,
+  "logcat": [
+    "12-07 05:14:51.869 22507 22507 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 05:14:54.873  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:14:54.873  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:15:10.577 22507 22768 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 05:15:25.399  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:15:25.399  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:15:35.547  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:15:35.547  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:15:44.847 22507 22867 I LiteRtInferenceEngine: LiteRT benchmark: init=38.186802068000006s, TTFT=8.5114710375s, prefill=2528 tokens @ 299.3069297396005 tokens/s, decode=302 tokens @ 15.315878024429571 tokens/s [backend=GPU]",
+    "12-07 05:16:06.023  3325  4883 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 05:16:06.023  3325  4883 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796584492158|engine|init_stage|stage=START",
+    "1796584492173|chat|turn_accepted|held=true",
+    "1796584492224|service|generation_fg|outcome=STARTED",
+    "1796584513375|engine|init_stage|stage=READY",
+    "1796584516613|generation|stage|stage=START",
+    "1796584543897|generation|stage|stage=FIRST_TOKEN",
+    "1796584547576|generation|stage|stage=END|outcome=COMPLETE",
+    "1796584547585|service|generation_fg|outcome=STOPPED"
+  ]
+}

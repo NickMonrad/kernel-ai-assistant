@@ -1,40 +1,10 @@
-{
-  "label": "s23u-B-e2b-fp32-8000",
-  "mode": "early",
-  "serial": "192.168.31.248:5555",
-  "results": [
-    {
-      "id": "t01",
-      "category": "timer_alarm",
-      "turns": [
-        {
-          "turn": 1,
-          "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
-          "expect": {
-            "tool": "runIntent",
-            "intent": "set_timer",
-            "args": {
-              "duration_seconds": "900"
-            }
-          },
-          "reply": null,
-          "generation_stopped": true,
           "wall_s": 261.5,
-          "route": "LLM",
-          "gemma_tool_calls": [
-            {
-              "skill": "run_intent",
               "raw_args": "{\"intent_name\":\"timer_set\",\"parameters\":{\"duration_minutes\": 15}}"
-            },
-            {
-              "skill": "run_intent",
               "raw_args": "{\"intent_name\":\"set_reminder\",\"parameters\":{\"duration_minutes\": 15}}"
             },
             {
               "skill": "run_intent",
               "raw_args": "{\"intent_name\":\"alarm_set\",\"parameters\":{\"duration_minutes\": 15}}"
-            }
-          ],
           "config": null,
           "battery_level": 40,
           "temp_c": 36.0,
@@ -60,7 +30,6 @@
             "args": {
               "date": "12"
             }
-          },
           "reply": null,
           "generation_stopped": true,
           "wall_s": 148.8,
@@ -74,7 +43,6 @@
           "config": null,
           "battery_level": 37,
           "temp_c": 40.8,
-          "benchmark": {
             "prefill_tokens": 33,
             "ttft_s": 10.387278814999998,
             "decode_tokens": 5,
@@ -368,13 +336,8 @@
           "battery_level": 32,
           "temp_c": 36.2,
           "benchmark": {
-            "prefill_tokens": 21,
             "ttft_s": 9.1240447335,
             "decode_tokens": 38,
-            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
-          }
-        }
-      ]
     },
     {
       "id": "l04",
@@ -509,6 +472,3 @@
           }
         }
       ]
-    }
-  ]
-}

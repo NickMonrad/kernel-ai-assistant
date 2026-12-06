@@ -66,8 +66,10 @@ def ui_dump_xml(serial):
     # The phone's own screen timeout can doze the display mid-turn; wake it (no timeout change) before reading.
     shell(serial, "input keyevent KEYCODE_WAKEUP")
     ensure_focus(serial)
-    shell(serial, f"uiautomator dump /sdcard/ui-{serial}.xml")
-    return adb(serial, "exec-out", f"cat /sdcard/ui-{serial}.xml")
+    # Wi-Fi serials contain ':' (192.168.31.248:5555); keep the device path colon-free or the read-back fails.
+    dump_path = "/sdcard/ui-" + re.sub(r"[^A-Za-z0-9._-]", "_", serial) + ".xml"
+    shell(serial, f"uiautomator dump {dump_path}")
+    return adb(serial, "exec-out", f"cat {dump_path}")
 
 
 def nodes_of(xml):
