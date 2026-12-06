@@ -102,6 +102,17 @@ def main():
     done_ids = {e["id"] for e in results}
     state = {"gen_s": 0}
     chunk_t0 = time.time()
+    # House rule (owner, 2026-12-07): start a chunk at >=40%, stop below 25%; record start level.
+    start_level, _, start_temp, _ = battery(serial)
+    if start_level < 40:
+        print(f"waiting for 40%: battery {start_level}% at chunk start", flush=True)
+        return
+    chunks_path = os.path.join(out_dir, "chunks.json")
+    chunks = json.load(open(chunks_path))["chunks"] if os.path.exists(chunks_path) else []
+    chunks.append({"label": label, "mode": mode, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                   "battery_start_pct": start_level, "temp_start_c": start_temp})
+    with open(chunks_path, "w") as f:
+        json.dump({"chunks": chunks}, f, indent=2)
     for entry in prompts:
         if only and entry["id"] not in only:
             continue
