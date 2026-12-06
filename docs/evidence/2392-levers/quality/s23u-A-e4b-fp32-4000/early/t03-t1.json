@@ -1,0 +1,51 @@
+{
+  "id": "t03-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+  "expected": null,
+  "reply": "Morena. Cheers for letting me know—no need to worry about the countdown. Kettle on is the correct signal.",
+  "ui_nodes": [
+    "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+    "Thinking",
+    "Morena. Cheers for letting me know—no need to worry about the countdown. Kettle on is the correct signal.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Actually, scrap the countdown I started …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 76.5,
+  "logcat": [
+    "12-07 06:37:15.947 22419 22419 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 06:37:30.728 22419 22536 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 06:37:33.318 22582 22582 I NotificationPermission_22582_22582: registerListener true true",
+    "12-07 06:37:33.492 22582 22623 I NotificationPermission_22582_22623: registerListener true true",
+    "12-07 06:37:33.570 22582 22582 I NotificationPermission_22582_22582: registerListener true true",
+    "12-07 06:37:33.836  3325  5498 E DatabaseUtils: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-07 06:37:33.836  3325  5498 E DatabaseUtils: \tat com.android.providers.settings.SettingsProvider.enforceHasAtLeastOnePermission(SettingsProvider.java:3707)",
+    "12-07 06:37:33.838 22582 22665 E SettingsPropertiesUtil_22582_22665: setString, error Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-07 06:37:33.838 22582 22665 E SettingsPropertiesUtil_22582_22665: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-07 06:37:35.525  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 06:37:35.525  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
+    "血压#registerAlarmPermission(10)",
+    "12-07 06:37:55.866  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 06:37:55.866  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 06:38:01.728  3325  5506 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=22937, uid=10200, hasPermission=true",
+    "12-07 06:38:01.728  3325  5506 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=22937, uid=10200, hasPermission=true",
+    "12-07 06:38:16.216  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 06:38:16.216  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 06:38:27.247 22419 22907 I LiteRtInferenceEngine: LiteRT benchmark: init=30.406038322s, TTFT=7.4303321342499995s, prefill=2625 tokens @ 356.4669165249251 tokens/s, decode=688 tokens @ 15.061398172204125 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796589435901|service|wake_word|outcome=STARTED",
+    "1796589436260|engine|init_stage|stage=START",
+    "1796589436266|chat|turn_accepted|held=true",
+    "1796589436324|service|generation_fg|outcome=STARTED",
+    "1796589452702|engine|init_stage|stage=READY",
+    "1796589454151|generation|stage|stage=START",
+    "1796589505017|generation|stage|stage=FIRST_TOKEN",
+    "1796589508447|generation|stage|stage=END|outcome=COMPLETE",
+    "1796589508453|service|generation_fg|outcome=STOPPED"
+  ]
+}

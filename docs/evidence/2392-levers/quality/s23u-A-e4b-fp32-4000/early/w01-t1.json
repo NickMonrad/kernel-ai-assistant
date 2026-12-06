@@ -1,0 +1,38 @@
+{
+  "id": "w01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Is it going to rain in Taupō tomorrow?",
+  "expected": null,
+  "reply": "Taupō, New Zealand\n🌦️\n19°C / 14°C\nDrizzle\n🌡 High 19°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:30\nget_weather",
+  "ui_nodes": [
+    "Is it going to rain in Taupō tomorrow?",
+    "Taupō, New Zealand",
+    "🌦️",
+    "19°C / 14°C",
+    "Drizzle",
+    "🌡 High 19°C • Low 14°C",
+    "☔ 0mm rain",
+    "☀️ UV max 8 (Very High)",
+    "🌅 Sunrise 05:44 • Sunset 20:30",
+    "get_weather",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Is it going to rain in Taupō tomorrow?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 19.0,
+  "logcat": [
+    "12-07 07:23:11.203 10224 10224 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 07:23:25.835 10224 10443 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+  ],
+  "events": [
+    "1796592191511|engine|init_stage|stage=START",
+    "1796592191526|chat|turn_accepted|held=true",
+    "1796592191586|service|generation_fg|outcome=STARTED",
+    "1796592194040|skill|get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796592194062|service|generation_fg|outcome=STOPPED",
+    "1796592207640|engine|init_stage|stage=READY"
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "n02-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Write me a four line poem about the sea.",
+  "expected": null,
+  "reply": "Morena! \nThe turquoise deep, a vast, salt-scented blue,\nWhere endless white-capped waves roll in view.\nThe tide breathes out upon the golden sand,\nA timeless song that washes over land.",
+  "ui_nodes": [
+    "Write me a four line poem about the sea.",
+    "Thinking",
+    "Morena! ",
+    "The turquoise deep, a vast, salt-scented blue,\nWhere endless white-capped waves roll in view.\nThe tide breathes out upon the golden sand,\nA timeless song that washes over land.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write me a four line poem about the sea.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 47.5,
+  "logcat": [
+    "12-07 08:27:32.642 14181 14181 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 08:27:44.216  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 08:27:44.216  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 08:27:46.494 14181 14318 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 08:28:13.508  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 08:28:13.508  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 08:28:13.520  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 08:28:13.520  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 08:28:14.794 14181 14401 I LiteRtInferenceEngine: LiteRT benchmark: init=28.019853114999997s, TTFT=6.3127531045s, prefill=2625 tokens @ 420.5194749066456 tokens/s, decode=270 tokens @ 14.189663121167682 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796596053309|engine|init_stage|stage=START",
+    "1796596053332|chat|turn_accepted|held=true",
+    "1796596053401|service|generation_fg|outcome=STARTED",
+    "1796596068409|engine|init_stage|stage=READY",
+    "1796596069497|generation|stage|stage=START",
+    "1796596090092|generation|stage|stage=FIRST_TOKEN",
+    "1796596096151|generation|stage|stage=END|outcome=COMPLETE",
+    "1796596096157|service|generation_fg|outcome=STOPPED"
+  ]
+}
