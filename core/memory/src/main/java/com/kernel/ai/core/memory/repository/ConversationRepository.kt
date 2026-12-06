@@ -8,6 +8,8 @@ import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.vector.VectorStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -15,6 +17,9 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** An interrupted turn that the restore check gave the notice to (#2389). */
+data class RecoveredTurn(val sameProcess: Boolean)
 
 @Singleton
 class ConversationRepository @Inject constructor(
@@ -63,8 +68,16 @@ class ConversationRepository @Inject constructor(
         content: String,
         thinkingText: String? = null,
         toolCallJson: String? = null,
+    ): String = insertMessage(UUID.randomUUID().toString(), conversationId, role, content, thinkingText, toolCallJson)
+
+    private suspend fun insertMessage(
+        id: String,
+        conversationId: String,
+        role: String,
+        content: String,
+        thinkingText: String?,
+        toolCallJson: String?,
     ): String {
-        val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         messageDao.insert(
             MessageEntity(
@@ -80,6 +93,49 @@ class ConversationRepository @Inject constructor(
         conversationDao.touchUpdatedAt(conversationId, now)
         return id
     }
+
+    /**
+     * Saves a user message under [userMsgId] and marks its reply in flight, in one transaction (#2389). The caller
+     * generates [userMsgId] so it can track the turn before this call returns. The turn is registered as live inside
+     * the transaction, before the marker commits, so a restore that sees the marker also sees the turn as live.
+     * The marker is on the conversation row, so it survives process death. [processToken] identifies the process that
+     * owns the turn, for diagnostics.
+     */
+    suspend fun addUserMessageMarkingPending(
+        conversationId: String,
+        userMsgId: String,
+        content: String,
+        processToken: String,
+    ): String =
+        db.withTransaction {
+            insertMessage(userMsgId, conversationId, "user", content, thinkingText = null, toolCallJson = null)
+            LiveTurnRegistry.turnStarted(userMsgId)
+            conversationDao.setPendingReply(conversationId, userMsgId, processToken)
+            userMsgId
+        }
+
+    /** Clears the in-flight marker when its turn ends, whatever the outcome. Only clears [userMsgId]'s marker (#2389). */
+    suspend fun clearPendingReply(conversationId: String, userMsgId: String) {
+        conversationDao.clearPendingReply(conversationId, userMsgId)
+    }
+
+    /**
+     * Restore check (#2389). When the last message is the user message of a marker whose turn is not running in this
+     * process, saves [INTERRUPTED_TURN_NOTICE] and clears the marker in one transaction. Returns null when no notice was
+     * saved; otherwise whether the marker was written by [processToken]'s process. Same process means the chat was
+     * closed while its turn ran, not a process death.
+     */
+    suspend fun recoverInterruptedTurn(conversationId: String, processToken: String): RecoveredTurn? =
+        db.withTransaction {
+            val conversation = conversationDao.getById(conversationId) ?: return@withTransaction null
+            val pendingId = conversation.pendingReplyUserMsgId ?: return@withTransaction null
+            if (LiveTurnRegistry.isTurnLive(pendingId)) return@withTransaction null
+            val last = messageDao.getLatestByConversation(conversationId) ?: return@withTransaction null
+            if (last.id != pendingId || last.role != "user") return@withTransaction null
+            addMessage(conversationId, "assistant", INTERRUPTED_TURN_NOTICE)
+            conversationDao.clearPendingReply(conversationId, pendingId)
+            RecoveredTurn(sameProcess = conversation.pendingReplyProcessToken == processToken)
+        }
 
     suspend fun updateMessage(id: String, content: String, thinkingText: String? = null) {
         messageDao.updateContentAndThinking(id, content, thinkingText)

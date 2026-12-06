@@ -78,7 +78,8 @@ class ChatViewModelRecoveryTest {
 
     private val inferenceEngine: InferenceEngine = mockk(relaxed = true)
     private val downloadManager: ModelDownloadManager = mockk(relaxed = true)
-    private val conversationRepository: ConversationRepository = mockk(relaxed = true)
+    private val conversationRepository: ConversationRepository = mockk<ConversationRepository>(relaxed = true)
+        .routeUserMessagesThroughAddMessage()
     private val ragRepository: RagRepository = mockk(relaxed = true)
     private val userProfileRepository: UserProfileRepository = mockk(relaxed = true)
     private val memoryRepository: MemoryRepository = mockk(relaxed = true)

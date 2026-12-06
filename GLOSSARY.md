@@ -207,6 +207,14 @@ The span from speech starting to speech stopping. During it, Jandal shows the sy
 - Avoid: "speech stop session" (the class name).
 - In code: `SpeechStopSessionManager`, `SpeechStopSessionLifecycle`.
 
+### Interrupted-reply notice
+
+The assistant message saved in place of a reply that process death cut off. When a chat reopens and its last user message still has a reply marked in flight, restore saves this notice and clears the marker. Its text is "Jandal was closed before it could answer. Ask again to retry." It is not a reply: the model never sees it, history replay skips it, and it is not distilled, embedded or sent to the model again.
+
+- Not to be confused with: a partial reply, the text streamed before a close, which is saved as the reply and shows no notice.
+- Avoid: "interrupted-turn notice", "interrupted notice", "closed-app message".
+- In code: `INTERRUPTED_TURN_NOTICE` and `recoverInterruptedTurn` (`ConversationRepository`); the live-turn check is `LiveTurnRegistry`.
+
 ## Actions and alerts
 
 ### Quick action

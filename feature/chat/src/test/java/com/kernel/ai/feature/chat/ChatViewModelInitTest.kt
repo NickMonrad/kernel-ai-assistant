@@ -25,6 +25,9 @@ import com.kernel.ai.core.model.availability.GatedModelStatusRepository
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
+import com.kernel.ai.core.memory.turn.INTERRUPTED_TURN_NOTICE
+import com.kernel.ai.core.memory.repository.RecoveredTurn
+import com.kernel.ai.core.memory.turn.LiveTurnRegistry
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
@@ -53,12 +56,14 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.feature.chat.model.ChatUiState
+import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.kernel.ai.core.inference.ModelConfig
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -72,12 +77,17 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.clearMocks
 import io.mockk.verify
+import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -86,6 +96,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -104,7 +116,8 @@ class ChatViewModelInitTest {
 
     private val inferenceEngine: InferenceEngine = mockk(relaxed = true)
     private val downloadManager: ModelDownloadManager = mockk(relaxed = true)
-    private val conversationRepository: ConversationRepository = mockk(relaxed = true)
+    private val conversationRepository: ConversationRepository = mockk<ConversationRepository>(relaxed = true)
+        .routeUserMessagesThroughAddMessage()
     private val ragRepository: RagRepository = mockk(relaxed = true)
     private val userProfileRepository: UserProfileRepository = mockk(relaxed = true)
     private val memoryRepository: MemoryRepository = mockk(relaxed = true)
@@ -1370,9 +1383,410 @@ class ChatViewModelInitTest {
             )
         }
         // User message must be indexed into RAG even when fallback fires.
-        coVerify(atLeast = 1) { ragRepository.indexMessage("user-msg-id", any(), "hello") }
+        val userMsgId = slot<String>()
+        coVerify { conversationRepository.addUserMessageMarkingPending(any(), capture(userMsgId), any(), any()) }
+        coVerify(atLeast = 1) { ragRepository.indexMessage(userMsgId.captured, any(), "hello") }
         // Fallback text must not be indexed.
         coVerify(exactly = 0) { ragRepository.indexMessage("assistant-fallback-id", any(), any()) }
+    }
+
+    private fun chatViewModel(savedStateHandle: SavedStateHandle) = ChatViewModel(
+        savedStateHandle = savedStateHandle,
+        speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
+        chatPreferences = chatPreferences,
+        voiceInputPreferences = voiceInputPreferences,
+        authRepository = authRepository,
+        inferenceEngine = inferenceEngine,
+        downloadManager = downloadManager,
+        conversationRepository = conversationRepository,
+        ragRepository = ragRepository,
+        userProfileRepository = userProfileRepository,
+        memoryRepository = memoryRepository,
+        episodicDistillationUseCase = episodicDistillationUseCase,
+        modelSettingsRepository = modelSettingsRepository,
+        skillRegistry = skillRegistry,
+        skillExecutor = skillExecutor,
+        quickIntentRouter = quickIntentRouter,
+        intentRecoveryOrchestrator = intentRecoveryOrchestrator,
+        intentContractRegistry = IntentContractRegistry(),
+        slotFillerManager = slotFillerManager,
+        slotValidationRegistry = slotValidationRegistry,
+        kernelAIToolSet = kernelAIToolSet,
+        toolProvider = toolProvider,
+        embeddingEngine = embeddingEngine,
+        voiceInputController = voiceInputController,
+        voiceOutputController = voiceOutputController,
+        voiceOutputPreferences = voiceOutputPreferences,
+        jandalPersona = jandalPersona,
+        nzTruthSeedingService = nzTruthSeedingService,
+        verboseLoggingPreferenceUseCase = verboseLoggingPreferenceUseCase,
+        gatedModelStatusRepository = gatedModelStatusRepository,
+        startListeningCuePlayer = startListeningCuePlayer,
+        mealPlanSessionRepository = mealPlanSessionRepository,
+        mealPlannerCoordinator = mealPlannerCoordinator,
+    )
+
+    /**
+     * One conversation as Room holds it between process lifetimes: its messages and its in-flight marker.
+     * [simulateProcessDeath] ends the turns this process was running, as process death does.
+     */
+    private class PersistedConversation {
+        val messages = mutableListOf<com.kernel.ai.core.memory.entity.MessageEntity>()
+        var pendingUserMsgId: String? = null
+        var pendingProcessToken: String? = null
+
+        fun append(
+            conversationId: String,
+            role: String,
+            content: String,
+            thinkingText: String?,
+            id: String = "msg-${System.nanoTime()}",
+        ): String {
+            messages += com.kernel.ai.core.memory.entity.MessageEntity(
+                id = id,
+                conversationId = conversationId,
+                role = role,
+                content = content,
+                thinkingText = thinkingText,
+                timestamp = messages.size + 1L,
+            )
+            return id
+        }
+
+        fun simulateProcessDeath() {
+            pendingUserMsgId?.let { LiveTurnRegistry.turnEnded(it) }
+        }
+    }
+
+    /**
+     * Backs the conversation repository with [PersistedConversation]. [ConversationRepository.recoverInterruptedTurn]
+     * is modelled by the same rule as the Room transaction (its own test covers the SQL): another process's marker
+     * whose user message is still the last message gets the notice, and the marker is cleared.
+     */
+    private fun backConversationStore(conversationId: String): PersistedConversation {
+        val store = PersistedConversation()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } answers {
+            store.append(firstArg<String>(), secondArg<String>(), thirdArg<String>(), arg<String?>(3))
+        }
+        coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any(), any()) } answers {
+            val userMsgId = secondArg<String>()
+            store.append(firstArg<String>(), "user", thirdArg<String>(), null, id = userMsgId)
+            // The repository registers the turn as live inside its transaction (#2389).
+            LiveTurnRegistry.turnStarted(userMsgId)
+            store.pendingUserMsgId = userMsgId
+            store.pendingProcessToken = arg<String>(3)
+            userMsgId
+        }
+        coEvery { conversationRepository.clearPendingReply(any(), any()) } answers {
+            if (secondArg<String>() == store.pendingUserMsgId) {
+                store.pendingUserMsgId = null
+            }
+        }
+        coEvery { conversationRepository.recoverInterruptedTurn(any(), any()) } answers {
+            val pending = store.pendingUserMsgId
+            val isInterrupted = pending != null && !LiveTurnRegistry.isTurnLive(pending) &&
+                store.messages.last().let { it.id == pending && it.role == "user" }
+            if (isInterrupted) {
+                store.append(firstArg<String>(), "assistant", INTERRUPTED_TURN_NOTICE, null)
+                val sameProcess = store.pendingProcessToken == secondArg<String>()
+                store.pendingUserMsgId = null
+                store.pendingProcessToken = null
+                RecoveredTurn(sameProcess = sameProcess)
+            } else {
+                null
+            }
+        }
+        coEvery { conversationRepository.getMessagesOnce(conversationId) } answers { store.messages.toList() }
+        return store
+    }
+
+    private fun routeEverythingToLlm() {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+    }
+
+    /** Subscribes to [viewModel]'s uiState so the WhileSubscribed flow computes, then returns the latest Ready messages. */
+    private fun TestScope.visibleMessages(viewModel: ChatViewModel): List<ChatMessage> {
+        val seen = mutableListOf<ChatUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect { seen += it } }
+        advanceUntilIdle()
+        val state = seen.last()
+        check(state is ChatUiState.Ready) { "uiState=$state" }
+        return state.messages
+    }
+
+    @Test
+    fun `process death mid-turn restores interrupted notice without re-running the turn`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("The capital is"))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNotNull(store.pendingUserMsgId)
+
+        store.simulateProcessDeath()
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        restored.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        val messages = visibleMessages(restored)
+        assertEquals(ChatMessage.Role.USER, messages[messages.size - 2].role)
+        assertEquals(ChatMessage.Role.ASSISTANT, messages.last().role)
+        assertEquals(INTERRUPTED_TURN_NOTICE, messages.last().content)
+        assertNull(store.pendingUserMsgId)
+        verify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), INTERRUPTED_TURN_NOTICE) }
+        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+    }
+
+    @Test
+    fun `completed turn clears the marker and leaves no notice after restart`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Wellington."), GenerationResult.Complete(durationMs = 1L))
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNull(store.pendingUserMsgId)
+
+        store.simulateProcessDeath()
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        val messages = visibleMessages(restored)
+        assertEquals("Wellington.", messages.last().content)
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+    }
+
+    @Test
+    fun `failed turn clears the marker so a restart shows no notice`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            throw IllegalStateException("engine failed")
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNull(store.pendingUserMsgId)
+
+        store.simulateProcessDeath()
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+    }
+
+    @Test
+    fun `turn cut off by closing the chat is reported when the chat reopens in this process`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        assertNotNull(store.pendingUserMsgId)
+
+        clearViewModel(chat)
+        advanceUntilIdle()
+        assertNotNull(store.pendingUserMsgId)
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+
+        assertEquals(INTERRUPTED_TURN_NOTICE, store.messages.last().content)
+        assertNull(store.pendingUserMsgId)
+    }
+
+    @Test
+    fun `chat reopened while its turn is still generating in this process gets no notice`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            awaitCancellation()
+        }
+        val running = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        running.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        val userMsgId = store.pendingUserMsgId!!
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+        assertEquals(userMsgId, store.pendingUserMsgId)
+        clearViewModel(running)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `turn cut off while its generation was still stopping is reported when the chat reopens`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        val generationStopped = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            // Native generation that ignores cancellation until it returns: the turn's coroutine outlives its ViewModel.
+            withContext(NonCancellable) { generationStopped.await() }
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        clearViewModel(chat)
+        advanceUntilIdle()
+        assertNotNull(store.pendingUserMsgId)
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+
+        assertEquals(INTERRUPTED_TURN_NOTICE, store.messages.last().content)
+        assertNull(store.pendingUserMsgId)
+        generationStopped.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, store.messages.count { it.role == "assistant" })
+    }
+
+    @Test
+    fun `what was that after an interrupted turn does not put the notice in its prompt`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        store.append("conv-existing", "user", "Tell me about kiwis", null)
+        store.append("conv-existing", "assistant", "Kiwis are flightless birds.", null)
+        store.pendingUserMsgId = store.append("conv-existing", "user", "Write a very long story", null)
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 1L))
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        assertEquals(INTERRUPTED_TURN_NOTICE, store.messages.last().content)
+
+        chat.submitInitialQueryIfNeeded("what was that?")
+        advanceUntilIdle()
+
+        val prompt = prompts.last()
+        assertTrue(prompt.contains("Kiwis are flightless birds."), "The prior exchange must still reach the prompt")
+        assertFalse(prompt.contains(INTERRUPTED_TURN_NOTICE), "The notice is not conversation content")
+    }
+
+    @Test
+    fun `turn stopped by the user and closed before it stopped gets no notice on reopen`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        val generationStopped = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            // Native generation that has not yet stopped after the user pressed Stop.
+            withContext(NonCancellable) { generationStopped.await() }
+        }
+        every { inferenceEngine.cancelGeneration() } answers { }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        chat.cancelGeneration()
+        advanceUntilIdle()
+
+        clearViewModel(chat)
+        advanceUntilIdle()
+        assertNull(store.pendingUserMsgId)
+
+        chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+
+        generationStopped.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(store.messages.none { it.content == INTERRUPTED_TURN_NOTICE })
+    }
+
+    @Test
+    fun `generation end is journaled as COMPLETE when the reply finishes`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Wellington."), GenerationResult.Complete(durationMs = 1L))
+        val mark = markJournal()
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        assertEquals(listOf("COMPLETE"), generationEndOutcomesAfter(mark))
+    }
+
+    @Test
+    fun `generation end is journaled as ERROR when the engine fails`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            throw IllegalStateException("engine failed")
+        }
+        val mark = markJournal()
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+
+        assertEquals(listOf("ERROR"), generationEndOutcomesAfter(mark))
+    }
+
+    @Test
+    fun `generation end is journaled as CANCELLED when the user stops the reply`() = runTest(dispatcher) {
+        backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        val replyStopped = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Partial"))
+            replyStopped.await()
+        }
+        // The engine ends the stream once it is told to stop, as native generation does.
+        every { inferenceEngine.cancelGeneration() } answers { replyStopped.complete(Unit) }
+        val mark = markJournal()
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("What is the capital of New Zealand?")
+        advanceUntilIdle()
+        chat.cancelGeneration()
+        advanceUntilIdle()
+
+        assertEquals(listOf("CANCELLED"), generationEndOutcomesAfter(mark))
+    }
+
+    /**
+     * Installs the journal and records a numeric marker (the journal redacts string values). Events after the marker
+     * belong to the test that took it.
+     */
+    private fun markJournal(): Long {
+        val journal = java.io.File.createTempFile("jandal-chat-end", ".log").apply { deleteOnExit() }
+        JandalEvents.install(journal)
+        val mark = System.nanoTime() % 999_999_999L
+        JandalEvents.record("test", "mark", "id" to mark)
+        JandalEvents.awaitWritesForTest()
+        return mark
+    }
+
+    private fun generationEndOutcomesAfter(mark: Long): List<String> {
+        JandalEvents.awaitWritesForTest()
+        val lines = JandalEvents.exportLines()
+        val start = lines.indexOfFirst { it.contains(mark.toString()) }
+        check(start >= 0) { "journal marker $mark missing from export" }
+        return lines.drop(start + 1)
+            .filter { it.contains(" generation stage ") && it.contains("stage=END") }
+            .map { it.substringAfter("outcome=") }
     }
 
     private fun clearViewModel(viewModel: ChatViewModel) {

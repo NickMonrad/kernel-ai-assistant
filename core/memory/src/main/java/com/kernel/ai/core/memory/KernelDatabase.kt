@@ -114,7 +114,7 @@ import java.time.ZoneId
         FavouriteShortcutEntity::class,
         RecentShortcutEntity::class,
     ],
-    version = 60,
+    version = 61,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 3, to = 4),
@@ -1071,6 +1071,13 @@ abstract class KernelDatabase : RoomDatabase() {
                     "UPDATE `model_settings` SET `contextWindowSize` = 7000 " +
                         "WHERE `contextWindowSize` IN (3072, 4096)",
                 )
+            }
+        }
+        /** 60 -> 61 (#2389): durable in-flight reply marker on the conversation row, so restore sees it after process death. */
+        val MIGRATION_60_61 = object : Migration(60, 61) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pendingReplyUserMsgId` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pendingReplyProcessToken` TEXT DEFAULT NULL")
             }
         }
     }
