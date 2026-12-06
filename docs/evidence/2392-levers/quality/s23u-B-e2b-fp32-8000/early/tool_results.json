@@ -1,0 +1,514 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "mode": "early",
+  "serial": "192.168.31.248:5555",
+  "results": [
+    {
+      "id": "t01",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "900"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 261.5,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"timer_set\",\"parameters\":{\"duration_minutes\": 15}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_reminder\",\"parameters\":{\"duration_minutes\": 15}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"alarm_set\",\"parameters\":{\"duration_minutes\": 15}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 40,
+          "temp_c": 36.0,
+          "benchmark": {
+            "prefill_tokens": 37,
+            "ttft_s": 9.343257526499999,
+            "decode_tokens": 192,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r02",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "save_important_date",
+            "args": {
+              "date": "12"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 148.8,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "save_memory",
+              "raw_args": "{\"content\":\"Ngaio's birthday is on the 12th of March.\"}"
+            }
+          ],
+          "config": null,
+          "battery_level": 37,
+          "temp_c": 40.8,
+          "benchmark": {
+            "prefill_tokens": 33,
+            "ttft_s": 10.387278814999998,
+            "decode_tokens": 5,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r03",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_important_date",
+            "args": {
+              "name": "Ngaio"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 254.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"remove_important_date\",\"parameters\":{\"label\": \"Ngaio's birthday\"}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 36,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": 28,
+            "ttft_s": 8.901286727499999,
+            "decode_tokens": 223,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t02",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_alarm",
+            "args": {
+              "time": "06:45"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 172.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"alarm\",\"parameters\":{\"date\": \"next Thursday\", \"time\": \"06:45\"}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 35,
+          "temp_c": 37.1,
+          "benchmark": {
+            "prefill_tokens": 35,
+            "ttft_s": 9.367008512,
+            "decode_tokens": 481,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t03",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_timer"
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 203.1,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"cancel_timer\",\"parameters\":{}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 34,
+          "temp_c": 40.0,
+          "benchmark": {
+            "prefill_tokens": 17,
+            "ttft_s": 10.62152136725,
+            "decode_tokens": 10,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t04",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Would you turn off the alarm I have set for six in the morning? I'm sleeping in on Saturday.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_alarm",
+            "args": {
+              "time": "06:00"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 168.4,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"cancel_alarm\",\"parameters\":{\"time\": \"06:00\", \"day\": \"Saturday\"}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 33,
+          "temp_c": 40.9,
+          "benchmark": {
+            "prefill_tokens": 24,
+            "ttft_s": 10.3146493255,
+            "decode_tokens": 106,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r01",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "14:30",
+              "title": "plumber"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 63.8,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 32,
+          "temp_c": 41.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l01",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "oat milk",
+              "list_name": "groceries"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 63.9,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 32,
+          "temp_c": 41.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l02",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_from_list",
+            "args": {
+              "item": "lemon"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 270.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"list_manage\",\"parameters\":{\"action\": \"remove\", \"item\": \"lemons\"}}"
+            },
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"remove_from_list\",\"parameters\":{\"item\": \"lemons\", \"list_name\": \"shopping list\"}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 32,
+          "temp_c": 37.4,
+          "benchmark": {
+            "prefill_tokens": 24,
+            "ttft_s": 9.9297436925,
+            "decode_tokens": 121,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l03",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_list",
+            "args": {
+              "list_name": "Waikato packing"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 170.7,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"create_list\",\"parameters\":{\"list_name\":\"Waikato packing\"}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 32,
+          "temp_c": 36.2,
+          "benchmark": {
+            "prefill_tokens": 21,
+            "ttft_s": 9.1240447335,
+            "decode_tokens": 38,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l04",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "socks",
+              "list_name": "packing"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 155.5,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"add_to_list\",\"parameters\":{\"list_name\": \"Packing Checklist\", \"items\": [\"socks\"]}}"
+            }
+          ],
+          "config": null,
+          "battery_level": 31,
+          "temp_c": 39.2,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 9.325174967999999,
+            "decode_tokens": 175,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c01",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What do I have on my calendar on Friday?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.7,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 30,
+          "temp_c": 40.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c02",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Put a dentist appointment in my calendar for next Tuesday at ten thirty in the morning.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_calendar_event",
+            "args": {
+              "title": "dentist",
+              "time": "10:30"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 68.3,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "config": null,
+          "battery_level": 30,
+          "temp_c": 40.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar at Ōtaki this weekend?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 299.3,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 29,
+          "temp_c": 41.1,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 9.17278179775,
+            "decode_tokens": 121,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    }
+  ]
+}

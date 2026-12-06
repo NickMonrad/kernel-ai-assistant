@@ -1,0 +1,34 @@
+{
+  "id": "e5-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+  "expected": null,
+  "reply": "Kia ora! That sounds like a brilliant for a picnic. Sandwiches, grapes, and a thermos—perfect. Hope you have a wonderful time enjoying everything in the New Zealand scenery.",
+  "ui_nodes": [
+    "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+    "Kia ora! That sounds like a brilliant for a picnic. Sandwiches, grapes, and a thermos—perfect. Hope you have a wonderful time enjoying everything in the New Zealand scenery.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "I'm packing a picnic list: sandwiches, g…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 62.3,
+  "logcat": [
+    "12-06 20:20:50.326 15964 15964 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:21:01.396 15964 16082 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:21:40.748 15964 16221 I LiteRtInferenceEngine: LiteRT benchmark: init=27.547259479000004s, TTFT=10.575578117000001s, prefill=2586 tokens @ 249.08146135104755 tokens/s, decode=37 tokens @ 5.169761815384475 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552451105|engine|init_stage|stage=START",
+    "1796552451140|chat|turn_accepted|held=true",
+    "1796552451222|service|generation_fg|outcome=STARTED",
+    "1796552469812|engine|init_stage|stage=READY",
+    "1796552483095|generation|stage|stage=START",
+    "1796552496414|generation|stage|stage=FIRST_TOKEN",
+    "1796552509387|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552509406|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "config": "c1-e4b-4000",
+  "mem_A_after_gemma": {
+    "gl_mtrack_kb": null,
+    "gl_line": null,
+    "mem_available_kb": null,
+    "pids": ""
+  },
+  "mem_B_after_arctic": {
+    "gl_mtrack_kb": null,
+    "gl_line": null,
+    "mem_available_kb": null,
+    "pids": ""
+  },
+  "mem_C_after_kokoro1": {
+    "gl_mtrack_kb": null,
+    "gl_line": null,
+    "mem_available_kb": null,
+    "pids": ""
+  },
+  "digits": [
+    {
+      "id": "d1-r1",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d1-r2",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d1-r3",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d2-r1",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d2-r2",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d2-r3",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d3-r1",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d3-r2",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    },
+    {
+      "id": "d3-r3",
+      "generation_stopped": null,
+      "reply": null,
+      "wall_s": null,
+      "logcat": null
+    }
+  ]
+}

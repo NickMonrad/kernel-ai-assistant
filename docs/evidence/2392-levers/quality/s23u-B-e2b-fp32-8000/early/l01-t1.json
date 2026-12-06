@@ -1,0 +1,23 @@
+{
+  "id": "l01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 63.9,
+  "logcat": [
+    "12-07 00:10:44.321 19829 19829 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 00:11:04.096 19829 20087 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+  ],
+  "events": [
+    "1796566244986|engine|init_stage|stage=START",
+    "1796566245019|chat|turn_accepted|held=true",
+    "1796566245099|service|generation_fg|outcome=STARTED",
+    "1796566245172|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
+    "1796566245199|service|generation_fg|outcome=STOPPED",
+    "1796566267491|engine|init_stage|stage=READY"
+  ]
+}

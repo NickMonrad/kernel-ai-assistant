@@ -1,0 +1,40 @@
+{
+  "id": "b4-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
+  "expected": null,
+  "reply": "The meeting is at 1:050 PM on 3 March in room B2.",
+  "ui_nodes": [
+    "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
+    "The meeting is at 1:050 PM on 3 March in room B2.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy this exactly and reply with only th…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 46.3,
+  "logcat": [
+    "12-06 19:57:37.220  4845  4845 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 19:57:42.894  1457  4652 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 19:57:42.895  1457  4652 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 19:57:45.524  4845  4974 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 19:57:53.124  1457  2216 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 19:57:53.124  1457  2216 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 19:58:12.101  4845  5099 I LiteRtInferenceEngine: LiteRT benchmark: init=19.389762181000002s, TTFT=11.3250433615s, prefill=3121 tokens @ 280.554427009417 tokens/s, decode=21 tokens @ 4.983996945912996 tokens/s [backend=GPU]",
+    "12-06 19:58:13.611  1457  2147 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 19:58:13.611  1457  2147 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796551057825|engine|init_stage|stage=START",
+    "1796551057852|chat|turn_accepted|held=true",
+    "1796551057915|service|generation_fg|outcome=STARTED",
+    "1796551071035|engine|init_stage|stage=READY",
+    "1796551076695|generation|stage|stage=START",
+    "1796551089790|generation|stage|stage=FIRST_TOKEN",
+    "1796551097686|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551097697|service|generation_fg|outcome=STOPPED"
+  ]
+}

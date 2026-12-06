@@ -1,0 +1,32 @@
+{
+  "id": "e1-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "My name is Aroha and I'm planning a trip to Rotorua next month.",
+  "expected": null,
+  "reply": "save_memory\n✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",
+  "ui_nodes": [
+    "My name is Aroha and I'm planning a trip to Rotorua next month.",
+    "save_memory",
+    "✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "My name is Aroha and I'm planning a trip…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 14.7,
+  "logcat": [
+    "12-06 20:12:26.989 12566 12566 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:12:35.538 12566 12681 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
+  ],
+  "events": [
+    "1796551947712|engine|init_stage|stage=START",
+    "1796551947775|chat|turn_accepted|held=true",
+    "1796551947866|service|generation_fg|outcome=STARTED",
+    "1796551950834|skill|save_memory|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796551950867|service|generation_fg|outcome=STOPPED",
+    "1796551958825|engine|init_stage|stage=READY"
+  ]
+}

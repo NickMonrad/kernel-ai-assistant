@@ -1,0 +1,39 @@
+{
+  "id": "e4-t1",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "I'm learning te reo Māori and want to practise greetings.",
+  "expected": null,
+  "reply": "Kia ora! That sounds like a great practice. I can certainly help you with some common Māori greetings.\nFor a general greeting, you can use \"Māhi piere\" (which roughly means 'hello' or 'be well' in a casual context, depending on the specific context) or or the widely used \"Kia ora\".\nIf you're looking for a way to say hello to a group, you might hear things like \"Tēnā koutou katoa\" (meaning 'greetings to you all').\nWhich one are you keen to try first, or learning about?",
+  "ui_nodes": [
+    "I'm learning te reo Māori and want to practise greetings.",
+    "Kia ora! That sounds like a great practice. I can certainly help you with some common Māori greetings.",
+    "For a general greeting, you can use \"Māhi piere\" (which roughly means 'hello' or 'be well' in a casual context, depending on the specific context) or or the widely used \"Kia ora\".",
+    "If you're looking for a way to say hello to a group, you might hear things like \"Tēnā koutou katoa\" (meaning 'greetings to you all').",
+    "Which one are you keen to try first, or learning about?",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "I'm learning te reo Māori and want to pr…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 71.4,
+  "logcat": [
+    "12-06 20:18:17.718 15103 15103 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:18:29.781 15103 15236 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:18:42.535  1457  4675 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 20:18:42.535  1457  4675 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 20:19:16.667 15103 15363 I LiteRtInferenceEngine: LiteRT benchmark: init=29.362761134000003s, TTFT=10.7280636855s, prefill=2599 tokens @ 246.04161355562442 tokens/s, decode=131 tokens @ 6.0675958004369575 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552298546|engine|init_stage|stage=START",
+    "1796552298584|chat|turn_accepted|held=true",
+    "1796552298672|service|generation_fg|outcome=STARTED",
+    "1796552318646|engine|init_stage|stage=READY",
+    "1796552324430|generation|stage|stage=START",
+    "1796552337769|generation|stage|stage=FIRST_TOKEN",
+    "1796552365667|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552365684|service|generation_fg|outcome=STOPPED"
+  ]
+}

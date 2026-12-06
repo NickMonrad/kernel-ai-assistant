@@ -1,0 +1,33 @@
+{
+  "id": "e1-t2",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "What is a good thing to do there on a rainy day?",
+  "expected": null,
+  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+  "ui_nodes": [
+    "What is a good thing to do there on a rainy day?",
+    "run_intent",
+    "I couldn't do that one. Try asking another way.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is a good thing to do there on a ra…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 65.4,
+  "logcat": [
+    "12-06 20:12:42.073 12566 12566 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:13:43.599 12566 12897 I LiteRtInferenceEngine: LiteRT benchmark: init=17.912680141s, TTFT=13.269247802250002s, prefill=35 tokens @ 5.258197098103782 tokens/s, decode=156 tokens @ 12.188685145850854 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551962329|chat|turn_accepted|held=true",
+    "1796551962483|service|generation_fg|outcome=STARTED",
+    "1796551963009|generation|stage|stage=START",
+    "1796552004092|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796552011163|generation|stage|stage=FIRST_TOKEN",
+    "1796552023967|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552024022|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "e3-t2",
+  "build": "s21-e2b-default",
+  "serial": "R5CR605B71K",
+  "prompt": "I spent $65 on groceries today.",
+  "expected": null,
+  "reply": "save_memory\nThat's noted.",
+  "ui_nodes": [
+    "I spent $65 on groceries today.",
+    "save_memory",
+    "That's noted.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "I spent $65 on groceries today.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 43.3,
+  "logcat": [
+    "12-06 20:16:50.737 14245 14245 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:17:29.278 14245 14584 I LiteRtInferenceEngine: LiteRT benchmark: init=17.941779755s, TTFT=12.548354726s, prefill=25 tokens @ 36.322225961764886 tokens/s, decode=127 tokens @ 7.969797475757523 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552210992|chat|turn_accepted|held=true",
+    "1796552210999|service|generation_fg|outcome=STARTED",
+    "1796552211745|generation|stage|stage=START",
+    "1796552232627|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796552249009|generation|stage|stage=FIRST_TOKEN",
+    "1796552249571|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552249598|service|generation_fg|outcome=STOPPED"
+  ]
+}
