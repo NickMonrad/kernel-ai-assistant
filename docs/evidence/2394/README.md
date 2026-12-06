@@ -127,7 +127,7 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 
 ## Eighth pass: C11 and C10 (debug build 5480, S21 R5CR605B71K)
 
-- C11, drop into first row of a short list (H5 regression): PASS on the target, with a finding. List `zz-short` (Charlie, Bravo, Alpha). Alpha dropped into Charlie: chip "Into Charlie", Alpha is now Charlie's child (`C11_after_release.png`, `C11_into_first_row_hold.png`). Finding: on this short list "Top of list" covers Charlie's band from about y 470 to 695; "Into Charlie" appears only at y 720 to 745. Reachable but narrow. Review H5 zone layout on short lists.
+- C11, drop into first row of a short list (H5 regression): PASS on the target, with a finding (superseded by the ninth pass). List `zz-short` (Charlie, Bravo, Alpha). Alpha dropped into Charlie: chip "Into Charlie", Alpha is now Charlie's child (`C11_after_release.png`, `C11_into_first_row_hold.png`). Finding: on this short list "Top of list" covers Charlie's band from about y 470 to 695; "Into Charlie" appears only at y 720 to 745. Reachable but narrow. Review H5 zone layout on short lists.
 - C10, "Can't drop here" on a group over its own children: captured light (`C10_cant_drop_light.png`, y 1956) and dark (`C10_cant_drop_dark.png`, y 1936). The refusal lands in the gap between Top04 and Row01, not inside Pantry's child gap as the spec describes. Release at the refusal left the order unchanged. Dark frames were taken with dark mode set before the drag; toggling night mode mid-drag cancels the drag.
 - Not run in this pass: C8, C9, H4, C7, M10.
 
@@ -149,7 +149,7 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 ## Tenth pass (round 6: head `c5a9220314` M17 fix, androidTests, M10, L28; S21 `R5CR605B71K`)
 
 - M17 (top zone decided once, on the first drag frame): commit `c5a9220314`. JVM: `HierarchyDragControllerTest` 35/35, `ListHierarchyInteractionTest` 50/50, `ListsItemSortPersistenceTest` 24/24.
-- androidTest manifest: commit `e39458357e` adds `androidTestImplementation(libs.compose.ui.test.manifest)`. Before it, every compose androidTest failed with "No compose hierarchies found" (full package: 96 failures, `/tmp` log, not committed).
+- androidTest manifest: commit `e39458357e` added `androidTestImplementation(libs.compose.ui.test.manifest)`. Round 7 (L31) removes it again: the merged androidTest manifest is byte-identical with and without the line, so it was a no-op. The 96 "No compose hierarchies found" failures in the 04:37 to 04:54 run were device dozing (#1483, `validation.md:36`): `PermissionFlowContextualSmokeTest`'s `setUp` wakes the device, and every later compose class passed in the same APK. `/tmp/2394_dev/instr_settings.log`.
 - androidTests on S21 (`am instrument`, test APK from `e39458357e`):
   - `HierarchyDisclosureAndDropTargetTest` + `HierarchyDragFrameTest`: OK (8 tests).
   - Full package `com.kernel.ai.feature.settings`: 175 run, 173 pass, 2 fail. Neither is in this PR's diff; neither is proven on main:
@@ -202,3 +202,28 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
   - Result: both failures also occur on main. Neither is caused by this PR's hierarchy code. Head reproduced the row-overflow failure 1 of 12 in a class run; main reproduced it 3 of 3 class runs (small sample, different run conditions).
 - Device state: the main androidTest APK (`com.kernel.ai.feature.settings.test`) is now installed on the S21 in place of the head test APK. Reinstall the head test APK before the next head androidTest run.
 - Device restore: heads-up 1, screen_off_timeout 30000, screenrecord stopped, lock `/tmp/jandal-s21.lock` released. Heads-up 0 and screen timeout 1800000 during runs.
+
+## Twelfth pass (round 7: L31, M18, L28, M15 rerun, L32, L29; S21 `R5CR605B71K`, head 5490 app, build 5483 for the c10b frames [INFERENCE])
+
+- L31: `feature/settings/build.gradle.kts` ui-test-manifest line removed. The eleventh-pass "no-op" wording is corrected above: the removal is a dependency cleanup; the 96 compose failures were device dozing (#1483, `validation.md:36`).
+- L32: lowercase `c10_cant_drop_{light,dark}.png` (different content, unreferenced) renamed to `c10b_group_over_other_child_{light,dark}.png`. The uppercase `C10_cant_drop_*` files stay and are referenced at eighth-pass line 131.
+- L29: KDoc in `HierarchyDragController.kt` and `docs/UX_PATTERNS.md` line 495 now say a group drag collapses its children at lift; eighth-pass C11 bullet marked superseded.
+- M18 (60 Hz controlled pair, final run, `m18r7_*`): device seeded with head before each half; base half is `install -r -d` 5464 over the head-seeded data; selection cleared before each drag.
+  - Head: warm-up discarded; run1 120 frames, p50 14.5 ms, p90 41.0, p99 52.9, max 57.1, over16.7 43 (35.8%); run2 120 frames, p50 14.2, p90 38.4, p99 42.7, max 42.9, over16.7 38 (31.7%).
+  - Base 5464: warm-up discarded; run1 88 frames, p50 29.0, p90 80.7, p99 95.9, max 95.9, over16.7 83 (94.3%); run2 7 frames (p99 252 ms), NOT A VALID SAMPLE. The app drew only 7 frames across the drag window. Same failure in 3 of 3 base run2 attempts (see below).
+  - Pair result: NOT COMPLETE. The base run2 is unusable, so the 5464 vs head comparison rests on one base run. Treat the base numbers as single-run.
+  - Invalid attempts, kept out of the table: attempt1 (head seed failed, head install refused with downgrade, base ran on unseeded data); attempt2 (base run2 7 frames, selection state unknown); attempt3 (base run2 7 frames with "1 selected" state on screen, Row03 checked). Final run cleared selection before every drag and still got 7 frames.
+  - Observation (not diagnosed): on 5464 the second drag in the same session stops drawing after about 7 frames. logcat has `Choreographer: Skipped N frames` on other runs; no ANR was logged. Cause not isolated.
+- L28 (redo, can fail): lift past touch slop first (40 px over 10 steps), then hold 2.0 s, then move up 30 px. Script `l28b.py`, log `l28r7_hold_autoscroll_run.log`.
+  - Lifted row moved with the finger (523 to 539). Reference row top stayed at 775 at 0.2 s and 2.0 s (no autoscroll during hold).
+  - After the upward move, chip "Top of list" on the first poll (autoscroll triggered).
+  - PASS on this check. Earlier version (`l28.py`) was not a valid test: the band was wrong, and the hold happened before touch slop.
+  - Two false-positive bugs in my own assertion were found and fixed before this run (first-visible row changes when the lifted row leaves the flow). The final check tracks a non-dragged row.
+- M15 owner case rerun (`m15r7_owner_attempt_*`): NOT REPRODUCED.
+  - Top01 dragged from the top toward Row20. The chip read "Into Row22." on every frame in the hover loop, never "Into Row20.".
+  - The script's fallback returned to origin and released. DB after: Top01 is now depth 1 with parent `c454b759-…` (the Row22 group). Before: top-level, orderKey 0.
+  - The drop into Row22 happened on a release the script did not intend to be a Row22 drop. This is an unexplained nested drop. It is an OPEN QUESTION for review, not a pass. The eleventh-pass owner case result is not reproduced by this run.
+  - Video `m15r.mp4` (29 MB) kept local, not committed.
+- L19 sway at the junction: NOT RUN this pass. Remains PARTIAL from the eleventh pass.
+- Not run: M7 (S23U, held by another agent; waits on owner), L22, L25.
+- Device restore: heads-up 1, screen_off_timeout 30000, night mode no, font 1.0, screenrecord stopped, lock `/tmp/jandal-s21.lock` removed. Device runs head 5490.

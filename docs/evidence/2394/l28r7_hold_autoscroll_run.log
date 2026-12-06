@@ -1,0 +1,6 @@
+list_top 476 band 516 644
+row Row03. centre y 559
+lifted row top 523 -> 539
+hold: ref row Row04. top 775 | 0.2s 775 | 2.0s 775
+poll 0 ['Top of list'] ref row top None
+PASS autoscroll after slop-lift + 2 s hold: (['Top of list'], None)
