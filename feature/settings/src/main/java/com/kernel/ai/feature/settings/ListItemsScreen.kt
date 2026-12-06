@@ -153,8 +153,21 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
+import android.provider.Settings
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.LocalPinnableContainer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.zIndex
 
 // ── Date / timestamp helpers ─────────────────────────────────────────────────────────────────────
 
@@ -287,7 +300,7 @@ internal fun decideAddedItemReveal(
     }
 }
 
-private sealed interface ActiveHierarchyEntry {
+internal sealed interface ActiveHierarchyEntry {
     val key: Any
 
     data class Item(
@@ -306,25 +319,7 @@ private sealed interface ActiveHierarchyEntry {
     }
 }
 
-/**
- * Frozen at drag start so every target recomputes from the original projected hierarchy, not the
- * previous preview.
- */
-private data class HierarchyDragBaseline(
-    val visibleGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-    val completeGroups: List<EffectiveHierarchyGroup<ListItemEntity>>,
-    val collapsedParentItemIds: Set<String>,
-)
-
-private fun HierarchyDropTarget.stableKey(): String = when (this) {
-    is HierarchyDropTarget.TopLevelInsertion ->
-        "drop_top_${beforeParentRowId ?: "end"}"
-    is HierarchyDropTarget.ChildInsertion ->
-        "drop_child_${parentRowId}_${beforeChildRowId ?: "end"}"
-    is HierarchyDropTarget.ParentRow -> "drop_parent_$parentRowId"
-}
-
-private fun activeHierarchyEntries(
+internal fun activeHierarchyEntries(
     groups: List<EffectiveHierarchyGroup<ListItemEntity>>,
     hierarchyEditingEnabled: Boolean,
     activeParentRowTargetId: Long?,
@@ -528,17 +523,13 @@ fun ListItemsScreen(
             onExternalMessageShown()
         }
     }
-    // ── Explicit drag targets and shared preview/commit placement (#1581) ─────────────────────────
-    var itemDragInProgress by remember { mutableStateOf(false) }
-    var dragSourceId by remember { mutableStateOf<Long?>(null) }
+    // ── Own hierarchy drag controller (#2394) ────────────────────────────────────────────────────
+    var dragSession by remember(listId) { mutableStateOf<HierarchyDragSession?>(null) }
     var pendingPlacement by remember(listId) { mutableStateOf<PendingHierarchyPlacement?>(null) }
-    var dragBaseline by remember(listId) { mutableStateOf<HierarchyDragBaseline?>(null) }
-    val groupDragSourceId = dragSourceId?.takeIf { sourceId ->
-        dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isNotEmpty() } == true
-    }
-    val singleRowDragSourceId = dragSourceId?.takeIf { sourceId ->
-        dragBaseline?.completeGroups?.any { it.parent.id == sourceId && it.children.isEmpty() } == true
-    }
+    var listRootTop by remember { mutableFloatStateOf(0f) }
+    val itemDragInProgress = dragSession != null
+    val dragSourceId = dragSession?.sourceRowId
+    val groupDragSourceId = dragSession?.takeIf { it.groupDrag }?.sourceRowId
     val previewActiveGroups = hierarchyGroupsWithDragSourceCollapsed(
         groups = hierarchyGroupsForDragPreview(
             placement = pendingPlacement,
@@ -549,7 +540,9 @@ fun ListItemsScreen(
         groupDragSourceId = groupDragSourceId,
     )
     val renderedActiveRows = previewActiveGroups.flatMap { listOf(it.parent) + it.children }
-    val highlightedParentRowId = hierarchyDropTargetHighlightParentRowId(pendingPlacement)
+    // Rows stay on the pre-drag layout while a drag runs; the target shows as a line and a label.
+    val displayedPlacement = dragSession?.placement ?: pendingPlacement
+    val highlightedParentRowId = hierarchyDropTargetHighlightParentRowId(displayedPlacement)
     val activeParentRowTargetId =
         (pendingPlacement?.target as? HierarchyDropTarget.ParentRow)?.parentRowId
     val activeEntries = activeHierarchyEntries(
@@ -567,7 +560,6 @@ fun ListItemsScreen(
     val currentCompleteActiveGroups = rememberUpdatedState(completeActiveGroups)
     val currentCollapsedParentItemIds = rememberUpdatedState(collapsedParentItemIds)
     val currentCompletedExpanded = rememberUpdatedState(completedExpanded)
-    val currentPendingPlacement = rememberUpdatedState(pendingPlacement)
 
     LaunchedEffect(pendingPlacement, itemDragInProgress) {
         val committedPreview = pendingPlacement ?: return@LaunchedEffect
@@ -628,29 +620,54 @@ fun ListItemsScreen(
         pendingCreatedItemIds.removeAt(0)
     }
 
-    val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        if (!hierarchyEditingEnabled) return@rememberReorderableLazyListState
-        val draggedId = from.key as? Long ?: return@rememberReorderableLazyListState
-        val baseline = dragBaseline ?: return@rememberReorderableLazyListState
-        val target = when (val targetEntry = currentActiveEntries.value.firstOrNull { it.key == to.key }) {
-            is ActiveHierarchyEntry.Item -> targetEntry.dropTarget
-            is ActiveHierarchyEntry.Insertion -> targetEntry.target
-            null -> null
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    // Drives an active drag each frame (#2394): autoscroll near the viewport edges, then the target
+    // under the finger, resolved against the static pre-drag layout. Runs only while a drag is live.
+    LaunchedEffect(dragSourceId) {
+        if (dragSourceId == null) return@LaunchedEffect
+        val edgePx = with(density) { 64.dp.toPx() }
+        val maxAutoscrollPx = with(density) { 1200.dp.toPx() }
+        val hysteresisPx = with(density) { 8.dp.toPx() }
+        var lastFrameMillis = -1L
+        while (true) {
+            val frameMillis = withFrameMillis { it }
+            val elapsedMillis = if (lastFrameMillis < 0L) 0L else frameMillis - lastFrameMillis
+            lastFrameMillis = frameMillis
+            val current = dragSession ?: break
+            val viewport = lazyListState.layoutInfo
+            val autoscrollPx = autoscrollDeltaPx(
+                fingerY = current.fingerY,
+                viewportTop = viewport.viewportStartOffset.toFloat(),
+                viewportBottom = viewport.viewportEndOffset.toFloat(),
+                edgePx = edgePx,
+                maxPxPerSecond = maxAutoscrollPx,
+                frameMillis = elapsedMillis,
+            )
+            if (autoscrollPx != 0f) lazyListState.scroll { scrollBy(autoscrollPx) }
+            // No suspension between this read and the write, so a finger move cannot be lost.
+            val session = dragSession ?: break
+            val boundsByKey = lazyListState.layoutInfo.visibleItemsInfo.associateBy { it.key }
+            val layout = dragLayoutOf(currentActiveEntries.value) { key ->
+                boundsByKey[key]?.let { it.offset.toFloat() to (it.offset + it.size).toFloat() }
+            }
+            val next = session.resolveHover(layout, hysteresisPx)
+            if (next !== session) {
+                if (next.hoverTarget != null && next.hoverTarget != session.hoverTarget) {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                dragSession = next
+            }
         }
-        val next = nextHierarchyDragPreview(
-            current = pendingPlacement,
-            completeGroups = baseline.completeGroups,
-            visibleGroups = baseline.visibleGroups,
-            collapsedParentItemIds = baseline.collapsedParentItemIds,
-            draggedRowId = draggedId,
-            target = target,
-        )
-        if (next != pendingPlacement) {
-            pendingPlacement = next
-            // Recompose the exact target slot before the reorderable modifier applies its layout
-            // compensation, preserving smooth auto-scroll and avoiding a one-frame snap.
-            awaitLayoutChange(lazyListState)
-        }
+    }
+
+    // Release commits the placement the UI highlighted, or drops it on cancel or when unchanged.
+    val finishDrag: (Boolean) -> Unit = { cancelled ->
+        val session = dragSession
+        dragSession = null
+        val placement = if (cancelled) null else session?.releasePlacement()
+        pendingPlacement = placement
+        if (placement != null) viewModel.moveItemFromDrag(listId, placement)
     }
 
     LaunchedEffect(Unit) {
@@ -1043,265 +1060,267 @@ fun ListItemsScreen(
                     )
                 }
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    state = lazyListState,
-                    // Mic FAB (40dp) + 12dp gap + add FAB (56dp), 16dp FAB margin, 16dp clearance = 140dp;
-                    // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
-                    contentPadding = PaddingValues(bottom = 144.dp),
-                ) {
-                    items(activeEntries, key = { it.key }) { entry ->
-                        ReorderableItem(
-                            reorderState,
-                            key = entry.key,
-                            enabled = isActiveEntryEnabledForDrag(
-                                groupDragSourceId = groupDragSourceId,
-                                previewGroups = previewActiveGroups,
-                                isChildRow = when (entry) {
-                                    is ActiveHierarchyEntry.Item -> entry.isChild
-                                    is ActiveHierarchyEntry.Insertion -> entry.isChild
-                                },
-                                insertionTarget = (entry as? ActiveHierarchyEntry.Insertion)?.target,
-                                singleRowDragSourceId = singleRowDragSourceId,
-                                rowDropTarget = (entry as? ActiveHierarchyEntry.Item)?.dropTarget,
-                            ),
-                            animateItemModifier = Modifier.animateItem(
-                                placementSpec = tween(
-                                    durationMillis = 250,
-                                    easing = FastOutSlowInEasing,
-                                ),
-                            ),
-                        ) { isDragging ->
-                            when (entry) {
-                                is ActiveHierarchyEntry.Insertion -> {
-                                    val target = entry.target
-                                    if (itemDragInProgress && target is HierarchyDropTarget.TopLevelInsertion &&
-                                        target.beforeParentRowId == null
-                                    ) {
-                                        EndOfListDropZone(isActive = pendingPlacement?.target == target)
-                                    } else {
-                                        HierarchyDropIndicator(
-                                            target = target,
-                                            isChild = entry.isChild,
-                                            isActive = pendingPlacement?.target == target && groupDragSourceId == null,
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onGloballyPositioned { listRootTop = it.positionInRoot().y },
+                        state = lazyListState,
+                        // Mic FAB (40dp) + 12dp gap + add FAB (56dp), 16dp FAB margin, 16dp clearance = 140dp;
+                        // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
+                        contentPadding = PaddingValues(bottom = 144.dp),
+                    ) {
+                        items(activeEntries, key = { it.key }) { entry ->
+                            val isDragging = entry is ActiveHierarchyEntry.Item && entry.row.id == dragSourceId
+                            val rowRootTop = remember(entry.key) { mutableFloatStateOf(0f) }
+                            DragRowPin(isDragging = isDragging)
+                            Box(
+                                modifier = Modifier
+                                    .animateItem(
+                                        placementSpec = tween(
+                                            durationMillis = 250,
+                                            easing = FastOutSlowInEasing,
+                                        ),
+                                    )
+                                    .onGloballyPositioned { rowRootTop.floatValue = it.positionInRoot().y }
+                                    .zIndex(if (isDragging) 1f else 0f),
+                            ) {
+                                when (entry) {
+                                    is ActiveHierarchyEntry.Insertion -> {
+                                        val target = entry.target
+                                        if (itemDragInProgress && target is HierarchyDropTarget.TopLevelInsertion &&
+                                            target.beforeParentRowId == null
+                                        ) {
+                                            EndOfListDropZone(isActive = displayedPlacement?.target == target)
+                                        } else {
+                                            HierarchyDropIndicator(target = target, isChild = entry.isChild)
+                                        }
+                                    }
+                                    is ActiveHierarchyEntry.Item -> {
+                                        val item = entry.row
+                                        val isChild = entry.isChild
+                                        val isDragHandlePressed = remember(entry.key) { mutableStateOf(false) }
+                                        val rowColor by animateColorAsState(
+                                            when {
+                                                highlightedParentRowId == item.id ->
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                isDragging -> MaterialTheme.colorScheme.surfaceVariant
+                                                else -> MaterialTheme.colorScheme.surface
+                                            },
+                                            label = "item_drag_color",
+                                        )
+                                        val elevation by animateDpAsState(
+                                            if (isDragging) 4.dp else 0.dp,
+                                            label = "item_drag_elevation",
+                                        )
+                                        val rowIndex = renderedActiveRows.indexOfFirst { it.id == item.id }
+                                        val precedingRow = renderedActiveRows.getOrNull(rowIndex - 1)
+                                        val depthGesturesEnabled = hierarchyEditingEnabled && !itemDragInProgress
+                                        Surface(
+                                            // A translucent overlay keeps the highlighted destination
+                                            // and insertion target visible under the moving row.
+                                            modifier = Modifier.graphicsLayer {
+                                                alpha = if (isDragging) 0.68f else 1f
+                                                // The lifted row follows the finger; the list scrolls under it.
+                                                val session = dragSession
+                                                if (isDragging && session != null) {
+                                                    translationY = session.fingerY - session.grabOffsetPx -
+                                                        (rowRootTop.floatValue - listRootTop)
+                                                }
+                                            },
+                                            color = rowColor,
+                                            shadowElevation = elevation,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(rowColor)
+                                                    .then(if (isChild) Modifier.padding(start = 24.dp) else Modifier),
+                                            ) {
+                                                SwipeToChangeDepthRow(
+                                                    handleGesturesEnabled = depthGesturesEnabled,
+                                                    canMakeSubItem = depthGesturesEnabled &&
+                                                        canMakeSubItemRow(renderedActiveRows, previewActiveGroups, item.id),
+                                                    canMoveToTopLevel = depthGesturesEnabled &&
+                                                        canMoveToTopLevelRow(previewActiveGroups, item.id),
+                                                    onHandlePointerChanged = { isDragHandlePressed.value = it },
+                                                    onMakeSubItem = {
+                                                        precedingRow?.let {
+                                                            viewModel.makeSubItem(
+                                                                visibleRowIds = renderedActiveRows.map(ListItemEntity::id),
+                                                                item = item,
+                                                                precedingRow = it,
+                                                            )
+                                                        }
+                                                    },
+                                                    onMoveToTopLevel = {
+                                                        viewModel.moveToTopLevel(
+                                                            visibleRowIds = renderedActiveRows.map(ListItemEntity::id),
+                                                            item = item,
+                                                        )
+                                                    },
+                                                ) { handleGestureModifier ->
+                                                    ListItemRow(
+                                                        item = item,
+                                                        isDragHandlePressed = isDragHandlePressed.value,
+                                                        isMultiSelectMode = isItemMultiSelectMode,
+                                                        isSelected = item.id in selectedItemIds,
+                                                        interactionsEnabled = !isRemoteReadOnly,
+                                                        showDragHandle = hierarchyEditingEnabled,
+                                                        containerColor = rowColor,
+                                                        showDisclosure = item.itemId in completeParentItemIds,
+                                                        doneChildCount = displayedHierarchy.doneChildCounts[item.id] ?: 0,
+                                                        isExpanded = item.itemId !in collapsedParentItemIds &&
+                                                            item.id != groupDragSourceId,
+                                                        onToggleExpanded = {
+                                                            val collapse = item.itemId !in collapsedParentItemIds
+                                                            viewModel.setParentCollapsed(
+                                                                listId = listId,
+                                                                parentItemId = item.itemId,
+                                                                collapsed = collapse,
+                                                                hiddenChildRowIds = if (collapse) {
+                                                                    visibleChildRowIdsToHide(item.itemId)
+                                                                } else {
+                                                                    emptySet()
+                                                                },
+                                                            )
+                                                        },
+                                                        dragHandleModifier = if (hierarchyEditingEnabled) {
+                                                            handleGestureModifier.hierarchyDragHandle(
+                                                                rowKey = item.id,
+                                                                onStart = { fingerRootY ->
+                                                                    pendingPlacement = null
+                                                                    dragSession = startHierarchyDrag(
+                                                                        sourceRowId = item.id,
+                                                                        baseline = HierarchyDragBaseline(
+                                                                            visibleGroups = currentVisibleActiveGroups.value,
+                                                                            completeGroups = currentCompleteActiveGroups.value,
+                                                                            collapsedParentItemIds =
+                                                                                currentCollapsedParentItemIds.value,
+                                                                        ),
+                                                                        fingerY = fingerRootY - listRootTop,
+                                                                        rowTop = rowRootTop.floatValue - listRootTop,
+                                                                    )
+                                                                },
+                                                                onMove = { dragAmount ->
+                                                                    dragSession = dragSession?.let {
+                                                                        it.copy(fingerY = it.fingerY + dragAmount)
+                                                                    }
+                                                                },
+                                                                onEnd = { cancelled -> finishDrag(cancelled) },
+                                                            )
+                                                        } else Modifier,
+                                                        onToggle = { viewModel.toggleChecked(item) },
+                                                        onEdit = { editingItem = item },
+                                                        onToggleFavourite = { viewModel.toggleFavourite(item) },
+                                                        onLongClick = { viewModel.enterItemMultiSelect(item.id) },
+                                                        onSelectToggle = { viewModel.toggleItemSelection(item.id) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = if (isChild) 88.dp else 64.dp),
                                         )
                                     }
                                 }
-                                is ActiveHierarchyEntry.Item -> {
-                                    val item = entry.row
-                                    val isChild = entry.isChild
-                                    val isDragHandlePressed = remember(entry.key) { mutableStateOf(false) }
-                                    val rowColor by animateColorAsState(
-                                        when {
-                                            highlightedParentRowId == item.id ->
-                                                MaterialTheme.colorScheme.secondaryContainer
-                                            isDragging -> MaterialTheme.colorScheme.surfaceVariant
-                                            else -> MaterialTheme.colorScheme.surface
-                                        },
-                                        label = "item_drag_color",
-                                    )
-                                    val elevation by animateDpAsState(
-                                        if (isDragging) 4.dp else 0.dp,
-                                        label = "item_drag_elevation",
-                                    )
-                                    val rowIndex = renderedActiveRows.indexOfFirst { it.id == item.id }
-                                    val precedingRow = renderedActiveRows.getOrNull(rowIndex - 1)
-                                    val depthGesturesEnabled = hierarchyEditingEnabled && !itemDragInProgress
-                                    Surface(
-                                        // A translucent overlay keeps the highlighted destination
-                                        // and insertion target visible under the moving row.
-                                        modifier = Modifier.graphicsLayer {
-                                            alpha = if (isDragging) 0.68f else 1f
-                                        },
-                                        color = rowColor,
-                                        shadowElevation = elevation,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .background(rowColor)
-                                                .then(if (isChild) Modifier.padding(start = 24.dp) else Modifier),
-                                        ) {
-                                            SwipeToChangeDepthRow(
-                                                handleGesturesEnabled = depthGesturesEnabled,
-                                                canMakeSubItem = depthGesturesEnabled &&
-                                                    canMakeSubItemRow(renderedActiveRows, previewActiveGroups, item.id),
-                                                canMoveToTopLevel = depthGesturesEnabled &&
-                                                    canMoveToTopLevelRow(previewActiveGroups, item.id),
-                                                onHandlePointerChanged = { isDragHandlePressed.value = it },
-                                                onMakeSubItem = {
-                                                    precedingRow?.let {
-                                                        viewModel.makeSubItem(
-                                                            visibleRowIds = renderedActiveRows.map(ListItemEntity::id),
-                                                            item = item,
-                                                            precedingRow = it,
-                                                        )
-                                                    }
-                                                },
-                                                onMoveToTopLevel = {
-                                                    viewModel.moveToTopLevel(
-                                                        visibleRowIds = renderedActiveRows.map(ListItemEntity::id),
-                                                        item = item,
-                                                    )
-                                                },
-                                            ) { handleGestureModifier ->
-                                                ListItemRow(
-                                                    item = item,
-                                                    isDragHandlePressed = isDragHandlePressed.value,
-                                                    isMultiSelectMode = isItemMultiSelectMode,
-                                                    isSelected = item.id in selectedItemIds,
-                                                    interactionsEnabled = !isRemoteReadOnly,
-                                                    showDragHandle = hierarchyEditingEnabled,
-                                                    containerColor = rowColor,
-                                                    showDisclosure = item.itemId in completeParentItemIds,
-                                                    doneChildCount = displayedHierarchy.doneChildCounts[item.id] ?: 0,
-                                                    isExpanded = item.itemId !in collapsedParentItemIds &&
-                                                        item.id != groupDragSourceId,
-                                                    onToggleExpanded = {
-                                                        val collapse = item.itemId !in collapsedParentItemIds
-                                                        viewModel.setParentCollapsed(
-                                                            listId = listId,
-                                                            parentItemId = item.itemId,
-                                                            collapsed = collapse,
-                                                            hiddenChildRowIds = if (collapse) {
-                                                                visibleChildRowIdsToHide(item.itemId)
-                                                            } else {
-                                                                emptySet()
-                                                            },
-                                                        )
-                                                    },
-                                                    dragHandleModifier = if (hierarchyEditingEnabled) {
-                                                        handleGestureModifier
-                                                            .draggableHandle(
-                                                            onDragStarted = {
-                                                                dragBaseline = HierarchyDragBaseline(
-                                                                    visibleGroups = currentVisibleActiveGroups.value,
-                                                                    completeGroups = currentCompleteActiveGroups.value,
-                                                                    collapsedParentItemIds =
-                                                                        currentCollapsedParentItemIds.value,
-                                                                )
-                                                                itemDragInProgress = true
-                                                                dragSourceId = item.id
-                                                                pendingPlacement = null
-                                                            },
-                                                            onDragStopped = {
-                                                                val source = dragSourceId
-                                                                val placement = currentPendingPlacement.value
-                                                                itemDragInProgress = false
-                                                                if (source != null &&
-                                                                    placement?.draggedRowId == source &&
-                                                                    placement.changed
-                                                                ) {
-                                                                    viewModel.moveItemFromDrag(listId, placement)
-                                                                } else {
-                                                                    pendingPlacement = null
-                                                                }
-                                                                dragSourceId = null
-                                                                dragBaseline = null
-                                                            },
-                                                        )
-                                                    } else Modifier,
-                                                    onToggle = { viewModel.toggleChecked(item) },
-                                                    onEdit = { editingItem = item },
-                                                    onToggleFavourite = { viewModel.toggleFavourite(item) },
-                                                    onLongClick = { viewModel.enterItemMultiSelect(item.id) },
-                                                    onSelectToggle = { viewModel.toggleItemSelection(item.id) },
-                                                )
-                                            }
-                                        }
-                                    }
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = if (isChild) 88.dp else 64.dp),
-                                    )
-                                }
                             }
                         }
-                    }
 
-                    // Completed section header
-                    if (sortedCompleted.isNotEmpty()) {
-                        item(key = "completed_header") {
-                            ListItem(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { completedExpanded = !completedExpanded },
-                                headlineContent = {
-                                    Text(
-                                        "Completed (${sortedCompleted.size})",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                trailingContent = {
-                                    Icon(
-                                        if (completedExpanded) Icons.Default.ExpandLess
-                                        else Icons.Default.ExpandMore,
-                                        contentDescription = if (completedExpanded) "Collapse" else "Expand",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                            )
-                            HorizontalDivider()
-                        }
-                    }
-
-                    // Completed groups (collapsible); child rows retain their parent context.
-                    if (completedExpanded) {
-                        items(visibleCompletedGroups, key = { "done_group_${it.parent.id}" }) { group ->
-                            ListItemRow(
-                                item = group.parent,
-                                isMultiSelectMode = isItemMultiSelectMode,
-                                isSelected = group.parent.id in selectedItemIds,
-                                interactionsEnabled = !isRemoteReadOnly,
-                                showDragHandle = false,
-                                showDisclosure = group.parent.itemId in completeParentItemIds,
-                                isExpanded = group.parent.itemId !in collapsedParentItemIds,
-                                onToggleExpanded = {
-                                    val collapse =
-                                        group.parent.itemId !in collapsedParentItemIds
-                                    viewModel.setParentCollapsed(
-                                        listId = listId,
-                                        parentItemId = group.parent.itemId,
-                                        collapsed = collapse,
-                                        hiddenChildRowIds = if (collapse) {
-                                            visibleChildRowIdsToHide(group.parent.itemId)
-                                        } else {
-                                            emptySet()
-                                        },
-                                    )
-                                },
-                                onToggle = { viewModel.toggleChecked(group.parent) },
-                                onEdit = { editingItem = group.parent },
-                                onToggleFavourite = { viewModel.toggleFavourite(group.parent) },
-                                onLongClick = { viewModel.enterItemMultiSelect(group.parent.id) },
-                                onSelectToggle = { viewModel.toggleItemSelection(group.parent.id) },
-                            )
-                            group.children.forEach { child ->
-                                // Same shape as the active list: the indent is painted with the
-                                // row colour so it cannot expose the background behind the row.
-                                Box(
+                        // Completed section header
+                        if (sortedCompleted.isNotEmpty()) {
+                            item(key = "completed_header") {
+                                ListItem(
                                     modifier = Modifier
-                                        .background(ListItemDefaults.containerColor)
-                                        .padding(start = 24.dp),
-                                ) {
-                                    ListItemRow(
-                                        item = child,
-                                        isMultiSelectMode = isItemMultiSelectMode,
-                                        isSelected = child.id in selectedItemIds,
-                                        interactionsEnabled = !isRemoteReadOnly,
-                                        showDragHandle = false,
-                                        onToggle = { viewModel.toggleChecked(child) },
-                                        onEdit = { editingItem = child },
-                                        onToggleFavourite = { viewModel.toggleFavourite(child) },
-                                        onLongClick = { viewModel.enterItemMultiSelect(child.id) },
-                                        onSelectToggle = { viewModel.toggleItemSelection(child.id) },
-                                    )
-                                }
+                                        .fillMaxWidth()
+                                        .clickable { completedExpanded = !completedExpanded },
+                                    headlineContent = {
+                                        Text(
+                                            "Completed (${sortedCompleted.size})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            if (completedExpanded) Icons.Default.ExpandLess
+                                            else Icons.Default.ExpandMore,
+                                            contentDescription = if (completedExpanded) "Collapse" else "Expand",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                )
+                                HorizontalDivider()
                             }
-                            HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
                         }
-                    }
 
-                    item { Spacer(modifier = Modifier.height(88.dp)) } // FAB clearance
+                        // Completed groups (collapsible); child rows retain their parent context.
+                        if (completedExpanded) {
+                            items(visibleCompletedGroups, key = { "done_group_${it.parent.id}" }) { group ->
+                                ListItemRow(
+                                    item = group.parent,
+                                    isMultiSelectMode = isItemMultiSelectMode,
+                                    isSelected = group.parent.id in selectedItemIds,
+                                    interactionsEnabled = !isRemoteReadOnly,
+                                    showDragHandle = false,
+                                    showDisclosure = group.parent.itemId in completeParentItemIds,
+                                    isExpanded = group.parent.itemId !in collapsedParentItemIds,
+                                    onToggleExpanded = {
+                                        val collapse =
+                                            group.parent.itemId !in collapsedParentItemIds
+                                        viewModel.setParentCollapsed(
+                                            listId = listId,
+                                            parentItemId = group.parent.itemId,
+                                            collapsed = collapse,
+                                            hiddenChildRowIds = if (collapse) {
+                                                visibleChildRowIdsToHide(group.parent.itemId)
+                                            } else {
+                                                emptySet()
+                                            },
+                                        )
+                                    },
+                                    onToggle = { viewModel.toggleChecked(group.parent) },
+                                    onEdit = { editingItem = group.parent },
+                                    onToggleFavourite = { viewModel.toggleFavourite(group.parent) },
+                                    onLongClick = { viewModel.enterItemMultiSelect(group.parent.id) },
+                                    onSelectToggle = { viewModel.toggleItemSelection(group.parent.id) },
+                                )
+                                group.children.forEach { child ->
+                                    // Same shape as the active list: the indent is painted with the
+                                    // row colour so it cannot expose the background behind the row.
+                                    Box(
+                                        modifier = Modifier
+                                            .background(ListItemDefaults.containerColor)
+                                            .padding(start = 24.dp),
+                                    ) {
+                                        ListItemRow(
+                                            item = child,
+                                            isMultiSelectMode = isItemMultiSelectMode,
+                                            isSelected = child.id in selectedItemIds,
+                                            interactionsEnabled = !isRemoteReadOnly,
+                                            showDragHandle = false,
+                                            onToggle = { viewModel.toggleChecked(child) },
+                                            onEdit = { editingItem = child },
+                                            onToggleFavourite = { viewModel.toggleFavourite(child) },
+                                            onLongClick = { viewModel.enterItemMultiSelect(child.id) },
+                                            onSelectToggle = { viewModel.toggleItemSelection(child.id) },
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+                            }
+                        }
+
+                        item { Spacer(modifier = Modifier.height(88.dp)) } // FAB clearance
+                    }
+                    // Insertion line and label of the drag target (#2394 option B). Drawn over the list;
+                    // it takes no pointer input, so touches still reach the rows beneath it.
+                    HierarchyDropLineOverlay(
+                        lazyListState = lazyListState,
+                        target = dragSession?.placement?.target,
+                        label = dragSession?.let { session ->
+                            session.placement?.target?.let { dropTargetLabel(it, session.baseline) }
+                        },
+                    )
                 }
             }
         }
@@ -1653,14 +1672,119 @@ internal fun SwipeToChangeDepthRow(
     )
 }
 
+/** Keeps the lifted drag source composed while it is scrolled out of the visible window (#2394). */
+@Composable
+private fun DragRowPin(isDragging: Boolean) {
+    val pinnableContainer = LocalPinnableContainer.current
+    DisposableEffect(isDragging) {
+        val handle = if (isDragging) pinnableContainer?.pin() else null
+        onDispose { handle?.release() }
+    }
+}
+
 /**
- * Suspends until [state] publishes a new layout, so a reorder callback cannot return while the
- * reorderable library is still compensating against the pre-move layout.
+ * Vertical drag of a hierarchy row's handle (#2394). The start point is read in root coordinates
+ * before the row lifts. Later moves add the pointer's deltas, so the lifted row's own transform
+ * cannot feed back into the finger position.
  */
-private suspend fun awaitLayoutChange(state: LazyListState) {
-    val before = state.layoutInfo
-    withTimeoutOrNull(250) {
-        snapshotFlow { state.layoutInfo }.first { it !== before }
+@Composable
+private fun Modifier.hierarchyDragHandle(
+    rowKey: Long,
+    onStart: (fingerRootY: Float) -> Unit,
+    onMove: (dragAmount: Float) -> Unit,
+    onEnd: (cancelled: Boolean) -> Unit,
+): Modifier {
+    val currentOnStart by rememberUpdatedState(onStart)
+    val currentOnMove by rememberUpdatedState(onMove)
+    val currentOnEnd by rememberUpdatedState(onEnd)
+    var handleCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    return this
+        .onGloballyPositioned { handleCoordinates = it }
+        .pointerInput(rowKey) {
+            detectVerticalDragGestures(
+                onDragStart = { offset -> currentOnStart(handleCoordinates?.localToRoot(offset)?.y ?: 0f) },
+                onVerticalDrag = { change, dragAmount ->
+                    change.consume()
+                    currentOnMove(dragAmount)
+                },
+                onDragEnd = { currentOnEnd(false) },
+                onDragCancel = { currentOnEnd(true) },
+            )
+        }
+}
+
+/**
+ * The insertion line and label of the drag target (#2394 option B). The line glides to its gap in
+ * 80 ms and snaps under reduced motion. Nothing here takes pointer input, so touches reach the rows.
+ */
+@Composable
+private fun HierarchyDropLineOverlay(
+    lazyListState: LazyListState,
+    target: HierarchyDropTarget?,
+    label: String?,
+) {
+    val lineKey = target?.lineKey()
+    val lineY by remember(lazyListState, lineKey) {
+        derivedStateOf {
+            lineKey?.let { key ->
+                lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
+                    ?.let { (it.offset + it.size / 2).toFloat() }
+            }
+        }
+    }
+    val reduceMotion = rememberReduceMotion()
+    val animatedY by animateFloatAsState(
+        targetValue = lineY ?: 0f,
+        animationSpec = tween(durationMillis = 80),
+        label = "drop_line_y",
+    )
+    val y = lineY ?: return
+    val drawnY = if (reduceMotion) y else animatedY
+    val indent = if (target is HierarchyDropTarget.ChildInsertion || target is HierarchyDropTarget.ParentRow) {
+        72.dp
+    } else {
+        16.dp
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(0, (drawnY - 1.5.dp.toPx()).roundToInt()) }
+                .padding(start = indent, end = 16.dp)
+                .fillMaxWidth()
+                .height(3.dp)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+        if (label != null) {
+            Surface(
+                modifier = Modifier
+                    .offset { IntOffset(indent.toPx().roundToInt(), (drawnY - 16.dp.toPx()).roundToInt()) }
+                    .widthIn(max = 280.dp)
+                    .height(32.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberReduceMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 }
 
@@ -1669,8 +1793,8 @@ private suspend fun awaitLayoutChange(state: LazyListState) {
  * horizontal.
  *
  * Touch slop decides the intent, and it is locked for the rest of the gesture. A vertical intent
- * consumes nothing, so the reorderable drag handle underneath still receives the same events and
- * performs the vertical reorder.
+ * consumes nothing, so the drag handle underneath still receives the same events and starts the
+ * row drag.
  *
  * The modifier itself never changes once composed. Enabling and disabling, and the callbacks, are
  * read through [rememberUpdatedState] so a drag that is already in flight cannot have its handle
@@ -1761,38 +1885,16 @@ internal fun HierarchyDisclosureButton(
 internal fun HierarchyDropIndicator(
     target: HierarchyDropTarget,
     isChild: Boolean,
-    isActive: Boolean,
 ) {
-    val label = when (target) {
-        is HierarchyDropTarget.TopLevelInsertion -> "Top-level insertion"
-        is HierarchyDropTarget.ChildInsertion -> "Insert as sub-item"
-        is HierarchyDropTarget.ParentRow -> "Append as last sub-item"
-    }
-    Row(
+    // Fixed 6dp gap: the insertion line and its label are drawn by HierarchyDropLineOverlay, so the
+    // rows never change height during a drag (#2394).
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isActive) 32.dp else 6.dp)
+            .height(6.dp)
             .padding(start = if (isChild) 72.dp else 16.dp, end = 16.dp)
             .testTag(target.stableKey()),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (isActive) {
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            HorizontalDivider(
-                modifier = Modifier.weight(1f),
-                color = MaterialTheme.colorScheme.primary,
-            )
-    }
-}
+    )
 }
 
 @Composable
