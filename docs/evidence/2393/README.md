@@ -4,7 +4,7 @@ Head `ff71a03a58`. CI prerelease `pr-2393` APK, built from the PR merge ref `0ee
 
 | File | Shows |
 |---|---|
-| `notice-a-r2.png` | Scenario (a) on S23U: one notice after kill mid-turn, before first token |
+| `notice-a-r2.png` | Scenario (a) on S21 at `5dda4e996d`: one notice after kill mid-turn, before first token. The S23U results below are logged, not screenshotted. |
 | `s21-v60-sent.png` | S21 on the v60 build (main `debug-latest`): prompt sent, reply generating |
 | `s21-v60-typed-reply.png` | S21 on the v60 build: reply "Kia ora" complete, DB `user_version` 60 |
 | `s21-pr-upgrade-chat.png` | S21 after `install -r` of the PR APK: conversation intact, both messages present, no notice |
