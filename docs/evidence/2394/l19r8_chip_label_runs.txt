@@ -1,0 +1,7 @@
+frames 1806
+frames    0- 324 ( 0.00- 2.70 s) none
+frames  325- 396 ( 2.71- 3.30 s) after
+frames  397- 457 ( 3.31- 3.81 s) none
+frames  458- 586 ( 3.82- 4.88 s) before
+frames  587-1797 ( 4.89-14.97 s) after
+frames 1798-1805 (14.98-15.04 s) none

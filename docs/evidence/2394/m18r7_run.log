@@ -1,0 +1,28 @@
+== A: head seed, 5464 over same data
+Success
+installed versionCode=5490
+seed headA exit 0
+Success
+installed versionCode=5464
+  no selection
+== base warmup (discarded)
+  no selection
+== base run1
+frames=88 p50=29.04ms p90=80.71ms p99=95.88ms max=95.88ms over16.7ms=83 (94.3%)
+  no selection
+== base run2
+frames=7 p50=23.07ms p90=252.21ms p99=252.21ms max=252.21ms over16.7ms=6 (85.7%)
+== B: head reinstall, reseed, head
+Success
+installed versionCode=5490
+seed headB exit 0
+  no selection
+== head warmup (discarded)
+  no selection
+== head run1
+frames=120 p50=14.54ms p90=41.00ms p99=52.90ms max=57.11ms over16.7ms=43 (35.8%)
+  no selection
+== head run2
+frames=120 p50=14.21ms p90=38.44ms p99=42.72ms max=42.88ms over16.7ms=38 (31.7%)
+M18_FINAL_DONE
+EXIT 0

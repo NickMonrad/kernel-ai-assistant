@@ -1,0 +1,19 @@
+== head install and seed
+Success
+installed versionCode=5490
+seed exit 0
+  no selection
+== base 5464 -r -d over head-seeded data, force-stop, cold relaunch
+Success
+installed versionCode=5464
+  no selection
+  no selection
+== warmup (discarded)
+  no selection
+== base run1
+frames=90 p50=21.94ms p90=53.58ms p99=71.22ms max=71.22ms over16.7ms=57 (63.3%)
+  no selection
+== base run2
+frames=7 p50=21.95ms p90=259.53ms p99=259.53ms max=259.53ms over16.7ms=5 (71.4%)
+M18R8_DONE
+EXIT 0

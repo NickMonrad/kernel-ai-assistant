@@ -487,6 +487,12 @@ delete the vector entries first to avoid orphaned RAG vectors.
 
 > **Library:** `sh.calvin.reorderable:2.4.3` — already in the version catalog. Do not introduce
 > an alternative reordering library.
+>
+> **Exception — hierarchical lists (`ListItemsScreen`):** drag-to-reorder with parent/sub-item placement uses the in-house `HierarchyDragController` (`feature/settings`), not `sh.calvin.reorderable`. The reorderable library cannot express group moves or per-frame hover over child gaps. Flat lists stay on the library.
+>
+> Drop anchors split by purpose: the insertion line sits on its own gap's centre and is hidden while that gap is off-screen; the drop chip anchors to that gap, else to the parent row's bottom edge, else to the finger. A chip-only anchor never draws a line.
+>
+> Rows stay still during a drag: only the insertion line and the drop chip move. A group drag collapses its children at lift, so the rows below it move up once. A hover switch to a new target applies at once; only a return to the target just left waits 100 ms, so a brisk drag highlights the target under the finger on the frame it stops. Within 64 dp of the bottom edge the list autoscrolls. Within 64 dp of the top edge it autoscrolls only once the finger has left that band or moved up 8 dp from its lift point, so a row lifted at the top of a scrolled list does not scroll on its own. At the start of the list, a 48 dp "Move to top of list" zone sits above the first row for the whole drag, as a drag-only list item keyed `DROP_TOP_ZONE_KEY`. The zone is decided once, on the first drag frame, from the layout that already holds the lift's group collapse: it is shown only when the list can scroll then. A list that cannot scroll, including a group whose collapse leaves one, has no zone, so its rows do not move at lift (H6, M17). A hover there drops "Top of list" (`TopLevelInsertion` before the first row). The first row's own gap is not a top zone target. At the end, the end zone drops at the bottom. A drop at the top scrolls the moved row into view once it settles. Two hints replace the chip when the target cannot be used: "Scrolling…" while the list moves under the finger, and "Can't drop here" for a refused target, which releases as no change.
 
 ### 2.3 Pinned section rendering
 
@@ -767,6 +773,7 @@ drawer-only. Settings is reachable from the primary-tab Settings cog and the dra
 
 ### Reorderable lists
 - Library: `sh.calvin.reorderable:2.4.3`.
+- Exception: hierarchical lists use `HierarchyDragController` (see the note under §2.2).
 - Always persist the new order to the database on drop — do not rely on in-memory state surviving process death.
 
 ### Scaffold / insets

@@ -1,0 +1,9 @@
+deleted Zz-2394
+created Zz-2394
+seeded 33 rows
+manual top ['Top01', 'Top02', 'Top03', 'Top04', 'Pantry', 'Rice', 'Pasta']
+drag Rice->Pantry y=862 chip=['Into Pantry']
+released Rice chip ['Into Pantry']
+drag Pasta->Pantry y=858 chip=['Into Pantry, after Rice']
+released Pasta chip ['Into Pantry, after Rice']
+start order ['Top01', 'Top02', 'Top03', 'Top04', 'Pantry', 'Rice', 'Pasta']
