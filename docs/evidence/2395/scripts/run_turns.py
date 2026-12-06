@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Typed-prompt turn runner for PR #2395 evidence (debug package only).
+
+Each turn: force-stop the debug app and the Play app, remove the debug Room DB files
+(fresh conversation), deliver the typed prompt through the debug harness token
+(`am start --es chat_input`), wait for generation to stop, poll the chat UI dump until the
+reply shows, and save the raw UI XML, the reply text, the engine metrics from logcat and the
+JandalEvents lines for the turn. No taps are sent. Focus is checked before each turn.
+
+usage: run_turns.py <serial> <build-label> <plan.json> <out-dir>
+"""
+import html
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+PKG = "ai.jandal.assistant.debug"
+PLAY_PKG = "ai.jandal.assistant"
+EVENTS = "files/jandal_events.log"
+FOOTER = {"PTT", "Loop", "Message Jandal…", "Updating knowledge base…"}
+LOADING = re.compile(r"Still loading|…$")
+THINKING = "Thinking"
+
+
+def adb(serial, *args, timeout=120):
+    r = subprocess.run(["adb", "-s", serial, *args], capture_output=True, timeout=timeout)
+    return r.stdout.decode("utf-8", errors="replace")
+
+
+
+def shell(serial, cmd, timeout=120):
+    return adb(serial, "shell", cmd, timeout=timeout)
+
+
+def run_as(serial, cmd, timeout=120):
+    return shell(serial, f"run-as {PKG} sh -c {shlex.quote(cmd)}", timeout=timeout)
+
+
+def focus_is_jandal(serial):
+    return PKG in shell(serial, "dumpsys window | grep mCurrentFocus")
+
+
+def ensure_focus(serial):
+    if focus_is_jandal(serial):
+        return True
+    shell(serial, "input keyevent KEYCODE_WAKEUP")
+    shell(serial, "wm dismiss-keyguard")
+    shell(serial, f"am start -n {PKG}/com.kernel.ai.MainActivity")
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        time.sleep(1)
+        if focus_is_jandal(serial):
+            return True
+    return False
+
+
+def events_text(serial):
+    return run_as(serial, f"cat {EVENTS} 2>/dev/null")
+
+
+def ui_dump_xml(serial):
+    # The phone's own screen timeout can doze the display mid-turn; wake it (no timeout change) before reading.
+    shell(serial, "input keyevent KEYCODE_WAKEUP")
+    ensure_focus(serial)
+    shell(serial, f"uiautomator dump /sdcard/ui-{serial}.xml")
+    return adb(serial, "exec-out", f"cat /sdcard/ui-{serial}.xml")
+
+
+def nodes_of(xml):
+    # Attribute values use single quotes when they contain double quotes.
+    found = re.findall(r"""\stext=(?:"([^"]*)"|'([^']*)')""", xml)
+    return [html.unescape(a or b) for a, b in found if (a or b).strip()]
+
+
+def reply_from_nodes(nodes, prompt):
+    # First node equal to the prompt is the sent bubble; the composer shows a truncated copy later.
+    idx = next((i for i, t in enumerate(nodes) if t == prompt), None)
+    if idx is None:
+        return None
+    reply = []
+    for t in nodes[idx + 1:]:
+        if t in FOOTER:
+            break
+        if t != THINKING:
+            reply.append(t)
+    return "\n".join(reply)
+
+
+def wait_for_stop(serial, before_lines, timeout_s):
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        new = events_text(serial).splitlines()[before_lines:]
+        if any("generation_fg|outcome=STOPPED" in l for l in new):
+            return True
+        time.sleep(3)
+    return False
+
+
+def wait_for_reply(serial, prompt, timeout_s=60):
+    """Poll the chat UI until a reply node is shown after the prompt and no loading string is the last node."""
+    deadline = time.time() + timeout_s
+    xml = ui_dump_xml(serial)
+    while True:
+        nodes = nodes_of(xml)
+        reply = reply_from_nodes(nodes, prompt)
+        if reply and not LOADING.search(reply.splitlines()[0]) or time.time() >= deadline:
+            return xml, nodes, reply
+        time.sleep(3)
+        xml = ui_dump_xml(serial)
+
+
+def logcat_metrics(serial):
+    out = adb(serial, "logcat", "-d", timeout=60)
+    keys = ("LiteRT benchmark", "Engine path", "external_prompt_trust", "make_call", "CALL_PHONE",
+            "Permission Denial", "ACTION_CALL", "Permission")
+    return [l for l in out.splitlines() if any(k in l for k in keys)]
+
+
+def run_turn(serial, build, turn, out_dir, wipe=True):
+    prompt = turn["prompt"]
+    if wipe:
+        shell(serial, f"am force-stop {PKG}")
+        shell(serial, f"am force-stop {PLAY_PKG}")
+        run_as(serial, "rm -f databases/kernel_db databases/kernel_db-shm databases/kernel_db-wal")
+    if not ensure_focus(serial):
+        return {"id": turn["id"], "error": "focus not on debug app"}
+    before = len(events_text(serial).splitlines())
+    shell(serial, "logcat -c")
+    token = run_as(serial, "cat files/adb_harness_token").strip()
+    t0 = time.time()
+    shell(serial, f"am start -n {PKG}/com.kernel.ai.MainActivity --es adb_harness_token {token} "
+                  f"--es chat_input {shlex.quote(prompt)}")
+    stopped = wait_for_stop(serial, before, timeout_s=turn.get("timeout_s", 420))
+    xml, nodes, reply = wait_for_reply(serial, prompt)
+    ev = events_text(serial).splitlines()[before:]
+    rec = {
+        "id": turn["id"],
+        "build": build,
+        "serial": serial,
+        "prompt": prompt,
+        "expected": turn.get("expected"),
+        "reply": reply,
+        "ui_nodes": nodes,
+        "generation_stopped": stopped,
+        "wall_s": round(time.time() - t0, 1),
+        "logcat": logcat_metrics(serial),
+        "events": ev,
+    }
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, f"{turn['id']}.json"), "w") as f:
+        json.dump(rec, f, indent=2, ensure_ascii=False)
+    with open(os.path.join(out_dir, f"{turn['id']}.ui.xml"), "w") as f:
+        f.write(xml)
+    return rec
+
+
+def main():
+    serial, build, plan_path, out_dir = sys.argv[1:5]
+    with open(plan_path) as f:
+        plan = json.load(f)
+    for turn in plan["turns"]:
+        rec = run_turn(serial, build, turn, out_dir, wipe=not turn.get("no_wipe", False))
+        print(json.dumps({k: rec.get(k) for k in ("id", "error", "generation_stopped", "wall_s")}), flush=True)
+
+
+if __name__ == "__main__":
+    main()
