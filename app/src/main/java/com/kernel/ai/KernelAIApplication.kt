@@ -1,6 +1,7 @@
 package com.kernel.ai
 
 import android.app.Application
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import android.util.Log
@@ -110,6 +111,16 @@ class KernelAIApplication : Application(), Configuration.Provider {
         com.kernel.ai.core.inference.diagnostics.JandalEvents.record(
             "lifecycle", "app_start", "release" to (BuildConfig.BUILD_TYPE == "release"),
         )
+        // Last process exit (#2389): a low-memory kill leaves no logcat, so the support export reads this instead.
+        // Off the main thread: the exit list and the last-logged timestamp are read from disk.
+        val activityManager = getSystemService(ActivityManager::class.java)
+        GlobalScope.launch(Dispatchers.IO) {
+            logLastProcessExitOnce(
+                exits = activityManager.getHistoricalProcessExitReasons(packageName, 0, 1),
+                prefs = getSharedPreferences(PROCESS_EXIT_PREFS_NAME, MODE_PRIVATE),
+            )
+        }
+
         // Debug builds only (#1736): let the showcase capture runner log what the voice engines
         // start speaking. It also needs `setprop log.tag.KernelAI_TTS DEBUG`, which only the
         // runner sets, so spoken text stays out of logcat and diagnostic exports otherwise.

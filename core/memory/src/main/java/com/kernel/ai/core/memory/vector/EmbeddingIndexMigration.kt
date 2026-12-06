@@ -10,6 +10,7 @@ import com.kernel.ai.core.memory.dao.KiwiMemoryDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.dao.MessageEmbeddingDao
 import com.kernel.ai.core.memory.entity.MessageEmbeddingEntity
+import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import javax.inject.Inject
@@ -63,7 +64,7 @@ class EmbeddingIndexMigration @Inject constructor(
             messageEmbeddingDao.deleteAll()
 
             for (message in messageDao.getAllForEmbedding()) {
-                if (message.content.isBlank()) continue
+                if (message.content.isBlank() || isInterruptedTurnNotice(message.role, message.content)) continue
                 val vector = requireEmbedding(message.content)
                 val rowId = messageEmbeddingDao.insert(
                     MessageEmbeddingEntity(messageId = message.id, conversationId = message.conversationId),
