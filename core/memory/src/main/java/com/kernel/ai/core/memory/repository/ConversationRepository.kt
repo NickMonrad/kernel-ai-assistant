@@ -68,8 +68,16 @@ class ConversationRepository @Inject constructor(
         content: String,
         thinkingText: String? = null,
         toolCallJson: String? = null,
+    ): String = insertMessage(UUID.randomUUID().toString(), conversationId, role, content, thinkingText, toolCallJson)
+
+    private suspend fun insertMessage(
+        id: String,
+        conversationId: String,
+        role: String,
+        content: String,
+        thinkingText: String?,
+        toolCallJson: String?,
     ): String {
-        val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         messageDao.insert(
             MessageEntity(
@@ -87,17 +95,23 @@ class ConversationRepository @Inject constructor(
     }
 
     /**
-     * Saves a user message and marks its reply in flight, in one transaction (#2389). The turn is registered as live
-     * inside that transaction, before the marker commits, so a restore that sees the marker also sees the turn as live.
+     * Saves a user message under [userMsgId] and marks its reply in flight, in one transaction (#2389). The caller
+     * generates [userMsgId] so it can track the turn before this call returns. The turn is registered as live inside
+     * the transaction, before the marker commits, so a restore that sees the marker also sees the turn as live.
      * The marker is on the conversation row, so it survives process death. [processToken] identifies the process that
      * owns the turn, for diagnostics.
      */
-    suspend fun addUserMessageMarkingPending(conversationId: String, content: String, processToken: String): String =
+    suspend fun addUserMessageMarkingPending(
+        conversationId: String,
+        userMsgId: String,
+        content: String,
+        processToken: String,
+    ): String =
         db.withTransaction {
-            val id = addMessage(conversationId, "user", content)
-            LiveTurnRegistry.turnStarted(id)
-            conversationDao.setPendingReply(conversationId, id, processToken)
-            id
+            insertMessage(userMsgId, conversationId, "user", content, thinkingText = null, toolCallJson = null)
+            LiveTurnRegistry.turnStarted(userMsgId)
+            conversationDao.setPendingReply(conversationId, userMsgId, processToken)
+            userMsgId
         }
 
     /** Clears the in-flight marker when its turn ends, whatever the outcome. Only clears [userMsgId]'s marker (#2389). */

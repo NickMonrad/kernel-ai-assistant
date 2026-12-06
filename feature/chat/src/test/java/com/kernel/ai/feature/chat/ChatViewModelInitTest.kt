@@ -77,6 +77,7 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.clearMocks
 import io.mockk.verify
+import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
@@ -1382,7 +1383,9 @@ class ChatViewModelInitTest {
             )
         }
         // User message must be indexed into RAG even when fallback fires.
-        coVerify(atLeast = 1) { ragRepository.indexMessage("user-msg-id", any(), "hello") }
+        val userMsgId = slot<String>()
+        coVerify { conversationRepository.addUserMessageMarkingPending(any(), capture(userMsgId), any(), any()) }
+        coVerify(atLeast = 1) { ragRepository.indexMessage(userMsgId.captured, any(), "hello") }
         // Fallback text must not be indexed.
         coVerify(exactly = 0) { ragRepository.indexMessage("assistant-fallback-id", any(), any()) }
     }
@@ -1432,8 +1435,13 @@ class ChatViewModelInitTest {
         var pendingUserMsgId: String? = null
         var pendingProcessToken: String? = null
 
-        fun append(conversationId: String, role: String, content: String, thinkingText: String?): String {
-            val id = "msg-${System.nanoTime()}"
+        fun append(
+            conversationId: String,
+            role: String,
+            content: String,
+            thinkingText: String?,
+            id: String = "msg-${System.nanoTime()}",
+        ): String {
             messages += com.kernel.ai.core.memory.entity.MessageEntity(
                 id = id,
                 conversationId = conversationId,
@@ -1460,13 +1468,14 @@ class ChatViewModelInitTest {
         coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } answers {
             store.append(firstArg<String>(), secondArg<String>(), thirdArg<String>(), arg<String?>(3))
         }
-        coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any()) } answers {
-            val id = store.append(firstArg<String>(), "user", secondArg<String>(), null)
+        coEvery { conversationRepository.addUserMessageMarkingPending(any(), any(), any(), any()) } answers {
+            val userMsgId = secondArg<String>()
+            store.append(firstArg<String>(), "user", thirdArg<String>(), null, id = userMsgId)
             // The repository registers the turn as live inside its transaction (#2389).
-            LiveTurnRegistry.turnStarted(id)
-            store.pendingUserMsgId = id
-            store.pendingProcessToken = thirdArg<String>()
-            id
+            LiveTurnRegistry.turnStarted(userMsgId)
+            store.pendingUserMsgId = userMsgId
+            store.pendingProcessToken = arg<String>(3)
+            userMsgId
         }
         coEvery { conversationRepository.clearPendingReply(any(), any()) } answers {
             if (secondArg<String>() == store.pendingUserMsgId) {

@@ -16,6 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 /**
  * Real Room, in-memory. A turn is live only while [LiveTurnRegistry] holds it, so a marker whose turn is not
@@ -50,8 +51,12 @@ class ConversationPendingReplyAndroidTest {
     private val startedTurns = mutableListOf<String>()
 
     /** Starts a turn in this process: its user message and marker are saved, and the turn is live. */
-    private suspend fun startTurn(convId: String, text: String): String =
-        repository.addUserMessageMarkingPending(convId, text, PROCESS_ONE).also { startedTurns += it }
+    private suspend fun startTurn(convId: String, text: String): String {
+        val userMsgId = UUID.randomUUID().toString()
+        repository.addUserMessageMarkingPending(convId, userMsgId, text, PROCESS_ONE)
+        startedTurns += userMsgId
+        return userMsgId
+    }
 
     /** Stands for process death: the turn is no longer running, so its marker is a cut-off turn. */
     private fun processDied(userMsgId: String) = LiveTurnRegistry.turnEnded(userMsgId)
@@ -62,7 +67,7 @@ class ConversationPendingReplyAndroidTest {
         val userMsgId = startTurn(convId, "What is the capital?")
         processDied(userMsgId)
 
-        assertEquals(RecoveredTurn(sameProcess = true), repository.recoverInterruptedTurn(convId, PROCESS_ONE))
+        assertEquals(RecoveredTurn(sameProcess = false), repository.recoverInterruptedTurn(convId, PROCESS_TWO))
 
         val messages = repository.getMessagesOnce(convId)
         assertEquals(listOf("user", "assistant"), messages.map { it.role })
@@ -86,7 +91,6 @@ class ConversationPendingReplyAndroidTest {
     fun `marker from a turn still running in this process is left alone`() = runBlocking {
         val convId = repository.createConversation()
         val userMsgId = startTurn(convId, "What is the capital?")
-        LiveTurnRegistry.turnStarted(userMsgId)
         try {
             assertNull(repository.recoverInterruptedTurn(convId, PROCESS_ONE))
 
@@ -101,7 +105,6 @@ class ConversationPendingReplyAndroidTest {
     fun `marker from a turn this process has stopped running is reported`() = runBlocking {
         val convId = repository.createConversation()
         val userMsgId = startTurn(convId, "What is the capital?")
-        LiveTurnRegistry.turnStarted(userMsgId)
         LiveTurnRegistry.turnEnded(userMsgId)
 
         assertEquals(RecoveredTurn(sameProcess = true), repository.recoverInterruptedTurn(convId, PROCESS_ONE))

@@ -81,7 +81,7 @@ class EpisodicDistillationUseCase @Inject constructor(
      */
     suspend fun distil(conversationId: String, lastDistilledAt: Long?) {
         try {
-            // The interrupted-turn notice is not conversation content (#2389).
+            // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
                 if (lastDistilledAt != null) {
                     messageDao.getByConversationSince(conversationId, lastDistilledAt)

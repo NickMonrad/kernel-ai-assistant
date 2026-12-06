@@ -319,6 +319,8 @@ time. A matching `MIN_EPISODIC_CONTENT_LENGTH = 20` filter in `MemoryRepositoryI
 also drops pre-existing short entries from search results, preventing low-signal fragments from
 surfacing in `search_memory` responses (#323).
 
+**Interrupted-reply notice:** the assistant message saved for a reply that process death cut off is not conversation content. `EpisodicDistillationUseCase` skips it (`isInterruptedTurnNotice`), as does the embedding index migration. See §6.0, Turn lifecycle.
+
 ### 3.5 Testing Memory Behaviour
 
 #### What to verify on first launch after install
@@ -1086,6 +1088,16 @@ Full lifecycle management for conversations. `KernelDatabase` is at **v45** (mig
 `ConversationRepository` exposes archive/restore/pin/reorder/bulk methods. On bulk delete, `sqlite-vec` embedding entries are cleaned up first to avoid orphaned RAG vectors.
 
 `ChatPreferences` (DataStore) stores `archiveRetentionDays` (default 7, −1 = Never). `ArchiveCleanupWorker` is a `@HiltWorker` `CoroutineWorker` scheduled daily (battery-not-low constraint) that deletes archived conversations past the retention cutoff, cleaning sqlite-vec entries before the bulk DELETE.
+
+#### Turn lifecycle and interrupted-reply notice (#2389)
+
+A user turn saves its user message and an in-flight marker (`pendingReplyUserMsgId` and `pendingReplyProcessToken` on `conversations`, DB v61) in one transaction. `ChatViewModel` generates the message id first, so it tracks the turn before the save. The repository registers the turn in `LiveTurnRegistry` inside that transaction.
+
+- A turn ends when its reply saves, fails, or the user stops it. It clears its marker, then leaves the registry. A user Stop is not a cut-off turn: its marker clears when the turn ends, or at once if the chat closes before the turn stops.
+- Closing the chat mid-reply cancels the turn and saves no reply. The marker stays, so the next restore shows the notice. Partial text already streamed is saved as the reply on teardown, so no notice shows; partial replies are out of scope for this rule.
+- Process death leaves the marker with no live turn. When the chat reopens, `ConversationRepository.recoverInterruptedTurn` saves one interrupted-reply notice ("Jandal was closed before it could answer. Ask again to retry.") and clears the marker. It runs only when the marker's user message is the last message.
+- The notice is excluded from the model prompt, from history replay, from episodic distillation and from the embedding index.
+- Each notice logs `turn_interrupted` with `same_process`: `false` for a process death, `true` when the chat closed while its turn was running in the same process.
 
 #### Conversation list UI
 

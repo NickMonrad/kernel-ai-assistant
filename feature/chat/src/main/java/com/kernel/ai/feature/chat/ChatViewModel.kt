@@ -1160,7 +1160,7 @@ class ChatViewModel @Inject constructor(
 
     private suspend fun buildSystemPrompt(
         historyTurns: List<Pair<String, String>> = emptyList(),
-        isFirstReply: Boolean = _messages.value.none { it.role == ChatMessage.Role.ASSISTANT },
+        isFirstReply: Boolean = conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT },
         identityTier: IdentityTier = IdentityTier.FULL,
         includeCurrentDateTime: Boolean = true,
         includeProfile: Boolean = true,
@@ -2595,15 +2595,14 @@ class ChatViewModel @Inject constructor(
             )
             _messages.update { it + userMessage }
             // The user message and its in-flight marker are saved together: if the process dies before the turn ends,
-            // the restored chat says so (#2389).
-            savedUserMsgId = if (safeRunIntentTest && !loadSkillAbortProbe) {
-                ""
-            } else {
-                conversationRepository.addUserMessageMarkingPending(convId, text, ProcessToken.value)
-            }
-            turnInFlightUserMsgId = savedUserMsgId
-            if (turnInFlightUserMsgId.isNotEmpty()) {
-                liveTurns[turnInFlightUserMsgId] = LiveTurn(convId, turnCancellationRequest)
+            // the restored chat says so (#2389). The turn is tracked before the save, so a cancel during the save
+            // still ends it.
+            val marksTurn = !(safeRunIntentTest && !loadSkillAbortProbe)
+            if (marksTurn) {
+                turnInFlightUserMsgId = userMsgId
+                liveTurns[userMsgId] = LiveTurn(convId, turnCancellationRequest)
+                conversationRepository.addUserMessageMarkingPending(convId, userMsgId, text, ProcessToken.value)
+                savedUserMsgId = userMsgId
             }
             // User indexing is deferred to the LLM Complete handler — skipped for non-indexable
             // device tools and safe debug probes.
@@ -3554,7 +3553,8 @@ class ChatViewModel @Inject constructor(
             // 2. Gemma-4 streaming inference path.
             // Capture isFirstReply before adding the streaming placeholder — once the placeholder
             // is in _messages the ASSISTANT check would always return false.
-            val isFirstReply = safeRunIntentTest || _messages.value.none { it.role == ChatMessage.Role.ASSISTANT }
+            val isFirstReply = safeRunIntentTest ||
+                conversationMessages(dropLast = 0).none { it.role == ChatMessage.Role.ASSISTANT }
             assistantMsgId = UUID.randomUUID().toString()
             val streamingPlaceholder = ChatMessage(
                 id = assistantMsgId,
@@ -4967,7 +4967,7 @@ class ChatViewModel @Inject constructor(
 
 
 
-    /** Conversation messages before the newest [dropLast]. The interrupted-turn notice is not conversation content (#2389). */
+    /** Conversation messages before the newest [dropLast]. The interrupted-reply notice is not conversation content (#2389). */
     private fun conversationMessages(dropLast: Int): List<ChatMessage> =
         _messages.value.dropLast(dropLast).filterNot {
             it.role == ChatMessage.Role.ASSISTANT && it.content == INTERRUPTED_TURN_NOTICE
@@ -4975,19 +4975,6 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the
-        // restore check, even if its coroutine has not stopped yet (#2389).
-        liveTurns.forEach { (userMsgId, turn) ->
-            if (turn.cancellationRequest.get()) {
-                launchOutlivingTurn {
-                    conversationRepository.clearPendingReply(turn.convId, userMsgId)
-                    LiveTurnRegistry.turnEnded(userMsgId)
-                }
-            } else {
-                LiveTurnRegistry.turnEnded(userMsgId)
-            }
-        }
-        liveTurns.clear()
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
@@ -5008,6 +4995,19 @@ class ChatViewModel @Inject constructor(
                 conversationRepository.addMessage(convId, "assistant", content, thinking)
             }
         }
+        // Teardown cancels this VM's turn, and a cancelled turn can no longer save a reply. It is not running for the
+        // restore check, even if its coroutine has not stopped yet (#2389).
+        liveTurns.forEach { (userMsgId, turn) ->
+            if (turn.cancellationRequest.get()) {
+                launchOutlivingTurn {
+                    conversationRepository.clearPendingReply(turn.convId, userMsgId)
+                    LiveTurnRegistry.turnEnded(userMsgId)
+                }
+            } else {
+                LiveTurnRegistry.turnEnded(userMsgId)
+            }
+        }
+        liveTurns.clear()
         // Fire-and-forget episodic distillation on conversation close.
         if (convId != null && !suppressCloseDistillationForSafeProbe) {
             val lastDistilled = lastDistilledAt
