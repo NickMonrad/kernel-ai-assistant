@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Typed-prompt turn runner for PR #2395 evidence (debug package only).
 
-Each turn: force-stop the debug app and the Play app, remove the debug Room DB files
-(fresh conversation), deliver the typed prompt through the debug harness token
+Each turn: force-stop the debug app and the Play app, restore the per-config Room DB and
+DataStore snapshot (`JANDAL_CONFIG=cfgA|cfgB`; the DB is never deleted), deliver the typed
+prompt through the debug harness token
 (`am start --es chat_input`), wait for generation to stop, poll the chat UI dump until the
 reply shows, and save the raw UI XML, the reply text, the engine metrics from logcat and the
 JandalEvents lines for the turn. No taps are sent. Focus is checked before each turn.
 
 usage: run_turns.py <serial> <build-label> <plan.json> <out-dir>
 """
+import hashlib
 import html
 import json
 import os
@@ -21,6 +23,11 @@ import time
 PKG = "ai.jandal.assistant.debug"
 PLAY_PKG = "ai.jandal.assistant"
 EVENTS = "files/jandal_events.log"
+CONFIG_SNAPSHOTS = {
+    "cfgA": ("cfgA-e4b4000.db", "cfgA-prefs.pb"),
+    "cfgB": ("cfgB-e2b8000.db", "cfgB-prefs.pb"),
+}
+SNAPSHOT_DIR = os.environ.get("JANDAL_SNAPSHOT_DIR", "/tmp/cfg")
 FOOTER = {"PTT", "Loop", "Message Jandal…", "Updating knowledge base…"}
 LOADING = re.compile(r"Still loading|…$")
 THINKING = "Thinking"
@@ -35,6 +42,27 @@ def adb(serial, *args, timeout=120):
 def shell(serial, cmd, timeout=120):
     return adb(serial, "shell", cmd, timeout=timeout)
 
+def restore_config(serial, config):
+    """Restore the per-config Room DB and DataStore snapshot; fail closed on any mismatch."""
+    if config not in CONFIG_SNAPSHOTS:
+        raise SystemExit(f"JANDAL_CONFIG must be one of {sorted(CONFIG_SNAPSHOTS)}, got {config!r}")
+    db_name, prefs_name = CONFIG_SNAPSHOTS[config]
+    pairs = [(os.path.join(SNAPSHOT_DIR, db_name), "databases/kernel_db"),
+             (os.path.join(SNAPSHOT_DIR, prefs_name), "files/datastore/model_preferences.preferences_pb")]
+    run_as(serial, "rm -f databases/kernel_db-wal databases/kernel_db-shm")
+    for local, remote in pairs:
+        adb(serial, "push", local, "/data/local/tmp/stage.bin")
+        run_as(serial, f"cat /data/local/tmp/stage.bin > {remote}")
+        shell(serial, "rm -f /data/local/tmp/stage.bin")
+    got = run_as(serial, "md5sum databases/kernel_db files/datastore/model_preferences.preferences_pb")
+    for local, _ in pairs:
+        if md5(local) not in got:
+            raise SystemExit(f"{config} snapshot hash mismatch on device:\n{got}")
+
+
+def md5(path):
+    with open(path, "rb") as f:
+        return hashlib.md5(f.read()).hexdigest()
 
 def run_as(serial, cmd, timeout=120):
     return shell(serial, f"run-as {PKG} sh -c {shlex.quote(cmd)}", timeout=timeout)
@@ -127,7 +155,7 @@ def run_turn(serial, build, turn, out_dir, wipe=True):
     if wipe:
         shell(serial, f"am force-stop {PKG}")
         shell(serial, f"am force-stop {PLAY_PKG}")
-        run_as(serial, "rm -f databases/kernel_db databases/kernel_db-shm databases/kernel_db-wal")
+        restore_config(serial, os.environ.get("JANDAL_CONFIG", ""))
     if not ensure_focus(serial):
         return {"id": turn["id"], "error": "focus not on debug app"}
     before = len(events_text(serial).splitlines())
