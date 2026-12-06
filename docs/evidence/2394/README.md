@@ -92,7 +92,7 @@ Build: `:app:assembleDebug -PversionCode=5467`, includes the 100 ms hover dwell 
 - C5 (child Rice to top edge, release at Top01 top minus 24 px): PASS. Hold chip "Top of list"; release placed Rice top-level at the top of the list, before Top01. An earlier C5 run released at y=560 (over Top01, hold chip "Into Top01"); that was the wrong target and is not counted. Recording `C5c.mp4` (44 s).
 - C6 (top-level Top03 onto Pantry): PASS. Hold chip "Into Pantry, after Orange juice"; Top03 is now a child of Pantry after Orange juice. Recording `C6.mp4` (45 s).
 - C8, C9, C10, owner case: NOT RUN.
-- Screenshots (light/dark "Can't drop here", "Scrolling…", font 1.3): NOT RUN.
+- Screenshots: light, dark (night mode `yes`), and font 1.3 list states captured (`shot_light.png`, `shot_dark.png`, `shot_font13.png`, local only). The "Can't drop here" and "Scrolling…" states were NOT captured.
 - Framestats 60/120 Hz for head 5467 and the 50ce8e211 baseline (M10): NOT RUN.
 - H4 (first row of a 40-row list, screenrecord with frame grabs): NOT RUN. H4 is device-only; no androidTest covers it.
 - M11: `HierarchyDragFrameTest`, `HierarchyDisclosureAndDropTargetTest`, `HierarchySwipeRevealTest` on the S21 after wake and keyguard dismissal: 7/7 OK (`/tmp/2394_dev/m11_r3b.log`).
