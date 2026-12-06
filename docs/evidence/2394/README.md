@@ -100,3 +100,17 @@ Build: `:app:assembleDebug -PversionCode=5467`, includes the 100 ms hover dwell 
 - Device restored: heads-up 1, night mode `no`, font scale 1.0, androidTest APK removed, `/tmp/jandal-s21.lock` released, no `screenrecord` running.
 
 Automated (this pass): `HierarchyDragControllerTest` 26/26, `ListHierarchyInteractionTest` 50/50, `:feature:settings:testDebugUnitTest` 672 tests, 0 failures.
+
+## Sixth pass (head `8fe3b2d72`, versionCode 5474, S21 `R5CR605B71K`)
+
+Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only dwell, M13 top zone, L18 unwritten-drop clear, L20 copy-on-change). Pushed to `origin/feat/2394-list-drag-controller`; CI on this head was not checked in this pass.
+
+- C5b (child Rice held at screen y=560, list at start): PASS. Hold chip "Top of list" (was "Into Top01" on 5467). Release committed Rice as top-level at index 0; DB `list_items` Rice `orderKey=-1`, `parentItemId` empty. Recording `C5b_head.mp4` (45 s). No state screenshot: the post-release capture caught the notification shade.
+- Note: after the top drop Compose keeps the first visible key (Top01), so Rice sits above the viewport until the user scrolls up. Not fixed in this pass; UX finding.
+- C3 down (Orange juice at human speed to gap above Row03): PASS on order: Orange juice between Row02 and Row03. Recording `C3_head.mp4` (46 s).
+- C3 brisk release (12 moves over ~200 ms, release on the stop frame): release at Row05 centre + 30 px is inside the row body, so the commit was a ParentRow nest under Row05 (DB `parentItemId` = Row05 id). The target was wrong, not the controller; the stop-frame highlight itself was not captured. Recording `C3brisk_head.mp4` (46 s). An earlier brisk attempt with 6 moves in 120 ms ended before the drag started (no move); not counted.
+- C4, C6, C7, owner case, C8, C9, C10, "Can't drop here" and "Scrolling…" captures, H4 40-row check: NOT RUN in this pass.
+- M11 (head `8fe3b2d72`): `HierarchyDragFrameTest`, `HierarchyDisclosureAndDropTargetTest`, `HierarchySwipeRevealTest`, `HandleAccessibilityActionsTest` on the S21: `OK (9 tests)` (`m11_head8fe_r2.log`). First run errored with "No compose hierarchies found" because the app was behind the notification shade; cleared by wake, dismiss-keyguard, collapse. Not a test failure.
+- M10 (debug build, head `8fe3b2d72`, one drag of 20 steps): 161 frames, janky 20.5%, p95 36 ms, p99 53 ms (`gfx_head8fe_debug.txt`). Earlier 5465 debug build p99 116 ms. Debug build only; the release baseline `50ce8e211` comparison was NOT run, so M10 is open.
+- Automated: `:feature:settings:testDebugUnitTest` for `HierarchyDragControllerTest` 30/30, `ListHierarchyInteractionTest` 50/50, `ListsItemSortPersistenceTest`, `ListsViewModelCheckedReminderTest` all green; `:feature:settings:compileDebugAndroidTestKotlin` and `:feature:settings:assembleDebugAndroidTest` compile.
+- Device restored after the run: heads-up 1, night mode `no`, font scale 1.0, no `screenrecord` running, `/tmp/jandal-s21.lock` released.
