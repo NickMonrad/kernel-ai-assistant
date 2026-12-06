@@ -28,7 +28,7 @@ enum class WorkerPhase { ENQUEUED, RUNNING, SUCCEEDED, FAILED, BLOCKED, CANCELLE
 enum class DownloadStateKind { NOT_DOWNLOADED, DOWNLOADED, ERROR, DOWNLOADING }
 
 /** Lifecycle and permission outcomes. Fixed enum values only (#1870). */
-enum class LifecycleOutcome { STARTED, STOPPED }
+enum class LifecycleOutcome { STARTED, STOPPED, REFUSED }
 
 /** TTS failure categories. Fixed enum values only (#1870). */
 enum class TtsFailure { UNAVAILABLE, ENGINE_START }
@@ -80,6 +80,13 @@ enum class NativeFallbackReason { NATIVE_NOT_READY, NATIVE_ERROR }
 
 /** TTS engine family for the support export: Google's package or any other engine (#1870). */
 enum class TtsEngineKind { GOOGLE, OTHER }
+
+/**
+ * Model initialisation stages for the support export (#2390). START is followed by READY, FAILED or CANCELLED unless the
+ * process dies or an Error escapes; TIMED_OUT (per backend attempt) and SCREEN_WAIT_EXPIRED are intermediate.
+ * Fixed enum values only.
+ */
+enum class ModelInitStage { START, READY, FAILED, TIMED_OUT, CANCELLED, SCREEN_WAIT_EXPIRED }
 
 /** Enum constant names, e.g. `NATIVE`, `DOWNLOADING`. */
 private val ENUM_TOKEN = Regex("[A-Z][A-Z0-9_]{0,47}")

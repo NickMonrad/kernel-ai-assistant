@@ -10,6 +10,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
+import com.kernel.ai.core.inference.diagnostics.JandalEvents
+import com.kernel.ai.core.inference.diagnostics.LifecycleOutcome
 
 /**
  * Foreground service that keeps the process at high OOM priority during
@@ -72,6 +74,7 @@ class InferenceLoadingService : Service() {
                     Intent(context, InferenceLoadingService::class.java),
                 )
             } catch (e: ForegroundServiceStartNotAllowedException) {
+                JandalEvents.record("service", "loading_fg", "outcome" to LifecycleOutcome.REFUSED)
                 Log.w(
                     TAG,
                     "Foreground service start not allowed on this device state — " +
