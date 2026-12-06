@@ -116,3 +116,11 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - Device restored after the run: heads-up 1, night mode `no`, font scale 1.0, no `screenrecord` running, `/tmp/jandal-s21.lock` released.
 - C4 (top-level Top03 held over the bottom edge at y=2200, then released on the "Move to end of list" zone): PASS. Chip reads "Move to end of list"; Top03 is the last row after release. Screenshot `scrolling_light_head8fe.png` taken during the bottom-edge hold shows the "Scrolling…" hint (light mode only; dark mode not captured).
 - Still NOT run: owner case, C8, C9, C10, H4 40-row check, "Can't drop here" capture, dark-mode captures, M10 release-build framestats (50ce8e211 baseline), C7 at a junction (L19), M7 (S23U, blocked by another agent).
+
+## Seventh pass (head `a3226aa3b8`, S21 `R5CR605B71K`, H5 and M14)
+- Build: `:app:assembleDebug -PversionCode=5480` from `a3226aa3b8` (drag-only top zone H5, scroll to a top drop M14). Installed with `install -r`.
+- Automated: `HierarchyDragControllerTest` 31/31, `ListHierarchyInteractionTest` 50/50, `ListsItemSortPersistenceTest` 24/24 (L23 onUnwritten cases), all green. `:feature:settings:compileDebugAndroidTestKotlin` compiles.
+- C5 (child Rice held at the top edge, y=560, list at start, H5): PASS. Hold chip "Top of list". Release placed Rice top-level at index 0; DB `orderKey=-1`, `parentItemId` empty (list id 15, `zz-2394`). Recording `C5_h5.mp4`; screenshots `h5_after_release.png`, `h5_reload.png` (after force-stop and relaunch: same order).
+- Owner case: Orange juice dragged onto Pantry. Chip "Into Pantry, after Pasta". DB: Orange juice `parentItemId`=Pantry, `orderKey` 2 (after Pasta 1). Recording `owner_case.mp4`.
+- Still NOT run in this pass: C11, C7 junction (L19), C8, C9, C10 captures, H4 40-row check, dark-mode captures, M10 head-versus-baseline framestats, M7.
+- Device state: heads-up set to 0 during runs; restore to 1 at end of run.
