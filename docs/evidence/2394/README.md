@@ -29,3 +29,13 @@ Automated coverage for the same rules (not device): `HierarchyDragControllerTest
 - `light-chip-line-5462.png`, `dark-chip-line-5462.png`: captured during a hold (finger down, 1.5 s). Both show the accent line and the chip "Top of list". The hold position (Pantry header, y≈623 px) sat inside the top autoscroll band, so the chip reads "Top of list", not "Into Pantry". Not a group-highlight capture.
 - Chip contrast (sampled from the screenshots): white text on #4F7942 background = 5.07:1 in both themes (WCAG 4.5:1 threshold met).
 - Night mode set with `cmd uimode night yes` for the dark capture and restored to `no` afterwards.
+
+## Device checks, second pass (heads-up set to 0 for the run, restored to 1 afterwards)
+
+Starting state was not re-seeded: the list had been left in an interrupted order (Row03 top-level; Pantry with Rice, Pasta, Row02, Orange juice). Each check read its own start order.
+
+- C1 (drag top-level row 420 dp down, ~2 s): recorded `c1-stall-drag-down-s21.mp4`. Chip read "Into Pantry, before Row02." during the drag. Per-frame timing NOT valid: first parser used wrong framestats columns; not re-measured for C1.
+- C3, C4, C5: gestures did not apply (no chip, order unchanged). C3 and C5 used the wrong handle x for child rows. Not counted as pass.
+- C6: started; list left the screen mid-run. Not counted.
+- C7 (jiggle): NOT RUN. C8 (collapsed group): NOT RUN.
+- Light/dark "Into Pantry" capture: NOT done in this pass.
