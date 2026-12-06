@@ -227,3 +227,25 @@ Build: `:app:assembleDebug -PversionCode=5474` from `8fe3b2d72` (M12 return-only
 - L19 sway at the junction: NOT RUN this pass. Remains PARTIAL from the eleventh pass.
 - Not run: M7 (S23U, held by another agent; waits on owner), L22, L25.
 - Device restore: heads-up 1, screen_off_timeout 30000, night mode no, font 1.0, screenrecord stopped, lock `/tmp/jandal-s21.lock` removed. Device runs head 5490.
+
+## S23U pass (M7, owner case, C11, C12, M10 at 60 Hz, 120 Hz head runs; S23U `192.168.31.248:5555`, SM-S918B, head 5490, build 5464 for the main controls)
+
+Device lock `/tmp/jandal-s23u.lock` (owner `lokhor-2397-s23u`). Battery 44–46%, 34 °C. Refresh set to 60 or 120 Hz only for the framestats runs, then deleted (both `null` again).
+
+- Owner case: Alpha dragged into Pantry (expanded, 10 children) with chip "Into Pantry, after Quinoa" before release. DB proof: `list_items.parentItemId` of Alpha = `itemId` of Pantry (`a6287650-…`). UI order after release: Quinoa, then Alpha at the end of Pantry. Note: a plain SQL sort on `orderKey` puts Alpha mid-list; that query is not the app's comparator, so it is not used as placement evidence. `owner_s23u_after.png`, `owner_s23u_tail.png`, `owner_s23u_alpha_into_pantry.mp4`.
+- C11 on a 3-row list (`zz-short`, created on this device, rows Alpha, Bravo, Charlie): Charlie dropped with chip "Into Alpha" (the first-row target, the H5 case). Charlie is Alpha's child after release (indent x 384). `C11_s23u_after.png`, `C11_3row_s23u.mp4`.
+- C12 unscrolled group lift (Pantry, 10 children): Alpha and Charlie bounds unchanged at lift, hold and release; only "Move to end of list" appears. Kiwi is hidden during the lift (group collapsed). `C12_group_lift2.mp4`. A hold with no movement never lifted the group (touch slop); that run was discarded.
+- C12 scrolled control, same state, same script (`c12_scrolled.py`, scroll 100 px, lift Pantry): row above (Charlie) top 487 → 541 at lift on head 5490 and on 5464. Released Charlie top 541 on both. The earlier head-only figures (Alpha 487→516, Charlie 699→753 on a different list state) were not reproduced on main; the state had changed in between. Conclusion: the shift is not PR-specific. `C12s_head5490.mp4`, `C12s_main5464.mp4`.
+- M10 at 60 Hz (120 frames per run, warm-up discarded, `gfxinfo framestats`, vsync deltas 16.6–16.7 ms confirmed):
+
+| Build | Run | p50 ms | p90 ms | p99 ms | max ms | frames over 16.7 ms |
+|---|---|---|---|---|---|---|
+| 5464 | 1 | 10.17 | 20.58 | 66.25 | 73.81 | 10.8% |
+| 5464 | 2 | 10.07 | 25.27 | 64.68 | 66.54 | 10.8% |
+| head 5490 | 1 | 8.88 | 35.35 | 47.88 | 51.03 | 28.3% |
+| head 5490 | 2 | 8.60 | 31.93 | 42.88 | 46.68 | 33.3% |
+
+  Trade-off, not a clear win: head has lower p99 and max, but a higher p90 and a higher share of over-budget frames. Decide against the M10 criterion.
+- 120 Hz head runs, head 5490 (one warm-up discarded, 120 frames per run; budget 8.33 ms): run1 p50 6.58 / p90 15.70 / p99 37.58 / max 43.55 ms, 34.2% over 8.33 ms; run2 p50 6.59 / p90 15.40 / p99 35.28 / max 41.03 ms, 32.5% over 8.33 ms. No 120 Hz 5464 baseline in this pass; the 120 Hz figures in the PR body are from earlier passes.
+- Not run in this pass: L22, L25, a 120 Hz 5464 baseline. The scrolled C12 control is on the current list state only (see above).
+- Device settings left: `stay_on_while_plugged_in` unchanged (set earlier; the A/B run needs the screen on). Refresh settings unset. Raw framestats, mp4s and PNGs are in `s23u/`.
