@@ -150,6 +150,7 @@ private fun ModelSettingsCard(
     onSettingsChanged: (ModelSettingsEntity) -> Unit,
     onReset: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -272,7 +273,10 @@ private fun ModelSettingsCard(
         Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedButton(
-            onClick = onReset,
+            onClick = {
+                focusManager.clearFocus()
+                onReset()
+            },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Reset to defaults")
@@ -294,11 +298,16 @@ private fun SliderRow(
     val focusManager = LocalFocusManager.current
     var sliderValue by remember(value) { mutableFloatStateOf(value) }
     var textValue by remember { mutableStateOf(formatSliderText(value, isInteger)) }
-    // Draft value last pushed from typing. While it is still the draft, the text stays as typed.
-    var lastTypedValue by remember { mutableStateOf<Float?>(null) }
+    var isFocused by remember { mutableStateOf(false) }
+    // Draft when the current edit began; blank, partial or below-range text reverts the draft to it.
+    var editStartValue by remember { mutableFloatStateOf(value) }
 
     LaunchedEffect(value) {
-        if (value != lastTypedValue) textValue = formatSliderText(value, isInteger)
+        // While focused the text is the user's input; a draft echo that arrives during typing must not overwrite it.
+        if (!isFocused) {
+            textValue = formatSliderText(value, isInteger)
+            editStartValue = value
+        }
     }
 
     fun commitText(raw: String) {
@@ -367,15 +376,18 @@ private fun SliderRow(
                 value = textValue,
                 onValueChange = { raw ->
                     textValue = raw
-                    liveSliderValue(raw, isInteger, valueRange, snap)?.let { typed ->
-                        lastTypedValue = typed
-                        onDraftChange(typed)
-                    }
+                    val typed = liveSliderValue(raw, isInteger, valueRange, snap, editStartValue)
+                    onDraftChange(typed)
                 },
                 modifier = Modifier
                     .width(76.dp)
                     .onFocusChanged { focusState ->
-                        if (!focusState.isFocused) commitText(textValue)
+                        isFocused = focusState.isFocused
+                        if (focusState.isFocused) {
+                            editStartValue = value
+                        } else {
+                            commitText(textValue)
+                        }
                     },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall,

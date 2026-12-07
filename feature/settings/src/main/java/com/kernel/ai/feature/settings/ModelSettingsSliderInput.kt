@@ -8,7 +8,7 @@ internal fun parseSliderText(raw: String, isInteger: Boolean): Float? {
     return if (isInteger) {
         text.toIntOrNull()?.toFloat()
     } else {
-        text.toFloatOrNull()?.takeIf { it.isFinite() }
+        text.replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() }
     }
 }
 
@@ -16,15 +16,25 @@ internal fun formatSliderText(value: Float, isInteger: Boolean): String =
     if (isInteger) value.roundToInt().toString() else "%.2f".format(value)
 
 /**
- * Draft value for a typed edit. Only a parsed value already inside [range] counts, snapped.
- * Null leaves the draft unchanged, so out-of-range or partial input never reaches the draft.
+ * Draft value for the text currently in the box, so the draft never depends on earlier keystrokes.
+ * In range: snapped. Above the range: the snapped maximum, as Done would commit; appending digits to a
+ * non-negative number never brings it back into range. Blank, non-numeric or below the range (possibly
+ * a partial entry such as "4" on the way to "4500"): [fallback], the draft from before this edit.
  */
 internal fun liveSliderValue(
     raw: String,
     isInteger: Boolean,
     range: ClosedFloatingPointRange<Float>,
     snap: (Float) -> Float,
-): Float? = parseSliderText(raw, isInteger)?.takeIf { it in range }?.let(snap)
+    fallback: Float,
+): Float {
+    val parsed = parseSliderText(raw, isInteger) ?: return fallback
+    return when {
+        parsed > range.endInclusive -> snap(range.endInclusive)
+        parsed < range.start -> fallback
+        else -> snap(parsed)
+    }
+}
 
 /** Value applied on Done or focus loss: parsed, clamped to [range], then snapped. Null for invalid text. */
 internal fun committedSliderValue(

@@ -105,6 +105,20 @@ class ModelSettingsViewModelDraftTest {
         coVerify { repository.saveSettings(e4b.copy(contextWindowSize = 4000)) }
     }
 
+    @Test
+    fun `reset to defaults replaces the typed draft and persists the defaults`() = runTest(testDispatcher) {
+        testDispatcher.scheduler.advanceUntilIdle()
+        val defaults = e4b.copy(contextWindowSize = 7000)
+        coEvery { repository.resetToDefaults(ModelSettingsViewModel.MODEL_ID_E4B) } returns defaults
+        viewModel.updateE4bSettings(e4b.copy(contextWindowSize = 4000))
+
+        viewModel.resetE4bToDefaults()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(defaults, viewModel.uiState.value.e4bSettings)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
     private fun entity(modelId: String, contextWindowSize: Int) = ModelSettingsEntity(
         modelId = modelId,
         contextWindowSize = contextWindowSize,

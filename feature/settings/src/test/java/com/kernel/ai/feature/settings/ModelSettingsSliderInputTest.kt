@@ -24,28 +24,48 @@ class ModelSettingsSliderInputTest {
         assertNull(parseSliderText("NaN", isInteger = false))
         assertNull(parseSliderText("Infinity", isInteger = false))
         assertEquals(0.95f, parseSliderText("0.95", isInteger = false))
+        assertEquals(0.95f, parseSliderText("0,95", isInteger = false))
+        assertNull(parseSliderText("4,000", isInteger = true))
     }
 
     @Test
     fun `live edit applies a valid in-range value snapped to 500 tokens`() {
-        assertEquals(4000f, liveSliderValue("4100", true, contextRange, ::snapContextWindow))
-        assertEquals(32000f, liveSliderValue("31900", true, contextRange, ::snapContextWindow))
+        assertEquals(4000f, liveSliderValue("4100", true, contextRange, ::snapContextWindow, 8000f))
+        assertEquals(32000f, liveSliderValue("31900", true, contextRange, ::snapContextWindow, 8000f))
     }
 
     @Test
-    fun `live edit ignores partial and out-of-range context input`() {
-        // "4" and "40" are partial values on the way to "4000"; "40000" is past the range.
-        assertNull(liveSliderValue("4", true, contextRange, ::snapContextWindow))
-        assertNull(liveSliderValue("40", true, contextRange, ::snapContextWindow))
-        assertNull(liveSliderValue("40000", true, contextRange, ::snapContextWindow))
-        assertNull(liveSliderValue("", true, contextRange, ::snapContextWindow))
+    fun `live edit reverts partial, blank and malformed context input to the edit-start draft`() {
+        // "4" and "40" are partial values on the way to "4000".
+        for (text in listOf("4", "40", "400", "", "4,000", "-4000", "abc")) {
+            assertEquals(8000f, liveSliderValue(text, true, contextRange, ::snapContextWindow, 8000f), "'$text'")
+        }
+    }
+
+    @Test
+    fun `live edit above the range takes the maximum, as Done does`() {
+        for (text in listOf("40000", "50000", "99999")) {
+            assertEquals(32000f, liveSliderValue(text, true, contextRange, ::snapContextWindow, 8000f), "'$text'")
+            assertEquals(committedSliderValue(text, true, contextRange, ::snapContextWindow),
+                liveSliderValue(text, true, contextRange, ::snapContextWindow, 8000f))
+        }
+    }
+
+    @Test
+    fun `draft depends only on the final text, not on earlier keystrokes`() {
+        val keystrokes = listOf("9", "99", "999", "9999", "99999")
+        val last = keystrokes.map { liveSliderValue(it, true, contextRange, ::snapContextWindow, 8000f) }.last()
+        assertEquals(32000f, last)
+        // Backspacing 5000 to 500 is below the range again: back to the edit-start draft.
+        assertEquals(8000f, liveSliderValue("500", true, contextRange, ::snapContextWindow, 8000f))
     }
 
     @Test
     fun `live edit on a decimal row snaps to the row step`() {
-        assertEquals(1.5f, liveSliderValue("1.5", false, temperatureRange, temperatureSnap))
-        assertNull(liveSliderValue("2.5", false, temperatureRange, temperatureSnap))
-        assertNull(liveSliderValue("0.0", false, temperatureRange, temperatureSnap))
+        assertEquals(1.5f, liveSliderValue("1.5", false, temperatureRange, temperatureSnap, 1.0f))
+        assertEquals(2.0f, liveSliderValue("2.5", false, temperatureRange, temperatureSnap, 1.0f))
+        assertEquals(2.0f, liveSliderValue("10", false, temperatureRange, temperatureSnap, 1.0f))
+        assertEquals(1.0f, liveSliderValue("0.0", false, temperatureRange, temperatureSnap, 1.0f))
     }
 
     @Test
