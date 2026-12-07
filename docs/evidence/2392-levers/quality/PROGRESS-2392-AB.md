@@ -39,3 +39,6 @@ Battery gate: generation only at ≥50%. The gate is the same in the runner.
   - Speed comparisons with these turns are not valid until the timing gap in `s01` turn 2 is explained (wait deadline vs real generation).
 - Last chunk record (`chunks.json`): started 12:34:34, 42 %, 34.4 °C. The `l05`–`s03` and recall-1/4 run ran in that chunk.
 - Battery at this entry: 37 %, 41.5 °C. Under the 40 % start gate; device not touched in this step.
+
+## Prefill parity (A vs B)
+- Both configs build prefill turns with `deep_run.prefill_text(i)` (same function, same 8 topics). A saved prompts (`s23u-A-e4b-fp32-4000/deep/prefill-*.json`) match the generator exactly; sha256(json of the 8 prompts)[:16] = `61b67ca278960bae`. B's prefill must report the same hash before its tool prompts.
