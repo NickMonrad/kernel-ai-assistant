@@ -1,0 +1,83 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "variant": "v2",
+  "items": "red, blue, green, yellow, purple",
+  "turn2_third": "green",
+  "turn2_ok": false,
+  "turn3_last": "purple",
+  "turn3_ok": true,
+  "turns2_3_plain_chat": true,
+  "pass": false,
+  "turns": [
+    {
+      "id": "list-1",
+      "reply": "OK.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-2",
+      "reply": "I'm not sure what you're referring to. Can you tell me what list or sequence you're talking about?",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2820,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-3",
+      "reply": "The last item on that list was purple.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 3116,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": true
+        }
+      ],
+      "events": [
+        "12-07 16:23:08.613 14410 14410 D KernelOOM: tokens_in_use=3116 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 16:23:09.270 14410 14410 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    },
+    {
+      "id": "list-4",
+      "reply": "Sorry, generation was cancelled.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2801,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    }
+  ],
+  "turn4_items_present": [],
+  "turn4_all_items": false,
+  "turn4_plain_chat": true
+}

@@ -1,0 +1,42 @@
+{
+  "id": "list-4",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "Repeat my list back to me.",
+  "expected": null,
+  "reply": "search_memory\nKia ora. Could you tell me which list you are referring to? I don't have a specific list saved at the moment.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "search_memory",
+    "Kia ora. Could you tell me which list you are referring to? I don't have a specific list saved at the moment.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Shopping list item clarification needed"
+  ],
+  "generation_stopped": true,
+  "wall_s": 177.1,
+  "logcat": [
+    "12-07 16:29:24.292 16199 17002 I LiteRtInferenceEngine: LiteRT benchmark: init=35.24286175700001s, TTFT=11.020628348999999s, prefill=3163 tokens @ 289.9215857867981 tokens/s, decode=837 tokens @ 9.02675005631084 tokens/s [backend=GPU]",
+    "12-07 16:29:37.961  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 16:29:37.961  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 16:30:30.882 16199 17002 I LiteRtInferenceEngine: LiteRT benchmark: init=35.910793163s, TTFT=7.20511226325s, prefill=82 tokens @ 97.38650476082658 tokens/s, decode=114 tokens @ 8.613566170162471 tokens/s [backend=GPU]",
+    "12-07 16:27:37.949 16199 16199 D KernelOOM: tokens_in_use=3433 budget=4000 threshold=3000 proactive_reset=true",
+    "12-07 16:27:37.999 16199 16199 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 16:27:40.628 16199 16199 D KernelAI: generation_context_budget generation_id=a1e2ea92-4-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1667 response_reserve_tokens=1024 max_tool_result_tokens=0",
+    "12-07 16:29:27.673 16199 16199 D KernelAI: generation_context_budget generation_id=a1e2ea92-4-g2 attempt=2 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=8 response_reserve_tokens=1024 max_tool_result_tokens=568"
+  ],
+  "events": [
+    "1796624857837|chat|turn_accepted|held=true",
+    "1796624857851|service|generation_fg|outcome=STARTED",
+    "1796624860629|generation|stage|stage=START",
+    "1796624964353|generation|stage|stage=END|outcome=COMPLETE",
+    "1796624967673|generation|stage|stage=START",
+    "1796625016784|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796625028813|generation|stage|stage=FIRST_TOKEN",
+    "1796625030979|generation|stage|stage=END|outcome=COMPLETE",
+    "1796625030990|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -124,3 +124,24 @@ Fresh chats. Pass = estimate grows AND turn 2 has the code AND turn 2 plain chat
 - **List probe A** (`s23u-A-e4b-fp32-4000/list-probe/probe.json`): FAIL on turn 2 (no kiwifruit, "not sure what you're referring to"). Turn 3 "The last item on the list was milk." (correct, plain). Estimate 2745 → 2885. `CONV_REBUILD_TRIGGER reason=historyReplay` on turn 3.
 - **B typed prefill, 8 of 24 turns so far** (`s23u-B-e2b-fp32-8000/deep-typed/prefill.json`, 20-min chunk limit; resume with the same command at ≥40%). Estimate: 0, 4185, 5536, 5124, 6687, 6024, 6522, 6775 (budget 8000, threshold 6000). `proactive_reset=true` from turn 5 (turns 5, 6, 7, 8); `CONV_REBUILD_TRIGGER reason=historyReplay` on turns 3 and 5–8. Turn 7 routed once. All other turns plain chat. Temperature paused at 42.2 °C.
 - **Not yet:** B prefill turns 9–24, A list probe is done, A prefill, typed deep tools, recall, s01–s03.
+
+## Update: S23U Wi-Fi serial changed to 192.168.31.198:5555 (DHCP); old 192.168.31.248 dead
+- Live references replaced: `scripts/run_turns.py` comment; `/tmp/cfg/deploy.sh`, `/tmp/fieldtext.sh` (outside repo). Committed evidence files keep the old serial: they record what ran on it. No lock or env var held the serial.
+- Leftover watchers `bg_49`, `bg_53` looped on the old serial; killed by pid where found.
+
+## Extra list probes (typed, fresh chat, 4 turns; turn 4 "Repeat my list back to me.")
+Pass = third item and last item in plain chat (turns 2–3). Turn 4 scored separately: every item in the reply.
+| Config / list | T2 third | T3 last | Routes (turns) | T4 repeat | Estimate T2/T3/T4 | Resets |
+|---|---|---|---|---|---|---|
+| B red,blue,green,yellow,purple | "I couldn't do that" (unknown_intent, LLM_TOOL) | "purple" (in a reasoning leak) | T2 unknown_intent | all 5 correct, plain | 2786 / 3890 / 3051 | T3 historyReplay rebuild; no proactive_reset |
+| B Monday…Friday | "I need a list" | save_memory/run_intent/create_calendar_event (all LLM_TOOL; calendar and run_intent FAILURE, memory SUCCESS) | T3 (3 routes) | "no list" | 2724 / 2926 / 4479 | T3 historyReplay; none |
+| A red,blue,green,yellow,purple | "not sure what you're referring to" | "purple" (plain) | none | "generation was cancelled" | 2820 / 3116 / 2801 | T3 proactive_reset=true + historyReplay |
+| A Monday…Friday | "What are you referring to?" | "Friday" (plain) | none | search_memory (LLM_TOOL), "no list saved" | 2694 / 2849 / 3433 | T3 historyReplay; T4 proactive_reset=true |
+- Pass: none of the 4 passes (turn 2 fails in all four, as in v1).
+- Turn 4 repeat: 1 of 4 correct (B red list). Turn 4 fails in A (cancelled; memory route).
+- B Monday turn 3: `create_calendar_event` FAILURE (no permission prompt in the record; screen on MainActivity afterwards). `save_memory` SUCCESS: a memory write happened. Cleanup: find and remove the memory entry from list-probe B v3 turn 3.
+- Summary: turn 2 (third item) failed in 5 of 5 list probes, both configs. Turn 3 got the last item in 3 of 5. Turn 4 repeat correct in 1 of 4 new probes. Route/tool wandering on B v3 is new and not a list-history signal alone.
+
+## Pause
+- Battery 38%, temperature 44.1 °C (above the 42 °C pause). Lock released. B prefill not started.
+- B prefill plan: the probes wiped chats, so the 8-turn B prefill cannot resume at turn 9 (no turns 1–8 in the engine). Restart B from turn 1 in a fresh chat; keep the 8-turn record as `deep-typed/prefill-attempt1-superseded.json`.
