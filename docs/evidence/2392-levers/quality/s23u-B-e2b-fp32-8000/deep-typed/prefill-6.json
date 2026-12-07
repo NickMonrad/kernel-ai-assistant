@@ -1,39 +1,39 @@
 {
   "id": "prefill-6",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "192.168.31.198:5555",
   "input": "typed",
   "prompt": "Summarise these working notes on the repair log for an old bicycle and two spare wheels (session 6). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas for discussion are shifting the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.\n<tool_call|>",
+  "reply": "• Risks to Watch: Potential pitfalls include delays with permits, unexpected price changes from suppliers, and running out of storage space in the back room. Each of these risks has an owner assigned and a follow-up date set for monitoring.",
   "reply_source": "ui_fallback",
   "ui_nodes": [
-    "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.",
-    "• Open Items: Key areas for discussion are shifting the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.",
-    "<tool_call|>",
+    "• Risks to Watch: Potential pitfalls include delays with permits, unexpected price changes from suppliers, and running out of storage space in the back room. Each of these risks has an owner assigned and a follow-up date set for monitoring.",
     "PTT",
     "Loop",
     "Message Jandal…",
-    "Bakery and garden layout summary"
+    "Bakery and Garden Planning"
   ],
   "generation_stopped": true,
-  "wall_s": 54.0,
+  "wall_s": 67.2,
   "logcat": [
-    "12-07 15:36:54.882  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 15:36:54.882  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 15:37:05.066  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 15:37:05.066  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 15:37:10.922 25717 26216 I LiteRtInferenceEngine: LiteRT benchmark: init=14.607041662s, TTFT=6.20383457975s, prefill=4663 tokens @ 757.5057754608847 tokens/s, decode=827 tokens @ 20.787455459456613 tokens/s [backend=GPU]",
-    "12-07 15:36:22.280 25717 25717 D KernelOOM: tokens_in_use=6024 budget=8000 threshold=6000 proactive_reset=true",
-    "12-07 15:36:22.954 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
-    "12-07 15:36:24.965 25717 25717 D KernelAI: generation_context_budget generation_id=ce0ddb45-6-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5029 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=1521"
+    "12-07 17:26:45.727  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 17:26:45.727  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 17:26:45.741  3325  5510 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 17:26:45.741  3325  5510 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 17:26:55.912  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 17:26:55.912  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 17:27:35.621 29781 30365 I LiteRtInferenceEngine: LiteRT benchmark: init=14.349501608999999s, TTFT=6.169003524s, prefill=4659 tokens @ 762.2905666510962 tokens/s, decode=927 tokens @ 17.494485249366292 tokens/s [backend=GPU]",
+    "12-07 17:26:34.225 29781 29781 D KernelOOM: tokens_in_use=6926 budget=8000 threshold=6000 proactive_reset=true",
+    "12-07 17:26:34.738 29781 29781 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 17:26:36.505 29781 29781 D KernelAI: generation_context_budget generation_id=7fabdae5-6-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5032 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=1518"
   ],
   "events": [
-    "1796621782166|chat|turn_accepted|held=true",
-    "1796621782176|service|generation_fg|outcome=STARTED",
-    "1796621784965|generation|stage|stage=START",
-    "1796621826989|generation|stage|stage=FIRST_TOKEN",
-    "1796621832082|generation|stage|stage=END|outcome=COMPLETE",
-    "1796621832087|service|generation_fg|outcome=STOPPED"
+    "1796628394131|chat|turn_accepted|held=true",
+    "1796628394137|service|generation_fg|outcome=STARTED",
+    "1796628396505|generation|stage|stage=START",
+    "1796628439180|generation|stage|stage=FIRST_TOKEN",
+    "1796628456748|generation|stage|stage=END|outcome=COMPLETE",
+    "1796628456750|service|generation_fg|outcome=STOPPED"
   ]
 }

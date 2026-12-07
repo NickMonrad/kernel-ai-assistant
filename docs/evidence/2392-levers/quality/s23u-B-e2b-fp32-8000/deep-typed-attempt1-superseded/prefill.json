@@ -1,0 +1,295 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "turns": [
+    {
+      "turn": 1,
+      "wall_s": 51.2,
+      "reply": "• Owners: Maro owns the supplier list, and Ilse will check the costs against last quarter's figures.\n• Open Items: The group needs to address whether the delivery window should move to mornings, confirm coverage for Saturdays with volunteers, and establish how often they will review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [],
+      "battery_level": 41,
+      "temp_c": 39.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2579,
+          "current_prompt": 502
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 2,
+      "wall_s": 35.6,
+      "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas for discussion include shifting the delivery window to mornings, arranging volunteer coverage for Saturdays, and scheduling regular group progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [],
+      "battery_level": 40,
+      "temp_c": 39.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 4186,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4185,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 3,
+      "wall_s": 60.7,
+      "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas needing discussion are changing the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 15:32:36.114 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 40,
+      "temp_c": 40.3,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 3758,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 5536,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 15:32:36.114 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 4,
+      "wall_s": 37.8,
+      "reply": "• Owners: Maro is responsible for the supplier list, and Ilse will check the costs against last quarter's figures.\n• Open Items: The group needs to decide on the delivery window change (to mornings), confirm volunteer coverage for Saturdays, and establish the frequency for future progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [],
+      "battery_level": 40,
+      "temp_c": 41.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5494,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 5124,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 5,
+      "wall_s": 57.4,
+      "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas needing discussion include shifting the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 15:35:01.147 25717 25717 D KernelOOM: tokens_in_use=6687 budget=8000 threshold=6000 proactive_reset=true",
+        "12-07 15:35:01.817 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 40,
+      "temp_c": 41.3,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 4422,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6687,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 15:35:01.817 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 6,
+      "wall_s": 54.0,
+      "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas for discussion are shifting the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.\n<tool_call|>",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 15:36:22.280 25717 25717 D KernelOOM: tokens_in_use=6024 budget=8000 threshold=6000 proactive_reset=true",
+        "12-07 15:36:22.954 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 39,
+      "temp_c": 41.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5029,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6024,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 15:36:22.954 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 53.7,
+      "reply": "• Owners: Maro owns the supplier list, and Ilse will check the costs against last quarter's figures.\n• Open Items: The group needs to sort out the delivery window change (to mornings), confirm volunteer coverage for Saturdays, and decide on the schedule for future progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [
+        "1796622488818|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+      ],
+      "events": [
+        "12-07 15:47:39.992 25717 25717 D KernelOOM: tokens_in_use=6522 budget=8000 threshold=6000 proactive_reset=true",
+        "12-07 15:47:40.565 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 40,
+      "temp_c": 37.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5290,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6522,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 15:47:40.565 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 8,
+      "wall_s": 60.4,
+      "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: The group needs to sort out the delivery window change (to mornings), confirm volunteer coverage for Saturdays, and set a schedule for future progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 15:48:56.957 25717 25717 D KernelOOM: tokens_in_use=6775 budget=8000 threshold=6000 proactive_reset=true",
+        "12-07 15:48:57.421 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 40,
+      "temp_c": 38.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5908,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6775,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 15:48:57.421 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    }
+  ]
+}

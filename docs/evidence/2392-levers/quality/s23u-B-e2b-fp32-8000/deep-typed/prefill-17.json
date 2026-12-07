@@ -1,0 +1,48 @@
+{
+  "id": "prefill-17",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the bakery opening plan for the Harbour Road shop (session 17). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "• Open Questions: The main uncertainty revolves around logistics: shifting the delivery window to mornings, securing two volunteers for Saturdays, and defining the frequency for group progress reviews.\n• Risks to Watch: We need to keep an eye on three main risks: a late permit, suppliers changing prices unexpectedly, and a shortage of storage space in the back room, all of which have assigned owners and follow-up dates.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Open Questions: The main uncertainty revolves around logistics: shifting the delivery window to mornings, securing two volunteers for Saturdays, and defining the frequency for group progress reviews.",
+    "• Risks to Watch: We need to keep an eye on three main risks: a late permit, suppliers changing prices unexpectedly, and a shortage of storage space in the back room, all of which have assigned owners and follow-up dates.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Planning"
+  ],
+  "generation_stopped": true,
+  "wall_s": 70.2,
+  "logcat": [
+    "12-07 19:04:44.095 29781 29781 I MiniLMIntentClassifier: classify('Summarise these working notes on the study plan for an introductory course in statistics (session 16). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.307 threshold=0.5 top5=[create_calendar_event=0.307 | play_media_playlist=0.293 | make_call=0.209 | get_date=0.203 | previous_track=0.189]",
+    "12-07 19:04:55.445  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:04:55.445  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:05.631  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:05.631  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:15.818  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:15.818  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:15.820  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:15.820  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:25.941  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:25.941  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:36.113  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:36.113  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 19:05:43.022 28999 29007 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 86",
+    "12-07 19:05:48.852 29781 30365 I LiteRtInferenceEngine: LiteRT benchmark: init=14.104697755000002s, TTFT=6.92634289575s, prefill=5379 tokens @ 782.2612438090829 tokens/s, decode=1115 tokens @ 19.950753648800703 tokens/s [backend=GPU]",
+    "12-07 19:04:44.097 29781 29781 D KernelOOM: tokens_in_use=8136 budget=8000 threshold=6000 proactive_reset=true",
+    "12-07 19:04:44.551 29781 29781 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 19:04:46.069 29781 29781 D KernelAI: generation_context_budget generation_id=a381f4fa-17-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6110 current_prompt_excluding_rag_tokens=424 response_reserve_tokens=1024 max_tool_result_tokens=442"
+  ],
+  "events": [
+    "1796634284018|chat|turn_accepted|held=true",
+    "1796634284024|service|generation_fg|outcome=STARTED",
+    "1796634286069|generation|stage|stage=START",
+    "1796634327572|generation|stage|stage=FIRST_TOKEN",
+    "1796634350107|generation|stage|stage=END|outcome=COMPLETE",
+    "1796634350112|service|generation_fg|outcome=STOPPED"
+  ]
+}
