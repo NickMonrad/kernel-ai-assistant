@@ -1,0 +1,27 @@
+{
+  "id": "deep-l01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+  "expected": null,
+  "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+  "ui_nodes": [
+    "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+    "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "When you get a sec, pop oat milk, two le…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.8,
+  "logcat": [
+    "12-07 12:00:46.171 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT"
+  ],
+  "events": [
+    "1796608846271|chat|turn_accepted|held=true",
+    "1796608846313|service|generation_fg|outcome=STARTED",
+    "1796608847890|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
+    "1796608847909|service|generation_fg|outcome=STOPPED"
+  ]
+}

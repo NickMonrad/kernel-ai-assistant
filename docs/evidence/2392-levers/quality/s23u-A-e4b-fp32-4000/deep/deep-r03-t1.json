@@ -1,0 +1,43 @@
+{
+  "id": "deep-r03-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+  "expected": null,
+  "reply": "I hear you. I can't delete existing entries in your calendar right now, sorry. But if you need to move or reschedule anything else, or add a new date, just give me a shout.",
+  "ui_nodes": [
+    "Take Ngaio's birthday off my important dates, she moved it.",
+    "Thinking",
+    "I hear you. I can't delete existing entries in your calendar right now, sorry. But if you need to move or reschedule anything else, or add a new date, just give me a shout.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Take Ngaio's birthday off my important d…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 227.2,
+  "logcat": [
+    "12-07 11:46:48.210 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 11:46:50.156 26247 26247 I MiniLMIntentClassifier: classify('Take Ngaio's birthday off my important dates, she moved it.') — below threshold: best=get_date score=0.375 threshold=0.5 top5=[get_date=0.375 | create_calendar_event=0.360 | make_call=0.300 | add_reminder=0.282 | next_track=0.262]",
+    "12-07 11:46:57.988  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:46:57.988  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:47:28.480  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:47:28.480  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:47:48.858  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:47:48.858  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:48:39.690  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:48:39.690  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 11:49:00.987 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.265127332s, TTFT=7.73634220275s, prefill=2599 tokens @ 339.7771573121794 tokens/s, decode=1403 tokens @ 11.46642177970952 tokens/s [backend=GPU]",
+    "12-07 11:50:32.310 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.477725664999998s, TTFT=7.6851029025s, prefill=2394 tokens @ 315.87718274862385 tokens/s, decode=770 tokens @ 9.415494967032394 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796608008294|chat|turn_accepted|held=true",
+    "1796608008298|service|generation_fg|outcome=STARTED",
+    "1796608010947|generation|stage|stage=START",
+    "1796608140989|generation|stage|stage=END|outcome=COMPLETE",
+    "1796608142935|generation|stage|stage=START",
+    "1796608226994|generation|stage|stage=FIRST_TOKEN",
+    "1796608232347|service|generation_fg|outcome=STOPPED",
+    "1796608233656|generation|stage|stage=END|outcome=COMPLETE"
+  ]
+}

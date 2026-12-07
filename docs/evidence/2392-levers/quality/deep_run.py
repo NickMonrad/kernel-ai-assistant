@@ -40,7 +40,7 @@ TOPICS = [
 
 def prefill_text(i):
     topic = TOPICS[i % len(TOPICS)]
-    body = (f"Note {i + 1} for my {topic}. The working group met on a Tuesday evening in a room with "
+    body = (f"Summarise these working notes on the {topic} (session {i + 1}). The working group met on a Tuesday evening in a room with "
             "two long tables and a whiteboard. We agreed the first milestone is due in five weeks, "
             "that Maro owns the supplier list, that Ilse checks the costs against last quarter, and "
             "that nobody starts ordering stock until the draft is signed. Open questions: whether the "
@@ -59,6 +59,17 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     state = {"gen_s": 0}
     chunk_t0 = time.time()
+    # House rule (owner, 2026-12-07): start a chunk at >=40%, stop below 25%; record start level.
+    start_level, _, start_temp, _ = t.battery(serial)
+    if start_level < 40:
+        print(f"waiting for 40%: battery {start_level}% at chunk start", flush=True)
+        return
+    chunks_path = os.path.join(out_dir, "chunks.json")
+    chunks = json.load(open(chunks_path))["chunks"] if os.path.exists(chunks_path) else []
+    chunks.append({"label": label, "mode": "deep", "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                   "battery_start_pct": start_level, "temp_start_c": start_temp})
+    with open(chunks_path, "w") as f:
+        json.dump({"chunks": chunks}, f, indent=2)
     prefill_path = os.path.join(out_dir, "prefill.json")
     prefill = json.load(open(prefill_path))["turns"] if os.path.exists(prefill_path) else []
     # Fresh conversation only once; resume keeps the same chat (no wipe on resume).

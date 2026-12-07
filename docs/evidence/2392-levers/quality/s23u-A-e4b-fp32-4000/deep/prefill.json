@@ -1,0 +1,93 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "turns": [
+    {
+      "turn": 1,
+      "wall_s": 57.7,
+      "reply": "Morena, here is a quick summary of what the bakery group sorted out:\n• Decisions Made: The first milestone is set for five weeks, and no stock orders will commence until the draft plan is officially signed.\n• Owners Assigned: Maro is managing the supplier list, and Ilse is responsible for comparing costs against last quarter's figures.\n• Open Questions: The group still needs to decide on the delivery window (mornings?), Saturday volunteer coverage, and how frequently they should review progress.",
+      "battery_level": 44,
+      "temp_c": 37.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 2,
+      "wall_s": 154.4,
+      "reply": null,
+      "battery_level": 43,
+      "temp_c": 38.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 3,
+      "wall_s": 103.0,
+      "reply": null,
+      "battery_level": 43,
+      "temp_c": 40.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 4,
+      "wall_s": 66.2,
+      "reply": "Morena. Here is a short summary of the session's notes:\n• Key Decisions & Owners: The first milestone is due in five weeks. Maro is responsible for managing the supplier list, and Ilse will check the costs against last quarter's data.\n• Stocking & Process: No stock ordering will commence until the draft budget is officially signed.\n• Open Questions: The working group still needs to decide on whether the delivery window moves to mornings, the availability of two volunteers for Saturdays, and how often the group will review progress.",
+      "battery_level": 42,
+      "temp_c": 41.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 5,
+      "wall_s": 92.7,
+      "reply": null,
+      "battery_level": 43,
+      "temp_c": 37.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 6,
+      "wall_s": 38.4,
+      "reply": "Morena. Here is a short summary of the bicycle repair log session:\n• Decisions: The first milestone is set for five weeks, and the group agreed not to order any stock until the draft is signed.\n• Owners: Maro is responsible for the supplier list, while Ilse is checking current costs against last quarter's figures.\n• Open Questions: The team still needs to decide if the delivery window will change to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+      "battery_level": 43,
+      "temp_c": 38.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 109.7,
+      "reply": null,
+      "battery_level": 43,
+      "temp_c": 38.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 8,
+      "wall_s": 119.0,
+      "reply": null,
+      "battery_level": 42,
+      "temp_c": 39.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    }
+  ]
+}
