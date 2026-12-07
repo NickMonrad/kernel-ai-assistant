@@ -1,0 +1,408 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "mode": "deep",
+  "serial": "192.168.31.198:5555",
+  "prefill_turns": 24,
+  "results": [
+    {
+      "id": "t01",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "900"
+            }
+          },
+          "reply": "run_intent\nRight, I've set a timer for fifteen minutes so you don't forget about the rice. Haere rā.",
+          "reply_source": "ui_fallback",
+          "generation_stopped": true,
+          "wall_s": 37.7,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration\": 15}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_seconds\": 900}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 25,
+          "temp_c": 35.6,
+          "benchmark": {
+            "prefill_tokens": 21,
+            "ttft_s": 6.2670433254999995,
+            "decode_tokens": 49,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 4000,
+              "cap": 4000,
+              "prior_fixed": 2601,
+              "current_prompt": 181
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3591,
+                "budget": 4000,
+                "threshold": 3000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-08 00:37:13.737 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": [
+              "12-08 00:37:13.733 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 24 turns"
+            ]
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t02",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_alarm",
+            "args": {
+              "time": "06:45"
+            }
+          },
+          "reply": "Sorry, generation was cancelled.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 25,
+          "temp_c": 36.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 4000,
+              "cap": 4000,
+              "prior_fixed": 2952,
+              "current_prompt": 1767
+            },
+            "oom": [
+              {
+                "tokens_in_use": 2952,
+                "budget": 4000,
+                "threshold": 3000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t03",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_timer"
+          },
+          "reply": "Sorry, generation was cancelled.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 25,
+          "temp_c": 36.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 4000,
+              "cap": 4000,
+              "prior_fixed": 2952,
+              "current_prompt": 1684
+            },
+            "oom": [
+              {
+                "tokens_in_use": 2952,
+                "budget": 4000,
+                "threshold": 3000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t04",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Would you turn off the alarm I have set for six in the morning? I'm sleeping in on Saturday.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_alarm",
+            "args": {
+              "time": "06:00"
+            }
+          },
+          "reply": "Sorry, generation was cancelled.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 2.7,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 25,
+          "temp_c": 36.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 4000,
+              "cap": 4000,
+              "prior_fixed": 2952,
+              "current_prompt": 1689
+            },
+            "oom": [
+              {
+                "tokens_in_use": 2952,
+                "budget": 4000,
+                "threshold": 3000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "r01",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "14:30",
+              "title": "plumber"
+            }
+          },
+          "reply": "create_note\nNote saved.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 25,
+          "temp_c": 36.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "r02",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "save_important_date",
+            "args": {
+              "date": "12"
+            }
+          },
+          "reply": "save_memory\nUnderstood. I've made a note that Ngaio's birthday is on the 12th of March. Haere rā!",
+          "reply_source": "ui_fallback",
+          "generation_stopped": true,
+          "wall_s": 53.7,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "save_memory",
+              "raw_args": "{\"content\":\"Ngaio's birthday is on the 12th of March.\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 25,
+          "temp_c": 36.4,
+          "benchmark": {
+            "prefill_tokens": 33,
+            "ttft_s": 6.3375080595,
+            "decode_tokens": 30,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 4000,
+              "cap": 4000,
+              "prior_fixed": 2952,
+              "current_prompt": 1731
+            },
+            "oom": [
+              {
+                "tokens_in_use": 2952,
+                "budget": 4000,
+                "threshold": 3000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "r03",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_important_date",
+            "args": {
+              "name": "Ngaio"
+            }
+          },
+          "reply": "I lost my train of thought there — could you say that again?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 178.6,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 27,
+          "temp_c": 33.3,
+          "benchmark": {
+            "prefill_tokens": 2643,
+            "ttft_s": 6.2773564547500005,
+            "decode_tokens": 1357,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 4000,
+              "cap": 4000,
+              "prior_fixed": 2481,
+              "current_prompt": 171
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3546,
+                "budget": 4000,
+                "threshold": 3000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-08 01:55:34.773 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": [
+              "12-08 01:55:34.768 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 30 turns"
+            ]
+          },
+          "reset_events": []
+        }
+      ]
+    }
+  ]
+}

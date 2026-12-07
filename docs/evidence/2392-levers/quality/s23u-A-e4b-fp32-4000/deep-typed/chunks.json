@@ -1,0 +1,46 @@
+{
+  "chunks": [
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-07T19:57:53+1000",
+      "battery_start_pct": 36,
+      "temp_start_c": 38.6
+    },
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-07T20:38:48+1000",
+      "battery_start_pct": 32,
+      "temp_start_c": 38.4
+    },
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-07T21:17:56+1000",
+      "battery_start_pct": 29,
+      "temp_start_c": 38.1
+    },
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-07T23:08:25+1000",
+      "battery_start_pct": 27,
+      "temp_start_c": 33.7
+    },
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-08T00:34:41+1000",
+      "battery_start_pct": 27,
+      "temp_start_c": 33.0
+    },
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-08T01:55:23+1000",
+      "battery_start_pct": 27,
+      "temp_start_c": 33.3
+    }
+  ]
+}

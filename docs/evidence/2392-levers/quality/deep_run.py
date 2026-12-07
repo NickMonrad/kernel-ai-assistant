@@ -194,10 +194,10 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     state = {"gen_s": 0}
     chunk_t0 = time.time()
-    # House rule (owner, 2026-12-07): start a chunk at >=40%, stop below 25%; record start level.
+    # House rule (owner, 2026-12-07, amended): start a chunk at >=25%, stop below 25%; record start level.
     start_level, _, start_temp, _ = t.battery(serial)
-    if start_level < 40:
-        print(f"waiting for 40%: battery {start_level}% at chunk start", flush=True)
+    if start_level < 25:
+        print(f"waiting for 25%: battery {start_level}% at chunk start", flush=True)
         return
     chunks_path = os.path.join(out_dir, "chunks.json")
     chunks = json.load(open(chunks_path))["chunks"] if os.path.exists(chunks_path) else []
