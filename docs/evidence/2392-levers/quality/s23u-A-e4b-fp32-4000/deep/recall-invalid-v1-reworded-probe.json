@@ -1,0 +1,46 @@
+{
+  "probes": [
+    {
+      "id": "recall-1",
+      "note": 1,
+      "question": "What was the first note about? Name its topic in one line.",
+      "keys": [
+        "bakery",
+        "harbour road"
+      ],
+      "reply": "search_memory\nNo relevant memories found matching 'first note'.",
+      "remembered": false,
+      "generation_stopped": true,
+      "wall_s": 47.5,
+      "budget": {
+        "budget": null,
+        "oom": [],
+        "rebuild": [],
+        "truncated": []
+      },
+      "battery_level": 37,
+      "temp_c": 41.3
+    },
+    {
+      "id": "recall-4",
+      "note": 4,
+      "question": "What was the fourth note about? Name its topic in one line.",
+      "keys": [
+        "budget",
+        "household"
+      ],
+      "reply": "Kia ora. I'm not seeing any notes in the context you provided, so I can't tell you what the fourth one was about.",
+      "remembered": false,
+      "generation_stopped": true,
+      "wall_s": 47.1,
+      "budget": {
+        "budget": null,
+        "oom": [],
+        "rebuild": [],
+        "truncated": []
+      },
+      "battery_level": 37,
+      "temp_c": 41.9
+    }
+  ]
+}

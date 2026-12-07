@@ -59,14 +59,16 @@ BUDGET_RE = re.compile(r"generation_context_budget .*?attempt=(\d+) .*?resolved_
                        r"current_prompt_excluding_rag_tokens=(\d+)")
 OOM_RE = re.compile(r"KernelOOM: tokens_in_use=(\d+) budget=(\d+) threshold=(\d+) proactive_reset=(true|false)")
 
-# Recall probe (#2392): facts from prefill notes 1, 4 and 8. Remembered = a topic keyword in the reply.
+# Recall probe (#2392): asks for the session number of prefill note 1, 4 or 8, naming the topic in the question.
+# The notes share one body, so the session number is the only note-specific fact. Remembered = that number,
+# standalone, in the reply. A probe that reaches a tool (any skill/route event) is marked plain_chat=false.
 RECALL = [
-    {"id": "recall-1", "note": 1, "text": "What was the first note about? Name its topic in one line.",
-     "keys": ["bakery", "harbour road"]},
-    {"id": "recall-4", "note": 4, "text": "What was the fourth note about? Name its topic in one line.",
-     "keys": ["budget", "household"]},
-    {"id": "recall-8", "note": 8, "text": "What was the eighth note about? Name its topic in one line.",
-     "keys": ["menu", "vegetarian", "harvest"]},
+    {"id": "recall-1", "note": 1, "text": "Earlier in this chat I pasted working notes about the Harbour Road bakery. "
+     "Which session number was that note? Reply with the number only."},
+    {"id": "recall-4", "note": 4, "text": "Earlier in this chat I pasted working notes about the shared household budget. "
+     "Which session number was that note? Reply with the number only."},
+    {"id": "recall-8", "note": 8, "text": "Earlier in this chat I pasted working notes about the vegetarian harvest menu. "
+     "Which session number was that note? Reply with the number only."},
 ]
 
 
@@ -125,10 +127,12 @@ def run_recall(serial, label, out_dir, state, chunk_s, chunk_t0):
         if "error" in rec:
             raise SystemExit(f"STOP at {probe['id']}: {rec['error']}")
         state["gen_s"] += rec.get("wall_s") or 0
-        reply = (rec.get("reply") or "").lower()
-        probes.append({"id": probe["id"], "note": probe["note"], "question": probe["text"],
-                       "keys": probe["keys"], "reply": rec.get("reply"),
-                       "remembered": any(k in reply for k in probe["keys"]),
+        reply = rec.get("reply") or ""
+        routed = [e for e in rec.get("events", []) if "|skill|" in e or "route=" in e]
+        num = probe["note"]
+        probes.append({"id": probe["id"], "note": num, "question": probe["text"], "reply": rec.get("reply"),
+                       "remembered": bool(re.search(rf"(?<![\d.]){num}(?!\d|\.\d)", reply)),
+                       "plain_chat": not routed, "routed_events": routed,
                        "generation_stopped": rec.get("generation_stopped"), "wall_s": rec.get("wall_s"),
                        "budget": budget_numbers(rec.get("logcat", [])), "battery_level": level, "temp_c": temp})
         with open(path, "w") as f:

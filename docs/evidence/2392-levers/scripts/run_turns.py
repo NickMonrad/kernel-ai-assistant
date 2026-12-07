@@ -165,6 +165,19 @@ def logcat_metrics(serial):
     return [l for l in out.splitlines() if any(k in l for k in keys)]
 
 
+def logcat_budget_tagged(serial):
+    """Tag-filtered capture (KernelAI, KernelOOM) of the budget/OOM/rebuild/truncation lines, after the turn ends."""
+    out = adb(serial, "logcat", "-d", "-s", "KernelAI:D", "KernelOOM:D", timeout=60)
+    keys = ("generation_context_budget", "KernelOOM", "CONV_REBUILD_TRIGGER", "Context truncated")
+    return [l for l in out.splitlines() if any(k in l for k in keys)]
+
+
+def logcat_all(serial):
+    broad = logcat_metrics(serial)
+    seen = set(broad)
+    return broad + [l for l in logcat_budget_tagged(serial) if l not in seen]
+
+
 def run_turn(serial, build, turn, out_dir, wipe=True):
     prompt = turn["prompt"]
     if wipe:
@@ -193,7 +206,7 @@ def run_turn(serial, build, turn, out_dir, wipe=True):
         "ui_nodes": nodes,
         "generation_stopped": stopped,
         "wall_s": round(time.time() - t0, 1),
-        "logcat": logcat_metrics(serial),
+        "logcat": logcat_all(serial),
         "events": ev,
     }
     os.makedirs(out_dir, exist_ok=True)

@@ -22,7 +22,20 @@ Battery gate: generation only at ≥50%. The gate is the same in the runner.
 - Logged numbers, live logcat (one generation, 11:41, cfgA): `estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1647 app_context_window=4000 resolved_token_cap=4000`. KernelOOM on that turn: `tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false`. KernelOOM is logged at `ChatViewModel.kt:3585`, before the estimate is set at 3750, so the two values are not directly comparable (from line order, not run-verified).
 - What is not known for cfgA deep: kept-turn count, baseline, history size. The saved cfgA records keep only the window; the budget lines were not kept. So the deep A history cannot be stated as a number. The earlier "near-empty history" inference is withdrawn.
 - Harness change (no app change): `run_turns.logcat_metrics` now keeps `generation_context_budget`, `KernelOOM`, `CONV_REBUILD_TRIGGER`, `Context truncated`. `deep_run.py` stores parsed `budget` per turn (attempt 1) and `fill_table()` computes history = prior_fixed − baseline, room = window − 1024 − baseline, fill = history / room. The baseline is prefill turn 1 (fresh chat, no history).
-- Recall probe (`deep_run.py`, after the tool prompts for both configs, same position): questions for prefill notes 1, 4, 8 (bakery, budget, menu). Remembered = topic keyword in the reply. Keyword scoring is automatic; owner reviews the replies.
+- Recall probe v1 (keyword on topic) is withdrawn; see the section below.
 - cfgA baseline: a fresh-chat turn with the budget line would give it. Not run; needs a device run; owner decides.
 - Stale: `quality/recover_replies.py` (reads `results.json`, joins all long nodes). Not used; mark for removal.
 - Battery at this entry: 38%, 39.6 °C. Gate: chunk start needs ≥40%. Device not touched in this step beyond reads.
+
+## Update: budget capture, recall v2, slow cfgA tool turns (host side; device paused at 37%)
+- **cfgA recall v1 invalid.** `recall-1` reached a tool: `skill|search_memory|route=LLM_TOOL|success=true`, reply "No relevant memories found matching 'first note'". It tested memory search, not chat. `recall-4` replied "no notes in context". Both moved aside, not counted: `recall-invalid-v1-reworded-probe.json`, `recall-1-invalid-v1.json`, `recall-4-invalid-v1.json`. `recall-8` never ran.
+- **Recall v2.** Each question names the topic and asks for the session number: note 1 Harbour Road bakery, note 4 shared household budget, note 8 vegetarian harvest menu. All eight prefill bodies are identical, so the session number is the only note-specific fact. Remembered = that number standalone in the reply (regex, tested on 8 sample replies). `plain_chat` = no skill/route event in that turn; a routed probe is not valid chat recall. Replies still need owner review.
+- **Budget capture (harness only).** All 29 saved cfgA deep turns have `budget=None`. The line is on the device (`generation_context_budget` at 12:53:57.299, the same ms as `recall-4` generation START), but the saved per-turn capture does not contain it. Cause not found. Fix: `run_turns.logcat_all` merges the broad capture with `logcat -d -s KernelAI:D KernelOOM:D` taken after END. Not yet verified on device. Verify on one turn: `budget` non-None, equal to the device line.
+- **Slow cfgA tool turns (>120 s), battery and temperature at turn start** (from `tool_results.json`):
+  - `t04` turn 1: 208.4 s, 42 %, 37.5 °C, stopped.
+  - `r03` turn 1: 227.2 s, 40 %, 41.2 °C, stopped.
+  - `s01` turn 2: 425.6 s, 38 %, 41.6 °C, `generation_stopped=False`. Reply is complete (a clarification question, route `NONE`, no tool). Its per-turn `events` list is empty, so the stop state cannot be checked from the saved data. Tool-run records (`tool_run` path) carry an empty `events` field on every turn, so the `plain_chat` check only works on recall probes (`run_turn` path).
+  - `s03` turn 2: 121.0 s, 38 %, 39.3 °C, stopped.
+  - Speed comparisons with these turns are not valid until the timing gap in `s01` turn 2 is explained (wait deadline vs real generation).
+- Last chunk record (`chunks.json`): started 12:34:34, 42 %, 34.4 °C. The `l05`–`s03` and recall-1/4 run ran in that chunk.
+- Battery at this entry: 37 %, 41.5 °C. Under the 40 % start gate; device not touched in this step.
