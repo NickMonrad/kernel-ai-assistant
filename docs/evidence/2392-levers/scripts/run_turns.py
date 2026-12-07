@@ -183,10 +183,10 @@ def logcat_metrics(serial):
 
 
 def logcat_budget_tagged(serial):
-    """Tag-filtered capture (KernelAI, KernelOOM) of the budget/OOM/rebuild/truncation lines, after the turn ends."""
-    out = adb(serial, "logcat", "-d", "-s", "KernelAI:D", "KernelOOM:D", timeout=60)
+    """Tag-filtered capture (KernelAI, KernelOOM, LiteRtInferenceEngine errors) after the turn ends."""
+    out = adb(serial, "logcat", "-d", "-s", "KernelAI:D", "KernelOOM:D", "LiteRtInferenceEngine:E", timeout=60)
     keys = ("generation_context_budget", "KernelOOM", "CONV_REBUILD_TRIGGER", "Context truncated",
-            "history_replay_skipped")
+            "history_replay_skipped", "LiteRtInferenceEngine")
     return [l for l in out.splitlines() if any(k in l for k in keys)]
 
 

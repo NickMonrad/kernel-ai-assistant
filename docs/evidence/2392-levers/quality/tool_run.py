@@ -48,7 +48,7 @@ def gate(serial, state):
 
 
 def logcat_kernel(serial):
-    return subprocess.run(["adb", "-s", serial, "logcat", "-d", "-s", "KernelAI"],
+    return subprocess.run(["adb", "-s", serial, "logcat", "-d", "-s", "KernelAI", "LiteRtInferenceEngine:E"],
                           capture_output=True, text=True).stdout.splitlines()
 
 
