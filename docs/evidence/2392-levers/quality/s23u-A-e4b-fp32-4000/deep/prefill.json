@@ -21,7 +21,6 @@
       "config": {
         "ready": null,
         "app_context_window": 4000
-      }
     },
     {
       "turn": 3,
@@ -32,7 +31,6 @@
       "config": {
         "ready": null,
         "app_context_window": 4000
-      }
     },
     {
       "turn": 4,
@@ -54,7 +52,6 @@
       "config": {
         "ready": null,
         "app_context_window": 4000
-      }
     },
     {
       "turn": 6,
@@ -76,7 +73,6 @@
       "config": {
         "ready": null,
         "app_context_window": 4000
-      }
     },
     {
       "turn": 8,
@@ -87,7 +83,6 @@
       "config": {
         "ready": null,
         "app_context_window": 4000
-      }
     }
   ]
 }

@@ -760,7 +760,7 @@
               "value": "3.5"
             }
           },
-          "reply": null,
+          "reply": "Step 3: Multiply the number of cups by the conversion factor.\nTotal ml = Number of cups × ml per cup\nTotal ml = 3.5 × 236.588\nStep 4: Calculate the final result.\n3.5 × 236.588 = 828.058  ml\nSo, three and a half cups is approximately 828.06 millilitres. That's a good amount, mate.\nMorena,\nThree and a half cups is approximately 828.06 millilitres.\nHere’s how we got there:\n1. Identify the conversion: We use the standard conversion that 1 US cup is equal to 236.588 millilitres (ml).\n2. Convert the cups to decimal: Three and a half cups is 3.5 cups.\n3. Calculate: Multiply the number of cups by the conversion factor:\n    3.5  cups × 236.588  ml/cup = 828.058  ml",
           "generation_stopped": true,
           "wall_s": 164.4,
           "route": "LLM",
@@ -778,7 +778,8 @@
             "ttft_s": 3.1719655254999997,
             "decode_tokens": 1706,
             "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
-          }
+          },
+          "reply_source": "ui_fallback_backfill_visible_text_only"
         }
       ]
     },

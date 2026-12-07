@@ -107,17 +107,31 @@ def nodes_of(xml):
 
 
 def reply_from_nodes(nodes, prompt):
-    # First node equal to the prompt is the sent bubble; the composer shows a truncated copy later.
+    """Return (reply_text, source). source is 'bubble' when the sent prompt bubble is on screen,
+    'ui_fallback' when it is not (the reply block sits above the composer footer), or None.
+    Exact prompt match first; fallback: text nodes above the first footer node, after the last
+    node that starts with the prompt head (an earlier user bubble), minus thinking and loading rows."""
     idx = next((i for i, t in enumerate(nodes) if t == prompt), None)
-    if idx is None:
-        return None
-    reply = []
-    for t in nodes[idx + 1:]:
-        if t in FOOTER:
-            break
-        if t != THINKING:
-            reply.append(t)
-    return "\n".join(reply)
+    if idx is not None:
+        reply = []
+        for t in nodes[idx + 1:]:
+            if t in FOOTER:
+                break
+            if t != THINKING:
+                reply.append(t)
+        return "\n".join(reply), "bubble"
+    return reply_fallback(nodes, prompt)
+
+
+def reply_fallback(nodes, prompt):
+    footer = next((i for i, t in enumerate(nodes) if t in FOOTER), len(nodes))
+    block = [t for t in nodes[:footer] if t != THINKING and not LOADING.search(t)]
+    head = prompt[:30]
+    starts = [i for i, t in enumerate(block) if t.startswith(head)]
+    if starts:
+        block = block[starts[-1] + 1:]
+    text = "\n".join(block)
+    return (text, "ui_fallback") if text else (None, None)
 
 
 def wait_for_stop(serial, before_lines, timeout_s):
@@ -136,9 +150,9 @@ def wait_for_reply(serial, prompt, timeout_s=60):
     xml = ui_dump_xml(serial)
     while True:
         nodes = nodes_of(xml)
-        reply = reply_from_nodes(nodes, prompt)
+        reply, source = reply_from_nodes(nodes, prompt)
         if reply and not LOADING.search(reply.splitlines()[0]) or time.time() >= deadline:
-            return xml, nodes, reply
+            return xml, nodes, reply, source
         time.sleep(3)
         xml = ui_dump_xml(serial)
 
@@ -165,7 +179,7 @@ def run_turn(serial, build, turn, out_dir, wipe=True):
     shell(serial, f"am start -n {PKG}/com.kernel.ai.MainActivity --es adb_harness_token {token} "
                   f"--es chat_input {shlex.quote(prompt)}")
     stopped = wait_for_stop(serial, before, timeout_s=turn.get("timeout_s", 420))
-    xml, nodes, reply = wait_for_reply(serial, prompt)
+    xml, nodes, reply, reply_source = wait_for_reply(serial, prompt)
     ev = events_text(serial).splitlines()[before:]
     rec = {
         "id": turn["id"],
@@ -174,6 +188,7 @@ def run_turn(serial, build, turn, out_dir, wipe=True):
         "prompt": prompt,
         "expected": turn.get("expected"),
         "reply": reply,
+        "reply_source": reply_source,
         "ui_nodes": nodes,
         "generation_stopped": stopped,
         "wall_s": round(time.time() - t0, 1),
