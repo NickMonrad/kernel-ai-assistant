@@ -9,7 +9,7 @@ conversation. Results go to <label>/deep/tool_results.json; prefill turns to <la
 Battery/heat gates are the same as tool_run.py.
 """
 
-import json, os, sys, time
+import json, os, re, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -52,9 +52,94 @@ def prefill_text(i):
     return body
 
 
+# App constant ContextWindowManager.RESPONSE_RESERVE (1024), read from the source; not changed here.
+RESPONSE_RESERVE = 1024
+BUDGET_RE = re.compile(r"generation_context_budget .*?attempt=(\d+) .*?resolved_token_cap=(\d+) "
+                       r"app_context_window=(\d+) estimated_prior_fixed_tokens=(\d+) "
+                       r"current_prompt_excluding_rag_tokens=(\d+)")
+OOM_RE = re.compile(r"KernelOOM: tokens_in_use=(\d+) budget=(\d+) threshold=(\d+) proactive_reset=(true|false)")
+
+# Recall probe (#2392): facts from prefill notes 1, 4 and 8. Remembered = a topic keyword in the reply.
+RECALL = [
+    {"id": "recall-1", "note": 1, "text": "What was the first note about? Name its topic in one line.",
+     "keys": ["bakery", "harbour road"]},
+    {"id": "recall-4", "note": 4, "text": "What was the fourth note about? Name its topic in one line.",
+     "keys": ["budget", "household"]},
+    {"id": "recall-8", "note": 8, "text": "What was the eighth note about? Name its topic in one line.",
+     "keys": ["menu", "vegetarian", "harvest"]},
+]
+
+
+def budget_numbers(lines):
+    """Parse one turn's logged budget and OOM lines. Attempt 1 only: retries repeat the same prompt."""
+    out = {"budget": None, "oom": [], "rebuild": [], "truncated": []}
+    for l in lines:
+        m = BUDGET_RE.search(l)
+        if m and out["budget"] is None and m.group(1) == "1":
+            out["budget"] = {"window": int(m.group(3)), "cap": int(m.group(2)),
+                             "prior_fixed": int(m.group(4)), "current_prompt": int(m.group(5))}
+        m = OOM_RE.search(l)
+        if m:
+            out["oom"].append({"tokens_in_use": int(m.group(1)), "budget": int(m.group(2)),
+                               "threshold": int(m.group(3)), "proactive_reset": m.group(4) == "true"})
+        if "CONV_REBUILD_TRIGGER" in l:
+            out["rebuild"].append(l[-160:])
+        if "Context truncated" in l:
+            out["truncated"].append(l[-160:])
+    return out
+
+
+def fill_table(prefill):
+    """History kept per prefill turn: prior_fixed minus the baseline (turn 1, fresh chat, no history).
+    room = window - RESPONSE_RESERVE - baseline, the same room ContextWindowManager.historyBudget gives."""
+    rows, base = [], None
+    for p in prefill:
+        b = ((p.get("budget") or {}).get("budget")) or None
+        if not b:
+            rows.append({"turn": p["turn"], "error": "no budget line logged"})
+            continue
+        if base is None:
+            base = b["prior_fixed"]
+        hist = b["prior_fixed"] - base
+        room = b["window"] - RESPONSE_RESERVE - base
+        rows.append({"turn": p["turn"], "window": b["window"], "cap": b["cap"],
+                     "prior_fixed": b["prior_fixed"], "current_prompt": b["current_prompt"],
+                     "baseline_fixed": base, "history_est": hist, "room": room,
+                     "fill": round(hist / room, 3) if room > 0 else None})
+    return rows
+
+
+def run_recall(serial, label, out_dir, state, chunk_s, chunk_t0):
+    path = os.path.join(out_dir, "recall.json")
+    probes = json.load(open(path))["probes"] if os.path.exists(path) else []
+    done = {p["id"] for p in probes}
+    for probe in RECALL:
+        if probe["id"] in done:
+            continue
+        if chunk_s and time.time() - chunk_t0 >= chunk_s:
+            print("chunk limit reached; resume with the same command", flush=True)
+            return
+        level, temp = t.gate(serial, state)
+        rec = r.run_turn(serial, label, {"id": probe["id"], "prompt": probe["text"], "timeout_s": 420},
+                         out_dir=out_dir, wipe=False)
+        if "error" in rec:
+            raise SystemExit(f"STOP at {probe['id']}: {rec['error']}")
+        state["gen_s"] += rec.get("wall_s") or 0
+        reply = (rec.get("reply") or "").lower()
+        probes.append({"id": probe["id"], "note": probe["note"], "question": probe["text"],
+                       "keys": probe["keys"], "reply": rec.get("reply"),
+                       "remembered": any(k in reply for k in probe["keys"]),
+                       "generation_stopped": rec.get("generation_stopped"), "wall_s": rec.get("wall_s"),
+                       "budget": budget_numbers(rec.get("logcat", [])), "battery_level": level, "temp_c": temp})
+        with open(path, "w") as f:
+            json.dump({"probes": probes}, f, indent=2, ensure_ascii=False)
+        print(json.dumps({"probe": probe["id"], "remembered": probes[-1]["remembered"]}), flush=True)
+
+
 def main():
     serial, label, n_prefill = sys.argv[1], sys.argv[2], int(sys.argv[3])
     chunk_s = int(sys.argv[sys.argv.index("--chunk-min") + 1]) * 60 if "--chunk-min" in sys.argv else None
+    until_fill = float(sys.argv[sys.argv.index("--until-fill") + 1]) if "--until-fill" in sys.argv else None
     out_dir = os.path.join(HERE, label, "deep")
     os.makedirs(out_dir, exist_ok=True)
     state = {"gen_s": 0}
@@ -74,7 +159,12 @@ def main():
     prefill = json.load(open(prefill_path))["turns"] if os.path.exists(prefill_path) else []
     # Fresh conversation only once; resume keeps the same chat (no wipe on resume).
     fresh = not prefill
-    for i in range(len(prefill), n_prefill):
+    cap = n_prefill
+    rows = fill_table(prefill)
+    reached = bool(until_fill) and bool(rows) and rows[-1].get("fill") is not None and rows[-1]["fill"] >= until_fill
+    for i in range(len(prefill), cap):
+        if reached:
+            break
         if chunk_s and time.time() - chunk_t0 >= chunk_s:
             print("chunk limit reached; resume with the same command", flush=True)
             return
@@ -86,10 +176,24 @@ def main():
         lines = t.logcat_kernel(serial)
         state["gen_s"] += rec.get("wall_s") or 0
         prefill.append({"turn": i + 1, "wall_s": rec.get("wall_s"), "reply": rec.get("reply"),
-                        "battery_level": level, "temp_c": temp, "config": t.config_lines(lines, [])})
+                        "reply_source": rec.get("reply_source"), "battery_level": level, "temp_c": temp,
+                        "config": t.config_lines(lines, []), "budget": budget_numbers(rec.get("logcat", []))})
         with open(prefill_path, "w") as f:
             json.dump({"label": label, "turns": prefill}, f, indent=2, ensure_ascii=False)
         print(json.dumps({"prefill": i + 1, "wall_s": rec.get("wall_s")}), flush=True)
+        if until_fill:
+            rows = fill_table(prefill)
+            print(json.dumps(rows[-1]), flush=True)
+            if rows[-1].get("error"):
+                raise SystemExit(f"STOP at prefill-{i + 1}: {rows[-1]['error']}; cannot prove fill")
+            reached = rows[-1]["fill"] is not None and rows[-1]["fill"] >= until_fill
+    if until_fill:
+        rows = fill_table(prefill)
+        with open(os.path.join(out_dir, "fill_proof.json"), "w") as f:
+            json.dump({"target": until_fill, "reached": reached, "rows": rows}, f, indent=2)
+        if not reached:
+            raise SystemExit(f"STOP: prefill cap {cap} reached at fill {rows[-1].get('fill')}; no tool prompts")
+        print("fill proof:", json.dumps(rows[-1]), flush=True)
 
     prompts = json.load(open(t.PROMPTS))["prompts"]
     out_path = os.path.join(out_dir, "tool_results.json")
@@ -118,12 +222,14 @@ def main():
             state["gen_s"] += wall
             turns_out.append({
                 "turn": i + 1, "prompt": turn["text"], "expect": turn.get("expect"),
-                "reply": rec.get("reply"), "generation_stopped": rec.get("generation_stopped"),
+                "reply": rec.get("reply"), "reply_source": rec.get("reply_source"),
+                "generation_stopped": rec.get("generation_stopped"),
                 "wall_s": wall, "route": route, "gemma_tool_calls": calls,
                 "permission_denied": denied,
                 "execution_note": "execution blocked: permission denied" if denied else None,
                 "config": t.config_lines(lines, events), "battery_level": level, "temp_c": temp,
                 "benchmark": q.benchmark(rec.get("logcat", [])),
+                "budget": budget_numbers(rec.get("logcat", [])),
                 "reset_events": [e["raw"] for e in events if "reset" in e["raw"].lower()],
             })
             print(json.dumps({"entry": entry["id"], "turn": i + 1, "route": route,
@@ -132,6 +238,8 @@ def main():
         with open(out_path, "w") as f:
             json.dump({"label": label, "mode": "deep", "serial": serial, "prefill_turns": len(prefill),
                        "results": results}, f, indent=2, ensure_ascii=False)
+    if len(results) == len(prompts):
+        run_recall(serial, label, out_dir, state, chunk_s, chunk_t0)
     print("done", label, "deep", flush=True)
 
 
