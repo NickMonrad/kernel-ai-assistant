@@ -1,14 +1,14 @@
 {
   "label": "s23u-B-e2b-fp32-8000",
   "code": "HARBOUR-7",
-  "estimate_grows": true,
+  "estimate_grows": false,
   "turn2_has_code": true,
-  "turn2_plain_chat": true,
-  "history_verified": true,
+  "turn2_plain_chat": false,
+  "history_verified": false,
   "turns": [
     {
       "id": "verify-1",
-      "reply": "Kia ora. I'm sorry if that came across wrong. I don't have an action to perform right now, just ready to go when you have something for me.",
+      "reply": "OK",
       "reply_kind": "answer",
       "generation_stopped": true,
       "oom": [
@@ -24,21 +24,23 @@
     },
     {
       "id": "verify-2",
-      "reply": "HARBOUR-7",
-      "reply_kind": "answer",
+      "reply": "The user is asking for the name of a project they mentioned in a previous memory interaction. I need to check the provided memory evidence for that information.\nThe relevant memory evidence states: \"You: We'll call this project HARBOUR-7. Reply with OK.\"\nThis directly answers the question. I will state the name based solely on the evidence.\nThe project is called HARBOUR-7.",
+      "reply_kind": "reasoning_leak",
       "generation_stopped": true,
       "oom": [
         {
-          "tokens_in_use": 3127,
+          "tokens_in_use": 0,
           "budget": 8000,
           "threshold": 6000,
           "proactive_reset": false
         }
       ],
-      "routed_events": [],
+      "routed_events": [
+        "1796618985456|skill|search_memory|route=OTHER|success=true|outcome=SUCCESS"
+      ],
       "history_replay_skipped": false
     }
   ],
-  "battery_pct": 41,
-  "temp_c": 35.4
+  "battery_pct": 40,
+  "temp_c": 38.6
 }

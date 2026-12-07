@@ -3,40 +3,36 @@
   "build": "s23u-A-e4b-fp32-4000",
   "serial": "192.168.31.248:5555",
   "input": "typed",
-  "prompt": "Note this word, I will ask for it later: HARBOUR-7. Reply with just OK.",
+  "prompt": "We'll call this project HARBOUR-7. Reply with OK.",
   "expected": null,
-  "reply": "save_memory\nWhat would you like me to remember?",
+  "reply": "Sorry, generation was cancelled.",
   "reply_source": "bubble",
   "ui_nodes": [
-    "Note this word, I will ask for it later: HARBOUR-7. Reply with just OK.",
+    "We'll call this project HARBOUR-7. Reply with OK.",
     "Thinking",
-    "save_memory",
-    "What would you like me to remember?",
+    "Sorry, generation was cancelled.",
     "PTT",
     "Loop",
     "Message Jandal…",
-    "Note this word, I will ask for it later:…"
+    "We'll call this project HARBOUR-7. Reply…"
   ],
   "generation_stopped": true,
-  "wall_s": 66.8,
+  "wall_s": 44.4,
   "logcat": [
-    "12-07 14:44:32.351  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:44:32.351  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:44:52.696  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:44:52.696  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:45:12.888  5854  7051 I LiteRtInferenceEngine: LiteRT benchmark: init=31.319796185999998s, TTFT=7.4152118305000005s, prefill=21 tokens @ 5.477943135525757 tokens/s, decode=1 tokens @ 4.696695020724096 tokens/s [backend=GPU]",
-    "12-07 14:45:13.026  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:45:13.026  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:44:11.229  5854  5854 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
-    "12-07 14:44:12.130  5854  5854 D KernelAI: generation_context_budget generation_id=0dc1cc4a-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=254 response_reserve_tokens=1024 max_tool_result_tokens=192"
+    "12-07 14:50:45.032 12307 12307 I MiniLMIntentClassifier: classify('We'll call this project HARBOUR-7. Reply with OK.') — below threshold: best=make_call score=0.332 threshold=0.5 top5=[make_call=0.332 | navigate_to=0.328 | get_weather=0.326 | open_app=0.291 | toggle_airplane_mode=0.285]",
+    "12-07 14:50:58.592  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:50:58.592  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:51:18.972  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:51:18.972  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:50:45.066 12307 12307 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-07 14:50:45.118 12307 12307 D KernelAI: generation_context_budget generation_id=3474ac18-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1633 response_reserve_tokens=1024 max_tool_result_tokens=0"
   ],
   "events": [
-    "1796618651056|chat|turn_accepted|held=true",
-    "1796618651106|service|generation_fg|outcome=STARTED",
-    "1796618652130|generation|stage|stage=START",
-    "1796618708823|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
-    "1796618712881|generation|stage|stage=FIRST_TOKEN",
-    "1796618712987|generation|stage|stage=END|outcome=COMPLETE",
-    "1796618712998|service|generation_fg|outcome=STOPPED"
+    "1796619044890|chat|turn_accepted|held=true",
+    "1796619044939|service|generation_fg|outcome=STARTED",
+    "1796619045118|generation|stage|stage=START",
+    "1796619085240|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796619085253|generation|stage|stage=END|outcome=ERROR",
+    "1796619085259|service|generation_fg|outcome=STOPPED"
   ]
 }

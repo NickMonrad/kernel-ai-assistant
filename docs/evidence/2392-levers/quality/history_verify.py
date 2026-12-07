@@ -18,9 +18,9 @@ import tool_run as t  # noqa: E402
 
 CODE = "HARBOUR-7"
 TURNS = [
-    {"id": "verify-1", "prompt": f"Note this word, I will ask for it later: {CODE}. Reply with just OK.",
+    {"id": "verify-1", "prompt": f"We'll call this project {CODE}. Reply with OK.",
      "timeout_s": 420},
-    {"id": "verify-2", "prompt": "What was the word I asked you to note a moment ago? Answer with the word only.",
+    {"id": "verify-2", "prompt": "What did I say this project is called?",
      "timeout_s": 420},
 ]
 

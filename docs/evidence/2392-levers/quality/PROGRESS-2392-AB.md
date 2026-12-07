@@ -110,3 +110,11 @@ Harness path (`am start --es chat_input`) starts every turn with `needsConversat
 - **A cap finding:** after one exchange, the app estimate on cfgA is already 3524, past the 75% reset (3000 of 4000). The fixed system/tool overhead (~3000 on A, ~3100 on B from the estimates) leaves almost no history room on the 4000 window. This is a result for the memory-lever comparison (A's history caps almost immediately), pending the owner's review of A's prefill.
 - **Routing:** cfgA routes "note this / remember" wording to memory tools on turn 1. B did not (same wording). Both configs get identical prompts, so this is a model behaviour finding.
 - **Not run:** B typed prefill, A typed prefill, typed deep tools, typed recall, typed s01–s03 reruns. Battery stop-rule and lock released.
+
+## Update: history_verify wording 3 ("We'll call this project HARBOUR-7. Reply with OK." / "What did I say this project is called?")
+Fresh chats. Pass = estimate grows AND turn 2 has the code AND turn 2 plain chat. Both FAIL.
+- **cfgB** (`s23u-B-e2b-fp32-8000/history-verify/`): turn 1 plain, reply "OK", estimate 0, no reset. Turn 2 `search_memory` (route=OTHER), reply = reasoning leak that quotes "memory evidence" and names HARBOUR-7; estimate 0, no reset. The word came from memory, not chat history. Also, estimate did NOT grow (0 → 0), unlike the wording-2 run (0 → 3127).
+- **cfgA** (`s23u-A-e4b-fp32-4000/history-verify/`): turn 1 `save_memory` (LLM_TOOL, success), reply "Sorry, generation was cancelled."; estimate 0, no reset. Turn 2 `search_memory` (route=OTHER), reply "You called this project HARBOUR-7."; estimate 0, no reset. Expected finding (plain chat + proactive_reset at turn 2 + word lost) did NOT occur: the model routes this wording to memory on A too.
+- **Finding:** the logged estimate `tokens_in_use` read 0 at both sends in both configs here, so the typed-prefill fill stop (≥0.75 of window) cannot be trusted to fire. The per-turn routes and replies remain the evidence.
+- Wording-2 results kept in `history-verify-wording2/` (B pass, A fail), not counted as the final check.
+- **Not run yet:** typed prefill B and A (battery 38% at last check, under the 40% start gate).

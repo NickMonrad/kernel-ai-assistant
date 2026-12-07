@@ -1,15 +1,15 @@
 {
   "label": "s23u-A-e4b-fp32-4000",
   "code": "HARBOUR-7",
-  "estimate_grows": true,
-  "turn2_has_code": false,
+  "estimate_grows": false,
+  "turn2_has_code": true,
   "turn2_plain_chat": false,
   "history_verified": false,
   "turns": [
     {
       "id": "verify-1",
-      "reply": "save_memory\nWhat would you like me to remember?",
-      "reply_kind": "tool_output",
+      "reply": "Sorry, generation was cancelled.",
+      "reply_kind": "answer",
       "generation_stopped": true,
       "oom": [
         {
@@ -20,29 +20,29 @@
         }
       ],
       "routed_events": [
-        "1796618708823|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+        "1796619085240|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
       ],
       "history_replay_skipped": false
     },
     {
       "id": "verify-2",
-      "reply": "search_memory\nNo relevant memories found matching 'word to note'.",
-      "reply_kind": "tool_output",
+      "reply": "You called this project HARBOUR-7.",
+      "reply_kind": "answer",
       "generation_stopped": true,
       "oom": [
         {
-          "tokens_in_use": 3524,
+          "tokens_in_use": 0,
           "budget": 4000,
           "threshold": 3000,
-          "proactive_reset": true
+          "proactive_reset": false
         }
       ],
       "routed_events": [
-        "1796618747866|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+        "1796619098748|skill|search_memory|route=OTHER|success=true|outcome=SUCCESS"
       ],
       "history_replay_skipped": false
     }
   ],
-  "battery_pct": 41,
-  "temp_c": 37.0
+  "battery_pct": 39,
+  "temp_c": 39.2
 }

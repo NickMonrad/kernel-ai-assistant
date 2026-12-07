@@ -1,0 +1,44 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "code": "HARBOUR-7",
+  "estimate_grows": true,
+  "turn2_has_code": true,
+  "turn2_plain_chat": true,
+  "history_verified": true,
+  "turns": [
+    {
+      "id": "verify-1",
+      "reply": "Kia ora. I'm sorry if that came across wrong. I don't have an action to perform right now, just ready to go when you have something for me.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "routed_events": [],
+      "history_replay_skipped": false
+    },
+    {
+      "id": "verify-2",
+      "reply": "HARBOUR-7",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "oom": [
+        {
+          "tokens_in_use": 3127,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "routed_events": [],
+      "history_replay_skipped": false
+    }
+  ],
+  "battery_pct": 41,
+  "temp_c": 35.4
+}

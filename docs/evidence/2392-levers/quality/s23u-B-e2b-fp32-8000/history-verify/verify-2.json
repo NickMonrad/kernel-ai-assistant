@@ -3,35 +3,39 @@
   "build": "s23u-B-e2b-fp32-8000",
   "serial": "192.168.31.248:5555",
   "input": "typed",
-  "prompt": "What was the word I asked you to note a moment ago? Answer with the word only.",
+  "prompt": "What did I say this project is called?",
   "expected": null,
-  "reply": "HARBOUR-7",
-  "reply_source": "bubble",
+  "reply": "The user is asking for the name of a project they mentioned in a previous memory interaction. I need to check the provided memory evidence for that information.\nThe relevant memory evidence states: \"You: We'll call this project HARBOUR-7. Reply with OK.\"\nThis directly answers the question. I will state the name based solely on the evidence.\nThe project is called HARBOUR-7.",
+  "reply_source": "ui_fallback",
   "ui_nodes": [
-    "What was the word I asked you to note a moment ago? Answer with the word only.",
-    "Thinking",
-    "HARBOUR-7",
-    "PTT",
-    "Loop",
+    "The user is asking for the name of a project they mentioned in a previous memory interaction. I need to check the provided memory evidence for that information.",
+    "The relevant memory evidence states: \"You: We'll call this project HARBOUR-7. Reply with OK.\"",
+    "This directly answers the question. I will state the name based solely on the evidence.",
+    "The project is called HARBOUR-7.",
     "Message Jandal…",
-    "Note this word, I will ask for it later:…"
+    "We'll call this project HARBOUR-7. Reply…"
   ],
   "generation_stopped": true,
-  "wall_s": 15.4,
+  "wall_s": 21.9,
   "logcat": [
-    "12-07 14:43:21.234  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:43:21.234  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:43:29.924  3468  4684 I LiteRtInferenceEngine: LiteRT benchmark: init=11.208817028000002s, TTFT=3.4799276125s, prefill=244 tokens @ 552.7889362919246 tokens/s, decode=246 tokens @ 23.826299265288256 tokens/s [backend=GPU]",
-    "12-07 14:43:18.692  3468  3468 D KernelOOM: tokens_in_use=3127 budget=8000 threshold=6000 proactive_reset=false",
-    "12-07 14:43:19.146  3468  3468 D KernelAI: generation_context_budget generation_id=9081082c-2-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3308 current_prompt_excluding_rag_tokens=178 response_reserve_tokens=1024 max_tool_result_tokens=3490"
+    "12-07 14:49:44.372 11208 11208 I MiniLMIntentClassifier: classify('What did I say this project is called?') — below threshold: best=open_app score=0.271 threshold=0.5 top5=[open_app=0.271 | find_nearby=0.262 | get_date=0.256 | make_call=0.244 | play_plex=0.241]",
+    "12-07 14:49:45.470 11208 11208 I MiniLMIntentClassifier: classify('We'll call this project HARBOUR-7. Reply with OK.') — below threshold: best=make_call score=0.332 threshold=0.5 top5=[make_call=0.332 | navigate_to=0.328 | get_weather=0.326 | open_app=0.291 | toggle_airplane_mode=0.285]",
+    "12-07 14:49:47.461  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:49:47.461  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:49:59.691 11208 11704 I LiteRtInferenceEngine: LiteRT benchmark: init=14.623059107000001s, TTFT=2.4325558335s, prefill=2097 tokens @ 874.6555195617685 tokens/s, decode=290 tokens @ 28.538387138893835 tokens/s [backend=GPU]",
+    "12-07 14:49:45.472 11208 11208 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 14:49:45.500 11208 11208 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 14:49:47.118 11208 11208 D KernelAI: generation_context_budget generation_id=331f884a-2-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=147 response_reserve_tokens=1024 max_tool_result_tokens=4429"
   ],
   "events": [
-    "1796618598610|chat|turn_accepted|held=true",
-    "1796618598623|service|generation_fg|outcome=STARTED",
-    "1796618599146|generation|stage|stage=START",
-    "1796618609921|generation|stage|stage=FIRST_TOKEN",
-    "1796618611010|generation|stage|stage=END|outcome=COMPLETE",
-    "1796618611016|service|generation_fg|outcome=STOPPED",
-    "1796618613124|service|generation_fg|outcome=STARTED"
+    "1796618984340|chat|turn_accepted|held=true",
+    "1796618984363|service|generation_fg|outcome=STARTED",
+    "1796618985456|skill|search_memory|route=OTHER|success=true|outcome=SUCCESS",
+    "1796618987118|generation|stage|stage=START",
+    "1796618996233|generation|stage|stage=FIRST_TOKEN",
+    "1796619000846|generation|stage|stage=END|outcome=COMPLETE",
+    "1796619000849|service|generation_fg|outcome=STOPPED",
+    "1796619002998|service|generation_fg|outcome=STARTED",
+    "1796619005547|service|generation_fg|outcome=STOPPED"
   ]
 }
