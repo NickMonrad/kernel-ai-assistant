@@ -1,0 +1,38 @@
+{
+  "id": "verify-2",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "What was the word I asked you to note a moment ago? Answer with the word only.",
+  "expected": null,
+  "reply": "search_memory\nNo relevant memories found matching 'word to note'.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What was the word I asked you to note a moment ago? Answer with the word only.",
+    "Thinking",
+    "search_memory",
+    "No relevant memories found matching 'word to note'.",
+    "Message Jandal…",
+    "Note this word, I will ask for it later:…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 41.2,
+  "logcat": [
+    "12-07 14:45:53.700  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:45:53.700  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 14:46:03.021  5854  7051 I LiteRtInferenceEngine: LiteRT benchmark: init=31.359653218s, TTFT=6.21897935275s, prefill=23 tokens @ 6.0753325578666155 tokens/s, decode=214 tokens @ 18.83800451206229 tokens/s [backend=GPU]",
+    "12-07 14:45:27.153  5854  5854 D KernelOOM: tokens_in_use=3524 budget=4000 threshold=3000 proactive_reset=true",
+    "12-07 14:45:27.661  5854  5854 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 14:45:29.472  5854  5854 D KernelAI: generation_context_budget generation_id=05af1a10-2-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=178 response_reserve_tokens=1024 max_tool_result_tokens=268"
+  ],
+  "events": [
+    "1796618727041|chat|turn_accepted|held=true",
+    "1796618727054|service|generation_fg|outcome=STARTED",
+    "1796618729472|generation|stage|stage=START",
+    "1796618747866|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796618762875|generation|stage|stage=FIRST_TOKEN",
+    "1796618763029|generation|stage|stage=END|outcome=COMPLETE",
+    "1796618763033|service|generation_fg|outcome=STOPPED",
+    "1796618765357|service|generation_fg|outcome=STARTED"
+  ]
+}

@@ -272,6 +272,41 @@ def type_typed(serial, text):
         time.sleep(0.5)
 
 
+def nodes_attrs(xml):
+    return [{k: html.unescape(v) for k, v in ATTR_RE.findall(m.group(1))} for m in NODE_RE.finditer(xml)]
+
+
+def composer_of(xml):
+    """The lowest EditText on the screen (the chat composer sits at the bottom), or None."""
+    boxes = [a for a in nodes_attrs(xml) if a.get("class") == "android.widget.EditText"]
+    if not boxes:
+        return None
+    return max(boxes, key=lambda a: int(BOUNDS_RE.search(a["bounds"]).group(2)))
+
+
+def open_composer(serial, timeout_s=30):
+    """Attributes of the empty chat composer once the chat screen is up, else None.
+
+    Launching MainActivity without chat_input opens the conversation list, whose search box is also an
+    EditText; the chat screen is the one that shows the 'Message Jandal…' placeholder. Right after launch
+    neither is drawn yet, so poll up to timeout_s. On the list screen, tap 'New conversation' (at most twice)."""
+    deadline = time.time() + timeout_s
+    taps = 0
+    while time.time() < deadline:
+        xml = ui_dump_xml(serial)
+        if "Message Jandal…" in nodes_of(xml):
+            box = composer_of(xml)
+            return box if box is not None and not box.get("text") else None
+        new = find_node(xml, **{"content-desc": "New conversation"})
+        if new is not None and taps < 2 and focus_is_jandal(serial):
+            tap_node(serial, new)
+            taps += 1
+            time.sleep(2)
+            continue
+        time.sleep(1)
+    return None
+
+
 def typed_turn(serial, build, turn, out_dir, wipe=False):
     """One turn typed into the chat box (not `am start --es chat_input`).
 
@@ -286,15 +321,19 @@ def typed_turn(serial, build, turn, out_dir, wipe=False):
         restore_config(serial, os.environ.get("JANDAL_CONFIG", ""))
     if not ensure_focus(serial):
         return {"id": turn["id"], "error": "focus not on debug app"}
-    box = find_node(ui_dump_xml(serial), **{"class": "android.widget.EditText"})
+    box = open_composer(serial)
     if box is None:
-        return {"id": turn["id"], "error": "composer EditText not found"}
+        return {"id": turn["id"], "error": "chat composer not open (not on a chat screen)"}
+    if not focus_is_jandal(serial):
+        return {"id": turn["id"], "error": "focus lost before composer tap"}
     tap_node(serial, box)
     time.sleep(1)
+    if not focus_is_jandal(serial):
+        return {"id": turn["id"], "error": "focus lost before typing"}
     type_typed(serial, prompt)
     xml = ui_dump_xml(serial)
-    box = find_node(xml, **{"class": "android.widget.EditText"})
-    if box is None or html.unescape(box.get("text", "")) != prompt:
+    box = composer_of(xml)
+    if box is None or box.get("text") != prompt:
         return {"id": turn["id"], "error": "typed text not in composer; not sent"}
     send = find_node(xml, **{"content-desc": "Send"})
     if send is None or send.get("enabled") != "true":
@@ -302,6 +341,8 @@ def typed_turn(serial, build, turn, out_dir, wipe=False):
     before = len(events_text(serial).splitlines())
     shell(serial, "logcat -c")
     t0 = time.time()
+    if not focus_is_jandal(serial):
+        return {"id": turn["id"], "error": "focus lost before Send"}
     tap_node(serial, send)
     stopped = wait_for_stop(serial, before, timeout_s=turn.get("timeout_s", 420))
     xml, nodes, reply, reply_source = wait_for_reply(serial, prompt)

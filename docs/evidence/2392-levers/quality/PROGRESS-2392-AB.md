@@ -101,3 +101,12 @@ Harness path (`am start --es chat_input`) starts every turn with `needsConversat
 4. Typed deep tool prompts for both configs, then typed recall v2 for both (plain-chat check kept).
 5. Early multi-turn entries s01–s03 typed for both configs.
 6. Redo prefill turn 10 (truncated) through the typed run (the same generator; the B prefill re-run is the redo).
+
+## Update: history_verify (typed path) results
+- **Harness fix before the run:** the typed path first typed into the conversation list's search box (`EditText`), because launching MainActivity without `chat_input` opens the list. Fixed: `open_composer()` polls up to 30 s for the chat screen (`Message Jandal…` placeholder), taps `New conversation` on the list, takes the lowest `EditText` as composer, and requires it empty. Focus is checked before the composer tap, before typing, and before Send.
+- **cfgB run 1 (invalid, moved aside):** turn 1 said "remember this" → `save_memory`; turn 2 answered `HARBOUR-7` via `search_memory`. Memory tool, not chat history. Not counted.
+- **cfgB run 2 (PASS, `s23u-B-e2b-fp32-8000/history-verify/verify.json`):** turn 1 "Note this word … Reply with just OK." (no routes; reply was not "OK": "I don't have an action to perform…" = B behaviour); turn 2 "What was the word I asked you to note a moment ago?" → `HARBOUR-7`, plain chat. Estimate `tokens_in_use` 0 → 3127 (budget 8000).
+- **cfgA run (FAIL, `s23u-A-e4b-fp32-4000/history-verify/verify.json`):** turn 1 → `save_memory` (route LLM_TOOL, success); turn 2 → `search_memory` ("No relevant memories found"). Not plain chat; code absent. Estimate 0 → 3524 (budget 4000, threshold 3000) and `proactive_reset=true` at turn 2's send. Per owner rule: both must pass, so nothing else ran.
+- **A cap finding:** after one exchange, the app estimate on cfgA is already 3524, past the 75% reset (3000 of 4000). The fixed system/tool overhead (~3000 on A, ~3100 on B from the estimates) leaves almost no history room on the 4000 window. This is a result for the memory-lever comparison (A's history caps almost immediately), pending the owner's review of A's prefill.
+- **Routing:** cfgA routes "note this / remember" wording to memory tools on turn 1. B did not (same wording). Both configs get identical prompts, so this is a model behaviour finding.
+- **Not run:** B typed prefill, A typed prefill, typed deep tools, typed recall, typed s01–s03 reruns. Battery stop-rule and lock released.

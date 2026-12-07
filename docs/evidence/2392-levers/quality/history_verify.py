@@ -18,9 +18,9 @@ import tool_run as t  # noqa: E402
 
 CODE = "HARBOUR-7"
 TURNS = [
-    {"id": "verify-1", "prompt": f"Please remember this for later: my test code word is {CODE}.",
+    {"id": "verify-1", "prompt": f"Note this word, I will ask for it later: {CODE}. Reply with just OK.",
      "timeout_s": 420},
-    {"id": "verify-2", "prompt": "What code word did I just tell you? Answer with the word only.",
+    {"id": "verify-2", "prompt": "What was the word I asked you to note a moment ago? Answer with the word only.",
      "timeout_s": 420},
 ]
 
@@ -38,18 +38,21 @@ def main():
         oom = d.budget_numbers(rec.get("logcat", []))["oom"]
         recs.append({"id": turn["id"], "reply": rec.get("reply"), "reply_kind": r.reply_kind(rec.get("reply")),
                      "generation_stopped": rec.get("generation_stopped"), "oom": oom[:1],
+                     "routed_events": [e for e in rec.get("events", []) if "route=" in e or "|skill|" in e],
                      "history_replay_skipped": any("history_replay_skipped" in l for l in rec.get("logcat", []))})
         print(json.dumps(recs[-1], ensure_ascii=False), flush=True)
     grows = bool(recs[0]["oom"] and recs[1]["oom"]
                  and recs[1]["oom"][0]["tokens_in_use"] > recs[0]["oom"][0]["tokens_in_use"])
     remembers = bool(re.search(CODE, recs[1]["reply"] or ""))
+    plain = not recs[1]["routed_events"]
     result = {"label": label, "code": CODE, "estimate_grows": grows, "turn2_has_code": remembers,
-              "history_verified": grows and remembers, "turns": recs,
+              "turn2_plain_chat": plain, "history_verified": grows and remembers and plain, "turns": recs,
               "battery_pct": level, "temp_c": temp}
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "verify.json"), "w") as f:
         json.dump(result, f, indent=2, ensure_ascii=False)
-    print("history_verified:", result["history_verified"], "grows:", grows, "code:", remembers, flush=True)
+    print("history_verified:", result["history_verified"], "grows:", grows, "code:", remembers,
+          "plain_chat:", plain, flush=True)
 
 
 if __name__ == "__main__":
