@@ -1835,4 +1835,61 @@ class ChatViewModelRetryStateMachineTest {
             "turn 2 has no rebuild with history: $beforeTurn2",
         )
     }
+
+    @Test
+    fun `a correction retry after a tool-turn blank retry does not resend the tool prompt on FULL history`() = runTest(dispatcher) {
+        // Blank -> FULL + history rebuild for the bare attempt 2. If attempt 2 then hallucinates an action, the
+        // correction retry resends the turn prompt (tool prompt included), so its rebuild must keep the tool tier.
+        every { skillRegistry.buildNativeDeclarations() } returns "run_intent: list actions"
+        val events = mutableListOf<String>()
+        scriptedHarness(
+            events,
+            listOf(scriptedOk("OK"), scriptedBlank(), scriptedOk("Done! All sorted."), scriptedOk("Plums.")),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val blankRetrySys = events.subList(g[1] + 1, g[2]).single { it.startsWith("system:") }
+        assertTrue(blankRetrySys.contains("apples, pears, plums"), "bare retry lost history: ${blankRetrySys.take(200)}")
+        assertEquals("generate:Look up the third item for me", events[g[2]])
+        assertTrue(events[g[3]].contains("[Tool Use]"), "attempt 3 should resend the tool prompt: ${events[g[3]].take(200)}")
+        val correctionSys = events.subList(g[2] + 1, g[3]).single { it.startsWith("system:") }
+        assertFalse(
+            correctionSys.contains("[Previous conversation context]"),
+            "tool prompt sent on FULL + history: ${correctionSys.take(200)}",
+        )
+    }
+
+    @Test
+    fun `turn-start history replay on a tool-routed turn keeps the tool tier without history`() = runTest(dispatcher) {
+        // Only the blank-retry rebuild uses FULL with history; a turn-start replay on a tool turn stays MINIMAL
+        // without history so the tool prompt fits the window and the load_skill budget (#2404 H3, #438).
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the last item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val replay = events.subList(g[2] + 1, g[3]).last { it.startsWith("system:") }
+        assertFalse(replay.contains("[Previous conversation context]"), "tool-turn replay carried history: ${replay.take(300)}")
+        assertFalse(replay.contains("apples, pears, plums"), "tool-turn replay carried turn 1: ${replay.take(300)}")
+    }
 }

@@ -1351,9 +1351,10 @@ class ChatViewModel @Inject constructor(
      * system prompt, so attempt 2 sees earlier turns (#2404).
      */
     private suspend fun rebuildConversationForBlankRetry(
-        buildSystemPrompt: (suspend () -> String)?,
+        buildSystemPrompt: (suspend (Boolean) -> String)?,
+        bareRetry: Boolean,
     ): Boolean {
-        val systemPrompt = checkNotNull(buildSystemPrompt) { "set once per turn before generation" }()
+        val systemPrompt = checkNotNull(buildSystemPrompt) { "set once per turn before generation" }(bareRetry)
         try {
             inferenceEngine.updateSystemPrompt(systemPrompt)
         } catch (error: CancellationException) {
@@ -2608,7 +2609,7 @@ class ChatViewModel @Inject constructor(
             var wasConversationReset = false
             // Builds the system prompt, with this turn's history, for a blank-response retry on a rebuilt
             // conversation. Set once the turn's history and identity tier are known (#2404).
-            var retrySystemPromptWithHistory: (suspend () -> String)? = null
+            var retrySystemPromptWithHistory: (suspend (Boolean) -> String)? = null
             // Reset LiteRT conversation for independent commands (ADB test, widget, side-key)
             // to prevent stale KV-cache carryover between invocations (#1190).
             // Also clear all ViewModel-level mutable state that could leak:
@@ -3691,14 +3692,14 @@ class ChatViewModel @Inject constructor(
             val preferImmediateContext =
                 !safeRunIntentTest && prefersImmediateConversationContext(text) && priorMessages.isNotEmpty()
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
-            retrySystemPromptWithHistory = {
+            retrySystemPromptWithHistory = { bareRetry ->
                 val retryHistory = if (wasConversationReset) emptyList() else priorMessages
-                // The blank-retry rebuild discards the live KV and attempt 2 sends bare text (no tool prompt), so carry
-                // history on FULL whenever there is any. Turn-start replays keep the tool tier (#2404, #438).
+                // FULL + history only when the next attempt is the bare blank-retry text (no tool prompt). A correction
+                // retry resends the turn prompt, tool prompt included, so it keeps the turn's tier like a replay (#2404, #438).
                 buildSystemPromptWithHistory(
                     retryHistory,
                     isFirstReply = isFirstReply,
-                    identityTier = if (retryHistory.isNotEmpty()) IdentityTier.FULL else effectiveIdentityTier,
+                    identityTier = if (bareRetry && retryHistory.isNotEmpty()) IdentityTier.FULL else effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
                     includeProfile = !safeRunIntentTest,
                 )
@@ -4573,12 +4574,11 @@ class ChatViewModel @Inject constructor(
                     // duplicated, and rebuild with this turn's history so attempt 2 still sees earlier turns (#2404, #684).
                     // Defensive: a hold exists only on pass 1 (retry() disables holding), and this branch is reached
                     // only after a blank pass 1, which opens none. The discard is a no-op today; keep it so no reset path leaks.
-                    if (!rebuildConversationForBlankRetry(retrySystemPromptWithHistory)) {
+                    if (!rebuildConversationForBlankRetry(retrySystemPromptWithHistory, bareRetry = !currentPrompt.endsWith(prompt))) {
                         voicePresynthesis.discard()
                         return@launch
                     }
-                    // Restore FULL next turn after a tool turn's rebuild (#2404). The rebuild is FULL when history exists, so
-                    // this costs one extra history rebuild on the next turn; kept as the conservative path.
+                    // Replay with history at the next turn's tier after a tool turn's rebuild (#2404, H1).
                     if (isToolQueryForTurn) restoreFullPromptAfterTurn = true
                 }
             } while (needsHallucinationRetry)
