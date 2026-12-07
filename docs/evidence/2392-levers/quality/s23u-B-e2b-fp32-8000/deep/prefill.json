@@ -1,0 +1,355 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "turns": [
+    {
+      "turn": 1,
+      "wall_s": 60.5,
+      "reply": "Here’s a short summary of the Harbour Road bakery opening plan notes:\n• Decisions Made: The first milestone is set for five weeks from now. Maro is responsible for the supplier list, and Ilse will check costs against last quarter. Stock ordering is paused until the final draft is signed.\n• Owners Assigned: Maro owns the supplier list, and Ilse owns the cost comparison against last quarter.\n• Open Questions & Risks: Key open questions include whether the delivery window shifts to mornings and if two volunteers can cover Saturdays. Identified risks—such as late permits, supplier price changes, and storage space shortages—all have assigned owners and follow-up dates.",
+      "reply_source": "ui_fallback",
+      "battery_level": 41,
+      "temp_c": 35.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2579,
+          "current_prompt": 502
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:53:52.980 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:54:01.341 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:54:01.425 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:54:02.381 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 2,
+      "wall_s": 40.5,
+      "reply": "Kia ora!\n• Decisions: The first milestone is due in five weeks, and no stock should be ordered until the draft is signed.\n• Owners: Maro owns the supplier list, and Ilse is responsible for checking costs against last quarter's figures.\n• Open Questions: The group needs to decide on shifting the delivery window to mornings, whether two volunteers can cover Saturdays, and how frequently they will review progress.",
+      "reply_source": "bubble",
+      "battery_level": 40,
+      "temp_c": 36.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2401,
+          "current_prompt": 503
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:54:54.506 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:54:54.530 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:54:54.543 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:54:54.558 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 3,
+      "wall_s": 65.9,
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "reply_source": "bubble",
+      "battery_level": 40,
+      "temp_c": 37.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2643,
+          "current_prompt": 504
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:55:36.226 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:55:36.249 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:55:36.260 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:55:36.273 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 4,
+      "wall_s": 47.0,
+      "reply": "Kia ora, I can certainly sort that out for you. Here’s a short summary of the budget review notes:\n• Decisions & Owners: The first milestone is set for five weeks out. Maro is responsible for the supplier list, and Ilse will check the costs against last quarter. No stock ordering is to commence until the draft document is signed.\n• Open Questions: The group needs to decide on three things: whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and how often the group should formally review progress.\n• Key Risks: Three main risks were identified: a late permit, a supplier price change, and a storage space shortage in the back room. Each risk has an assigned owner and a follow-up date to monitor.",
+      "reply_source": "ui_fallback",
+      "battery_level": 39,
+      "temp_c": 38.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2643,
+          "current_prompt": 502
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:56:43.943 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:56:43.966 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:56:43.979 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:56:43.992 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 5,
+      "wall_s": 66.2,
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "reply_source": "bubble",
+      "battery_level": 39,
+      "temp_c": 39.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2643,
+          "current_prompt": 503
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:57:32.102 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:57:32.130 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:57:32.138 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:57:32.171 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 6,
+      "wall_s": 50.3,
+      "reply": "• Open Questions & Risks: The team still needs to clarify if delivery windows are changing to mornings, if two volunteers can cover Saturdays, and how often they should review progress. Additionally, the risks of a late permit, fluctuating supplier prices, and storage space shortage need to be tracked with assigned owners and follow-up dates.\n• Decisions Made: The first milestone is set for five weeks from now. The group agreed that no stock ordering should commence until the draft agreement is signed.\n• Owners & Tasks: Maro is responsible for owning the supplier list, and Ilse will check the costs against last quarter's figures.\n• Open Questions & Risks: The team still needs to clarify if delivery windows are changing to mornings, if two volunteers can cover Saturdays, and how often they should review progress. Additionally, the risks of a late permit, fluctuating supplier prices, and storage space shortage need to be tracked with assigned owners and follow-up dates.",
+      "reply_source": "ui_fallback",
+      "battery_level": 38,
+      "temp_c": 40.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2643,
+          "current_prompt": 504
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:58:39.751 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:58:39.784 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:58:39.802 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:58:39.819 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 56.6,
+      "reply": "Kia ora. Here is a quick summary of the rota draft notes for the volunteer library on Mill Street session 7:\n• Decisions & Owners: The first milestone is set for five weeks out. Maro owns the supplier list, and Ilse is responsible for checking costs against last quarter's figures. No ordering of stock will commence until the draft is signed.\n• Open Questions: The group needs to decide on three main things: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group will review progress.\n• Risks Identified: Potential issues include a late permit, a supplier changing prices unexpectedly, and a shortage of storage space in the back room, each with an owner and a follow-up date to monitor.",
+      "reply_source": "ui_fallback",
+      "battery_level": 38,
+      "temp_c": 41.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2589,
+          "current_prompt": 503
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:59:31.427 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:59:31.449 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:59:31.469 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:59:31.482 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 8,
+      "wall_s": 75.8,
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "reply_source": "bubble",
+      "battery_level": 38,
+      "temp_c": 41.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2579,
+          "current_prompt": 503
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 14:00:29.623 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:00:29.652 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:00:29.663 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:00:29.674 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 9,
+      "wall_s": 69.3,
+      "reply": "run_intent\nNo notes found.",
+      "reply_source": "bubble",
+      "battery_level": 37,
+      "temp_c": 42.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2579,
+          "current_prompt": 503
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 14:01:47.642 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:01:47.667 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:01:47.682 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:01:47.696 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 10,
+      "wall_s": 53.5,
+      "reply": "Kia ora,",
+      "reply_source": "bubble",
+      "battery_level": 38,
+      "temp_c": 36.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2643,
+          "current_prompt": 504
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 14:12:58.956 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:12:58.979 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:12:58.984 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 14:12:59.003 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      }
+    }
+  ]
+}

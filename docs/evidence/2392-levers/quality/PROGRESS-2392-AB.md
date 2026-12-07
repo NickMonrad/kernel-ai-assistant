@@ -56,3 +56,13 @@ Battery gate: generation only at ≥50%. The gate is the same in the runner.
 - **B prefill attempt 1:** not started. The chunk gate read 39% at start and stopped before any turn or wipe. Lock released. Prefill parity hash to check: `61b67ca278960bae`.
 - **Probe-test turns** (`probe-test-*.json`, `recall-8-v2-plain.json`) are in the deep folder; they are extra turns in the cfgA chat, after the tool prompts.
 - Battery at pause: 39 %, 39 °C.
+
+## Update: B prefill attempt 1 (paused; not valid as prefill yet)
+- Battery at start 41 %, 35.5 °C. Paused at 10 turns: chunk limit, then 42.3 °C (10-min pause rule). Lock released at 38 %.
+- **Routing on B prefill (E-2B):** turns 3, 5 and 8 went to `intent|unknown_intent|route=LLM_TOOL|success=false` (reply "run_intent I couldn't do that one"). Turn 9 went to `intent|list_notes|route=LLM_TOOL|success=true` (reply "run_intent No notes found."). These are tool outputs, not summaries. A's 8 prefill turns had none. Turns 1, 2, 4, 6, 7 are real summaries. Turn 10 reply is truncated to "Kia ora,".
+- **Fill metric invalid on this build.** `ChatViewModel.kt` (3679–3690) replays history into the system prompt only when `needsHistoryReplay`, `proactiveReset` or `turnCountReset` is set. The debug build's GPU per-turn reset is off by default, so normal turns keep history in the engine's KV cache and the budget line's `prior_fixed` does not include it. The B fill of 0.015 (history_est 64) therefore does NOT measure history. The same applies to the cfgA recall reading (kept history ≈ 0): that reading is also not a history measurement.
+- **KernelOOM / rebuild lines missing** from all 10 saved B prefill turns (only budget captured). Earlier probe turns had KernelOOM. Not resolved; the tagged capture may miss these lines.
+- **Baseline comparison:** `fill_table` baseline (prefill turn 1) is 2579, the fresh baseline run is 2595. The 16-token gap is noise in the app estimate.
+- **Reply check:** B baseline reply is reasoning text ("The user is asking … I need to synthesize …"). Not scored.
+- **Prefill parity:** the 10 B prompts match `prefill_text(i)` (see hash line above).
+- Decision needed before more device work: (a) measure history from engine `tokens_in_use` (needs a verified per-turn capture), or (b) run the debug switch that forces history replay (changes the test condition for B; must be the same for A), and (c) accept or reword prefill prompts that route on E-2B.
