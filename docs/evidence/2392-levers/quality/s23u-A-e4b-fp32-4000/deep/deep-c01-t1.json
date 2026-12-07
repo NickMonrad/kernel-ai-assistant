@@ -1,0 +1,35 @@
+{
+  "id": "deep-c01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+  "expected": null,
+  "reply": "Sorry, generation was cancelled.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+    "Thinking",
+    "Sorry, generation was cancelled.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Is there anything on my calendar on Frid…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 40.7,
+  "logcat": [
+    "12-07 12:34:38.076 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 12:35:05.346  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:35:05.346  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:35:05.351  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:35:05.351  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796610878144|chat|turn_accepted|held=true",
+    "1796610878171|service|generation_fg|outcome=STARTED",
+    "1796610879986|generation|stage|stage=START",
+    "1796610911018|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796610914364|generation|stage|stage=END|outcome=ERROR",
+    "1796610914399|service|generation_fg|outcome=STOPPED"
+  ]
+}

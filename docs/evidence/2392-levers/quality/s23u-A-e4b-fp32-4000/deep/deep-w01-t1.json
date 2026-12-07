@@ -1,0 +1,36 @@
+{
+  "id": "deep-w01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Is it going to rain in Taupō tomorrow?",
+  "expected": null,
+  "reply": "Taupō, New Zealand\n🌦️\n20°C / 14°C\nDrizzle\n🌡 High 20°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:30\nget_weather",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Is it going to rain in Taupō tomorrow?",
+    "Taupō, New Zealand",
+    "🌦️",
+    "20°C / 14°C",
+    "Drizzle",
+    "🌡 High 20°C • Low 14°C",
+    "☔ 0mm rain",
+    "☀️ UV max 8 (Very High)",
+    "🌅 Sunrise 05:44 • Sunset 20:30",
+    "get_weather",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Is it going to rain in Taupō tomorrow?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 8.8,
+  "logcat": [
+    "12-07 12:36:58.886 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT"
+  ],
+  "events": [
+    "1796611018955|chat|turn_accepted|held=true",
+    "1796611018982|service|generation_fg|outcome=STARTED",
+    "1796611022803|skill|get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796611022840|service|generation_fg|outcome=STOPPED"
+  ]
+}

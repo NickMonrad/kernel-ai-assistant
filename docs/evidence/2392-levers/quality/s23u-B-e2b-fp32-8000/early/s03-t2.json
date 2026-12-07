@@ -1,0 +1,46 @@
+{
+  "id": "s03-t2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Tomorrow at nine.",
+  "expected": null,
+  "reply": "I lost my train of thought there — could you say that again?",
+  "ui_nodes": [
+    "Tomorrow at nine.",
+    "Thinking",
+    "I lost my train of thought there — could you say that again?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Tomorrow at nine.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 247.1,
+  "logcat": [
+    "12-07 10:34:12.509 17438 17438 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 10:34:26.799  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:34:26.799  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:35:07.474  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:35:07.474  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:35:38.260 31827 31836 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 33",
+    "12-07 10:36:09.786  8170  8398 E SDHMS:i : e = /sys/class/rtc/rtc0/date: open failed: EACCES (Permission denied)",
+    "12-07 10:36:09.786  8170  8398 E SDHMS:i : e = /sys/class/rtc/rtc0/time: open failed: EACCES (Permission denied)",
+    "12-07 10:36:09.786  8170  8398 E SDHMS:i : e = /sys/class/rtc/rtc0/since_epoch: open failed: EACCES (Permission denied)",
+    "12-07 10:36:25.050 17438 17782 I LiteRtInferenceEngine: LiteRT benchmark: init=12.04470364s, TTFT=3.5965761885s, prefill=2 tokens @ 5.145677619607681 tokens/s, decode=1602 tokens @ 12.717313204023858 tokens/s [backend=GPU]",
+    "12-07 10:36:28.862  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:36:28.862  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:37:50.240  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:37:50.240  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:38:15.523 17438 17782 I LiteRtInferenceEngine: LiteRT benchmark: init=12.640842496000001s, TTFT=5.0880672030000005s, prefill=2 tokens @ 5.363360701767429 tokens/s, decode=1095 tokens @ 10.637830249321269 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796603652604|chat|turn_accepted|held=true",
+    "1796603652607|service|generation_fg|outcome=STARTED",
+    "1796603655138|generation|stage|stage=START",
+    "1796603785054|generation|stage|stage=END|outcome=COMPLETE",
+    "1796603787192|generation|stage|stage=START",
+    "1796603792481|generation|stage|stage=FIRST_TOKEN",
+    "1796603895531|service|generation_fg|outcome=STOPPED",
+    "1796603896222|generation|stage|stage=END|outcome=COMPLETE"
+  ]
+}

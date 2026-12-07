@@ -1,0 +1,52 @@
+{
+  "id": "w02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "What's the wind like in Kaikōura right now?",
+  "expected": null,
+  "reply": "Kaikōura, New Zealand\n🌤️\n22°C\nFeels like 26°C\nMainly clear\n🌡 High 25°C • Low 14°C\n💧 Humidity 66%\n💨 Wind 1.9 m/s\n☔ Rain chance 0% • 0.0mm\n☀️ UV 8 (Very High) • Max 8\n🌬 AQI 32 (Good)\n🌅 Sunrise 05:42 • Sunset 20:51\nget_weather",
+  "ui_nodes": [
+    "What's the wind like in Kaikōura right now?",
+    "Thinking",
+    "Kaikōura, New Zealand",
+    "🌤️",
+    "22°C",
+    "Feels like 26°C",
+    "Mainly clear",
+    "🌡 High 25°C • Low 14°C",
+    "💧 Humidity 66%",
+    "💨 Wind 1.9 m/s",
+    "☔ Rain chance 0% • 0.0mm",
+    "☀️ UV 8 (Very High) • Max 8",
+    "🌬 AQI 32 (Good)",
+    "🌅 Sunrise 05:42 • Sunset 20:51",
+    "get_weather",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What's the wind like in Kaikōura right n…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 46.8,
+  "logcat": [
+    "12-07 10:00:13.777  8734  8734 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 10:00:18.974  8734  8940 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 10:00:54.037  3325  4938 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:00:54.037  3325  4938 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:00:54.039  3325  4938 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:00:54.039  3325  4938 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 10:00:55.855  8734  9012 I LiteRtInferenceEngine: LiteRT benchmark: init=11.43912531s, TTFT=3.96172207325s, prefill=131 tokens @ 47.884797785556636 tokens/s, decode=139 tokens @ 16.040217871371336 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796601613578|service|wake_word|outcome=STARTED",
+    "1796601614074|engine|init_stage|stage=START",
+    "1796601614082|chat|turn_accepted|held=true",
+    "1796601614127|service|generation_fg|outcome=STARTED",
+    "1796601620767|engine|init_stage|stage=READY",
+    "1796601622597|generation|stage|stage=START",
+    "1796601644438|skill|get_weather_gps|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796601654957|generation|stage|stage=FIRST_TOKEN",
+    "1796601655955|generation|stage|stage=END|outcome=COMPLETE",
+    "1796601655971|service|generation_fg|outcome=STOPPED"
+  ]
+}

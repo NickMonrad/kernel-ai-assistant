@@ -1,0 +1,37 @@
+{
+  "id": "deep-n01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Tell me a joke about sheep.",
+  "expected": null,
+  "reply": "Kia ora. Here’s a bit of a yarn for you:\nWhy did the sheep go to the library?\nBecause it wanted to borrow some \"ewe\" literature!",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Tell me a joke about sheep.",
+    "Thinking",
+    "Kia ora. Here’s a bit of a yarn for you:",
+    "Why did the sheep go to the library?",
+    "Because it wanted to borrow some \"ewe\" literature!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Tell me a joke about sheep.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 28.2,
+  "logcat": [
+    "12-07 12:40:55.848 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 12:40:55.949 26247 26247 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
+    "12-07 12:41:01.155  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:41:01.155  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:41:18.284 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.111836083000004s, TTFT=6.305071967s, prefill=2641 tokens @ 423.14028063415805 tokens/s, decode=245 tokens @ 15.712644386845042 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796611255904|chat|turn_accepted|held=true",
+    "1796611255906|service|generation_fg|outcome=STARTED",
+    "1796611256429|generation|stage|stage=START",
+    "1796611275608|generation|stage|stage=FIRST_TOKEN",
+    "1796611279656|generation|stage|stage=END|outcome=COMPLETE",
+    "1796611279661|service|generation_fg|outcome=STOPPED"
+  ]
+}

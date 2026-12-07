@@ -20,6 +20,13 @@
       "started": "2026-12-07T11:45:24+1000",
       "battery_start_pct": 41,
       "temp_start_c": 40.3
+    },
+    {
+      "label": "s23u-A-e4b-fp32-4000",
+      "mode": "deep",
+      "started": "2026-12-07T12:34:34+1000",
+      "battery_start_pct": 42,
+      "temp_start_c": 34.4
     }
   ]
 }

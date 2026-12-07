@@ -1,0 +1,35 @@
+{
+  "id": "deep-n02-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Write me a four line poem about the sea.",
+  "expected": null,
+  "reply": "Kia ora.\nThe ocean breathes with endless might,\nA canvas vast of azure hue.\nThe crashing waves in morning light,\nForever fresh, forever new.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Write me a four line poem about the sea.",
+    "Thinking",
+    "Kia ora.",
+    "The ocean breathes with endless might,\nA canvas vast of azure hue.\nThe crashing waves in morning light,\nForever fresh, forever new.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write me a four line poem about the sea.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 25.2,
+  "logcat": [
+    "12-07 12:41:29.193 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 12:41:31.653  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:41:31.653  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 12:41:47.881 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.109479781s, TTFT=6.469689473s, prefill=2645 tokens @ 412.8887068357906 tokens/s, decode=158 tokens @ 15.722073955502305 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796611289252|chat|turn_accepted|held=true",
+    "1796611289280|service|generation_fg|outcome=STARTED",
+    "1796611291408|generation|stage|stage=START",
+    "1796611304826|generation|stage|stage=FIRST_TOKEN",
+    "1796611309201|generation|stage|stage=END|outcome=COMPLETE",
+    "1796611309206|service|generation_fg|outcome=STOPPED"
+  ]
+}

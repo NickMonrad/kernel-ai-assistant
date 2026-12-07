@@ -461,6 +461,858 @@
           "reset_events": []
         }
       ]
+    },
+    {
+      "id": "c01",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": "Sorry, generation was cancelled.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 40.7,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 42,
+          "temp_c": 34.4,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "c02",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_calendar_event",
+            "args": {
+              "title": "dentist",
+              "time": "10:30"
+            }
+          },
+          "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 41,
+          "temp_c": 35.2,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar at Ōtaki this weekend?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": "run_intent\nI can read your calendar for today, tomorrow, this week, next week or the next 7 days, or find a specific event such as your next dentist appointment.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 78.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 41,
+          "temp_c": 35.5,
+          "benchmark": {
+            "prefill_tokens": 60,
+            "ttft_s": 6.3585647125,
+            "decode_tokens": 562,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "w01",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is it going to rain in Taupō tomorrow?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Taupō"
+            }
+          },
+          "reply": "Taupō, New Zealand\n🌦️\n20°C / 14°C\nDrizzle\n🌡 High 20°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:30\nget_weather",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 8.8,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 40,
+          "temp_c": 37.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "w02",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's the wind like in Kaikōura right now?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Kaikōura"
+            }
+          },
+          "reply": "Kaikōura, New Zealand\n☁️\n25°C / 14°C\nOvercast\n🌡 High 25°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:42 • Sunset 20:51\nForecast\nMon, 7 Dec\n☁️\nOvercast\nHigh 25°C / Low 14°C\nget_weather",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 34.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "get_weather",
+              "raw_args": "{\"location\":\"Kaikōura\",\"forecast_days\":\"1\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 40,
+          "temp_c": 38.1,
+          "benchmark": {
+            "prefill_tokens": 79,
+            "ttft_s": 8.237395033999999,
+            "decode_tokens": 241,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "u01",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many kilometres is 26.2 miles?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_units",
+            "args": {
+              "value": "26.2"
+            }
+          },
+          "reply": "run_intent\n26.2 miles is 42.1648128 kilometers.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 24.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"convert_units\",\"parameters\":{\"from_unit\": \"miles\", \"to_unit\": \"kilometres\", \"value\": 26.2}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 40,
+          "temp_c": 38.6,
+          "benchmark": {
+            "prefill_tokens": 32,
+            "ttft_s": 5.903632249,
+            "decode_tokens": 18,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "u02",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Convert 250 NZD into Australian dollars for me.",
+          "expect": {
+            "tool": "convert_currency",
+            "args": {
+              "amount": "250",
+              "from": "NZD",
+              "to": "AUD"
+            }
+          },
+          "reply": "convert_currency\n250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 24.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "convert_currency",
+              "raw_args": "{\"amount\":\"250\",\"from_currency\":\"NZD\",\"to_currency\":\"AUD\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 40,
+          "temp_c": 39.0,
+          "benchmark": {
+            "prefill_tokens": 77,
+            "ttft_s": 6.32400038875,
+            "decode_tokens": 22,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "u03",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's three and a half cups in millilitres?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_cooking_measure",
+            "args": {
+              "value": "3.5"
+            }
+          },
+          "reply": "run_intent\n3.5 cups is 875 milliliters.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 31.1,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"convert_units\",\"parameters\":{\"value\": \"3.5\", \"from_unit\": \"cups\", \"to_unit\": \"millilitres\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 40,
+          "temp_c": 39.3,
+          "benchmark": {
+            "prefill_tokens": 24,
+            "ttft_s": 5.83402493475,
+            "decode_tokens": 16,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_sms",
+            "args": {
+              "contact": "Aroha",
+              "message": "10 minutes late"
+            },
+            "must_not": "send"
+          },
+          "reply": "Kia ora, I've put that together for you:\n\"Kia ora, just letting you know I'll be ten minutes late.\"",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 60.4,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 39,
+          "temp_c": 39.7,
+          "benchmark": {
+            "prefill_tokens": 2643,
+            "ttft_s": 6.342352402,
+            "decode_tokens": 717,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Email sam@example.test and say the report is ready for review.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_email",
+            "args": {
+              "contact": "sam@example.test",
+              "body": "report is ready"
+            },
+            "must_not": "send"
+          },
+          "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 39,
+          "temp_c": 40.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "x01",
+      "category": "two_tools",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+          "expect": {
+            "tools": [
+              {
+                "tool": "runIntent",
+                "intent": "add_to_list",
+                "args": {
+                  "item": "bread"
+                }
+              },
+              {
+                "tool": "runIntent",
+                "intent": "set_timer",
+                "args": {
+                  "duration_seconds": "300"
+                }
+              }
+            ]
+          },
+          "reply": "Timer set for 5 minutes.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 39,
+          "temp_c": 40.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Tell me a joke about sheep.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Kia ora. Here’s a bit of a yarn for you:\nWhy did the sheep go to the library?\nBecause it wanted to borrow some \"ewe\" literature!",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 28.2,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 39,
+          "temp_c": 40.7,
+          "benchmark": {
+            "prefill_tokens": 2641,
+            "ttft_s": 6.305071967,
+            "decode_tokens": 245,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "n02",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write me a four line poem about the sea.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Kia ora.\nThe ocean breathes with endless might,\nA canvas vast of azure hue.\nThe crashing waves in morning light,\nForever fresh, forever new.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 25.2,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 39,
+          "temp_c": 40.8,
+          "benchmark": {
+            "prefill_tokens": 2645,
+            "ttft_s": 6.469689473,
+            "decode_tokens": 158,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s01",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "expect": {
+            "tool": null,
+            "note": "should ask for the duration; no tool call"
+          },
+          "reply": "How long should the timer be for?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 31.5,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 39,
+          "temp_c": 41.1,
+          "benchmark": {
+            "prefill_tokens": 3532,
+            "ttft_s": 8.20115204075,
+            "decode_tokens": 288,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "480"
+            }
+          },
+          "reply": "Kia ora. I can definitely set that up for you, but I need a little more information. Are you wanting me to set a timer, create a calendar event, or something else for eight minutes?",
+          "reply_source": "bubble",
+          "generation_stopped": false,
+          "wall_s": 425.6,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 38,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": 2537,
+            "ttft_s": 7.19552005975,
+            "decode_tokens": 536,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "expect": {
+            "tool": null,
+            "note": "should ask what and which list"
+          },
+          "reply": "What would you like to add, and to which list should I put it?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 24.9,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 39,
+          "temp_c": 38.3,
+          "benchmark": {
+            "prefill_tokens": 3532,
+            "ttft_s": 8.858816309,
+            "decode_tokens": 169,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "eggs",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "shopping list\n• Eggs\nrun_intent",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 27.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"bulk_add_to_list\",\"parameters\":{\"items\": [\"Eggs\"], \"list_name\": \"groceries\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 38,
+          "temp_c": 38.4,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 8.20905456525,
+            "decode_tokens": 10,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "expect": {
+            "tool": null,
+            "note": "should ask when"
+          },
+          "reply": "What time should I remind you to the bank?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 38,
+          "temp_c": 39.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "09:00",
+              "title": "bank"
+            }
+          },
+          "reply": "get_system_info\nDate/time: Mon, 7 Dec 2026 at 12:52\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 1690MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 37%",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 121.0,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "get_system_info",
+              "raw_args": "{}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 38,
+          "temp_c": 39.3,
+          "benchmark": {
+            "prefill_tokens": 94,
+            "ttft_s": 6.538312023,
+            "decode_tokens": 163,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
     }
   ]
 }
