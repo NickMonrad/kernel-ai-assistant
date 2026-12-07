@@ -53,7 +53,10 @@ internal fun snapContextWindow(value: Float): Float = (value / 500).roundToInt()
 internal data class ContextWindowDisplay(val tokens: Int, val cappedNote: String?)
 
 /** Display for a saved context size on the AUTO backend. Does not change the saved value. */
-internal fun contextWindowDisplay(saved: Int, tierCapTokens: Int): ContextWindowDisplay = ContextWindowDisplay(
-    tokens = effectiveContextTokens(saved, tierCapTokens, BackendType.AUTO),
-    cappedNote = if (saved > tierCapTokens) "Saved $saved, capped to $tierCapTokens on this phone." else null,
-)
+internal fun contextWindowDisplay(saved: Int, tierCapTokens: Int): ContextWindowDisplay {
+    val tokens = effectiveContextTokens(saved, tierCapTokens, BackendType.AUTO)
+    return ContextWindowDisplay(
+        tokens = tokens,
+        cappedNote = if (saved > tierCapTokens) "Saved $saved, capped to $tokens on this phone." else null,
+    )
+}

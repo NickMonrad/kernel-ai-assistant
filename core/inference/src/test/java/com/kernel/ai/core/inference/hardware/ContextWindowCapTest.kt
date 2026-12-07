@@ -64,4 +64,12 @@ class ContextWindowCapTest {
         // AUTO caps 16384 to 8192 first, then the 8192 nudge applies.
         assertEquals(8_000, effectiveContextTokens(16_384, 8_192, BackendType.AUTO))
     }
+
+    @Test
+    fun `every tier cap is already GPU-safe so settings and LiteRT agree on the cap itself`() {
+        HardwareTier.entries.forEach { tier ->
+            val cap = recommendedMaxTokensFor(tier)
+            assertEquals(cap, safeTokenCount(cap), "tier $tier cap $cap is a power of 2")
+        }
+    }
 }

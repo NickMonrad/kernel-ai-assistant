@@ -36,4 +36,11 @@ class ContextWindowDisplayTest {
         assertEquals(1_000, contextWindowDisplay(saved = 4_000, tierCapTokens = 1_000).tokens)
         assertTrue(contextWindowDisplay(saved = 4_000, tierCapTokens = 1_000).cappedNote != null)
     }
+
+    @Test
+    fun `capped note names the size the engine runs at when the cap is a power of 2`() {
+        val display = contextWindowDisplay(saved = 32_000, tierCapTokens = 16_384)
+        assertEquals(16_000, display.tokens)
+        assertEquals("Saved 32000, capped to 16000 on this phone.", display.cappedNote)
+    }
 }
