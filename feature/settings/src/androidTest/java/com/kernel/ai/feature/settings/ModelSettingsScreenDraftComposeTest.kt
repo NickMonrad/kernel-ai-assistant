@@ -24,16 +24,12 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h3000dp")
 class ModelSettingsScreenDraftComposeTest {
     @get:Rule val rule = createComposeRule()
 
     private val saved = mutableListOf<ModelSettingsEntity>()
+    @Volatile private var resetCompleted = false
 
     private fun entity(modelId: String, ctx: Int) =
         ModelSettingsEntity(modelId = modelId, contextWindowSize = ctx, temperature = 1.0f, topP = 0.95f, topK = 64)
@@ -47,6 +43,7 @@ class ModelSettingsScreenDraftComposeTest {
                 "yield" -> yield()
                 "delay" -> delay(100)
             }
+            resetCompleted = true
             entity(firstArg(), 7000)
         }
         // Throw so saveSettings never reaches restartApp (exitProcess) in the test JVM.
@@ -76,7 +73,7 @@ class ModelSettingsScreenDraftComposeTest {
         assertEquals("partial entry keeps the edit-start draft", 7000, vm.e4bCtx())
         rule.onAllNodesWithText("Reset to defaults")[1].performScrollTo().performClick()
         rule.waitForIdle()
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        rule.waitUntil(timeoutMillis = 5_000) { resetCompleted }
         rule.waitForIdle()
         return Triple(vm.e4bCtx(), boxText(), sliderValue())
     }
