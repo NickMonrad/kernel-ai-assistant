@@ -1,0 +1,43 @@
+{
+  "id": "probe-test-8-v0",
+  "build": "cfgA-probe-test",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Looking at what I sent you about a vegetarian harvest dinner menu: the number after session? Digit only.",
+  "expected": null,
+  "reply": "Kia ora. I'm not sure what you mean, as the vegetarian harvest dinner menu context you're referring to hasn't been shared with me in this conversation. Could you send that information over?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Looking at what I sent you about a vegetarian harvest dinner menu: the number after session? Digit only.",
+    "Thinking",
+    "Kia ora. I'm not sure what you mean, as the vegetarian harvest dinner menu context you're referring to hasn't been shared with me in this conversation. Could you send that information over?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Looking at what I sent you about a veget…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 54.0,
+  "logcat": [
+    "12-07 13:40:57.249 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 13:40:58.898 26247 26247 I MiniLMIntentClassifier: classify('Looking at what I sent you about a vegetarian harvest dinner menu: the number after session? Digit only.') — below threshold: best=navigate_to score=0.326 threshold=0.5 top5=[navigate_to=0.326 | find_nearby=0.298 | send_sms=0.297 | add_to_list=0.296 | make_call=0.290]",
+    "12-07 13:41:20.438  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 13:41:20.438  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 13:41:40.757  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 13:41:40.757  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 13:41:46.982 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.057052906s, TTFT=6.27118815375s, prefill=2640 tokens @ 424.95282638916 tokens/s, decode=704 tokens @ 17.025946499601986 tokens/s [backend=GPU]",
+    "12-07 13:40:57.279 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-07 13:40:57.295 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-07 13:40:57.300 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-07 13:40:57.319 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-07 13:40:58.910 26247 26247 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-07 13:40:59.406 26247 26247 D KernelAI: generation_context_budget generation_id=ee18106d-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=265 response_reserve_tokens=1024 max_tool_result_tokens=181"
+  ],
+  "events": [
+    "1796614857319|chat|turn_accepted|held=true",
+    "1796614857342|service|generation_fg|outcome=STARTED",
+    "1796614859406|generation|stage|stage=START",
+    "1796614904190|generation|stage|stage=FIRST_TOKEN",
+    "1796614908162|generation|stage|stage=END|outcome=COMPLETE",
+    "1796614908168|service|generation_fg|outcome=STOPPED"
+  ]
+}

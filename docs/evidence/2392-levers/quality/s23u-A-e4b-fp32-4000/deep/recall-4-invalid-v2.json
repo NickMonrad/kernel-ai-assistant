@@ -1,0 +1,42 @@
+{
+  "id": "recall-4",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Earlier in this chat I pasted working notes about the shared household budget. Which session number was that note? Reply with the number only.",
+  "expected": null,
+  "reply": "search_memory\nKia ora. That note was from session 4.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Earlier in this chat I pasted working notes about the shared household budget. Which session number was that note? Reply with the number only.",
+    "Thinking",
+    "search_memory",
+    "Kia ora. That note was from session 4.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Earlier in this chat I pasted working no…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 21.5,
+  "logcat": [
+    "12-07 13:29:48.845 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 13:29:59.279  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 13:29:59.279  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 13:30:07.461 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.05330051s, TTFT=6.26602355625s, prefill=512 tokens @ 221.95979503334286 tokens/s, decode=11 tokens @ 12.721060812499243 tokens/s [backend=GPU]",
+    "12-07 13:29:48.874 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-07 13:29:48.889 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-07 13:29:48.892 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-07 13:29:48.897 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-07 13:29:50.484 26247 26247 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-07 13:29:50.969 26247 26247 D KernelAI: generation_context_budget generation_id=040b1153-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=277 response_reserve_tokens=1024 max_tool_result_tokens=169"
+  ],
+  "events": [
+    "1796614188897|chat|turn_accepted|held=true",
+    "1796614188918|service|generation_fg|outcome=STARTED",
+    "1796614190970|generation|stage|stage=START",
+    "1796614204278|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796614206803|generation|stage|stage=FIRST_TOKEN",
+    "1796614207504|generation|stage|stage=END|outcome=COMPLETE",
+    "1796614207510|service|generation_fg|outcome=STOPPED"
+  ]
+}

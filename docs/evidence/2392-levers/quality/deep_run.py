@@ -63,12 +63,9 @@ OOM_RE = re.compile(r"KernelOOM: tokens_in_use=(\d+) budget=(\d+) threshold=(\d+
 # The notes share one body, so the session number is the only note-specific fact. Remembered = that number,
 # standalone, in the reply. A probe that reaches a tool (any skill/route event) is marked plain_chat=false.
 RECALL = [
-    {"id": "recall-1", "note": 1, "text": "Earlier in this chat I pasted working notes about the Harbour Road bakery. "
-     "Which session number was that note? Reply with the number only."},
-    {"id": "recall-4", "note": 4, "text": "Earlier in this chat I pasted working notes about the shared household budget. "
-     "Which session number was that note? Reply with the number only."},
-    {"id": "recall-8", "note": 8, "text": "Earlier in this chat I pasted working notes about the vegetarian harvest menu. "
-     "Which session number was that note? Reply with the number only."},
+    {"id": "recall-1", "note": 1, "text": "The Harbour Road bakery summary: what session number was it? Answer with the number only."},
+    {"id": "recall-4", "note": 4, "text": "The shared household budget summary: what session number was it? Answer with the number only."},
+    {"id": "recall-8", "note": 8, "text": "The vegetarian harvest menu summary: what session number was it? Answer with the number only."},
 ]
 
 

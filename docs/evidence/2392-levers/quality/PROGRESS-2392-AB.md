@@ -42,3 +42,17 @@ Battery gate: generation only at ≥50%. The gate is the same in the runner.
 
 ## Prefill parity (A vs B)
 - Both configs build prefill turns with `deep_run.prefill_text(i)` (same function, same 8 topics). A saved prompts (`s23u-A-e4b-fp32-4000/deep/prefill-*.json`) match the generator exactly; sha256(json of the 8 prompts)[:16] = `61b67ca278960bae`. B's prefill must report the same hash before its tool prompts.
+
+## Update: capture verified, cfgA recall v3 (plain chat), baselines A and B
+- **Capture (tagged logcat).** Verified on probe-test-1 and recall-4/-8: budget captured (window 4000, prior_fixed 2530 to 2544). recall-1 (run 3) had `budget=None`: the capture still misses lines sometimes. Not closed.
+- **cfgA recall v3, all plain chat (`plain_chat=True`):**
+  - recall-1 (bakery): not remembered. Reply: "That information isn't in the context I have." Budget missing (see above).
+  - recall-4 (budget): not remembered. Reply: "I cannot find a session number ... in the context you provided."
+  - recall-8 (menu): not remembered. Reply: "I'm not sure what you mean ... hasn't been shared." Earlier wording routed to `search_memory` (`recall-8-invalid-v2.json`, not counted); the second wording is in `recall.json`.
+- **Routing:** the "Earlier in this chat ... notes ... which session number" wording routed to `search_memory` (`recall-1/4-invalid-v2.json`, not counted). Memory words trigger the tool. Only the wording above stayed in plain chat.
+- **cfgA baseline (fresh chat, `baseline_run.py`):** window 4000, prior_fixed 2595, current prompt 245. Recall-turn prior_fixed (2530 to 2544) is below this baseline, so the estimated kept history at recall time is about zero. An app estimate, not a token count.
+- **cfgB baseline (fresh chat):** window 8000, prior_fixed 2595, current prompt 245. Same as A, so the fixed part is identical across configs.
+- **cfgB baseline reply capture:** "The user is asking for a one-line summary of my capabilities. I need to synthesize ..." This is reasoning text, not the answer. Reply capture issue on B's side; check later B replies before scoring them.
+- **B prefill attempt 1:** not started. The chunk gate read 39% at start and stopped before any turn or wipe. Lock released. Prefill parity hash to check: `61b67ca278960bae`.
+- **Probe-test turns** (`probe-test-*.json`, `recall-8-v2-plain.json`) are in the deep folder; they are extra turns in the cfgA chat, after the tool prompts.
+- Battery at pause: 39 %, 39 °C.
