@@ -1380,6 +1380,9 @@ class ChatViewModel @Inject constructor(
         includeCurrentDateTime: Boolean,
         includeProfile: Boolean,
     ): String {
+        // A rebuild discards the live KV, so the rebuilt prompt must carry history: FULL whenever there is history
+        // to replay. MINIMAL stays for turns that continue the live KV (#2404).
+        val tier = if (history.isNotEmpty()) IdentityTier.FULL else identityTier
         val rawTurns = contextWindowManager.extractTurns(
             history.map { it.content to (it.role == ChatMessage.Role.USER) }
         )
@@ -1391,7 +1394,7 @@ class ChatViewModel @Inject constructor(
         }
         val baseSystemPrompt = buildSystemPrompt(
             isFirstReply = isFirstReply,
-            identityTier = identityTier,
+            identityTier = tier,
             includeCurrentDateTime = includeCurrentDateTime,
             includeProfile = includeProfile,
         )
@@ -1400,10 +1403,11 @@ class ChatViewModel @Inject constructor(
             turns,
             ContextWindowManager.historyBudget(activeContextWindowSize, fixedPromptTokens),
         )
+        Log.d("KernelAI", "history_rebuild tier=$tier history_turns=${selected.size}")
         return buildSystemPrompt(
             selected,
             isFirstReply = isFirstReply,
-            identityTier = identityTier,
+            identityTier = tier,
             includeCurrentDateTime = includeCurrentDateTime,
             includeProfile = includeProfile,
         )
@@ -4572,7 +4576,8 @@ class ChatViewModel @Inject constructor(
                         voicePresynthesis.discard()
                         return@launch
                     }
-                    // A tool turn rebuilds on the MINIMAL prompt, which carries no history: restore FULL next turn.
+                    // Restore FULL next turn after a tool turn's rebuild (#2404). The rebuild is FULL when history exists, so
+                    // this costs one extra history rebuild on the next turn; kept as the conservative path.
                     if (isToolQueryForTurn) restoreFullPromptAfterTurn = true
                 }
             } while (needsHallucinationRetry)

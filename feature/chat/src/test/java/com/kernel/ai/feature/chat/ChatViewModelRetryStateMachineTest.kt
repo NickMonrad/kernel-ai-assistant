@@ -1788,4 +1788,48 @@ class ChatViewModelRetryStateMachineTest {
         }
     }
 
+    @Test
+    fun `blank retry on a tool-routed follow-up rebuilds with the turn history`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(3, g.size, "events=$events")
+        val sys = events.subList(g[1] + 1, g[2]).single { it.startsWith("system:") }
+        assertTrue(sys.contains("[Previous conversation context]"), "rebuild dropped history: ${sys.take(300)}")
+        assertTrue(sys.contains("apples, pears, plums"), "rebuild dropped turn 1: ${sys.take(300)}")
+        assertEquals("Plums.", savedContents.last())
+    }
+
+    @Test
+    fun `history replay after two blanks on a tool-routed follow-up keeps the turn history`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the last item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val sys = events.subList(g[2] + 1, g[3]).last { it.startsWith("system:") }
+        assertTrue(sys.contains("[Previous conversation context]"), "replay dropped history: ${sys.take(300)}")
+        assertTrue(sys.contains("apples, pears, plums"), "replay dropped turn 1: ${sys.take(300)}")
+    }
+
 }
