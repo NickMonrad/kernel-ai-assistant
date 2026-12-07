@@ -129,6 +129,27 @@ def typed_rows(prefill):
     return rows
 
 
+RESET_KEYS = ("proactive_reset=true", "CONV_REBUILD_TRIGGER", "Context truncated", "history_replay_skipped=true")
+
+
+def route_events(rec):
+    return [e for e in rec.get("events", []) if "route=" in e or "|skill|" in e]
+
+
+def event_lines(rec):
+    """Reset, rebuild, truncation and replay-skip lines of one turn, verbatim from logcat."""
+    return [l for l in rec.get("logcat", []) if any(k in l for k in RESET_KEYS)]
+
+
+def reset_counts(prefill):
+    """Turns on which each reset kind fired (a turn can carry several lines of one kind)."""
+    out = {}
+    for key in RESET_KEYS:
+        out[key] = sum(1 for p in prefill if any(key in l for l in p.get("events", [])))
+    out["turns_with_any_reset"] = sum(1 for p in prefill if p.get("events"))
+    return out
+
+
 def fill_rows(prefill):
     return typed_rows(prefill) if TYPED else fill_table(prefill)
 
@@ -166,6 +187,9 @@ def main():
     serial, label, n_prefill = sys.argv[1], sys.argv[2], int(sys.argv[3])
     chunk_s = int(sys.argv[sys.argv.index("--chunk-min") + 1]) * 60 if "--chunk-min" in sys.argv else None
     until_fill = float(sys.argv[sys.argv.index("--until-fill") + 1]) if "--until-fill" in sys.argv else None
+    if TYPED:
+        # Owner (2026-12): typed prefill is capped by turn count only; the app estimate is not a stop signal.
+        until_fill = None
     out_dir = os.path.join(HERE, label, OUT_SUBDIR)
     os.makedirs(out_dir, exist_ok=True)
     state = {"gen_s": 0}
@@ -202,7 +226,9 @@ def main():
         lines = t.logcat_kernel(serial)
         state["gen_s"] += rec.get("wall_s") or 0
         prefill.append({"turn": i + 1, "wall_s": rec.get("wall_s"), "reply": rec.get("reply"),
-                        "reply_source": rec.get("reply_source"), "battery_level": level, "temp_c": temp,
+                        "reply_kind": r.reply_kind(rec.get("reply")), "reply_source": rec.get("reply_source"),
+                        "routes": route_events(rec), "events": event_lines(rec),
+                        "battery_level": level, "temp_c": temp,
                         "config": t.config_lines(lines, []), "budget": budget_numbers(rec.get("logcat", []))})
         with open(prefill_path, "w") as f:
             json.dump({"label": label, "turns": prefill}, f, indent=2, ensure_ascii=False)
@@ -213,6 +239,11 @@ def main():
             if rows[-1].get("error"):
                 raise SystemExit(f"STOP at prefill-{i + 1}: {rows[-1]['error']}; cannot prove fill")
             reached = rows[-1]["fill"] is not None and rows[-1]["fill"] >= until_fill
+    if TYPED:
+        counts = reset_counts(prefill)
+        with open(os.path.join(out_dir, "reset_counts.json"), "w") as f:
+            json.dump({"label": label, "turns": len(prefill), **counts}, f, indent=2)
+        print("reset counts:", json.dumps(counts), flush=True)
     if until_fill:
         rows = fill_rows(prefill)
         with open(os.path.join(out_dir, "fill_proof.json"), "w") as f:
