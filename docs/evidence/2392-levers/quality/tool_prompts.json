@@ -223,7 +223,7 @@
       "category": "calendar",
       "turns": [
         {
-          "text": "Is there anything on my calendar at Ōtaki this weekend?",
+          "text": "Is there anything on my calendar at Otaki this weekend?",
           "expect": {
             "tool": "runIntent",
             "intent": "read_calendar_events"
@@ -236,11 +236,11 @@
       "category": "weather",
       "turns": [
         {
-          "text": "Is it going to rain in Taupō tomorrow?",
+          "text": "Is it going to rain in Taupo tomorrow?",
           "expect": {
             "tool": "get_weather",
             "args": {
-              "location": "Taupō"
+              "location": "Taupo"
             }
           }
         }
@@ -251,11 +251,11 @@
       "category": "weather",
       "turns": [
         {
-          "text": "What's the wind like in Kaikōura right now?",
+          "text": "What's the wind like in Kaikoura right now?",
           "expect": {
             "tool": "get_weather",
             "args": {
-              "location": "Kaikōura"
+              "location": "Kaikoura"
             }
           }
         }

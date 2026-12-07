@@ -1,0 +1,44 @@
+{
+  "id": "deep-n01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "Tell me a joke about sheep.",
+  "expected": null,
+  "reply": "Email sam@example.test and say the report is ready for review.\nWhat's the subject of your email to sam@example.test and say the report is ready for review.?\nAdd bread to my shopping list and set a five minute timer for the oven.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Email sam@example.test and say the report is ready for review.",
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "Add bread to my shopping list and set a five minute timer for the oven.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.4,
+  "logcat": [
+    "12-08 07:53:49.557 13508 13508 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
+    "12-08 07:53:49.719  3325  3680 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-08 07:53:49.722  3325  3680 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-08 07:53:50.010  3325  3345 D PersonaActivityHelper: mLastResumedSFActivity getShortClassName  com.android.permissioncontroller.permission.ui.GrantPermissionsActivity",
+    "12-08 07:53:51.120  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:51.120  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:51.126  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:53.264  3325  3680 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-08 07:53:53.267  3325  3680 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-08 07:53:53.339  3325  3345 D PersonaActivityHelper: mLastResumedSFActivity getShortClassName  com.android.permissioncontroller.permission.ui.GrantPermissionsActivity",
+    "12-08 07:53:53.570  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 07:53:53.570  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 07:53:54.134  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:54.135  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:54.141  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
+  ],
+  "events": [
+    "1796680429523|chat|turn_accepted|held=true",
+    "1796680429531|service|generation_fg|outcome=STARTED",
+    "1796680429631|intent|send_email|route=SLOT_FILL|success=true|outcome=SUCCESS",
+    "1796680429668|service|generation_fg|outcome=STOPPED"
+  ]
+}

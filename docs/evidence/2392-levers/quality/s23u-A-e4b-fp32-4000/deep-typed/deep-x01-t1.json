@@ -1,0 +1,31 @@
+{
+  "id": "deep-x01-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+  "expected": null,
+  "reply": "What would you like the email to say?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "Add bread to my shopping list and set a five minute timer for the oven.",
+    "What would you like the email to say?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 2.8,
+  "logcat": [
+    "12-08 07:53:36.020  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:36.021  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:53:36.031  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
+  ],
+  "events": [
+    "1796680414961|chat|turn_accepted|held=true",
+    "1796680414971|service|generation_fg|outcome=STARTED",
+    "1796680415035|service|generation_fg|outcome=STOPPED"
+  ]
+}

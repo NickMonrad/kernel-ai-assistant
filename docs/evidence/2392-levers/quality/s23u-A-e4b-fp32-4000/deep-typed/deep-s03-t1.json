@@ -1,0 +1,31 @@
+{
+  "id": "deep-s03-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "Remind me about the bank.",
+  "expected": null,
+  "reply": "What time should I remind you to the bank?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Sorry, generation was cancelled.",
+    "Remind me about the bank.",
+    "What time should I remind you to the bank?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 3.1,
+  "logcat": [
+    "12-08 07:57:13.786  3325  3347 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:57:13.787  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+    "12-08 07:57:13.797  3325  3347 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
+  ],
+  "events": [
+    "1796680633019|chat|turn_accepted|held=true",
+    "1796680633031|service|generation_fg|outcome=STARTED",
+    "1796680633093|service|generation_fg|outcome=STOPPED"
+  ]
+}
