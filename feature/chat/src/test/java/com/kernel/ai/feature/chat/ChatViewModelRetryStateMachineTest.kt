@@ -824,6 +824,60 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `blank retry on turn 2 replays turn 1 into the rebuilt conversation before generating`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "list",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
+            listOf("assistant-1", "assistant-2", "assistant-3")
+        coEvery { inferenceEngine.generateOnce(any(), any(), any()) } returns "Fruit list"
+
+        // Ordered log of engine calls: generate attempts, system-prompt rebuilds, and resets.
+        val events = mutableListOf<String>()
+        var generations = 0
+        coEvery { inferenceEngine.generate(any()) } answers {
+            generations++
+            events += "generate"
+            when (generations) {
+                1 -> flowOf(GenerationResult.Token("OK"), GenerationResult.Complete(durationMs = 0))
+                2 -> flowOf(GenerationResult.Complete(durationMs = 0)) // turn 2 attempt 1: blank
+                else -> flowOf(GenerationResult.Token("Plums."), GenerationResult.Complete(durationMs = 0))
+            }
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            events += "system:${firstArg<String>()}"
+            Unit
+        }
+        coEvery { inferenceEngine.resetConversation() } answers {
+            events += "reset"
+            Unit
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val generateIndices = events.indices.filter { events[it] == "generate" }
+        assertEquals(3, generateIndices.size)
+        val retrySegment = events.subList(generateIndices[1] + 1, generateIndices[2])
+        // The blank retry must not hand attempt 2 an empty conversation: turn 1 has to be
+        // in the rebuilt system prompt before the retry generates.
+        assertTrue(
+            retrySegment.any { it.startsWith("system:") && it.contains("apples, pears, plums") },
+            "retry segment should replay turn 1, was $retrySegment",
+        )
+        assertEquals("Plums.", savedContents.last())
+    }
+
+    @Test
     fun `K successful load_skill continues when generation flow ends without Complete`() = runTest(dispatcher) {
         setupLoadSkill()
         setupRunIntent()
