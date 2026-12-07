@@ -1,31 +1,32 @@
 {
-  "prompt": "In one short line, what can you help me with?",
-  "reply": "Kia ora! I can help you with maths, info, weather, and actions right here on your device.",
-  "reply_source": "bubble",
-  "generation_stopped": true,
-  "wall_s": 44.6,
+ "prompt": "In one short line, what can you help me with?",
+ "reply": "Kia ora! I can help you with maths, info, weather, and actions right here on your device.",
+ "reply_source": "bubble",
+ "generation_stopped": true,
+ "wall_s": 44.6,
+ "budget": {
   "budget": {
-    "budget": {
-      "window": 4000,
-      "cap": 4000,
-      "prior_fixed": 2595,
-      "current_prompt": 245
-    },
-    "oom": [
-      {
-        "tokens_in_use": 0,
-        "budget": 4000,
-        "threshold": 3000,
-        "proactive_reset": false
-      }
-    ],
-    "rebuild": [
-      "12-07 13:42:16.259 23804 23804 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
-      "12-07 13:42:33.459 23804 23804 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
-      "12-07 13:42:33.573 23804 23804 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
-      "12-07 13:42:34.586 23804 23804 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
-    ],
-    "truncated": []
+   "window": 4000,
+   "cap": 4000,
+   "prior_fixed": 2595,
+   "current_prompt": 245
   },
-  "battery_level": null
+  "oom": [
+   {
+    "tokens_in_use": 0,
+    "budget": 4000,
+    "threshold": 3000,
+    "proactive_reset": false
+   }
+  ],
+  "rebuild": [
+   "12-07 13:42:16.259 23804 23804 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+   "12-07 13:42:33.459 23804 23804 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+   "12-07 13:42:33.573 23804 23804 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+   "12-07 13:42:34.586 23804 23804 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+  ],
+  "truncated": []
+ },
+ "battery_level": null,
+ "reply_kind": "answer"
 }

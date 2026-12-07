@@ -1,36 +1,37 @@
 {
-  "id": "s02-t1",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Add something to my list.",
-  "expected": null,
-  "reply": "What would you like me to add to your list, and which list is it for?",
-  "ui_nodes": [
-    "Add something to my list.",
-    "Thinking",
-    "What would you like me to add to your list, and which list is it for?",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Add something to my list.…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 41.7,
-  "logcat": [
-    "12-07 08:42:26.458 17097 17097 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 08:42:40.646 17097 17251 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 08:42:57.933  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:42:57.934  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:43:02.886 17097 17335 I LiteRtInferenceEngine: LiteRT benchmark: init=29.023782437999998s, TTFT=7.922234498250001s, prefill=3132 tokens @ 397.96277569282654 tokens/s, decode=206 tokens @ 19.17483461820796 tokens/s [backend=GPU]"
-  ],
-  "events": [
-    "1796596946760|engine|init_stage|stage=START",
-    "1796596946779|chat|turn_accepted|held=true",
-    "1796596946832|service|generation_fg|outcome=STARTED",
-    "1796596962443|engine|init_stage|stage=READY",
-    "1796596964237|generation|stage|stage=START",
-    "1796596982209|generation|stage|stage=FIRST_TOKEN",
-    "1796596984365|generation|stage|stage=END|outcome=COMPLETE",
-    "1796596984369|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "s02-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Add something to my list.",
+ "expected": null,
+ "reply": "What would you like me to add to your list, and which list is it for?",
+ "ui_nodes": [
+  "Add something to my list.",
+  "Thinking",
+  "What would you like me to add to your list, and which list is it for?",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Add something to my list.…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 41.7,
+ "logcat": [
+  "12-07 08:42:26.458 17097 17097 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 08:42:40.646 17097 17251 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 08:42:57.933  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:42:57.934  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:43:02.886 17097 17335 I LiteRtInferenceEngine: LiteRT benchmark: init=29.023782437999998s, TTFT=7.922234498250001s, prefill=3132 tokens @ 397.96277569282654 tokens/s, decode=206 tokens @ 19.17483461820796 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796596946760|engine|init_stage|stage=START",
+  "1796596946779|chat|turn_accepted|held=true",
+  "1796596946832|service|generation_fg|outcome=STARTED",
+  "1796596962443|engine|init_stage|stage=READY",
+  "1796596964237|generation|stage|stage=START",
+  "1796596982209|generation|stage|stage=FIRST_TOKEN",
+  "1796596984365|generation|stage|stage=END|outcome=COMPLETE",
+  "1796596984369|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
 }

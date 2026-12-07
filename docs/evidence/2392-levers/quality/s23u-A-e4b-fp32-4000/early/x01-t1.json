@@ -1,30 +1,31 @@
 {
-  "id": "x01-t1",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
-  "expected": null,
-  "reply": "Timer set for 5 minutes.",
-  "ui_nodes": [
-    "Add bread to my shopping list and set a five minute timer for the oven.",
-    "Timer set for 5 minutes.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Add bread to my shopping list and set a …"
-  ],
-  "generation_stopped": true,
-  "wall_s": 18.7,
-  "logcat": [
-    "12-07 08:26:12.948 13052 13052 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 08:26:27.908 13052 13183 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
-  ],
-  "events": [
-    "1796595973635|engine|init_stage|stage=START",
-    "1796595973656|chat|turn_accepted|held=true",
-    "1796595973724|service|generation_fg|outcome=STARTED",
-    "1796595973777|intent|set_timer|route=QUICK_REGEX|success=true|outcome=SUCCESS",
-    "1796595973795|service|generation_fg|outcome=STOPPED",
-    "1796595990253|engine|init_stage|stage=READY"
-  ]
+ "id": "x01-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+ "expected": null,
+ "reply": "Timer set for 5 minutes.",
+ "ui_nodes": [
+  "Add bread to my shopping list and set a five minute timer for the oven.",
+  "Timer set for 5 minutes.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Add bread to my shopping list and set a …"
+ ],
+ "generation_stopped": true,
+ "wall_s": 18.7,
+ "logcat": [
+  "12-07 08:26:12.948 13052 13052 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 08:26:27.908 13052 13183 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+ ],
+ "events": [
+  "1796595973635|engine|init_stage|stage=START",
+  "1796595973656|chat|turn_accepted|held=true",
+  "1796595973724|service|generation_fg|outcome=STARTED",
+  "1796595973777|intent|set_timer|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+  "1796595973795|service|generation_fg|outcome=STOPPED",
+  "1796595990253|engine|init_stage|stage=READY"
+ ],
+ "reply_kind": "answer"
 }

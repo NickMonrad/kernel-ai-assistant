@@ -1,38 +1,39 @@
 {
-  "id": "n02-t1",
-  "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Write me a four line poem about the sea.",
-  "expected": null,
-  "reply": "Morena,\nThe ocean sighs a rhythm deep and slow,\nWhere ancient tides in shifting currents flow.\nA vast expanse of sapphire, wild and free,\nA constant pull for all the world to see.",
-  "ui_nodes": [
-    "Write me a four line poem about the sea.",
-    "Thinking",
-    "Morena,",
-    "The ocean sighs a rhythm deep and slow,\nWhere ancient tides in shifting currents flow.\nA vast expanse of sapphire, wild and free,\nA constant pull for all the world to see.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Write me a four line poem about the sea.…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 34.3,
-  "logcat": [
-    "12-07 10:18:34.158 14292 14292 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 10:18:40.256 14292 14463 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 10:18:51.593  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 10:18:51.593  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 10:19:04.497 14292 14540 I LiteRtInferenceEngine: LiteRT benchmark: init=13.154520308999999s, TTFT=3.4906019585s, prefill=2618 tokens @ 760.4236017923638 tokens/s, decode=377 tokens @ 20.927488403882027 tokens/s [backend=GPU]"
-  ],
-  "events": [
-    "1796602714050|service|wake_word|outcome=STARTED",
-    "1796602714437|engine|init_stage|stage=START",
-    "1796602714447|chat|turn_accepted|held=true",
-    "1796602714487|service|generation_fg|outcome=STARTED",
-    "1796602722022|engine|init_stage|stage=READY",
-    "1796602723014|generation|stage|stage=START",
-    "1796602741407|generation|stage|stage=FIRST_TOKEN",
-    "1796602745656|generation|stage|stage=END|outcome=COMPLETE",
-    "1796602745660|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "n02-t1",
+ "build": "s23u-B-e2b-fp32-8000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Write me a four line poem about the sea.",
+ "expected": null,
+ "reply": "Morena,\nThe ocean sighs a rhythm deep and slow,\nWhere ancient tides in shifting currents flow.\nA vast expanse of sapphire, wild and free,\nA constant pull for all the world to see.",
+ "ui_nodes": [
+  "Write me a four line poem about the sea.",
+  "Thinking",
+  "Morena,",
+  "The ocean sighs a rhythm deep and slow,\nWhere ancient tides in shifting currents flow.\nA vast expanse of sapphire, wild and free,\nA constant pull for all the world to see.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Write me a four line poem about the sea.…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 34.3,
+ "logcat": [
+  "12-07 10:18:34.158 14292 14292 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 10:18:40.256 14292 14463 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 10:18:51.593  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 10:18:51.593  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 10:19:04.497 14292 14540 I LiteRtInferenceEngine: LiteRT benchmark: init=13.154520308999999s, TTFT=3.4906019585s, prefill=2618 tokens @ 760.4236017923638 tokens/s, decode=377 tokens @ 20.927488403882027 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796602714050|service|wake_word|outcome=STARTED",
+  "1796602714437|engine|init_stage|stage=START",
+  "1796602714447|chat|turn_accepted|held=true",
+  "1796602714487|service|generation_fg|outcome=STARTED",
+  "1796602722022|engine|init_stage|stage=READY",
+  "1796602723014|generation|stage|stage=START",
+  "1796602741407|generation|stage|stage=FIRST_TOKEN",
+  "1796602745656|generation|stage|stage=END|outcome=COMPLETE",
+  "1796602745660|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
 }

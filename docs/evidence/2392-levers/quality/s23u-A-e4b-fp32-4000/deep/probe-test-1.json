@@ -1,41 +1,42 @@
 {
-  "id": "probe-test-1",
-  "build": "cfgA-probe-test",
-  "serial": "192.168.31.248:5555",
-  "prompt": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
-  "expected": null,
-  "reply": "Kia ora.\nI'm not sure what session number that was. That information isn't in the context I have.",
-  "reply_source": "bubble",
-  "ui_nodes": [
-    "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
-    "Thinking",
-    "Kia ora.",
-    "I'm not sure what session number that was. That information isn't in the context I have.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "The Harbour Road bakery summary: what se…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 31.2,
-  "logcat": [
-    "12-07 13:30:41.088 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 13:31:00.310  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 13:31:00.310  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 13:31:08.396 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.471069208s, TTFT=6.2660882222500005s, prefill=2637 tokens @ 424.9230624989216 tokens/s, decode=305 tokens @ 16.595058353274965 tokens/s [backend=GPU]",
-    "12-07 13:30:41.109 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
-    "12-07 13:30:41.127 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
-    "12-07 13:30:41.137 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
-    "12-07 13:30:41.164 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
-    "12-07 13:30:43.216 26247 26247 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
-    "12-07 13:30:43.795 26247 26247 D KernelAI: generation_context_budget generation_id=74706dd6-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=260 response_reserve_tokens=1024 max_tool_result_tokens=186"
-  ],
-  "events": [
-    "1796614241164|chat|turn_accepted|held=true",
-    "1796614241189|generation|stage|stage=END|outcome=COMPLETE",
-    "1796614243795|generation|stage|stage=START",
-    "1796614266601|generation|stage|stage=FIRST_TOKEN",
-    "1796614269714|generation|stage|stage=END|outcome=COMPLETE",
-    "1796614269719|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "probe-test-1",
+ "build": "cfgA-probe-test",
+ "serial": "192.168.31.248:5555",
+ "prompt": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
+ "expected": null,
+ "reply": "Kia ora.\nI'm not sure what session number that was. That information isn't in the context I have.",
+ "reply_source": "bubble",
+ "ui_nodes": [
+  "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
+  "Thinking",
+  "Kia ora.",
+  "I'm not sure what session number that was. That information isn't in the context I have.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "The Harbour Road bakery summary: what se…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 31.2,
+ "logcat": [
+  "12-07 13:30:41.088 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 13:31:00.310  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 13:31:00.310  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 13:31:08.396 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.471069208s, TTFT=6.2660882222500005s, prefill=2637 tokens @ 424.9230624989216 tokens/s, decode=305 tokens @ 16.595058353274965 tokens/s [backend=GPU]",
+  "12-07 13:30:41.109 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+  "12-07 13:30:41.127 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+  "12-07 13:30:41.137 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+  "12-07 13:30:41.164 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+  "12-07 13:30:43.216 26247 26247 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+  "12-07 13:30:43.795 26247 26247 D KernelAI: generation_context_budget generation_id=74706dd6-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=260 response_reserve_tokens=1024 max_tool_result_tokens=186"
+ ],
+ "events": [
+  "1796614241164|chat|turn_accepted|held=true",
+  "1796614241189|generation|stage|stage=END|outcome=COMPLETE",
+  "1796614243795|generation|stage|stage=START",
+  "1796614266601|generation|stage|stage=FIRST_TOKEN",
+  "1796614269714|generation|stage|stage=END|outcome=COMPLETE",
+  "1796614269719|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
 }

@@ -1,33 +1,34 @@
 {
-  "id": "deep-s03-t1",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Remind me about the bank.",
-  "expected": null,
-  "reply": "What time should I remind you to the bank?",
-  "reply_source": "bubble",
-  "ui_nodes": [
-    "Remind me about the bank.",
-    "What time should I remind you to the bank?",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Remind me about the bank.…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 5.8,
-  "logcat": [
-    "12-07 12:50:50.723 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 12:50:51.102  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-07 12:50:51.103 15947 15947 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-07 12:50:51.113  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-07 12:50:54.119  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-07 12:50:54.120 15947 15947 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-07 12:50:54.131  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
-  ],
-  "events": [
-    "1796611850789|chat|turn_accepted|held=true",
-    "1796611850816|service|generation_fg|outcome=STARTED",
-    "1796611852410|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "deep-s03-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Remind me about the bank.",
+ "expected": null,
+ "reply": "What time should I remind you to the bank?",
+ "reply_source": "bubble",
+ "ui_nodes": [
+  "Remind me about the bank.",
+  "What time should I remind you to the bank?",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Remind me about the bank.…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 5.8,
+ "logcat": [
+  "12-07 12:50:50.723 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 12:50:51.102  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+  "12-07 12:50:51.103 15947 15947 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+  "12-07 12:50:51.113  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+  "12-07 12:50:54.119  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+  "12-07 12:50:54.120 15947 15947 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
+  "12-07 12:50:54.131  3325  5396 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
+ ],
+ "events": [
+  "1796611850789|chat|turn_accepted|held=true",
+  "1796611850816|service|generation_fg|outcome=STARTED",
+  "1796611852410|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
 }

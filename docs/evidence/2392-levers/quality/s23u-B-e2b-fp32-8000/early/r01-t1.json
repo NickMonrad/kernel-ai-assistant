@@ -1,31 +1,32 @@
 {
-  "id": "r01-t1",
-  "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
-  "expected": null,
-  "reply": "create_note\nNote saved.",
-  "ui_nodes": [
-    "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
-    "create_note",
-    "Note saved.",
-    "Message Jandal…",
-    "Please make a note so I remember to ring…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 11.9,
-  "logcat": [
-    "12-07 09:32:28.380 29892 29892 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 09:32:34.336 29892 30054 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
-  ],
-  "events": [
-    "1796599948190|service|wake_word|outcome=STARTED",
-    "1796599948675|engine|init_stage|stage=START",
-    "1796599948682|chat|turn_accepted|held=true",
-    "1796599948738|service|generation_fg|outcome=STARTED",
-    "1796599948778|intent|create_note|route=QUICK_REGEX|success=true|outcome=SUCCESS",
-    "1796599949728|service|generation_fg|outcome=STOPPED",
-    "1796599956120|engine|init_stage|stage=READY",
-    "1796599957684|service|generation_fg|outcome=STARTED"
-  ]
+ "id": "r01-t1",
+ "build": "s23u-B-e2b-fp32-8000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+ "expected": null,
+ "reply": "create_note\nNote saved.",
+ "ui_nodes": [
+  "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+  "create_note",
+  "Note saved.",
+  "Message Jandal…",
+  "Please make a note so I remember to ring…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 11.9,
+ "logcat": [
+  "12-07 09:32:28.380 29892 29892 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 09:32:34.336 29892 30054 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+ ],
+ "events": [
+  "1796599948190|service|wake_word|outcome=STARTED",
+  "1796599948675|engine|init_stage|stage=START",
+  "1796599948682|chat|turn_accepted|held=true",
+  "1796599948738|service|generation_fg|outcome=STARTED",
+  "1796599948778|intent|create_note|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+  "1796599949728|service|generation_fg|outcome=STOPPED",
+  "1796599956120|engine|init_stage|stage=READY",
+  "1796599957684|service|generation_fg|outcome=STARTED"
+ ],
+ "reply_kind": "answer"
 }

@@ -1,40 +1,41 @@
 {
-  "id": "s01-t1",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Set a timer for me.",
-  "expected": null,
-  "reply": "How long would you like the timer for?",
-  "ui_nodes": [
-    "Set a timer for me.",
-    "Thinking",
-    "How long would you like the timer for?",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Set a timer for me.…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 80.0,
-  "logcat": [
-    "12-07 08:28:28.566 14683 14683 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 08:28:42.326 14683 14826 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 08:28:54.119  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:28:54.119  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:29:14.450  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:29:14.451  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:29:41.910 14683 14907 I LiteRtInferenceEngine: LiteRT benchmark: init=27.549109104s, TTFT=7.808162085249999s, prefill=3132 tokens @ 405.3513027909271 tokens/s, decode=588 tokens @ 12.265281992491275 tokens/s [backend=GPU]",
-    "12-07 08:29:44.949  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 08:29:44.949  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1"
-  ],
-  "events": [
-    "1796596109264|engine|init_stage|stage=START",
-    "1796596109285|chat|turn_accepted|held=true",
-    "1796596109357|service|generation_fg|outcome=STARTED",
-    "1796596124255|engine|init_stage|stage=READY",
-    "1796596126210|generation|stage|stage=START",
-    "1796596180821|generation|stage|stage=FIRST_TOKEN",
-    "1796596183371|generation|stage|stage=END|outcome=COMPLETE",
-    "1796596183375|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "s01-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Set a timer for me.",
+ "expected": null,
+ "reply": "How long would you like the timer for?",
+ "ui_nodes": [
+  "Set a timer for me.",
+  "Thinking",
+  "How long would you like the timer for?",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Set a timer for me.…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 80.0,
+ "logcat": [
+  "12-07 08:28:28.566 14683 14683 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 08:28:42.326 14683 14826 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 08:28:54.119  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:28:54.119  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:29:14.450  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:29:14.451  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:29:41.910 14683 14907 I LiteRtInferenceEngine: LiteRT benchmark: init=27.549109104s, TTFT=7.808162085249999s, prefill=3132 tokens @ 405.3513027909271 tokens/s, decode=588 tokens @ 12.265281992491275 tokens/s [backend=GPU]",
+  "12-07 08:29:44.949  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 08:29:44.949  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1"
+ ],
+ "events": [
+  "1796596109264|engine|init_stage|stage=START",
+  "1796596109285|chat|turn_accepted|held=true",
+  "1796596109357|service|generation_fg|outcome=STARTED",
+  "1796596124255|engine|init_stage|stage=READY",
+  "1796596126210|generation|stage|stage=START",
+  "1796596180821|generation|stage|stage=FIRST_TOKEN",
+  "1796596183371|generation|stage|stage=END|outcome=COMPLETE",
+  "1796596183375|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
 }

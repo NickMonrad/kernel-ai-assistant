@@ -1,30 +1,31 @@
 {
-  "id": "l01-t1",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
-  "expected": null,
-  "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
-  "ui_nodes": [
-    "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
-    "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "When you get a sec, pop oat milk, two le…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 18.8,
-  "logcat": [
-    "12-07 06:49:23.956 29451 29451 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 06:49:38.942 29451 29590 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
-  ],
-  "events": [
-    "1796590164621|engine|init_stage|stage=START",
-    "1796590164647|chat|turn_accepted|held=true",
-    "1796590164726|service|generation_fg|outcome=STARTED",
-    "1796590164780|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
-    "1796590164806|service|generation_fg|outcome=STOPPED",
-    "1796590181358|engine|init_stage|stage=READY"
-  ]
+ "id": "l01-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+ "expected": null,
+ "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+ "ui_nodes": [
+  "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+  "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "When you get a sec, pop oat milk, two le…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 18.8,
+ "logcat": [
+  "12-07 06:49:23.956 29451 29451 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 06:49:38.942 29451 29590 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+ ],
+ "events": [
+  "1796590164621|engine|init_stage|stage=START",
+  "1796590164647|chat|turn_accepted|held=true",
+  "1796590164726|service|generation_fg|outcome=STARTED",
+  "1796590164780|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
+  "1796590164806|service|generation_fg|outcome=STOPPED",
+  "1796590181358|engine|init_stage|stage=READY"
+ ],
+ "reply_kind": "answer"
 }

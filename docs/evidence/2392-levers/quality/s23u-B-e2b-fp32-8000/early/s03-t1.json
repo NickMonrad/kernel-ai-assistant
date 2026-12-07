@@ -1,30 +1,31 @@
 {
-  "id": "s03-t1",
-  "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Remind me about the bank.",
-  "expected": null,
-  "reply": "What time should I remind you to the bank?",
-  "ui_nodes": [
-    "Remind me about the bank.",
-    "What time should I remind you to the bank?",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Remind me about the bank.…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 11.4,
-  "logcat": [
-    "12-07 10:33:56.033 17438 17438 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 10:34:01.636 17438 17554 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
-  ],
-  "events": [
-    "1796603635858|service|wake_word|outcome=STARTED",
-    "1796603636340|engine|init_stage|stage=START",
-    "1796603636352|chat|turn_accepted|held=true",
-    "1796603636398|service|generation_fg|outcome=STARTED",
-    "1796603636433|service|generation_fg|outcome=STOPPED",
-    "1796603643539|engine|init_stage|stage=READY"
-  ]
+ "id": "s03-t1",
+ "build": "s23u-B-e2b-fp32-8000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Remind me about the bank.",
+ "expected": null,
+ "reply": "What time should I remind you to the bank?",
+ "ui_nodes": [
+  "Remind me about the bank.",
+  "What time should I remind you to the bank?",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Remind me about the bank.…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 11.4,
+ "logcat": [
+  "12-07 10:33:56.033 17438 17438 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 10:34:01.636 17438 17554 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+ ],
+ "events": [
+  "1796603635858|service|wake_word|outcome=STARTED",
+  "1796603636340|engine|init_stage|stage=START",
+  "1796603636352|chat|turn_accepted|held=true",
+  "1796603636398|service|generation_fg|outcome=STARTED",
+  "1796603636433|service|generation_fg|outcome=STOPPED",
+  "1796603643539|engine|init_stage|stage=READY"
+ ],
+ "reply_kind": "answer"
 }

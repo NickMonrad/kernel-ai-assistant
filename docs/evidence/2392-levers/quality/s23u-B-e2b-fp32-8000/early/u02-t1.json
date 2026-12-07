@@ -1,41 +1,42 @@
 {
-  "id": "u02-t1",
-  "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Convert 250 NZD into Australian dollars for me.",
-  "expected": null,
-  "reply": "convert_currency\n250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
-  "ui_nodes": [
-    "Convert 250 NZD into Australian dollars for me.",
-    "Thinking",
-    "convert_currency",
-    "250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Convert 250 NZD into Australian dollars …"
-  ],
-  "generation_stopped": true,
-  "wall_s": 34.2,
-  "logcat": [
-    "12-07 10:02:25.420 10007 10007 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 10:02:25.495  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 10:02:25.495  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 10:02:30.795 10007 10196 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 10:02:53.679 10007 10269 I LiteRtInferenceEngine: LiteRT benchmark: init=11.815217026000003s, TTFT=3.72451182775s, prefill=77 tokens @ 32.57127407675083 tokens/s, decode=208 tokens @ 21.71858353795563 tokens/s [backend=GPU]",
-    "12-07 10:02:56.006  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 10:02:56.006  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1"
-  ],
-  "events": [
-    "1796601745354|service|wake_word|outcome=STARTED",
-    "1796601745741|engine|init_stage|stage=START",
-    "1796601745757|chat|turn_accepted|held=true",
-    "1796601745799|service|generation_fg|outcome=STARTED",
-    "1796601752728|engine|init_stage|stage=READY",
-    "1796601753572|generation|stage|stage=START",
-    "1796601761724|skill|convert_currency|route=LLM_TOOL|success=true|outcome=SUCCESS",
-    "1796601771753|generation|stage|stage=FIRST_TOKEN",
-    "1796601774380|generation|stage|stage=END|outcome=COMPLETE",
-    "1796601774385|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "u02-t1",
+ "build": "s23u-B-e2b-fp32-8000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Convert 250 NZD into Australian dollars for me.",
+ "expected": null,
+ "reply": "convert_currency\n250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+ "ui_nodes": [
+  "Convert 250 NZD into Australian dollars for me.",
+  "Thinking",
+  "convert_currency",
+  "250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Convert 250 NZD into Australian dollars …"
+ ],
+ "generation_stopped": true,
+ "wall_s": 34.2,
+ "logcat": [
+  "12-07 10:02:25.420 10007 10007 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 10:02:25.495  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 10:02:25.495  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 10:02:30.795 10007 10196 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 10:02:53.679 10007 10269 I LiteRtInferenceEngine: LiteRT benchmark: init=11.815217026000003s, TTFT=3.72451182775s, prefill=77 tokens @ 32.57127407675083 tokens/s, decode=208 tokens @ 21.71858353795563 tokens/s [backend=GPU]",
+  "12-07 10:02:56.006  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 10:02:56.006  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1"
+ ],
+ "events": [
+  "1796601745354|service|wake_word|outcome=STARTED",
+  "1796601745741|engine|init_stage|stage=START",
+  "1796601745757|chat|turn_accepted|held=true",
+  "1796601745799|service|generation_fg|outcome=STARTED",
+  "1796601752728|engine|init_stage|stage=READY",
+  "1796601753572|generation|stage|stage=START",
+  "1796601761724|skill|convert_currency|route=LLM_TOOL|success=true|outcome=SUCCESS",
+  "1796601771753|generation|stage|stage=FIRST_TOKEN",
+  "1796601774380|generation|stage|stage=END|outcome=COMPLETE",
+  "1796601774385|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "tool_output"
 }

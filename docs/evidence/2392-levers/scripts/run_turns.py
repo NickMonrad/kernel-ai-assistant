@@ -134,6 +134,23 @@ def reply_fallback(nodes, prompt):
     return (text, "ui_fallback") if text else (None, None)
 
 
+# Reasoning that the model emitted as content (no separate answer node). The UI shows a "Thinking"
+# header, then the next node: that node is the answer when real, or the reasoning when the model leaked it.
+REASONING_START = re.compile(r"^(The user (is|wants|asks|needs)|I need to |Let me |I should |The request )", re.I)
+TOOL_OUTPUT_START = re.compile(r"^(run_intent|search_memory|save_memory|get_system_info|list_notes|convert_currency|load_skill)\b")
+
+
+def reply_kind(text):
+    """'answer', 'tool_output' (a skill/tool result or tool-failure text, not Gemma prose),
+    'reasoning_leak' (not scoreable), or None when there is no reply text."""
+    if not text:
+        return None
+    stripped = text.strip()
+    if TOOL_OUTPUT_START.match(stripped):
+        return "tool_output"
+    return "reasoning_leak" if REASONING_START.match(stripped) else "answer"
+
+
 def wait_for_stop(serial, before_lines, timeout_s):
     deadline = time.time() + timeout_s
     while time.time() < deadline:

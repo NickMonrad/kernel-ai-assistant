@@ -1,40 +1,41 @@
 {
-  "id": "warm-B",
-  "build": "build5455-cfgB",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Tell me one short fact about Mars in two sentences.",
-  "expected": null,
-  "reply": "Morena.\nMars is often referred to as the Red Planet because its surface is rich in iron oxide dust, which gives it its distinct reddish hue. It also features a thin atmosphere and has a long, slightly eccentric orbit around the Sun.",
-  "ui_nodes": [
-    "Tell me one short fact about Mars in two sentences.",
-    "Thinking",
-    "Morena.",
-    "Mars is often referred to as the Red Planet because its surface is rich in iron oxide dust, which gives it its distinct reddish hue. It also features a thin atmosphere and has a long, slightly eccentric orbit around the Sun.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Tell me one short fact about Mars in two…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 50.3,
-  "logcat": [
-    "12-07 06:27:32.566 19788 19788 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 06:27:44.618 19788 19907 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 06:27:45.921  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 06:27:45.921  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 06:28:06.263  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 06:28:06.264  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 06:28:17.443 19788 19987 I LiteRtInferenceEngine: LiteRT benchmark: init=24.249875614999997s, TTFT=4.86616304925s, prefill=2620 tokens @ 543.5439671360306 tokens/s, decode=555 tokens @ 21.764769637764612 tokens/s [backend=GPU]"
-  ],
-  "events": [
-    "1796588852560|service|wake_word|outcome=STARTED",
-    "1796588852915|engine|init_stage|stage=START",
-    "1796588852931|chat|turn_accepted|held=true",
-    "1796588852980|service|generation_fg|outcome=STARTED",
-    "1796588866379|engine|init_stage|stage=READY",
-    "1796588867096|generation|stage|stage=START",
-    "1796588893723|generation|stage|stage=FIRST_TOKEN",
-    "1796588898579|generation|stage|stage=END|outcome=COMPLETE",
-    "1796588898585|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "warm-B",
+ "build": "build5455-cfgB",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Tell me one short fact about Mars in two sentences.",
+ "expected": null,
+ "reply": "Morena.\nMars is often referred to as the Red Planet because its surface is rich in iron oxide dust, which gives it its distinct reddish hue. It also features a thin atmosphere and has a long, slightly eccentric orbit around the Sun.",
+ "ui_nodes": [
+  "Tell me one short fact about Mars in two sentences.",
+  "Thinking",
+  "Morena.",
+  "Mars is often referred to as the Red Planet because its surface is rich in iron oxide dust, which gives it its distinct reddish hue. It also features a thin atmosphere and has a long, slightly eccentric orbit around the Sun.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Tell me one short fact about Mars in two…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 50.3,
+ "logcat": [
+  "12-07 06:27:32.566 19788 19788 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 06:27:44.618 19788 19907 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 06:27:45.921  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 06:27:45.921  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 06:28:06.263  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 06:28:06.264  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 06:28:17.443 19788 19987 I LiteRtInferenceEngine: LiteRT benchmark: init=24.249875614999997s, TTFT=4.86616304925s, prefill=2620 tokens @ 543.5439671360306 tokens/s, decode=555 tokens @ 21.764769637764612 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796588852560|service|wake_word|outcome=STARTED",
+  "1796588852915|engine|init_stage|stage=START",
+  "1796588852931|chat|turn_accepted|held=true",
+  "1796588852980|service|generation_fg|outcome=STARTED",
+  "1796588866379|engine|init_stage|stage=READY",
+  "1796588867096|generation|stage|stage=START",
+  "1796588893723|generation|stage|stage=FIRST_TOKEN",
+  "1796588898579|generation|stage|stage=END|outcome=COMPLETE",
+  "1796588898585|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
 }

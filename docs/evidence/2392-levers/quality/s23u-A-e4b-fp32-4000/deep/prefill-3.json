@@ -1,38 +1,41 @@
 {
-  "id": "prefill-3",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Summarise these working notes on the trip notes for a long weekend in the Kaikoura hills (session 3). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
-  "expected": null,
-  "reply": null,
-  "ui_nodes": [
-    "Morena. Here’s the lowdown on the Kaikoura session notes, keeping it short and sharp for you.",
-    "• Decisions & Ownership: The first milestone is due in five weeks. Maro owns the supplier list, and Ilse is tasked with cross-referencing costs against last quarter's figures. Note that no stock ordering can proceed until the draft is signed.",
-    "• Open Questions: We still need clarity on moving the delivery window to the mornings, determining if two volunteers can cover Saturdays, and establishing how frequently the group should review progress.",
-    "• Risks Noted: The group is aware of several risks, including potential delays with permits and supplier price fluctuations.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Summarise these working notes on the tri…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 103.0,
-  "logcat": [
-    "12-07 11:08:53.072 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 11:09:11.026  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 11:09:11.026  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 11:09:11.032  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 11:09:11.032  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 11:09:31.353  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 11:09:31.354  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 11:09:32.418 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.169444363000004s, TTFT=6.336617529s, prefill=2818 tokens @ 448.3103561941151 tokens/s, decode=605 tokens @ 19.68755024633998 tokens/s [backend=GPU]"
-  ],
-  "events": [
-    "1796605733158|chat|turn_accepted|held=true",
-    "1796605733200|service|generation_fg|outcome=STARTED",
-    "1796605735385|generation|stage|stage=START",
-    "1796605764201|generation|stage|stage=FIRST_TOKEN",
-    "1796605773760|generation|stage|stage=END|outcome=COMPLETE",
-    "1796605773765|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "prefill-3",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Summarise these working notes on the trip notes for a long weekend in the Kaikoura hills (session 3). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+ "expected": null,
+ "reply": "Morena. Here’s the lowdown on the Kaikoura session notes, keeping it short and sharp for you.\n• Decisions & Ownership: The first milestone is due in five weeks. Maro owns the supplier list, and Ilse is tasked with cross-referencing costs against last quarter's figures. Note that no stock ordering can proceed until the draft is signed.\n• Open Questions: We still need clarity on moving the delivery window to the mornings, determining if two volunteers can cover Saturdays, and establishing how frequently the group should review progress.\n• Risks Noted: The group is aware of several risks, including potential delays with permits and supplier price fluctuations.",
+ "ui_nodes": [
+  "Morena. Here’s the lowdown on the Kaikoura session notes, keeping it short and sharp for you.",
+  "• Decisions & Ownership: The first milestone is due in five weeks. Maro owns the supplier list, and Ilse is tasked with cross-referencing costs against last quarter's figures. Note that no stock ordering can proceed until the draft is signed.",
+  "• Open Questions: We still need clarity on moving the delivery window to the mornings, determining if two volunteers can cover Saturdays, and establishing how frequently the group should review progress.",
+  "• Risks Noted: The group is aware of several risks, including potential delays with permits and supplier price fluctuations.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Summarise these working notes on the tri…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 103.0,
+ "logcat": [
+  "12-07 11:08:53.072 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 11:09:11.026  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 11:09:11.026  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 11:09:11.032  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 11:09:11.032  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 11:09:31.353  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 11:09:31.354  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 11:09:32.418 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.169444363000004s, TTFT=6.336617529s, prefill=2818 tokens @ 448.3103561941151 tokens/s, decode=605 tokens @ 19.68755024633998 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796605733158|chat|turn_accepted|held=true",
+  "1796605733200|service|generation_fg|outcome=STARTED",
+  "1796605735385|generation|stage|stage=START",
+  "1796605764201|generation|stage|stage=FIRST_TOKEN",
+  "1796605773760|generation|stage|stage=END|outcome=COMPLETE",
+  "1796605773765|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_v1": null,
+ "reply_source": "ui_fallback",
+ "reply_kind": "answer"
 }

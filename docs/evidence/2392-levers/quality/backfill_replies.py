@@ -1,65 +1,65 @@
-#!/usr/bin/env python3
-"""Backfill empty replies from the per-turn UI dumps (#2392).
+"""Backfill reply extraction for saved turn records (#2392).
 
-usage: backfill_replies.py <results-json> <turn-dir> [--prefill]
+For every record with a prompt: recompute the reply from its UI nodes (ui_nodes, or the saved
+<id>.ui.xml when the record has none) with scripts/run_turns.reply_from_nodes, and classify it with
+reply_kind. A reply that is reasoning leaked as content is stored as reply=None; the original text is
+kept in reply_v1. Changed replies keep the previous text in reply_v1. Nothing else is rewritten.
 
-Only turns with an empty `reply` whose per-turn record (<turn-id>.json, written by run_turns.run_turn)
-holds `ui_nodes` are touched. The text comes from scripts/run_turns.reply_fallback, the same function
-run_turn now uses, so backfilled and new records follow one rule. Every backfilled turn gets
-`reply_source: "ui_fallback_backfill_visible_text_only"` so the record shows it. Prints one line per turn.
-
-<turn-id> is `<entry>-t<n>` for tool_run.py turns, `deep-<entry>-t<n>` for deep_run.py tool turns,
-and `prefill-<n>` for deep_run.py prefill turns (--prefill).
+Usage: python3 backfill_replies.py <config-dir> [<config-dir> ...]
 """
+import glob
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import run_turns as r  # noqa: E402
 
-
-def turn_id(entry_id, turn_no, prefill, deep):
-    if prefill:
-        return f"prefill-{turn_no}"
-    return f"deep-{entry_id}-t{turn_no}" if deep else f"{entry_id}-t{turn_no}"
+TEXT_RE = re.compile(r'text="([^"]*)"')
 
 
-def main():
-    results_path, turn_dir = sys.argv[1], sys.argv[2]
-    prefill = "--prefill" in sys.argv
-    deep = "deep" in os.path.basename(os.path.dirname(os.path.abspath(results_path))) or "deep" in results_path
-    data = json.load(open(results_path))
-    items = []
-    if prefill:
-        for t in data["turns"]:
-            items.append((t, turn_id(None, t["turn"], True, False)))
-    else:
-        for e in data["results"]:
-            for t in e["turns"]:
-                items.append((t, turn_id(e["id"], t["turn"], False, deep)))
-    fixed = []
-    for turn, tid in items:
-        if turn.get("reply"):
-            continue
-        path = os.path.join(turn_dir, f"{tid}.json")
-        if not os.path.exists(path):
-            print(f"no per-turn record: {tid}")
-            continue
-        rec = json.load(open(path))
-        text, _ = r.reply_fallback(rec.get("ui_nodes") or [], rec["prompt"])
-        if not text:
-            print(f"no text in UI dump: {tid}")
-            continue
-        turn["reply"] = text
-        turn["reply_source"] = "ui_fallback_backfill_visible_text_only"
-        fixed.append(tid)
-        print(f"backfilled {tid}: {len(text)} chars")
-    with open(results_path, "w") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    print("backfilled", len(fixed), "turns in", results_path)
+def nodes_from_xml(path):
+    with open(path, encoding="utf-8") as fh:
+        return [t for t in TEXT_RE.findall(fh.read()) if t]
+
+
+def main(dirs):
+    for cfg in dirs:
+        changed = leaks = answers = skipped = 0
+        for path in sorted(glob.glob(os.path.join(cfg, "**", "*.json"), recursive=True)):
+            with open(path, encoding="utf-8") as fh:
+                d = json.load(fh)
+            if not isinstance(d, dict) or "prompt" not in d:
+                skipped += 1
+                continue
+            nodes = d.get("ui_nodes")
+            if nodes is None:
+                xml = path[:-len(".json")] + ".ui.xml"
+                if not os.path.exists(xml):
+                    skipped += 1
+                    continue
+                nodes = nodes_from_xml(xml)
+            text, source = r.reply_from_nodes(nodes, d["prompt"])
+            kind = r.reply_kind(text)
+            if kind == "reasoning_leak":
+                leaks += 1
+                new_reply = None
+            else:
+                answers += kind == "answer"
+                new_reply = text
+            if new_reply != d.get("reply"):
+                changed += 1
+                d["reply_v1"] = d.get("reply")
+                d["reply"] = new_reply
+                d["reply_source"] = source
+            d["reply_kind"] = kind
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(d, fh, ensure_ascii=False, indent=1)
+                fh.write("\n")
+        print(f"{cfg}: answers={answers} reasoning_leak={leaks} changed={changed} skipped={skipped}")
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

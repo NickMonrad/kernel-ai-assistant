@@ -1,44 +1,45 @@
 {
-  "id": "r03-t1",
-  "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
-  "expected": null,
-  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
-  "ui_nodes": [
-    "Take Ngaio's birthday off my important dates, she moved it.",
-    "Thinking",
-    "run_intent",
-    "I couldn't do that one. Try asking another way.",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Take Ngaio's birthday off my important d…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 69.2,
-  "logcat": [
-    "12-07 09:33:31.979 30745 30745 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 09:33:37.296 30745 30854 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 09:33:37.420  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 09:33:37.420  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 09:33:57.743  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 09:33:57.743  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 09:34:18.075  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 09:34:18.075  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 09:34:36.399 30745 30929 I LiteRtInferenceEngine: LiteRT benchmark: init=11.657552286999998s, TTFT=3.077847609s, prefill=39 tokens @ 176.39397259081903 tokens/s, decode=39 tokens @ 20.21980123652307 tokens/s [backend=GPU]"
-  ],
-  "events": [
-    "1796600011852|service|wake_word|outcome=STARTED",
-    "1796600012290|engine|init_stage|stage=START",
-    "1796600012307|chat|turn_accepted|held=true",
-    "1796600012353|service|generation_fg|outcome=STARTED",
-    "1796600019131|engine|init_stage|stage=READY",
-    "1796600020146|generation|stage|stage=START",
-    "1796600063834|generation|stage|stage=FIRST_TOKEN",
-    "1796600070156|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
-    "1796600074239|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
-    "1796600076455|generation|stage|stage=END|outcome=COMPLETE",
-    "1796600076462|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "r03-t1",
+ "build": "s23u-B-e2b-fp32-8000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+ "expected": null,
+ "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+ "ui_nodes": [
+  "Take Ngaio's birthday off my important dates, she moved it.",
+  "Thinking",
+  "run_intent",
+  "I couldn't do that one. Try asking another way.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Take Ngaio's birthday off my important d…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 69.2,
+ "logcat": [
+  "12-07 09:33:31.979 30745 30745 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 09:33:37.296 30745 30854 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 09:33:37.420  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 09:33:37.420  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 09:33:57.743  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 09:33:57.743  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 09:34:18.075  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 09:34:18.075  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 09:34:36.399 30745 30929 I LiteRtInferenceEngine: LiteRT benchmark: init=11.657552286999998s, TTFT=3.077847609s, prefill=39 tokens @ 176.39397259081903 tokens/s, decode=39 tokens @ 20.21980123652307 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796600011852|service|wake_word|outcome=STARTED",
+  "1796600012290|engine|init_stage|stage=START",
+  "1796600012307|chat|turn_accepted|held=true",
+  "1796600012353|service|generation_fg|outcome=STARTED",
+  "1796600019131|engine|init_stage|stage=READY",
+  "1796600020146|generation|stage|stage=START",
+  "1796600063834|generation|stage|stage=FIRST_TOKEN",
+  "1796600070156|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
+  "1796600074239|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+  "1796600076455|generation|stage|stage=END|outcome=COMPLETE",
+  "1796600076462|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "tool_output"
 }

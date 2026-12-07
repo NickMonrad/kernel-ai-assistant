@@ -1,44 +1,45 @@
 {
-  "id": "c03-t1",
-  "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
-  "prompt": "Is there anything on my calendar at Ōtaki this weekend?",
-  "expected": null,
-  "reply": "get_system_info\nDate/time: Mon, 7 Dec 2026 at 07:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3203MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 42%",
-  "ui_nodes": [
-    "Is there anything on my calendar at Ōtaki this weekend?",
-    "Thinking",
-    "get_system_info",
-    "Date/time: Mon, 7 Dec 2026 at 07:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3203MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 42%",
-    "PTT",
-    "Loop",
-    "Message Jandal…",
-    "Is there anything on my calendar at Ōtak…"
-  ],
-  "generation_stopped": true,
-  "wall_s": 106.0,
-  "logcat": [
-    "12-07 07:11:15.546  6639  6639 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 07:11:28.781  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:11:28.781  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:11:28.808  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:11:28.808  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:11:29.373  6639  6814 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 07:11:49.092  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:11:49.092  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:12:19.637  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:12:19.637  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 07:12:57.409  6639  6939 I LiteRtInferenceEngine: LiteRT benchmark: init=27.957418375s, TTFT=6.823109977750001s, prefill=94 tokens @ 23.363111644756064 tokens/s, decode=219 tokens @ 11.639042988006647 tokens/s [backend=GPU]"
-  ],
-  "events": [
-    "1796591476218|engine|init_stage|stage=START",
-    "1796591476243|chat|turn_accepted|held=true",
-    "1796591476312|service|generation_fg|outcome=STARTED",
-    "1796591491300|engine|init_stage|stage=READY",
-    "1796591492404|generation|stage|stage=START",
-    "1796591554554|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
-    "1796591570855|generation|stage|stage=FIRST_TOKEN",
-    "1796591577485|generation|stage|stage=END|outcome=COMPLETE",
-    "1796591577493|service|generation_fg|outcome=STOPPED"
-  ]
+ "id": "c03-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "192.168.31.248:5555",
+ "prompt": "Is there anything on my calendar at Ōtaki this weekend?",
+ "expected": null,
+ "reply": "get_system_info\nDate/time: Mon, 7 Dec 2026 at 07:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3203MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 42%",
+ "ui_nodes": [
+  "Is there anything on my calendar at Ōtaki this weekend?",
+  "Thinking",
+  "get_system_info",
+  "Date/time: Mon, 7 Dec 2026 at 07:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3203MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 42%",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Is there anything on my calendar at Ōtak…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 106.0,
+ "logcat": [
+  "12-07 07:11:15.546  6639  6639 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 07:11:28.781  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:11:28.781  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:11:28.808  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:11:28.808  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:11:29.373  6639  6814 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 07:11:49.092  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:11:49.092  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:12:19.637  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:12:19.637  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
+  "12-07 07:12:57.409  6639  6939 I LiteRtInferenceEngine: LiteRT benchmark: init=27.957418375s, TTFT=6.823109977750001s, prefill=94 tokens @ 23.363111644756064 tokens/s, decode=219 tokens @ 11.639042988006647 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796591476218|engine|init_stage|stage=START",
+  "1796591476243|chat|turn_accepted|held=true",
+  "1796591476312|service|generation_fg|outcome=STARTED",
+  "1796591491300|engine|init_stage|stage=READY",
+  "1796591492404|generation|stage|stage=START",
+  "1796591554554|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
+  "1796591570855|generation|stage|stage=FIRST_TOKEN",
+  "1796591577485|generation|stage|stage=END|outcome=COMPLETE",
+  "1796591577493|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "tool_output"
 }
