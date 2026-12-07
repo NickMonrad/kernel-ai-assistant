@@ -188,6 +188,11 @@ private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
     "Run the load_skill native continuation probe."
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT = "Run the load_skill abort replay probe."
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows form in one sentence."
+private const val BLANK_FIRST_PASS_TEST_PREFIX = "__orchtest:blank_first_pass:"
+
+/** DEBUG-only hook (#2404): true when [submittedText] asks for pass 1 of this turn to produce no visible tokens. */
+internal fun isBlankFirstPassTestCommand(submittedText: String, isDebugBuild: Boolean): Boolean =
+    isDebugBuild && submittedText.startsWith(BLANK_FIRST_PASS_TEST_PREFIX)
 
 /** Stop phrases that terminate the back-and-forth voice loop (#754). */
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
@@ -1343,11 +1348,10 @@ class ChatViewModel @Inject constructor(
 
     /**
      * Rebuilds the native conversation for a blank-response retry with this turn's history in the
-     * system prompt, so attempt 2 sees earlier turns (#2404). [retryPrompt] is the prompt attempt 2 sends.
+     * system prompt, so attempt 2 sees earlier turns (#2404).
      */
     private suspend fun rebuildConversationForBlankRetry(
         buildSystemPrompt: (suspend () -> String)?,
-        retryPrompt: String,
     ): Boolean {
         val systemPrompt = checkNotNull(buildSystemPrompt) { "set once per turn before generation" }()
         try {
@@ -1359,8 +1363,8 @@ class ChatViewModel @Inject constructor(
             return false
         }
         deferPromptInstallToFirstTurn = false
-        estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPrompt) +
-            contextWindowManager.estimateTokens(retryPrompt)
+        // Baseline before the user message, as the historyReplay path does; Complete adds this turn's text and reply.
+        estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPrompt)
         turnsSinceReset = 0
         return true
     }
@@ -2511,10 +2515,12 @@ class ChatViewModel @Inject constructor(
             (submittedText.startsWith(SAFE_RUN_INTENT_TEST_PREFIX) ||
                 loadSkillAbortProbe ||
                 loadSkillNativeContinuationProbe)
+        val blankFirstPassTest = isBlankFirstPassTestCommand(submittedText, BuildConfig.DEBUG)
         val text = when {
             loadSkillAbortProbe -> LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT
             loadSkillNativeContinuationProbe -> LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT
             safeRunIntentTest -> submittedText.removePrefix(SAFE_RUN_INTENT_TEST_PREFIX).trim()
+            blankFirstPassTest -> submittedText.removePrefix(BLANK_FIRST_PASS_TEST_PREFIX).trim()
             else -> submittedText
         }
         if (text.isBlank()) {
@@ -4010,6 +4016,11 @@ class ChatViewModel @Inject constructor(
                 }
                 JandalEvents.record("generation", "stage", "stage" to GenerationStage.END, "outcome" to outcome)
             }.collect { result ->
+                    if (blankFirstPassTest && !blankResponseRetryAttempted && result is GenerationResult.Token) {
+                        // DEBUG hook: drop pass 1's visible tokens so the real blank guard, rebuild and attempt 2 run (#2404).
+                        Log.d("KernelAI", "OrchTest: blank_first_pass dropped token")
+                        return@collect
+                    }
                     when (result) {
                         is GenerationResult.Token -> {
                             if (!firstTokenLogged) {
@@ -4138,6 +4149,8 @@ class ChatViewModel @Inject constructor(
                                     needsHallucinationRetry = true
                                 } else {
                                     Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
+                                    // Two blank passes: do not carry this session into the next turn (#684).
+                                    forceHistoryReplayAfterTurn = true
                                     val fallback = "I lost my train of thought there — could you say that again?"
                                     _messages.update { msgs ->
                                         msgs.map {
@@ -4551,16 +4564,16 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 if (needsHallucinationRetry && blankResponseRetryAttempted) {
-                    // The blank pass can leave the native KV in a bad state (model emitted EOS
-                    // immediately), so the retry gets a fresh native conversation. That rebuild
-                    // replays this turn's history into the system prompt, the same way a history
-                    // replay does, so attempt 2 still sees earlier turns (#2404).
+                    // Discard the failed attempt's prompt and output from the native KV so the user turn is not
+                    // duplicated, and rebuild with this turn's history so attempt 2 still sees earlier turns (#2404, #684).
                     // Defensive: a hold exists only on pass 1 (retry() disables holding), and this branch is reached
                     // only after a blank pass 1, which opens none. The discard is a no-op today; keep it so no reset path leaks.
-                    if (!rebuildConversationForBlankRetry(retrySystemPromptWithHistory, currentPrompt)) {
+                    if (!rebuildConversationForBlankRetry(retrySystemPromptWithHistory)) {
                         voicePresynthesis.discard()
                         return@launch
                     }
+                    // A tool turn rebuilds on the MINIMAL prompt, which carries no history: restore FULL next turn.
+                    if (isToolQueryForTurn) restoreFullPromptAfterTurn = true
                 }
             } while (needsHallucinationRetry)
 
