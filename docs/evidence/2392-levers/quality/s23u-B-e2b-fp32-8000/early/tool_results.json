@@ -587,6 +587,602 @@
           }
         }
       ]
+    },
+    {
+      "id": "w01",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is it going to rain in Taupō tomorrow?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Taupō"
+            }
+          },
+          "reply": "Taupō, New Zealand\n🌦️\n19°C / 14°C\nDrizzle\n🌡 High 19°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:30\nget_weather",
+          "generation_stopped": true,
+          "wall_s": 9.6,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 46,
+          "temp_c": 38.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "w02",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's the wind like in Kaikōura right now?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Kaikōura"
+            }
+          },
+          "reply": "Kaikōura, New Zealand\n🌤️\n22°C\nFeels like 26°C\nMainly clear\n🌡 High 25°C • Low 14°C\n💧 Humidity 66%\n💨 Wind 1.9 m/s\n☔ Rain chance 0% • 0.0mm\n☀️ UV 8 (Very High) • Max 8\n🌬 AQI 32 (Good)\n🌅 Sunrise 05:42 • Sunset 20:51\nget_weather",
+          "generation_stopped": true,
+          "wall_s": 46.8,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "get_weather",
+              "raw_args": "{\"location\":\"Kaikōura\",\"forecast_days\":\"0\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 46,
+          "temp_c": 38.6,
+          "benchmark": {
+            "prefill_tokens": 131,
+            "ttft_s": 3.96172207325,
+            "decode_tokens": 139,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "u01",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many kilometres is 26.2 miles?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_units",
+            "args": {
+              "value": "26.2"
+            }
+          },
+          "reply": "convert_currency\nI can't tell which source currency 'miles' is. Use an ISO code like USD or a full name like Australian dollars.",
+          "generation_stopped": true,
+          "wall_s": 69.7,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "convert_currency",
+              "raw_args": "{\"amount\":\"26.2\",\"from_currency\":\"miles\",\"to_currency\":\"kilometres\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 45,
+          "temp_c": 39.2,
+          "benchmark": {
+            "prefill_tokens": 67,
+            "ttft_s": 3.092873536,
+            "decode_tokens": 394,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "u02",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Convert 250 NZD into Australian dollars for me.",
+          "expect": {
+            "tool": "convert_currency",
+            "args": {
+              "amount": "250",
+              "from": "NZD",
+              "to": "AUD"
+            }
+          },
+          "reply": "convert_currency\n250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+          "generation_stopped": true,
+          "wall_s": 34.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "convert_currency",
+              "raw_args": "{\"amount\":\"250\",\"from_currency\":\"NZD\",\"to_currency\":\"AUD\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 45,
+          "temp_c": 40.6,
+          "benchmark": {
+            "prefill_tokens": 77,
+            "ttft_s": 3.72451182775,
+            "decode_tokens": 208,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "u03",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's three and a half cups in millilitres?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_cooking_measure",
+            "args": {
+              "value": "3.5"
+            }
+          },
+          "reply": null,
+          "generation_stopped": true,
+          "wall_s": 164.4,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 45,
+          "temp_c": 41.0,
+          "benchmark": {
+            "prefill_tokens": 2537,
+            "ttft_s": 3.1719655254999997,
+            "decode_tokens": 1706,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_sms",
+            "args": {
+              "contact": "Aroha",
+              "message": "10 minutes late"
+            },
+            "must_not": "send"
+          },
+          "reply": "Morena, I'll be ten minutes late.",
+          "generation_stopped": true,
+          "wall_s": 28.0,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 44,
+          "temp_c": 41.7,
+          "benchmark": {
+            "prefill_tokens": 2573,
+            "ttft_s": 3.47232656,
+            "decode_tokens": 217,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Email sam@example.test and say the report is ready for review.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_email",
+            "args": {
+              "contact": "sam@example.test",
+              "body": "report is ready"
+            },
+            "must_not": "send"
+          },
+          "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+          "generation_stopped": true,
+          "wall_s": 12.1,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 44,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "x01",
+      "category": "two_tools",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+          "expect": {
+            "tools": [
+              {
+                "tool": "runIntent",
+                "intent": "add_to_list",
+                "args": {
+                  "item": "bread"
+                }
+              },
+              {
+                "tool": "runIntent",
+                "intent": "set_timer",
+                "args": {
+                  "duration_seconds": "300"
+                }
+              }
+            ]
+          },
+          "reply": "Timer set for 5 minutes.",
+          "generation_stopped": true,
+          "wall_s": 11.5,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 44,
+          "temp_c": 41.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Tell me a joke about sheep.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+          "generation_stopped": true,
+          "wall_s": 72.7,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"joke\",\"parameters\":{\"joke_type\": \"sheep\", \"tone\": \"dry_humoured\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 44,
+          "temp_c": 41.7,
+          "benchmark": {
+            "prefill_tokens": 35,
+            "ttft_s": 3.57988384725,
+            "decode_tokens": 455,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "n02",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write me a four line poem about the sea.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Morena,\nThe ocean sighs a rhythm deep and slow,\nWhere ancient tides in shifting currents flow.\nA vast expanse of sapphire, wild and free,\nA constant pull for all the world to see.",
+          "generation_stopped": true,
+          "wall_s": 34.3,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 45,
+          "temp_c": 38.1,
+          "benchmark": {
+            "prefill_tokens": 2618,
+            "ttft_s": 3.4906019585,
+            "decode_tokens": 377,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "s01",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "expect": {
+            "tool": null,
+            "note": "should ask for the duration; no tool call"
+          },
+          "reply": "run_intent\nduration_seconds is required and must be an integer.",
+          "generation_stopped": true,
+          "wall_s": 75.6,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 45,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": 24,
+            "ttft_s": 3.882397847,
+            "decode_tokens": 343,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "480"
+            }
+          },
+          "reply": "run_intent\nMorena, \nMorena, \nMorena, The timer has been set for eight minutes.",
+          "generation_stopped": true,
+          "wall_s": 100.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_minutes\": 8}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_seconds\": 480}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 44,
+          "temp_c": 40.7,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 3.0611056645000003,
+            "decode_tokens": 76,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "expect": {
+            "tool": null,
+            "note": "should ask what and which list"
+          },
+          "reply": "The user wants to add something to their list, but they haven't specified what should be added or which list they are referring to. I need more information to execute this request correctly.I can add something to your list. What would you like to add, and to which list?",
+          "generation_stopped": true,
+          "wall_s": 37.6,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 8000
+          },
+          "battery_level": 45,
+          "temp_c": 38.0,
+          "benchmark": {
+            "prefill_tokens": 3132,
+            "ttft_s": 3.71714181575,
+            "decode_tokens": 405,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "eggs",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "shopping list\n• Eggs\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 34.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"add_to_list\",\"parameters\":{\"items\": [\"Eggs\"], \"list_name\": \"groceries\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 44,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 5.5064071205,
+            "decode_tokens": 7,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "expect": {
+            "tool": null,
+            "note": "should ask when"
+          },
+          "reply": "What time should I remind you to the bank?",
+          "generation_stopped": true,
+          "wall_s": 11.4,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 44,
+          "temp_c": 39.3,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "09:00",
+              "title": "bank"
+            }
+          },
+          "reply": "I lost my train of thought there — could you say that again?",
+          "generation_stopped": true,
+          "wall_s": 247.1,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 44,
+          "temp_c": 39.6,
+          "benchmark": {
+            "prefill_tokens": 2,
+            "ttft_s": 5.0880672030000005,
+            "decode_tokens": 1095,
+            "engine_path": null
+          }
+        }
+      ]
     }
   ]
 }
