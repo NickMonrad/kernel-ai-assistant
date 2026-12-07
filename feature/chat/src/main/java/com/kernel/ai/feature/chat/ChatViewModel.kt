@@ -1380,9 +1380,7 @@ class ChatViewModel @Inject constructor(
         includeCurrentDateTime: Boolean,
         includeProfile: Boolean,
     ): String {
-        // A rebuild discards the live KV, so the rebuilt prompt must carry history: FULL whenever there is history
-        // to replay. MINIMAL stays for turns that continue the live KV (#2404).
-        val tier = if (history.isNotEmpty()) IdentityTier.FULL else identityTier
+        val tier = identityTier
         val rawTurns = contextWindowManager.extractTurns(
             history.map { it.content to (it.role == ChatMessage.Role.USER) }
         )
@@ -1403,7 +1401,7 @@ class ChatViewModel @Inject constructor(
             turns,
             ContextWindowManager.historyBudget(activeContextWindowSize, fixedPromptTokens),
         )
-        Log.d("KernelAI", "history_rebuild tier=$tier history_turns=${selected.size}")
+        Log.d("KernelAI", "history_rebuild tier=$tier history_turns=${if (tier == IdentityTier.FULL) selected.size else 0}")
         return buildSystemPrompt(
             selected,
             isFirstReply = isFirstReply,
@@ -3694,10 +3692,13 @@ class ChatViewModel @Inject constructor(
                 !safeRunIntentTest && prefersImmediateConversationContext(text) && priorMessages.isNotEmpty()
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
             retrySystemPromptWithHistory = {
+                val retryHistory = if (wasConversationReset) emptyList() else priorMessages
+                // The blank-retry rebuild discards the live KV and attempt 2 sends bare text (no tool prompt), so carry
+                // history on FULL whenever there is any. Turn-start replays keep the tool tier (#2404, #438).
                 buildSystemPromptWithHistory(
-                    if (wasConversationReset) emptyList() else priorMessages,
+                    retryHistory,
                     isFirstReply = isFirstReply,
-                    identityTier = effectiveIdentityTier,
+                    identityTier = if (retryHistory.isNotEmpty()) IdentityTier.FULL else effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
                     includeProfile = !safeRunIntentTest,
                 )
