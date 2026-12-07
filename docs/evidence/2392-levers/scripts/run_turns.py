@@ -185,7 +185,8 @@ def logcat_metrics(serial):
 def logcat_budget_tagged(serial):
     """Tag-filtered capture (KernelAI, KernelOOM) of the budget/OOM/rebuild/truncation lines, after the turn ends."""
     out = adb(serial, "logcat", "-d", "-s", "KernelAI:D", "KernelOOM:D", timeout=60)
-    keys = ("generation_context_budget", "KernelOOM", "CONV_REBUILD_TRIGGER", "Context truncated")
+    keys = ("generation_context_budget", "KernelOOM", "CONV_REBUILD_TRIGGER", "Context truncated",
+            "history_replay_skipped")
     return [l for l in out.splitlines() if any(k in l for k in keys)]
 
 
@@ -225,6 +226,91 @@ def run_turn(serial, build, turn, out_dir, wipe=True):
         "wall_s": round(time.time() - t0, 1),
         "logcat": logcat_all(serial),
         "events": ev,
+    }
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, f"{turn['id']}.json"), "w") as f:
+        json.dump(rec, f, indent=2, ensure_ascii=False)
+    with open(os.path.join(out_dir, f"{turn['id']}.ui.xml"), "w") as f:
+        f.write(xml)
+    return rec
+
+
+NODE_RE = re.compile(r"<node ([^>]*?)/?>")
+ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
+BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+
+
+def find_node(xml, **want):
+    """First UI node whose attributes equal every `want` (keys use '-' as '_')."""
+    for m in NODE_RE.finditer(xml):
+        attrs = {k: html.unescape(v) for k, v in ATTR_RE.findall(m.group(1))}
+        if all(attrs.get(k.replace("_", "-")) == v for k, v in want.items()):
+            return attrs
+    return None
+
+
+def tap_node(serial, attrs):
+    l, t, r, b = map(int, BOUNDS_RE.search(attrs["bounds"]).groups())
+    shell(serial, f"input tap {(l + r) // 2} {(t + b) // 2}")
+
+
+def adb_input_escape(piece):
+    """Escape one ASCII chunk for `adb shell input text`: spaces become %s; shell specials are quoted."""
+    return shlex.quote(piece.replace(" ", "%s"))
+
+
+def type_typed(serial, text):
+    """Type `text` into the focused field in <=120-char pieces, breaking at spaces."""
+    pieces, rest = [], text
+    while rest:
+        cut = rest.rfind(" ", 0, 120) if len(rest) > 120 else len(rest)
+        cut = cut if cut > 0 else min(120, len(rest))
+        pieces.append(rest[:cut])
+        rest = rest[cut:]
+    for p in pieces:
+        shell(serial, f"input text {adb_input_escape(p)}")
+        time.sleep(0.5)
+
+
+def typed_turn(serial, build, turn, out_dir, wipe=False):
+    """One turn typed into the chat box (not `am start --es chat_input`).
+
+    Keeps chat history: the harness path (`chat_input`) takes submitInitialQueryIfNeeded, which resets
+    history on every turn. Fails closed (no send) when the composer, the typed text or Send is not found."""
+    prompt = turn["prompt"]
+    if not prompt.isascii() or "%" in prompt:
+        return {"id": turn["id"], "error": "prompt must be printable ASCII without %"}
+    if wipe:
+        shell(serial, f"am force-stop {PKG}")
+        shell(serial, f"am force-stop {PLAY_PKG}")
+        restore_config(serial, os.environ.get("JANDAL_CONFIG", ""))
+    if not ensure_focus(serial):
+        return {"id": turn["id"], "error": "focus not on debug app"}
+    box = find_node(ui_dump_xml(serial), **{"class": "android.widget.EditText"})
+    if box is None:
+        return {"id": turn["id"], "error": "composer EditText not found"}
+    tap_node(serial, box)
+    time.sleep(1)
+    type_typed(serial, prompt)
+    xml = ui_dump_xml(serial)
+    box = find_node(xml, **{"class": "android.widget.EditText"})
+    if box is None or html.unescape(box.get("text", "")) != prompt:
+        return {"id": turn["id"], "error": "typed text not in composer; not sent"}
+    send = find_node(xml, **{"content-desc": "Send"})
+    if send is None or send.get("enabled") != "true":
+        return {"id": turn["id"], "error": "Send not enabled; not sent"}
+    before = len(events_text(serial).splitlines())
+    shell(serial, "logcat -c")
+    t0 = time.time()
+    tap_node(serial, send)
+    stopped = wait_for_stop(serial, before, timeout_s=turn.get("timeout_s", 420))
+    xml, nodes, reply, reply_source = wait_for_reply(serial, prompt)
+    ev = events_text(serial).splitlines()[before:]
+    rec = {
+        "id": turn["id"], "build": build, "serial": serial, "input": "typed",
+        "prompt": prompt, "expected": turn.get("expected"), "reply": reply, "reply_source": reply_source,
+        "ui_nodes": nodes, "generation_stopped": stopped, "wall_s": round(time.time() - t0, 1),
+        "logcat": logcat_all(serial), "events": ev,
     }
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, f"{turn['id']}.json"), "w") as f:

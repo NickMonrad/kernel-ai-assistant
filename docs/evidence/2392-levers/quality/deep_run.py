@@ -18,6 +18,12 @@ import run_turns as r  # noqa: E402
 import quality_run as q  # noqa: E402
 import tool_run as t  # noqa: E402
 
+# --typed: every turn is typed into the chat box (history kept). Results go to <label>/deep-typed/;
+# the earlier <label>/deep/ results came through `am start --es chat_input` (no history) and are not counted.
+TYPED = "--typed" in sys.argv
+TURN = r.typed_turn if TYPED else r.run_turn
+OUT_SUBDIR = "deep-typed" if TYPED else "deep"
+
 TOPICS = [
     "bakery opening plan for the Harbour Road shop",
     "garden layout for the back courtyard with raised beds",
@@ -108,6 +114,25 @@ def fill_table(prefill):
     return rows
 
 
+def typed_rows(prefill):
+    """Typed path: history is in the engine, so the fill is the logged app estimate (tokens_in_use) read at
+    each turn's send, over that send's budget. Turn k's value is the estimate left by turn k-1."""
+    rows = []
+    for p in prefill:
+        oom = ((p.get("budget") or {}).get("oom")) or []
+        if not oom:
+            rows.append({"turn": p["turn"], "error": "no KernelOOM line logged"})
+            continue
+        o = oom[0]
+        rows.append({"turn": p["turn"], "tokens_in_use": o["tokens_in_use"], "budget": o["budget"],
+                     "fill": round(o["tokens_in_use"] / o["budget"], 3), "proactive_reset": o["proactive_reset"]})
+    return rows
+
+
+def fill_rows(prefill):
+    return typed_rows(prefill) if TYPED else fill_table(prefill)
+
+
 def run_recall(serial, label, out_dir, state, chunk_s, chunk_t0):
     path = os.path.join(out_dir, "recall.json")
     probes = json.load(open(path))["probes"] if os.path.exists(path) else []
@@ -119,7 +144,7 @@ def run_recall(serial, label, out_dir, state, chunk_s, chunk_t0):
             print("chunk limit reached; resume with the same command", flush=True)
             return
         level, temp = t.gate(serial, state)
-        rec = r.run_turn(serial, label, {"id": probe["id"], "prompt": probe["text"], "timeout_s": 420},
+        rec = TURN(serial, label, {"id": probe["id"], "prompt": probe["text"], "timeout_s": 420},
                          out_dir=out_dir, wipe=False)
         if "error" in rec:
             raise SystemExit(f"STOP at {probe['id']}: {rec['error']}")
@@ -141,7 +166,7 @@ def main():
     serial, label, n_prefill = sys.argv[1], sys.argv[2], int(sys.argv[3])
     chunk_s = int(sys.argv[sys.argv.index("--chunk-min") + 1]) * 60 if "--chunk-min" in sys.argv else None
     until_fill = float(sys.argv[sys.argv.index("--until-fill") + 1]) if "--until-fill" in sys.argv else None
-    out_dir = os.path.join(HERE, label, "deep")
+    out_dir = os.path.join(HERE, label, OUT_SUBDIR)
     os.makedirs(out_dir, exist_ok=True)
     state = {"gen_s": 0}
     chunk_t0 = time.time()
@@ -161,7 +186,7 @@ def main():
     # Fresh conversation only once; resume keeps the same chat (no wipe on resume).
     fresh = not prefill
     cap = n_prefill
-    rows = fill_table(prefill)
+    rows = fill_rows(prefill)
     reached = bool(until_fill) and bool(rows) and rows[-1].get("fill") is not None and rows[-1]["fill"] >= until_fill
     for i in range(len(prefill), cap):
         if reached:
@@ -170,7 +195,7 @@ def main():
             print("chunk limit reached; resume with the same command", flush=True)
             return
         level, temp = t.gate(serial, state)
-        rec = r.run_turn(serial, label, {"id": f"prefill-{i + 1}", "prompt": prefill_text(i),
+        rec = TURN(serial, label, {"id": f"prefill-{i + 1}", "prompt": prefill_text(i),
                                          "timeout_s": 420}, out_dir=out_dir, wipe=(fresh and i == 0))
         if "error" in rec:
             raise SystemExit(f"STOP at prefill-{i + 1}: {rec['error']}")
@@ -183,13 +208,13 @@ def main():
             json.dump({"label": label, "turns": prefill}, f, indent=2, ensure_ascii=False)
         print(json.dumps({"prefill": i + 1, "wall_s": rec.get("wall_s")}), flush=True)
         if until_fill:
-            rows = fill_table(prefill)
+            rows = fill_rows(prefill)
             print(json.dumps(rows[-1]), flush=True)
             if rows[-1].get("error"):
                 raise SystemExit(f"STOP at prefill-{i + 1}: {rows[-1]['error']}; cannot prove fill")
             reached = rows[-1]["fill"] is not None and rows[-1]["fill"] >= until_fill
     if until_fill:
-        rows = fill_table(prefill)
+        rows = fill_rows(prefill)
         with open(os.path.join(out_dir, "fill_proof.json"), "w") as f:
             json.dump({"target": until_fill, "reached": reached, "rows": rows}, f, indent=2)
         if not reached:
@@ -210,7 +235,7 @@ def main():
         for i, turn in enumerate(entry["turns"]):
             level, temp = t.gate(serial, state)
             denied = t.deny_calendar_dialog(serial)
-            rec = r.run_turn(serial, label, {"id": f"deep-{entry['id']}-t{i + 1}", "prompt": turn["text"],
+            rec = TURN(serial, label, {"id": f"deep-{entry['id']}-t{i + 1}", "prompt": turn["text"],
                                              "timeout_s": 420}, out_dir=out_dir, wipe=False)
             if "error" in rec:
                 raise SystemExit(f"STOP at {entry['id']}-t{i + 1}: {rec['error']} (not recorded)")

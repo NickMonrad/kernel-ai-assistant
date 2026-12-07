@@ -78,3 +78,26 @@ Battery gate: generation only at ≥50%. The gate is the same in the runner.
 - **B baseline:** no answer exists in its nodes. The only text is the leaked reasoning. Reply=None; the baseline budget values are unaffected.
 - **Routed B prefill:** turns 3, 5, 8 (`unknown_intent`, LLM_TOOL, failure), 9 (`list_notes`, LLM_TOOL, success). Kind tool_output. Recorded, not reworded.
 - **Decision needed (not run):** to measure history, prompts must enter through the normal input path (typed in the chat box, `sendMessage`), not `chat_input`. That changes the input method for prefill and recall, so A and B would both have to be rerun in it. Tool turns can stay on the intent path if that is what the owner wants for them. Device work waits for 40%.
+
+## Status: earlier history-dependent results are NO HISTORY (harness path), not counted
+Harness path (`am start --es chat_input`) starts every turn with `needsConversationReset` (ChatViewModel.kt:2366 → 2560): the chat history is dropped each turn (source; device `history_replay_skipped` line is captured after the fix but not yet seen on device for a harness turn).
+- **Kept, NOT counted (no history, harness path):**
+  - `s23u-*/deep/` as a whole: prefill-1..10 (B) and prefill-1..8 (A), `prefill.json`, `tool_results.json` (27 entries), `recall.json` (v3, `recall-invalid-*`), `probe-test-*`, `recall-8-v2-plain.json`.
+  - Multi-turn early entries s01, s02, s03 in `s23u-A-e4b-fp32-4000/early/`, `s23u-B-e2b-fp32-8000/early/`, and `s23u-E4B-8000-mislabelled/`: turn 2 had no history. Entries marked invalid. Rerun typed for both configs (see plan).
+- **Single-turn early entries** (no t2): not history-dependent; kept and counted as before.
+- **Baselines** (`baseline.json`, fresh chat, one turn): not history-dependent; kept. A's baseline reply is valid; B's baseline reply is `reasoning_leak` (reply=None).
+- Old `deep/` folder names are untouched; new history results go to `<label>/deep-typed/` and `<label>/history-verify/`.
+
+## Host-side changes (typed path)
+- `scripts/run_turns.py`: `typed_turn()` types into the composer (EditText bounds from uiautomator), checks the typed text reads back exactly and Send is enabled, then taps Send and waits for END. Fails closed (no send) otherwise. Prompts must be printable ASCII without `%` (`input text` escaping). `history_replay_skipped` now captured in tagged logcat.
+- `quality/deep_run.py --typed`: prefill and tool and recall turns through `typed_turn`; output `<label>/deep-typed/`. Prefill fill = logged app estimate `tokens_in_use` ÷ the send's budget (`typed_rows`); stop at ≥0.75 or the cap (pass 24).
+- `quality/history_verify.py <serial> <label>`: two typed turns in a fresh chat (code word HARBOUR-7). Verified only if the estimate grows AND turn 2 has the code.
+- Escaping tested host-side: round-trip OK, pieces ≤120 chars.
+
+## Device plan (waits for 40%, lock required)
+1. `history_verify.py` for cfgB, then cfgA. Both must pass before anything else.
+2. B typed prefill: `deep_run.py --typed <serial> s23u-B-e2b-fp32-8000 24 --until-fill 0.75 --chunk-min 20` (fresh chat). Record the turn where the estimate reaches ≥0.75×8000 and whether any routed turns occur (tool_output kind).
+3. A typed prefill with the same notes, `--until-fill 0.75` against 4000 (its own window). Record where its history caps or resets (`proactive_reset`, `CONV_REBUILD_TRIGGER`).
+4. Typed deep tool prompts for both configs, then typed recall v2 for both (plain-chat check kept).
+5. Early multi-turn entries s01–s03 typed for both configs.
+6. Redo prefill turn 10 (truncated) through the typed run (the same generator; the B prefill re-run is the redo).
