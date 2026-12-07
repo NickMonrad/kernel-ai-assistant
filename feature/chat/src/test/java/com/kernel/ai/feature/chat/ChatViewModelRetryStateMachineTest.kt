@@ -1832,4 +1832,87 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(sys.contains("apples, pears, plums"), "replay dropped turn 1: ${sys.take(300)}")
     }
 
+
+    // ---- PR #2405 review scratch tests (not part of the PR) ----
+    private fun reviewOk(text: String): List<GenerationResult> =
+        listOf(GenerationResult.Token(text), GenerationResult.Complete(durationMs = 0))
+    private fun reviewBlank(): List<GenerationResult> = listOf(GenerationResult.Complete(durationMs = 0))
+
+    private fun reviewHarness(events: MutableList<String>, replies: List<List<GenerationResult>>) {
+        var n = 0
+        coEvery { inferenceEngine.generate(any()) } answers {
+            val i = n++
+            events += "generate:${firstArg<String>()}"
+            flowOf(*replies[i].toTypedArray())
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            events += "system:${firstArg<String>()}"
+            Unit
+        }
+        coEvery { inferenceEngine.resetConversation() } answers {
+            events += "reset"
+            Unit
+        }
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
+            listOf("a1", "a2", "a3", "a4", "a5", "a6")
+        coEvery { inferenceEngine.generateOnce(any(), any(), any()) } returns "Fruit list"
+    }
+
+    private fun generateIdx(events: List<String>) = events.indices.filter { events[it].startsWith("generate:") }
+
+    @Test
+    fun `REVIEW R2 blank retry on a first-turn tool query restores FULL history for the next turn`() = runTest(dispatcher) {
+        // Tool-routed turn 1 has no history, so its retry rebuild falls back to MINIMAL. The next turn must rebuild
+        // with FULL and turn 1 in history; without the restore it continues the MINIMAL live KV (H1).
+        coEvery { conversationRepository.getConversation(any()) } answers {
+            ConversationEntity(id = firstArg(), title = "Existing title", createdAt = 1L, updatedAt = 1L)
+        }
+        val events = mutableListOf<String>()
+        reviewHarness(events, listOf(reviewBlank(), reviewOk("Plums are a fruit."), reviewOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me") // looksLikeToolQuery: "look up"
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("And which came last?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIdx(events)
+        assertEquals(3, g.size, "events=$events")
+        val beforeTurn2 = events.subList(g[1] + 1, g[2])
+        assertTrue(
+            beforeTurn2.any { it.startsWith("system:") && it.contains("[Previous conversation context]") },
+            "turn 2 has no rebuild with history: $beforeTurn2",
+        )
+    }
+
+    @Test
+    fun `REVIEW R3 a second blank still schedules a rebuild before the next turn`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        reviewHarness(events, listOf(reviewOk("OK"), reviewBlank(), reviewBlank(), reviewOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("And which came last?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIdx(events)
+        assertEquals(4, g.size, "events=$events")
+        val beforeTurn3 = events.subList(g[2] + 1, g[3])
+        assertTrue(
+            beforeTurn3.any { it.startsWith("system:") || it == "reset" },
+            "turn 3 reuses the session that produced two blanks: $beforeTurn3",
+        )
+    }
 }
