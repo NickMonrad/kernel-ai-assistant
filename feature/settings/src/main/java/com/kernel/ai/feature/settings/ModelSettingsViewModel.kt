@@ -7,6 +7,7 @@ import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.DownloadSource
 import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
 import com.kernel.ai.core.model.availability.toAvailability
 import kotlinx.coroutines.flow.collect
@@ -25,6 +26,7 @@ import javax.inject.Inject
 class ModelSettingsViewModel @Inject constructor(
     private val modelDownloadManager: ModelDownloadManager,
     private val modelSettingsRepository: ModelSettingsRepository,
+    private val hardwareProfileDetector: HardwareProfileDetector,
 ) : ViewModel() {
     data class ModelSettingsUiState(
         /** Current draft values shown in the UI. Not persisted until [saveSettings] is called. */
@@ -36,12 +38,16 @@ class ModelSettingsViewModel @Inject constructor(
         val isSaving: Boolean = false,
         val e2bAvailability: ModelAvailabilityState? = null,
         val e4bAvailability: ModelAvailabilityState? = null,
+        /** Context-window cap of this phone's hardware tier (AUTO backend). Display only: saved values are not clamped. */
+        val tierContextCapTokens: Int,
     ) {
         val hasUnsavedChanges: Boolean
             get() = e2bSettings != persistedE2b || e4bSettings != persistedE4b
     }
 
-    private val _uiState = MutableStateFlow(ModelSettingsUiState())
+    private val _uiState = MutableStateFlow(
+        ModelSettingsUiState(tierContextCapTokens = hardwareProfileDetector.profile.recommendedMaxTokens),
+    )
     val uiState: StateFlow<ModelSettingsUiState> = _uiState.asStateFlow()
 
     init {

@@ -1,9 +1,14 @@
 package com.kernel.ai.feature.settings
 
+import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.download.DownloadSource
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.hardware.HardwareProfile
+import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import com.kernel.ai.core.inference.hardware.HardwareTier
+import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import io.mockk.coEvery
@@ -32,6 +37,16 @@ class ModelSettingsViewModelDraftTest {
     private val downloadSources = MutableStateFlow<Map<KernelModel, DownloadSource>>(emptyMap())
     private val downloadManager: ModelDownloadManager = mockk()
     private val repository: ModelSettingsRepository = mockk()
+    private val hardwareProfileDetector: HardwareProfileDetector = mockk {
+        every { profile } returns HardwareProfile(
+            tier = HardwareTier.FLAGSHIP,
+            totalRamBytes = 12L * 1024 * 1024 * 1024,
+            socManufacturer = "",
+            socModel = "",
+            recommendedBackend = BackendType.GPU,
+            recommendedMaxTokens = recommendedMaxTokensFor(HardwareTier.FLAGSHIP),
+        )
+    }
 
     private val e2b = entity(ModelSettingsViewModel.MODEL_ID_E2B, contextWindowSize = 8000)
     private val e4b = entity(ModelSettingsViewModel.MODEL_ID_E4B, contextWindowSize = 8000)
@@ -46,7 +61,7 @@ class ModelSettingsViewModelDraftTest {
         coEvery { repository.getSettings(ModelSettingsViewModel.MODEL_ID_E2B) } returns e2b
         coEvery { repository.getSettings(ModelSettingsViewModel.MODEL_ID_E4B) } returns e4b
         coEvery { repository.saveSettings(any()) } returns Unit
-        viewModel = ModelSettingsViewModel(downloadManager, repository)
+        viewModel = ModelSettingsViewModel(downloadManager, repository, hardwareProfileDetector)
     }
 
     @AfterEach

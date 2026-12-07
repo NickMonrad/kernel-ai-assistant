@@ -12,6 +12,14 @@ import javax.inject.Singleton
 private const val TAG = "HardwareProfileDetector"
 
 /**
+ * FLAGSHIP context cap in tokens. PENDING the #2403 S23U measurement (E-2B FP32 GPU at 8,000 /
+ * 12,000 / 16,000: PSS, kill survival, resets per 24-turn chat). 16000 is the top of that test range
+ * so the test build can reach every size. The final value is set from the measurement, not here.
+ * 8000 before #2403. 16000 is not a power of 2 (see safeTokenCount).
+ */
+internal const val FLAGSHIP_MAX_TOKENS = 16_000
+
+/**
  * Default LiteRT `maxNumTokens` per tier, used by [HardwareProfileDetector.profile].
  *
  * MID_RANGE = 7000 (#1961). Budget (the app's 3 chars/token estimator overestimates LiteRT's
@@ -34,7 +42,7 @@ private const val TAG = "HardwareProfileDetector"
  * mechanism as #684. The value was NOT changed; the decision is open.
  */
 fun recommendedMaxTokensFor(tier: HardwareTier): Int = when (tier) {
-    HardwareTier.FLAGSHIP -> 8000
+    HardwareTier.FLAGSHIP -> FLAGSHIP_MAX_TOKENS
     HardwareTier.MID_RANGE -> 7000
     HardwareTier.LOW_POWER -> 1000
 }
