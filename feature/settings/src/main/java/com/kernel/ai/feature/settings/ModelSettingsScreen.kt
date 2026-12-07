@@ -302,9 +302,12 @@ private fun SliderRow(
     // Draft when the current edit began; blank, partial or below-range text reverts the draft to it.
     var editStartValue by remember { mutableFloatStateOf(value) }
 
-    LaunchedEffect(value) {
+    // Keyed on focus too: losing focus resyncs to the draft even when the draft's value is unchanged since the
+    // last composition (e.g. a focus-loss commit immediately replaced by Reset).
+    LaunchedEffect(value, isFocused) {
         // While focused the text is the user's input; a draft echo that arrives during typing must not overwrite it.
         if (!isFocused) {
+            sliderValue = value
             textValue = formatSliderText(value, isInteger)
             editStartValue = value
         }
