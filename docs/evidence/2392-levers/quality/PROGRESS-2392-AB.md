@@ -118,3 +118,9 @@ Fresh chats. Pass = estimate grows AND turn 2 has the code AND turn 2 plain chat
 - **Finding:** the logged estimate `tokens_in_use` read 0 at both sends in both configs here, so the typed-prefill fill stop (≥0.75 of window) cannot be trusted to fire. The per-turn routes and replies remain the evidence.
 - Wording-2 results kept in `history-verify-wording2/` (B pass, A fail), not counted as the final check.
 - **Not run yet:** typed prefill B and A (battery 38% at last check, under the 40% start gate).
+
+## Update: list probe (typed, fresh chat) and B typed prefill, partial
+- **List probe B** (`s23u-B-e2b-fp32-8000/list-probe/probe.json`): FAIL. Turn 1 "OK" (answer), turn 2 "which list?" (no kiwifruit), turn 3 "which came last?" "I need more context" (no milk). All plain chat. Estimate 2826 → 3772. Turn 3 `CONV_REBUILD_TRIGGER reason=historyReplay`.
+- **List probe A** (`s23u-A-e4b-fp32-4000/list-probe/probe.json`): FAIL on turn 2 (no kiwifruit, "not sure what you're referring to"). Turn 3 "The last item on the list was milk." (correct, plain). Estimate 2745 → 2885. `CONV_REBUILD_TRIGGER reason=historyReplay` on turn 3.
+- **B typed prefill, 8 of 24 turns so far** (`s23u-B-e2b-fp32-8000/deep-typed/prefill.json`, 20-min chunk limit; resume with the same command at ≥40%). Estimate: 0, 4185, 5536, 5124, 6687, 6024, 6522, 6775 (budget 8000, threshold 6000). `proactive_reset=true` from turn 5 (turns 5, 6, 7, 8); `CONV_REBUILD_TRIGGER reason=historyReplay` on turns 3 and 5–8. Turn 7 routed once. All other turns plain chat. Temperature paused at 42.2 °C.
+- **Not yet:** B prefill turns 9–24, A list probe is done, A prefill, typed deep tools, recall, s01–s03.

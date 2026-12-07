@@ -1,0 +1,59 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "turn2_kiwifruit": false,
+  "turn3_milk": false,
+  "turns2_3_plain_chat": true,
+  "pass": false,
+  "turns": [
+    {
+      "id": "list-1",
+      "reply": "The user has presented a shopping list and asked for a simple acknowledgement (\"OK\"). This is a direct conversational input and does not require any tool execution. I will reply directly.\nOK",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-2",
+      "reply": "I need a bit more context, mate. Which list or sequence are you talking about? I can't tell you without knowing what you're referencing.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2826,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-3",
+      "reply": "I need a bit more context, mate. Which list or sequence are you talking about? I can't tell you which item came last without knowing what you're referring to.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 3772,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": [
+        "12-07 15:26:28.137 22147 22147 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "id": "list-1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Here is a shopping list: apples, pears, kiwifruit, bread, milk. Reply with OK.",
+  "expected": null,
+  "reply": "The user has presented a shopping list and asked for a simple acknowledgement (\"OK\"). This is a direct conversational input and does not require any tool execution. I will reply directly.\nOK",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "The user has presented a shopping list and asked for a simple acknowledgement (\"OK\"). This is a direct conversational input and does not require any tool execution. I will reply directly.\nOK",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Here is a shopping list: apples, pears, …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 25.3,
+  "logcat": [
+    "12-07 15:25:18.751 22147 22602 I LiteRtInferenceEngine: LiteRT benchmark: init=14.316703848000001s, TTFT=6.043944492750001s, prefill=3544 tokens @ 591.624204525449 tokens/s, decode=268 tokens @ 18.637441627884012 tokens/s [backend=GPU]",
+    "12-07 15:24:58.297 22147 22147 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 15:24:58.347 22147 22147 D KernelAI: generation_context_budget generation_id=5c85a078-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1643 response_reserve_tokens=1024 max_tool_result_tokens=2933"
+  ],
+  "events": [
+    "1796621098145|chat|turn_accepted|held=true",
+    "1796621098206|service|generation_fg|outcome=STARTED",
+    "1796621098347|generation|stage|stage=START",
+    "1796621116919|generation|stage|stage=FIRST_TOKEN",
+    "1796621120146|generation|stage|stage=END|outcome=COMPLETE",
+    "1796621120149|service|generation_fg|outcome=STOPPED"
+  ]
+}

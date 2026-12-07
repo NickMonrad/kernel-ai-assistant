@@ -1,0 +1,36 @@
+{
+  "id": "list-3",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "And which came last?",
+  "expected": null,
+  "reply": "I need a bit more context, mate. Which list or sequence are you talking about? I can't tell you which item came last without knowing what you're referring to.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "I need a bit more context, mate. Which list or sequence are you talking about? I can't tell you which item came last without knowing what you're referring to.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Shopping list item order check"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.8,
+  "logcat": [
+    "12-07 15:26:34.756  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:26:34.756  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:26:55.998 22147 22602 I LiteRtInferenceEngine: LiteRT benchmark: init=14.364370203s, TTFT=3.388007732s, prefill=2643 tokens @ 789.2280673267763 tokens/s, decode=585 tokens @ 25.532441954537077 tokens/s [backend=GPU]",
+    "12-07 15:26:27.667 22147 22147 D KernelOOM: tokens_in_use=3772 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 15:26:28.137 22147 22147 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 15:26:29.723 22147 22147 D KernelAI: generation_context_budget generation_id=0385ea15-3-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2477 current_prompt_excluding_rag_tokens=159 response_reserve_tokens=1024 max_tool_result_tokens=4340"
+  ],
+  "events": [
+    "1796621187594|chat|turn_accepted|held=true",
+    "1796621187604|service|generation_fg|outcome=STARTED",
+    "1796621189723|generation|stage|stage=START",
+    "1796621214968|generation|stage|stage=FIRST_TOKEN",
+    "1796621217174|generation|stage|stage=END|outcome=COMPLETE",
+    "1796621217180|service|generation_fg|outcome=STOPPED"
+  ]
+}

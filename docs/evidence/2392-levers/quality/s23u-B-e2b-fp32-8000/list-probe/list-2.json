@@ -1,0 +1,43 @@
+{
+  "id": "list-2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Which item came third?",
+  "expected": null,
+  "reply": "I need a bit more context, mate. Which list or sequence are you talking about? I can't tell you without knowing what you're referencing.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Which item came third?",
+    "Thinking",
+    "I need a bit more context, mate. Which list or sequence are you talking about? I can't tell you without knowing what you're referencing.",
+    "Message Jandal…",
+    "Here is a shopping list: apples, pears, …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 48.6,
+  "logcat": [
+    "12-07 15:25:41.128 22147 22602 I LiteRtInferenceEngine: LiteRT benchmark: init=14.316703848000001s, TTFT=6.043944492750001s, prefill=102 tokens @ 440.3204377593269 tokens/s, decode=222 tokens @ 24.09334980101492 tokens/s [backend=GPU]",
+    "12-07 15:25:43.925  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:25:43.925  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:25:43.945  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:25:43.945  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:26:04.248  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:26:04.248  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-07 15:26:13.701 22147 22602 I LiteRtInferenceEngine: LiteRT benchmark: init=14.401172391s, TTFT=2.82031045375s, prefill=2380 tokens @ 855.806590561304 tokens/s, decode=716 tokens @ 25.43994123210987 tokens/s [backend=GPU]",
+    "12-07 15:25:31.097 22147 22147 D KernelOOM: tokens_in_use=2826 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 15:25:31.672 22147 22147 D KernelAI: generation_context_budget generation_id=ce2f319c-2-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2827 current_prompt_excluding_rag_tokens=157 response_reserve_tokens=1024 max_tool_result_tokens=3992",
+    "12-07 15:25:42.762 22147 22147 D KernelAI: generation_context_budget generation_id=ce2f319c-2-g2 attempt=2 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2827 current_prompt_excluding_rag_tokens=6 response_reserve_tokens=1024 max_tool_result_tokens=4143"
+  ],
+  "events": [
+    "1796621131016|chat|turn_accepted|held=true",
+    "1796621131028|service|generation_fg|outcome=STARTED",
+    "1796621131673|generation|stage|stage=START",
+    "1796621141131|generation|stage|stage=END|outcome=COMPLETE",
+    "1796621142762|generation|stage|stage=START",
+    "1796621172097|generation|stage|stage=FIRST_TOKEN",
+    "1796621174839|generation|stage|stage=END|outcome=COMPLETE",
+    "1796621174843|service|generation_fg|outcome=STOPPED",
+    "1796621176975|service|generation_fg|outcome=STARTED"
+  ]
+}
