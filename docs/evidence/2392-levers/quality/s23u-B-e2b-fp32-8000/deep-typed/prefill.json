@@ -819,6 +819,82 @@
         ],
         "truncated": []
       }
+    },
+    {
+      "turn": 23,
+      "wall_s": 59.9,
+      "reply": "• Owners & Responsibilities: Maro is responsible for the supplier list, and Ilse handles the cost verification. Owners have been assigned to monitor the risks with scheduled follow-up dates for checking.\n• Open Questions: The group needs to clarify three points: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 12:26:40.612 25385 25385 D KernelOOM: tokens_in_use=8077 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 12:26:41.047 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 27,
+      "temp_c": 35.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6611,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8077,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 12:26:41.047 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 24,
+      "wall_s": 53.7,
+      "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse is handling the cost verification. Owners have been assigned to monitor the identified risks, with scheduled follow-up dates set for checks.\n• Open Questions: The group still needs to clarify three main points: whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how frequently the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 12:28:04.738 25385 25385 D KernelOOM: tokens_in_use=8271 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 12:28:05.181 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 26,
+      "temp_c": 36.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6606,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8271,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 12:28:05.181 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
     }
   ]
 }

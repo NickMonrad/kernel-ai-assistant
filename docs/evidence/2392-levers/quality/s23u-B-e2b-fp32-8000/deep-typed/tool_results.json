@@ -1,0 +1,138 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "mode": "deep",
+  "serial": "192.168.31.198:5555",
+  "prefill_turns": 24,
+  "results": [
+    {
+      "id": "t01",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "900"
+            }
+          },
+          "reply": "run_intent\nNah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
+          "reply_source": "ui_fallback",
+          "generation_stopped": true,
+          "wall_s": 63.6,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_minutes\": 15}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_seconds\": 900}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 25,
+          "temp_c": 38.1,
+          "benchmark": {
+            "prefill_tokens": 21,
+            "ttft_s": 6.6868819227500005,
+            "decode_tokens": 27,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6344,
+              "current_prompt": 180
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7974,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-08 12:29:10.508 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t02",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_alarm",
+            "args": {
+              "time": "06:45"
+            }
+          },
+          "reply": "◦ parameters: I need to specify the time and the relative date.\n◦ Time: Quarter to seven is 6:45 AM, which is 06:45 in 24-hour format.\n◦ Date: \"Thursday\".\nI will construct the tool call to set this alarm.Alarm set for Wed, 9 Dec 2026 at 06:45.",
+          "reply_source": "ui_fallback",
+          "generation_stopped": true,
+          "wall_s": 56.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_alarm\",\"parameters\":{\"time\":\"06:45\",\"date\":\"Thursday\",\"description\":\"Phone sound\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 25,
+          "temp_c": 39.4,
+          "benchmark": {
+            "prefill_tokens": 34,
+            "ttft_s": 4.20812198875,
+            "decode_tokens": 22,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 2400,
+              "current_prompt": 1771
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7455,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-08 12:30:28.699 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "deep-t02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+  "expected": null,
+  "reply": "◦ parameters: I need to specify the time and the relative date.\n◦ Time: Quarter to seven is 6:45 AM, which is 06:45 in 24-hour format.\n◦ Date: \"Thursday\".\nI will construct the tool call to set this alarm.Alarm set for Wed, 9 Dec 2026 at 06:45.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "◦ parameters: I need to specify the time and the relative date.",
+    "◦ Time: Quarter to seven is 6:45 AM, which is 06:45 in 24-hour format.",
+    "◦ Date: \"Thursday\".",
+    "I will construct the tool call to set this alarm.Alarm set for Wed, 9 Dec 2026 at 06:45.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Plan Notes"
+  ],
+  "generation_stopped": true,
+  "wall_s": 56.9,
+  "logcat": [
+    "12-08 12:30:44.822  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:30:44.822  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:30:54.969  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:30:54.969  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:05.167  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:05.167  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:05.187  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:05.187  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:15.310  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:15.310  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:31:21.240 25385 26002 I LiteRtInferenceEngine: LiteRT benchmark: init=15.836991087000003s, TTFT=4.20812198875s, prefill=34 tokens @ 135.14428369411715 tokens/s, decode=22 tokens @ 26.74257067227243 tokens/s [backend=GPU]",
+    "12-08 12:30:28.674 25385 25385 D KernelOOM: tokens_in_use=7455 budget=8000 threshold=6000 proactive_reset=true",
+    "12-08 12:30:28.699 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 12:30:30.536 25385 25385 D KernelAI: generation_context_budget generation_id=9d63ffce-26-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1771 response_reserve_tokens=1024 max_tool_result_tokens=2805"
+  ],
+  "events": [
+    "1796697028546|chat|turn_accepted|held=true",
+    "1796697028557|service|generation_fg|outcome=STARTED",
+    "1796697030536|generation|stage|stage=START",
+    "1796697070580|generation|stage|stage=FIRST_TOKEN",
+    "1796697080151|intent|set_alarm|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796697081330|generation|stage|stage=END|outcome=COMPLETE",
+    "1796697081344|service|generation_fg|outcome=STOPPED"
+  ]
+}

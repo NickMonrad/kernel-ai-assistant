@@ -1,0 +1,44 @@
+{
+  "id": "prefill-24",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.198:5555",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the menu test notes for a vegetarian harvest dinner (session 24). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse is handling the cost verification. Owners have been assigned to monitor the identified risks, with scheduled follow-up dates set for checks.\n• Open Questions: The group still needs to clarify three main points: whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how frequently the group should review progress.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owners & Responsibilities: Maro owns the supplier list, and Ilse is handling the cost verification. Owners have been assigned to monitor the identified risks, with scheduled follow-up dates set for checks.",
+    "• Open Questions: The group still needs to clarify three main points: whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how frequently the group should review progress.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Plan Notes"
+  ],
+  "generation_stopped": true,
+  "wall_s": 53.7,
+  "logcat": [
+    "12-08 12:28:12.281  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:12.281  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:22.453  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:22.453  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:42.785  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:42.785  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:52.977  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:52.977  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:53.005  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:53.005  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 12:28:53.160 25385 26002 I LiteRtInferenceEngine: LiteRT benchmark: init=15.541402024000002s, TTFT=7.72906646975s, prefill=5676 tokens @ 739.3062032410986 tokens/s, decode=751 tokens @ 19.38056311423904 tokens/s [backend=GPU]",
+    "12-08 12:28:04.738 25385 25385 D KernelOOM: tokens_in_use=8271 budget=8000 threshold=6000 proactive_reset=true",
+    "12-08 12:28:05.181 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 12:28:06.714 25385 25385 D KernelAI: generation_context_budget generation_id=82f91fee-24-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6606 current_prompt_excluding_rag_tokens=425 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796696884661|chat|turn_accepted|held=true",
+    "1796696884671|service|generation_fg|outcome=STARTED",
+    "1796696886714|generation|stage|stage=START",
+    "1796696924832|generation|stage|stage=FIRST_TOKEN",
+    "1796696934332|generation|stage|stage=END|outcome=COMPLETE",
+    "1796696934335|service|generation_fg|outcome=STOPPED"
+  ]
+}
