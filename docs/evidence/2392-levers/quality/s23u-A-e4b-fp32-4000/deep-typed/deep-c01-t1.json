@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
   "expected": null,
-  "reply": "run_intent\nI can read your calendar for today, tomorrow, this week, next week or the next 7 days, or find a specific event such as your next dentist appointment.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "run_intent",
@@ -230,5 +230,7 @@
     "1796679679072|generation|stage|stage=FIRST_TOKEN",
     "1796679682380|generation|stage|stage=END|outcome=COMPLETE",
     "1796679682394|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "run_intent\nI can read your calendar for today, tomorrow, this week, next week or the next 7 days, or find a specific event such as your next dentist appointment.",
+  "reply_status": "unknown"
 }

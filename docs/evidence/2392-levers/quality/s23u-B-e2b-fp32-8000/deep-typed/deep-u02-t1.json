@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Convert 250 NZD into Australian dollars for me.",
   "expected": null,
-  "reply": "250 NZD converts to approximately 204.81 AUD. 1 NZD = 0.8192 AUD. This uses the latest ECB reference rate via Frankfurter from 7 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "250 NZD converts to approximately 204.81 AUD. 1 NZD = 0.8192 AUD. This uses the latest ECB reference rate via Frankfurter from 7 Dec 2026. Exchange rates are not real-time and may have moved since then.",
@@ -29,5 +29,7 @@
     "1796703990724|generation|stage|stage=FIRST_TOKEN",
     "1796703991828|generation|stage|stage=END|outcome=COMPLETE",
     "1796703991832|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "250 NZD converts to approximately 204.81 AUD. 1 NZD = 0.8192 AUD. This uses the latest ECB reference rate via Frankfurter from 7 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+  "reply_status": "unknown"
 }

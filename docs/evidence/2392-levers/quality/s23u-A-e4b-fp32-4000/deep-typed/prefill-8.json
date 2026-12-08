@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the menu test notes for a vegetarian harvest dinner (session 8). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Owners: Maro is responsible for compiling the supplier list, and Ilse must check all costs against the previous quarter’s data.\n• Open Questions: Key items needing resolution include the possibility of shifting the delivery window to mornings, confirming two volunteers can cover Saturdays, and determining the frequency of group progress reviews.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "• Owners: Maro is responsible for compiling the supplier list, and Ilse must check all costs against the previous quarter’s data.",
@@ -119,5 +119,7 @@
     "1796640098948|generation|stage|stage=FIRST_TOKEN",
     "1796640108941|generation|stage|stage=END|outcome=COMPLETE",
     "1796640108946|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "• Owners: Maro is responsible for compiling the supplier list, and Ilse must check all costs against the previous quarter’s data.\n• Open Questions: Key items needing resolution include the possibility of shifting the delivery window to mornings, confirming two volunteers can cover Saturdays, and determining the frequency of group progress reviews.",
+  "reply_status": "unknown"
 }

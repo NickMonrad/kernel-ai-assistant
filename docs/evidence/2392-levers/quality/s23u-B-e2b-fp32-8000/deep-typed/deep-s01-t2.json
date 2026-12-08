@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Make it eight minutes.",
   "expected": null,
-  "reply": "run_intent\nAlright, I've got that set for eight minutes. Let me know if you need anything else.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Thinking",
@@ -36,5 +36,7 @@
     "1796704335909|generation|stage|stage=FIRST_TOKEN",
     "1796704337118|generation|stage|stage=END|outcome=COMPLETE",
     "1796704337125|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "run_intent\nAlright, I've got that set for eight minutes. Let me know if you need anything else.",
+  "reply_status": "unknown"
 }

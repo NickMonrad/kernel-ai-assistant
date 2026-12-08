@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Tell me a joke about sheep.",
   "expected": null,
-  "reply": "Email sam@example.test and say the report is ready for review.\nWhat's the subject of your email to sam@example.test and say the report is ready for review.?\nAdd bread to my shopping list and set a five minute timer for the oven.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Email sam@example.test and say the report is ready for review.",
@@ -30,5 +30,7 @@
     "1796704193174|service|generation_fg|outcome=STARTED",
     "1796704193245|intent|send_email|route=SLOT_FILL|success=true|outcome=SUCCESS",
     "1796704193282|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "Email sam@example.test and say the report is ready for review.\nWhat's the subject of your email to sam@example.test and say the report is ready for review.?\nAdd bread to my shopping list and set a five minute timer for the oven.",
+  "reply_status": "stale_prompt"
 }

@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
   "expected": null,
-  "reply": "search_memory\nNo worries, I've checked my notes. I see that Ngaio's birthday was noted as being on the 12th of March.\nWhat is the new date you'd like me to make it on? I can update the note for you.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "search_memory",
@@ -41,5 +41,7 @@
     "1796703433721|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
     "1796703446946|generation|stage|stage=END|outcome=COMPLETE",
     "1796703447012|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "search_memory\nNo worries, I've checked my notes. I see that Ngaio's birthday was noted as being on the 12th of March.\nWhat is the new date you'd like me to make it on? I can update the note for you.",
+  "reply_status": "unknown"
 }

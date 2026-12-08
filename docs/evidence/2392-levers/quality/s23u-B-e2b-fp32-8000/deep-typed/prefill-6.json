@@ -5,8 +5,8 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the repair log for an old bicycle and two spare wheels (session 6). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Owners & Responsibilities: Maro manages the supplier list, and Ilse handles the cost checks. Various owners have been assigned to monitor the identified risks (like permit delays or price changes) with set follow-up dates.\n• Open Questions: The group still needs clarification on three things: whether to shift the delivery window to mornings, if volunteers can cover Saturdays, and how often they should meet to review progress.",
-  "reply_source": "ui_fallback",
+  "reply": "The user is asking for a summary of the working notes for the bicycle repair log, which are identical to the project plan notes from previous sessions. I will structure the summary into the requested three points: decisions, owners, and open questions.Here is a quick rundown of those repair log notes:\n\n*   **Decisions Made:** The project milestone is due in five weeks. Maro is in charge of the supplier list, Ilse will verify the costs against last quarter, and stock ordering is paused until the draft plan is signed off.\n*   **Owners & Responsibilities:** Maro manages the supplier list, and Ilse handles the cost checks. Various owners have been assigned to monitor the identified risks (like permit delays or price changes) with set follow-up dates.\n*   **Open Questions:** The group still needs clarification on three things: whether to shift the delivery window to mornings, if volunteers can cover Saturdays, and how often they should meet to review progress.",
+  "reply_source": "db",
   "ui_nodes": [
     "• Owners & Responsibilities: Maro manages the supplier list, and Ilse handles the cost checks. Various owners have been assigned to monitor the identified risks (like permit delays or price changes) with set follow-up dates.",
     "• Open Questions: The group still needs clarification on three things: whether to shift the delivery window to mornings, if volunteers can cover Saturdays, and how often they should meet to review progress.",
@@ -35,5 +35,7 @@
     "1796692914516|generation|stage|stage=FIRST_TOKEN",
     "1796692925388|generation|stage|stage=END|outcome=COMPLETE",
     "1796692925395|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "• Owners & Responsibilities: Maro manages the supplier list, and Ilse handles the cost checks. Various owners have been assigned to monitor the identified risks (like permit delays or price changes) with set follow-up dates.\n• Open Questions: The group still needs clarification on three things: whether to shift the delivery window to mornings, if volunteers can cover Saturdays, and how often they should meet to review progress.",
+  "reply_status": "corrected"
 }

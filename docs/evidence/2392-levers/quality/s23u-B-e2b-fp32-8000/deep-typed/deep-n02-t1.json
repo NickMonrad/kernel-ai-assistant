@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Write me a four line poem about the sea.",
   "expected": null,
-  "reply": "The sea is a massive, dynamic entity, full of both calm and wild energy. I should aim for imagery that evokes depth, movement, and vastness, fitting the general Kiwi sensibility without resorting to forced slang.The endless blue, a restless tide,\nWhere ancient secrets softly hide.\nA salty breath across the shore,\nForever calling evermore.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "The sea is a massive, dynamic entity, full of both calm and wild energy. I should aim for imagery that evokes depth, movement, and vastness, fitting the general Kiwi sensibility without resorting to forced slang.The endless blue, a restless tide,\nWhere ancient secrets softly hide.\nA salty breath across the shore,\nForever calling evermore.",
@@ -30,5 +30,7 @@
     "1796704224889|generation|stage|stage=FIRST_TOKEN",
     "1796704230118|generation|stage|stage=END|outcome=COMPLETE",
     "1796704230123|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "The sea is a massive, dynamic entity, full of both calm and wild energy. I should aim for imagery that evokes depth, movement, and vastness, fitting the general Kiwi sensibility without resorting to forced slang.The endless blue, a restless tide,\nWhere ancient secrets softly hide.\nA salty breath across the shore,\nForever calling evermore.",
+  "reply_status": "unknown"
 }

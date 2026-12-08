@@ -5,8 +5,8 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the garden layout for the back courtyard with raised beds (session 2). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Open Questions: The group needs to decide on the delivery window change (mornings), whether two volunteers can cover Saturdays, and how often the group will review progress.\n• Risks Identified: The key risks are a late permit, a supplier changing prices unexpectedly, and a potential shortage of storage space in the back room, each with an owner and a date set for follow-up.",
-  "reply_source": "ui_fallback",
+  "reply": "The user is asking for the same summary of the working notes provided in the previous turn. I will generate the summary directly, focusing on the three requested elements: decisions, owners, and open questions, while adhering to the constraint of not using a greeting.\n\nHere is a short summary of the working notes:\n\n*   **Decisions Made:** The first milestone is set for five weeks from now. Maro owns the supplier list, and Ilse will check costs against last quarter's figures. Stock ordering is paused until the draft plan is signed.\n*   **Open Questions:** The group needs to decide on the delivery window change (mornings), whether two volunteers can cover Saturdays, and how often the group will review progress.\n*   **Risks Identified:** The key risks are a late permit, a supplier changing prices unexpectedly, and a potential shortage of storage space in the back room, each with an owner and a date set for follow-up.",
+  "reply_source": "db",
   "ui_nodes": [
     "• Open Questions: The group needs to decide on the delivery window change (mornings), whether two volunteers can cover Saturdays, and how often the group will review progress.",
     "• Risks Identified: The key risks are a late permit, a supplier changing prices unexpectedly, and a potential shortage of storage space in the back room, each with an owner and a date set for follow-up.",
@@ -35,5 +35,7 @@
     "1796680860961|generation|stage|stage=END|outcome=COMPLETE",
     "1796680860964|service|generation_fg|outcome=STOPPED",
     "1796680863246|service|generation_fg|outcome=STARTED"
-  ]
+  ],
+  "reply_scraped": "• Open Questions: The group needs to decide on the delivery window change (mornings), whether two volunteers can cover Saturdays, and how often the group will review progress.\n• Risks Identified: The key risks are a late permit, a supplier changing prices unexpectedly, and a potential shortage of storage space in the back room, each with an owner and a date set for follow-up.",
+  "reply_status": "corrected"
 }

@@ -5,8 +5,8 @@
   "input": "typed",
   "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
   "expected": null,
-  "reply": "run_intent\nNah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
-  "reply_source": "ui_fallback",
+  "reply": "Nah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
+  "reply_source": "db",
   "ui_nodes": [
     "Thinking",
     "run_intent",
@@ -43,5 +43,7 @@
     "1796697004722|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
     "1796697009084|generation|stage|stage=END|outcome=COMPLETE",
     "1796697009099|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "run_intent\nNah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
+  "reply_status": "corrected"
 }

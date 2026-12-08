@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "What's the wind like in Kaikoura right now?",
   "expected": null,
-  "reply": "💧 Humidity 72%\n💨 Wind 4.4 m/s\n☔ Rain chance 14% • 0.0mm\n☀️ UV 1 (Low) • Max 2\n🌬 AQI 24 (Good)\n🌅 Sunrise 05:42 • Sunset 20:52\nget_weather",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "💧 Humidity 72%",
@@ -37,5 +37,7 @@
     "1796703923593|generation|stage|stage=FIRST_TOKEN",
     "1796703925972|generation|stage|stage=END|outcome=COMPLETE",
     "1796703926030|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "💧 Humidity 72%\n💨 Wind 4.4 m/s\n☔ Rain chance 14% • 0.0mm\n☀️ UV 1 (Low) • Max 2\n🌬 AQI 24 (Good)\n🌅 Sunrise 05:42 • Sunset 20:52\nget_weather",
+  "reply_status": "unknown"
 }

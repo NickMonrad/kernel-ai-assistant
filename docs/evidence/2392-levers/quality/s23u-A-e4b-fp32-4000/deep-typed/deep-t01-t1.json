@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
   "expected": null,
-  "reply": "run_intent\nRight, I've set a timer for fifteen minutes so you don't forget about the rice. Haere rā.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Thinking",
@@ -80,5 +80,7 @@
     "1796654264576|generation|stage|stage=FIRST_TOKEN",
     "1796654265707|generation|stage|stage=END|outcome=COMPLETE",
     "1796654265716|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "run_intent\nRight, I've set a timer for fifteen minutes so you don't forget about the rice. Haere rā.",
+  "reply_status": "unknown"
 }

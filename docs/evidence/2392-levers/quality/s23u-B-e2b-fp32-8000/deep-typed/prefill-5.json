@@ -5,8 +5,8 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the reading list for a winter course on river ecology (session 5). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Open Questions: The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review their progress.\nChur.",
-  "reply_source": "ui_fallback",
+  "reply": "The user has provided the exact same set of working notes as in previous sessions and is asking for a summary of them for a new context (river ecology course reading list). I need to pull the core decisions, the assigned responsibilities (owners), and the items left open for discussion into three clear bullet points. I will keep the tone direct as per the persona.Here is a short summary of those working notes:\n\n*   **Decisions Made:** The initial milestone is set for five weeks from now. Maro is responsible for the supplier list, Ilse will check costs against last quarter, and stock ordering will be held back until the draft plan is signed.\n*   **Owners & Responsibilities:** Maro owns the supplier list, and Ilse owns the cost verification process. Specific owners have been assigned to monitor the identified risks, each with a scheduled follow-up date.\n*   **Open Questions:** The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review their progress.\n\nChur.",
+  "reply_source": "db",
   "ui_nodes": [
     "• Open Questions: The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review their progress.",
     "Chur.",
@@ -37,5 +37,7 @@
     "1796681069031|generation|stage|stage=FIRST_TOKEN",
     "1796681083974|generation|stage|stage=END|outcome=COMPLETE",
     "1796681083982|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "• Open Questions: The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review their progress.\nChur.",
+  "reply_status": "corrected"
 }

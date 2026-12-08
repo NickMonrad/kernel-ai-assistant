@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
   "expected": null,
-  "reply": "run_intent\nI can add things to a list or read one back. Try \"add milk to my shopping list\" or \"what's on my shopping list\".",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Thinking",
@@ -34,5 +34,7 @@
     "1796703530587|generation|stage|stage=FIRST_TOKEN",
     "1796703560652|generation|stage|stage=END|outcome=COMPLETE",
     "1796703560717|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "run_intent\nI can add things to a list or read one back. Try \"add milk to my shopping list\" or \"what's on my shopping list\".",
+  "reply_status": "unknown"
 }

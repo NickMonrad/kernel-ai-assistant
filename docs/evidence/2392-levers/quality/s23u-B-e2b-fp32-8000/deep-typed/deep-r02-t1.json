@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
   "expected": null,
-  "reply": "The user is asking me to save a piece of personal information as a note. This falls under the save_memory tool, as it is a personal fact. I need to call save_memory with the content provided by the user. I will use the exact content provided.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "The user is asking me to save a piece of personal information as a note. This falls under the save_memory tool, as it is a personal fact. I need to call save_memory with the content provided by the user. I will use the exact content provided.",
@@ -28,5 +28,7 @@
     "1796703302091|generation|stage|stage=END|outcome=COMPLETE",
     "1796703302101|service|generation_fg|outcome=STOPPED",
     "1796703304291|service|generation_fg|outcome=STARTED"
-  ]
+  ],
+  "reply_scraped": "The user is asking me to save a piece of personal information as a note. This falls under the save_memory tool, as it is a personal fact. I need to call save_memory with the content provided by the user. I will use the exact content provided.",
+  "reply_status": "unknown"
 }

@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Set a timer for me.",
   "expected": null,
-  "reply": "run_intent\nInvalid parameters: expected a JSON object. Got: duration: ? minutes",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Thinking",
@@ -31,5 +31,7 @@
     "1796704274298|generation|stage|stage=FIRST_TOKEN",
     "1796704274904|generation|stage|stage=END|outcome=COMPLETE",
     "1796704274916|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "run_intent\nInvalid parameters: expected a JSON object. Got: duration: ? minutes",
+  "reply_status": "unknown"
 }

@@ -5,8 +5,8 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the trip notes for a long weekend in the Kaikoura hills (session 3). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Owners & Actions: Maro is responsible for the supplier list, and Ilse is responsible for cost checking. The responsibility for managing the risks (late permit, price changes, storage issues) has been assigned with specific owners and follow-up dates scheduled.\n• Open Questions: The group still needs to decide on whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and the frequency for group progress reviews.",
-  "reply_source": "ui_fallback",
+  "reply": "The user has provided working notes that are identical to those from the previous request. The task is to summarize these notes into three bullet points: decisions, owners, and open questions. I will structure the summary clearly based on the provided text. Since this is a text summarisation task and no device action is requested, I will respond directly.Here is a summary of the working notes for the Kaikoura trip:\n\n*   **Decisions Made:** The first milestone is set to be achieved in five weeks. Maro has ownership over the supplier list, and Ilse is tasked with comparing current costs against last quarter's figures. No stock ordering is to commence until the draft plan has been signed off.\n*   **Owners & Actions:** Maro is responsible for the supplier list, and Ilse is responsible for cost checking. The responsibility for managing the risks (late permit, price changes, storage issues) has been assigned with specific owners and follow-up dates scheduled.\n*   **Open Questions:** The group still needs to decide on whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and the frequency for group progress reviews.",
+  "reply_source": "db",
   "ui_nodes": [
     "• Owners & Actions: Maro is responsible for the supplier list, and Ilse is responsible for cost checking. The responsibility for managing the risks (late permit, price changes, storage issues) has been assigned with specific owners and follow-up dates scheduled.",
     "• Open Questions: The group still needs to decide on whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and the frequency for group progress reviews.",
@@ -39,5 +39,7 @@
     "1796680931736|generation|stage|stage=FIRST_TOKEN",
     "1796680945420|generation|stage|stage=END|outcome=COMPLETE",
     "1796680945422|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "• Owners & Actions: Maro is responsible for the supplier list, and Ilse is responsible for cost checking. The responsibility for managing the risks (late permit, price changes, storage issues) has been assigned with specific owners and follow-up dates scheduled.\n• Open Questions: The group still needs to decide on whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and the frequency for group progress reviews.",
+  "reply_status": "corrected"
 }

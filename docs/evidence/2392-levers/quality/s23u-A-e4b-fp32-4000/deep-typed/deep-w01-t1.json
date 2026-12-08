@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Is it going to rain in Taupo tomorrow?",
   "expected": null,
-  "reply": "Drizzle\n🌡 High 18°C • Low 10°C\n☔ 1mm rain\n☀️ UV max 9 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:31\nget_weather",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Drizzle",
@@ -34,5 +34,7 @@
     "1796680180927|service|generation_fg|outcome=STARTED",
     "1796680183740|skill|get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS",
     "1796680183748|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "Drizzle\n🌡 High 18°C • Low 10°C\n☔ 1mm rain\n☀️ UV max 9 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:31\nget_weather",
+  "reply_status": "unknown"
 }

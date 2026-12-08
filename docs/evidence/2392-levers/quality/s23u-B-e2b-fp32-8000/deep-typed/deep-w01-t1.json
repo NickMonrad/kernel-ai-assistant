@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Is it going to rain in Taupo tomorrow?",
   "expected": null,
-  "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.\nIs there anything on my calendar at Otaki this weekend?",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
@@ -24,5 +24,7 @@
     "1796703889120|service|generation_fg|outcome=STARTED",
     "1796703892069|skill|get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS",
     "1796703892078|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.\nIs there anything on my calendar at Otaki this weekend?",
+  "reply_status": "stale_prompt"
 }

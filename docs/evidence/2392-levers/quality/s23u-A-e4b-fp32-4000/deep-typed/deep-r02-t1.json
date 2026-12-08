@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
   "expected": null,
-  "reply": "save_memory\nUnderstood. I've made a note that Ngaio's birthday is on the 12th of March. Haere rā!",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "Thinking",
@@ -99,5 +99,7 @@
     "1796654404260|generation|stage|stage=FIRST_TOKEN",
     "1796654405675|generation|stage|stage=END|outcome=COMPLETE",
     "1796654405684|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "save_memory\nUnderstood. I've made a note that Ngaio's birthday is on the 12th of March. Haere rā!",
+  "reply_status": "unknown"
 }

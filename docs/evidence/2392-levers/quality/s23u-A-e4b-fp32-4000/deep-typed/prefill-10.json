@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the project plan for a community noticeboard redesign (session 10). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Owners: Maro has ownership of the supplier list, and Ilse is tasked with checking the costs against the previous quarter's figures.\n• Open Questions: The group still needs to determine if the delivery window will shift to the morning, if two volunteers can cover Saturdays, and how frequently the team will review progress.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "• Owners: Maro has ownership of the supplier list, and Ilse is tasked with checking the costs against the previous quarter's figures.",
@@ -86,5 +86,7 @@
     "1796640876342|generation|stage|stage=FIRST_TOKEN",
     "1796640883829|generation|stage|stage=END|outcome=COMPLETE",
     "1796640883833|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "• Owners: Maro has ownership of the supplier list, and Ilse is tasked with checking the costs against the previous quarter's figures.\n• Open Questions: The group still needs to determine if the delivery window will shift to the morning, if two volunteers can cover Saturdays, and how frequently the team will review progress.",
+  "reply_status": "unknown"
 }

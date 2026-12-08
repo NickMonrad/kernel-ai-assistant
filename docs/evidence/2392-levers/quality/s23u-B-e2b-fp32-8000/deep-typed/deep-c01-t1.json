@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
   "expected": null,
-  "reply": "App info\nJandal AI (debug)\nInstalled\nPrivacy\nNotifications\nAllowed\nPermissions\nLocation, Microphone, Nearby devices and Notifications\nScreen time\nManage app if unused\nRemove permissions if app is unused\nDefaults\nSet as default\nIn this app\nUsage\nMobile data\n15.78 GB used since 10 Nov\nBattery\n84% used since last fully charged\nOpen\nOpen\nUninstall\nUninstall\nForce stop\nForce stop",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "App info",
@@ -300,5 +300,7 @@
     "1796703701742|generation|stage|stage=FIRST_TOKEN",
     "1796703714126|generation|stage|stage=END|outcome=COMPLETE",
     "1796703714196|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "App info\nJandal AI (debug)\nInstalled\nPrivacy\nNotifications\nAllowed\nPermissions\nLocation, Microphone, Nearby devices and Notifications\nScreen time\nManage app if unused\nRemove permissions if app is unused\nDefaults\nSet as default\nIn this app\nUsage\nMobile data\n15.78 GB used since 10 Nov\nBattery\n84% used since last fully charged\nOpen\nOpen\nUninstall\nUninstall\nForce stop\nForce stop",
+  "reply_status": "unknown"
 }

@@ -5,7 +5,7 @@
   "input": "typed",
   "prompt": "Set a timer for me.",
   "expected": null,
-  "reply": "The user wants me to set a timer. This is a device action request, which must be handled by the run_intent tool according to the instructions. I need to call run_intent with the appropriate parameters to set a timer.\nSweet as, that's done. I've set the timer for 60 minutes for you.",
+  "reply": null,
   "reply_source": "ui_fallback",
   "ui_nodes": [
     "The user wants me to set a timer. This is a device action request, which must be handled by the run_intent tool according to the instructions. I need to call run_intent with the appropriate parameters to set a timer.\nSweet as, that's done. I've set the timer for 60 minutes for you.",
@@ -30,5 +30,7 @@
     "1796705882329|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
     "1796705887844|generation|stage|stage=END|outcome=COMPLETE",
     "1796705887853|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "The user wants me to set a timer. This is a device action request, which must be handled by the run_intent tool according to the instructions. I need to call run_intent with the appropriate parameters to set a timer.\nSweet as, that's done. I've set the timer for 60 minutes for you.",
+  "reply_status": "unknown"
 }

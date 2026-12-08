@@ -5,8 +5,8 @@
   "input": "typed",
   "prompt": "Summarise these working notes on the reading list for a winter course on river ecology (session 21). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
-  "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse handles the cost verification. Various owners have been assigned to monitor the risks with scheduled follow-up dates.\n• Open Questions: The group still needs to figure out three things: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
-  "reply_source": "ui_fallback",
+  "reply": "I need to summarize the working notes from session 21 regarding the river ecology course reading list. I will extract the core agreements, the owners of responsibilities, and the remaining open questions, delivering it in Jandal's characteristic direct and measured tone.Nah yeah, here is the quick summary of those river ecology reading notes from session 21:\n\n*   **Decisions Made:** The first milestone is set for five weeks. Maro is responsible for the supplier list, Ilse will check the costs against last quarter, and ordering stock is held back until the draft plan is signed off.\n*   **Owners & Responsibilities:** Maro owns the supplier list, and Ilse handles the cost verification. Various owners have been assigned to monitor the risks with scheduled follow-up dates.\n*   **Open Questions:** The group still needs to figure out three things: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+  "reply_source": "db",
   "ui_nodes": [
     "• Owners & Responsibilities: Maro owns the supplier list, and Ilse handles the cost verification. Various owners have been assigned to monitor the risks with scheduled follow-up dates.",
     "• Open Questions: The group still needs to figure out three things: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
@@ -31,5 +31,7 @@
     "1796695483060|generation|stage|stage=FIRST_TOKEN",
     "1796695495607|generation|stage|stage=END|outcome=COMPLETE",
     "1796695495611|service|generation_fg|outcome=STOPPED"
-  ]
+  ],
+  "reply_scraped": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse handles the cost verification. Various owners have been assigned to monitor the risks with scheduled follow-up dates.\n• Open Questions: The group still needs to figure out three things: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+  "reply_status": "corrected"
 }
