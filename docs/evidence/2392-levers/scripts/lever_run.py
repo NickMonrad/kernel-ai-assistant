@@ -44,14 +44,18 @@ SOAK = "Reply with one short sentence about the weather."
 
 def meminfo(serial):
     gl = r.shell(serial, f"dumpsys meminfo {PKG}")
-    m = re.search(r"GL\s+mtrack[^\n]*|\bGL\b[^\n]*", gl)
+    m = re.search(r"^\s*GL mtrack[^\n]*", gl, re.M)  # anchored: "EGL mtrack" is a different row
     avail = r.shell(serial, "grep MemAvailable /proc/meminfo")
     kb = re.search(r"(\d+)", avail)
     gl_kb = None
     if m:
         nums = re.findall(r"\d+", m.group(0))
         gl_kb = int(nums[0]) if nums else None
+    pss = re.search(r"TOTAL PSS:\s*(\d+)", gl)
+    gfx = re.search(r"Graphics:\s*(\d+)", gl)
     return {"gl_mtrack_kb": gl_kb, "gl_line": m.group(0).strip() if m else None,
+            "total_pss_kb": int(pss.group(1)) if pss else None,
+            "graphics_kb": int(gfx.group(1)) if gfx else None,
             "mem_available_kb": int(kb.group(1)) if kb else None,
             "pids": r.shell(serial, f"pidof {PKG} {r.PLAY_PKG}").strip()}
 
