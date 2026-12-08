@@ -20,7 +20,9 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +49,7 @@ class ActionsViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
 
-    private val quickIntentRouter = QuickIntentRouter()
+    private val quickIntentRouter = spyk(QuickIntentRouter())
     private val skillRegistry: SkillRegistry = mockk()
     private val quickActionDao: QuickActionDao = mockk()
     private val voiceInputController: VoiceInputController = mockk()
@@ -460,6 +462,8 @@ class ActionsViewModelTest {
 
     @Test
     fun `typed cancel word ends the open time question with a one-line reply and no action`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
         viewModel.executeAction("Remind me to buy milk")
         advanceUntilIdle()
         assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
@@ -469,6 +473,8 @@ class ActionsViewModelTest {
 
         assertNull(viewModel.pendingSlot.value)
         assertEquals(listOf("OK, cancelled."), insertedActions.map { it.resultText })
+        verify(exactly = 0) { quickIntentRouter.route("stop") }
+        assertEquals(emptyList<SkillCall>(), runIntentSkill.calls)
     }
 
     @Test
@@ -494,6 +500,8 @@ class ActionsViewModelTest {
     @Test
     fun `typed replies the reminder time cannot read count as misses and the third runs as a normal turn`() =
         runTest(dispatcher) {
+            val runIntentSkill = CapturingRunIntentSkill()
+            stubRunIntent(runIntentSkill)
             viewModel.executeAction("Remind me to buy milk")
             advanceUntilIdle()
             viewModel.onSlotReply("Tell me a joke")
@@ -505,10 +513,13 @@ class ActionsViewModelTest {
             assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
             assertTrue(insertedActions.isEmpty())
 
-            viewModel.onSlotReply("what's the weather")
+            viewModel.onSlotReply("what is the capital of France")
             advanceUntilIdle()
             assertNull(viewModel.pendingSlot.value)
-            assertEquals("what's the weather", insertedActions.last().userQuery)
+            assertEquals("what is the capital of France", insertedActions.last().userQuery)
+            assertEquals("llm_fallthrough", insertedActions.last().skillName)
+            verify(exactly = 1) { quickIntentRouter.route("what is the capital of France") }
+            assertEquals(emptyList<SkillCall>(), runIntentSkill.calls)
         }
 
     @Test
