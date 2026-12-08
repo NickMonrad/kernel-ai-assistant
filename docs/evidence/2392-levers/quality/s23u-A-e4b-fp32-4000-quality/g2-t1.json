@@ -1,0 +1,44 @@
+{
+  "id": "g2-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "What is the Bitcoin price right now in NZD?",
+  "expected": null,
+  "reply": "Kia ora.\nI'm sorry, but I don't have real-time access to live cryptocurrency prices. My capabilities are focused on device functions, local info, and general knowledge, not immediate financial markets. You might want to check a dedicated crypto exchange or a financial news site for the current Bitcoin price in NZD.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What is the Bitcoin price right now in NZD?",
+    "Thinking",
+    "Kia ora.",
+    "I'm sorry, but I don't have real-time access to live cryptocurrency prices. My capabilities are focused on device functions, local info, and general knowledge, not immediate financial markets. You might want to check a dedicated crypto exchange or a financial news site for the current Bitcoin price in NZD.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the Bitcoin price right now in N…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 73.4,
+  "logcat": [
+    "12-08 18:47:00.681 27525 27525 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:47:14.000 27525 27652 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 18:48:06.413 27525 28015 I LiteRtInferenceEngine: LiteRT benchmark: init=27.514637022000002s, TTFT=7.375738599s, prefill=2659 tokens @ 363.5542634904786 tokens/s, decode=679 tokens @ 16.17146926229252 tokens/s [backend=GPU]",
+    "12-08 18:47:00.938 27525 27525 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:47:15.984 27525 27525 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:47:16.104 27525 27525 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:47:16.107 27525 27525 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:47:17.065 27525 27525 D KernelAI: ADB_INTENT_TRACE commandId=73cc213d-1 history_replay_skipped=true",
+    "12-08 18:47:17.073 27525 27525 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 18:47:17.078 27525 27525 D KernelAI: generation_context_budget generation_id=73cc213d-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=244 response_reserve_tokens=1024 max_tool_result_tokens=153"
+  ],
+  "events": [
+    "1796719620388|service|wake_word|outcome=STARTED",
+    "1796719620972|engine|init_stage|stage=START",
+    "1796719620986|chat|turn_accepted|held=true",
+    "1796719621001|service|generation_fg|outcome=STARTED",
+    "1796719635976|engine|init_stage|stage=READY",
+    "1796719637078|generation|stage|stage=START",
+    "1796719681683|generation|stage|stage=FIRST_TOKEN",
+    "1796719687665|generation|stage|stage=END|outcome=COMPLETE",
+    "1796719687674|service|generation_fg|outcome=STOPPED"
+  ]
+}

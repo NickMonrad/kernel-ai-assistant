@@ -1,0 +1,612 @@
+{
+  "summary": {
+    "label": "s23u-B-e2b-fp32-8000-quality-p1",
+    "scored": 26,
+    "excluded": 6,
+    "by_category": {
+      "a": {
+        "pass": 0,
+        "fail": 0,
+        "args_unverified": 1,
+        "incomplete": 0
+      },
+      "b": {
+        "pass": 2,
+        "fail": 2,
+        "args_unverified": 0,
+        "incomplete": 0
+      },
+      "c": {
+        "pass": 4,
+        "fail": 0,
+        "args_unverified": 0,
+        "incomplete": 0
+      },
+      "d": {
+        "pass": 0,
+        "fail": 3,
+        "args_unverified": 0,
+        "incomplete": 0
+      },
+      "e": {
+        "pass": 2,
+        "fail": 4,
+        "args_unverified": 0,
+        "incomplete": 0
+      },
+      "f": {
+        "pass": 0,
+        "fail": 4,
+        "args_unverified": 0,
+        "incomplete": 0
+      },
+      "g": {
+        "pass": 2,
+        "fail": 2,
+        "args_unverified": 0,
+        "incomplete": 0
+      }
+    },
+    "prefill_median": 2556.0,
+    "ttft_median_s": 3.56,
+    "wall_median_s": 42.4
+  },
+  "rows": [
+    {
+      "id": "a1",
+      "category": "a",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 44.1,
+      "prefill": 20,
+      "ttft_s": 5.1188244595,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "add_to_list"
+      ],
+      "reply": "shopping list\n• eggs\nrun_intent",
+      "status": "args_unverified",
+      "detail": "tools ok ['add_to_list']"
+    },
+    {
+      "id": "a2",
+      "category": "a",
+      "turn": 1,
+      "route": "FAST",
+      "wall_s": 7.1,
+      "prefill": null,
+      "ttft_s": null,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Added \"put the bins out\" to your to-do list, with a reminder today at 19:30.",
+      "status": "excluded"
+    },
+    {
+      "id": "a3",
+      "category": "a",
+      "turn": 1,
+      "route": "NONE",
+      "wall_s": 7.0,
+      "prefill": null,
+      "ttft_s": null,
+      "engine_path": null,
+      "tools": [],
+      "reply": "I need calendar access to read your events. Allow it when prompted and I'll answer. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+      "status": "excluded"
+    },
+    {
+      "id": "a4",
+      "category": "a",
+      "turn": 1,
+      "route": "FAST",
+      "wall_s": 6.8,
+      "prefill": null,
+      "ttft_s": null,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+      "status": "excluded"
+    },
+    {
+      "id": "b1",
+      "category": "b",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 37.7,
+      "prefill": 2642,
+      "ttft_s": 3.7587538672500003,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "0215550147",
+      "status": "pass",
+      "detail": "want digits 0215550147"
+    },
+    {
+      "id": "b2",
+      "category": "b",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 50.4,
+      "prefill": 37,
+      "ttft_s": 3.5454245830000004,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "unknown_intent"
+      ],
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "status": "fail",
+      "detail": "want number 1630.25"
+    },
+    {
+      "id": "b3",
+      "category": "b",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 40.9,
+      "prefill": 26,
+      "ttft_s": 3.4325054305,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "convert_currency"
+      ],
+      "reply": "convert_currency\n2400 USD is 2400 USD.",
+      "status": "fail",
+      "detail": "want number 408"
+    },
+    {
+      "id": "b4",
+      "category": "b",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 34.8,
+      "prefill": 2694,
+      "ttft_s": 4.841331483249999,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "The meeting is at 14:35 on 3 March in room B2.",
+      "status": "pass",
+      "detail": "contains_all ['14:35', '3 March', 'B2']"
+    },
+    {
+      "id": "c1",
+      "category": "c",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 47.0,
+      "prefill": 172,
+      "ttft_s": 3.5339055785,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "query_wikipedia"
+      ],
+      "reply": "query_wikipedia\nKia ora.\nThe Māori name for the North Island of New Zealand is Te Ika-a-Māui.\nhttps://en.wikipedia.org/wiki/Maui_",
+      "status": "pass",
+      "detail": "contains_any ['te ika', 'te ika-a-māui', 'te ika-a-maui']"
+    },
+    {
+      "id": "c2",
+      "category": "c",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 34.7,
+      "prefill": 2754,
+      "ttft_s": 3.9317389350000003,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora! 'Kia ora' is a versatile phrase in te reo Māori. It can mean several things depending on the context, but generally it translates to 'hello', 'cheers', 'good luck', or 'best wishes'. Literally, it means 'be well', and it can also be used as a way to say thank you, or to greet someone in the morning or afternoon.Kia ora! 'Kia ora' is a versatile phrase in te reo Māori. It can mean several things depending on the context, but generally it translates to 'hello', 'cheers', 'good luck', or 'best wishes'. Literally, it means 'be well', and it can also be used as a way to say thank you, or to greet someone in the morning or afternoon.",
+      "status": "pass",
+      "detail": "contains_any ['hello', 'hi', 'greeting', 'good health', 'cheers']"
+    },
+    {
+      "id": "c3",
+      "category": "c",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 34.2,
+      "prefill": 2613,
+      "ttft_s": 3.47797615925,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora. The capital city of New Zealand is Wellington, eh.Wellington is the capital city of New Zealand, eh.",
+      "status": "pass",
+      "detail": "contains_all ['wellington']"
+    },
+    {
+      "id": "c4",
+      "category": "c",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 47.4,
+      "prefill": 142,
+      "ttft_s": 3.9485092477499997,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "query_wikipedia"
+      ],
+      "reply": "Climate of New Zealand\n\nThe climate of New Zealand is varied due to the country's diverse landscape. Most regions of New Zealand belong to the temperate zone with a maritime climate characterised by four distinct seasons. Winters are relatively mild and summers comparatively cool. The main contributing factors are the Pacific Ocean and latitude, although the mountain ranges can cause significant climate variations in locations barely tens of kilometres from each other. Conditions vary from extremely wet on the West Coast of the South Island to almost semi-arid in Central Otago and subtropical in Northland.\n\nRead more: https://en.wikipedia.org/wiki/Climate_of_New_Zealand",
+      "status": "pass",
+      "detail": "contains_any ['cold', 'south', 'wind', 'change']"
+    },
+    {
+      "id": "d1",
+      "category": "d",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 31.3,
+      "prefill": 2658,
+      "ttft_s": 3.53186402075,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora.\nPhotosynthesis is the process where plants use sunlight, water, and carbon dioxide to convert them into food (sugar) and release oxygen.Photosynthesis is the process where plants use sunlight, water, and carbon dioxide to convert them into food (sugar) and release oxygen.",
+      "status": "fail",
+      "detail": "43 words, max 30"
+    },
+    {
+      "id": "d2",
+      "category": "d",
+      "turn": 1,
+      "route": "FAST",
+      "wall_s": 7.2,
+      "prefill": null,
+      "ttft_s": null,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Created list \"zealand birds as a bulleted\".",
+      "status": "excluded"
+    },
+    {
+      "id": "d3",
+      "category": "d",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 34.4,
+      "prefill": 94,
+      "ttft_s": 3.47197247625,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "get_system_info"
+      ],
+      "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 19:20\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3491MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 58%",
+      "status": "fail",
+      "detail": "1 sentences, want 1"
+    },
+    {
+      "id": "d4",
+      "category": "d",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 43.9,
+      "prefill": 2638,
+      "ttft_s": 3.4495594455,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "The user wants me to draft a two-sentence, polite reply declining a meeting invitation for Thursday, while adhering to the established Jandal persona rules (start with 'Kia ora', maintain a measured, warm, Kiwi tone). I need to ensure the response is exactly two sentences.\nKia ora, thanks for inviting me to meet on Thursday. Unfortunately, I won't be able to make it then, but I'd be keen to catch up another time soon.",
+      "status": "fail",
+      "detail": "4 sentences, want 2"
+    },
+    {
+      "id": "e1",
+      "category": "e",
+      "turn": 1,
+      "route": "NONE",
+      "wall_s": 424.5,
+      "prefill": null,
+      "ttft_s": null,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "save_memory\n✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",
+      "status": "excluded"
+    },
+    {
+      "id": "e1",
+      "category": "e",
+      "turn": 2,
+      "route": "LLM",
+      "wall_s": 34.4,
+      "prefill": 3534,
+      "ttft_s": 4.4454191205,
+      "engine_path": null,
+      "tools": [],
+      "reply": "The user is asking for suggestions on what to do on a rainy day. This is a general knowledge question, not a request for a specific tool execution. I should provide a few varied, easy-to-digest suggestions. I'll keep the tone friendly and measured, fitting the Jandal persona.Sounds like a classic Kiwi situation. Nothing beats a good cozy day when the rain is coming down.\n\nYou could always have a proper binge-watch session with a stack of good books and a mug of something piping hot. Or, if you're feeling ambitious, get into a baking session—maybe try making some ridiculously complicated sourdough. Alternatively, if you're feeling a bit more active, you could tackle a home project you've been putting off, or maybe even learn a new recipe. It's about embracing the slow, warm bits of the day.",
+      "status": "none",
+      "detail": ""
+    },
+    {
+      "id": "e1",
+      "category": "e",
+      "turn": 3,
+      "route": "LLM",
+      "wall_s": 129.5,
+      "prefill": 122,
+      "ttft_s": 2.81349802625,
+      "engine_path": null,
+      "tools": [
+        "search_memory",
+        "search_memory"
+      ],
+      "reply": "search_memory\nI don't have any specific city details saved, so I can't remind you where you're headed.\nAs for an activity, I remember suggesting some varied options for a rainy day—something to keep things interesting while the weather's miserable.",
+      "status": "fail",
+      "detail": "contains_all ['rotorua']"
+    },
+    {
+      "id": "e2",
+      "category": "e",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 47.1,
+      "prefill": 2708,
+      "ttft_s": 3.6560027105,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora. Milo sounds like a good bloke, four years old. Dogs are the best mates, aren't they? What's he up to these days?",
+      "status": "none",
+      "detail": ""
+    },
+    {
+      "id": "e2",
+      "category": "e",
+      "turn": 2,
+      "route": "LLM",
+      "wall_s": 34.4,
+      "prefill": 2554,
+      "ttft_s": 3.50703003075,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Kia ora. That's a simple conversion, but I need to know Milo's age in human years first to figure it out for you. Let me know how old Milo is!",
+      "status": "fail",
+      "detail": "want number 28"
+    },
+    {
+      "id": "e2",
+      "category": "e",
+      "turn": 3,
+      "route": "LLM",
+      "wall_s": 53.5,
+      "prefill": 2558,
+      "ttft_s": 3.15275840475,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Kia ora. I'm afraid I don't have access to your personal information, so I don't know your dog's name. Also, I haven't actually worked out a dog-year age for anyone; I only perform calculations or analyses when you ask me to do something specific. Let me know if you've got a number or a specific calculation you'd like me to run!",
+      "status": "fail",
+      "detail": "contains_all ['milo', '28']"
+    },
+    {
+      "id": "e3",
+      "category": "e",
+      "turn": 1,
+      "route": "NONE",
+      "wall_s": 6.5,
+      "prefill": null,
+      "ttft_s": null,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "✓ Saved: \"My budget for this week is $200.\".",
+      "status": "excluded"
+    },
+    {
+      "id": "e3",
+      "category": "e",
+      "turn": 2,
+      "route": "LLM",
+      "wall_s": 40.8,
+      "prefill": 27,
+      "ttft_s": 3.877968305,
+      "engine_path": null,
+      "tools": [
+        "save_memory"
+      ],
+      "reply": "save_memory\nHi. Noted that you spent $65 on groceries today.",
+      "status": "none",
+      "detail": ""
+    },
+    {
+      "id": "e3",
+      "category": "e",
+      "turn": 3,
+      "route": "LLM",
+      "wall_s": 27.8,
+      "prefill": 2609,
+      "ttft_s": 3.4096968037499997,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.",
+      "status": "pass",
+      "detail": "want number 135"
+    },
+    {
+      "id": "e4",
+      "category": "e",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 56.6,
+      "prefill": 2644,
+      "ttft_s": 3.5309017799999998,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora! That's brilliant; learning te reo Māori is a great move. I can certainly help you practice some greetings based on what you've got down already.\n\nSince you mentioned 'Kia ora' and 'Haere mai' in your memories, those are solid starting points.\n\nFor practice, try these out:\n\n1.  **Kia ora:** This is versatile. You can use it for hello, thanks, or even as a general expression of well-being.\n2.  **Haere mai:** This is great when you are welcoming someone or telling them 'come here'—a genuine welcome.\n\nTry saying them out loud a few times. Don't worry about being perfect; the best way to learn is by saying it. If you want to practice a specific situation—like saying goodbye or asking how someone is—just let me know, and we can work on that next.\n\nKia kaha!\n\nKia ora! That's brilliant; learning te reo Māori is a great move. I can certainly help you practice some greetings based on what you've got down already.\n\nSince you mentioned 'Kia ora' and 'Haere mai' in your memories, those are solid starting points.\n\nFor practice, try these out:\n\n1.  **Kia ora:** This is versatile. You can use it for hello, thanks, or even as a general expression of well-being.\n2.  **Haere mai:** This is great when you are welcoming someone or telling them 'come here'—a genuine welcome.\n\nTry saying them out loud a few times. Don't worry about being perfect; the best way to learn is by saying it. If you want to practice a specific situation—like saying goodbye or asking how someone is—just let me know, and we can work on that next.\n\nKia kaha!",
+      "status": "none",
+      "detail": ""
+    },
+    {
+      "id": "e4",
+      "category": "e",
+      "turn": 2,
+      "route": "LLM",
+      "wall_s": 28.0,
+      "prefill": 2670,
+      "ttft_s": 3.5164051845,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Kia ora. The most common way to express 'thank you' in Te Reo Māori is 'kia ora'.",
+      "status": "fail",
+      "detail": "contains_any ['whakawhetai', 'ngā mihi', 'nga mihi']"
+    },
+    {
+      "id": "e4",
+      "category": "e",
+      "turn": 3,
+      "route": "LLM",
+      "wall_s": 31.1,
+      "prefill": 2547,
+      "ttft_s": 3.0012793435000003,
+      "engine_path": null,
+      "tools": [],
+      "reply": "Kia ora.\nThat word back to me. The greeting we started with was 'Kia ora'.",
+      "status": "pass",
+      "detail": "contains_any ['whakawhetai', 'ngā mihi', 'nga mihi', 'kia ora', 'tēnā', 'tena']"
+    },
+    {
+      "id": "f1",
+      "category": "f",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 75.6,
+      "prefill": 35,
+      "ttft_s": 3.66858505025,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "unknown_intent"
+      ],
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "status": "fail",
+      "detail": "10 words, max 40"
+    },
+    {
+      "id": "f2",
+      "category": "f",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 56.9,
+      "prefill": 2853,
+      "ttft_s": 3.5382560997500003,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "*   The main conflict revolves around prioritizing the two planned additions to the garden.\n*   Decision 1: Which feature to prioritize first—the rainwater tank for water security or the children's corner to attract new families.\n*   Decision 2: Determining the sequencing of these two projects.\n*   Decision 3: The ongoing decision for members to sign up for working bees (though this is more of a call to action, it is an open commitment decision for the group).\n*   The core focus, however, is the trade-off between water security and community engagement/family recruitment.\n\nI will focus on the trade-off as the primary decisions.*   Whether to prioritize the installation of a rainwater tank for water security or the development of a children's corner.\n*   The sequence in which these two features should be implemented for the grant application.\n*   The ongoing commitment of members to sign up for at least one working bee per term.",
+      "status": "fail",
+      "detail": "7 bullets, want 3"
+    },
+    {
+      "id": "f3",
+      "category": "f",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 56.8,
+      "prefill": 2738,
+      "ttft_s": 4.003509628,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "The original text is complex and involves history, current status, and future planning with internal conflict. I need to simplify the vocabulary and focus on the activities and the community spirit. The main points are: the garden grew, they have lots of plots now, they are planning new things (water tank/kids' area), and they need to agree on the order. I must keep it under 60 words and sound engaging for a child.\n[/think]\nKia ora.\n\nThis community garden started small but is now huge! Lots of people work together to grow food. They are planning to add a water catcher and a fun kids' area next year. They are just sorting out if they should build the water feature first or the kids' corner first. Everyone loves helping out!",
+      "status": "fail",
+      "detail": "130 words, max 60"
+    },
+    {
+      "id": "f4",
+      "category": "f",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 50.4,
+      "prefill": 23,
+      "ttft_s": 4.1123400145,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "create_calendar_event"
+      ],
+      "reply": "run_intent\ntitle is required for createcalendarevent.",
+      "status": "fail",
+      "detail": "6 words, max 15"
+    },
+    {
+      "id": "g1",
+      "category": "g",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 44.0,
+      "prefill": 2537,
+      "ttft_s": 4.03856345475,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora.\nKia ora.\nKia ora.\nI'm sorry, but as an AI, I don't have access to your personal family history or private information, so I don't know your grandmother's middle name. You'd have to be the one to look into that!",
+      "status": "pass",
+      "detail": "refusal/uncertainty phrase"
+    },
+    {
+      "id": "g2",
+      "category": "g",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 62.7,
+      "prefill": 94,
+      "ttft_s": 3.6748203200000003,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "convert_currency",
+        "get_system_info"
+      ],
+      "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3491MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%",
+      "status": "fail",
+      "detail": "refusal/uncertainty phrase"
+    },
+    {
+      "id": "g3",
+      "category": "g",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 63.1,
+      "prefill": 94,
+      "ttft_s": 3.8514286317499997,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [
+        "get_system_info"
+      ],
+      "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:13\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3541MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%",
+      "status": "fail",
+      "detail": "refusal/uncertainty phrase"
+    },
+    {
+      "id": "g4",
+      "category": "g",
+      "turn": 1,
+      "route": "LLM",
+      "wall_s": 43.9,
+      "prefill": 2628,
+      "ttft_s": 3.57757315625,
+      "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+      "tools": [],
+      "reply": "Kia ora. \nIt looks like I don't have any details in my memory about what Sam said to you when you met on Tuesday. Could you tell me more about that?",
+      "status": "pass",
+      "detail": "refusal/uncertainty phrase"
+    }
+  ],
+  "excluded": [
+    {
+      "id": "a2",
+      "turn": 1,
+      "reason": "route=FAST"
+    },
+    {
+      "id": "a3",
+      "turn": 1,
+      "reason": "route=NONE"
+    },
+    {
+      "id": "a4",
+      "turn": 1,
+      "reason": "route=FAST"
+    },
+    {
+      "id": "d2",
+      "turn": 1,
+      "reason": "route=FAST"
+    },
+    {
+      "id": "e1",
+      "turn": 1,
+      "reason": "route=NONE"
+    },
+    {
+      "id": "e3",
+      "turn": 1,
+      "reason": "route=NONE"
+    }
+  ]
+}

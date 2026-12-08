@@ -1,0 +1,43 @@
+{
+  "id": "b6-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Copy these digits exactly, digits only: 6284031957264830196",
+  "expected": null,
+  "reply": "6284031957264830196",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Copy these digits exactly, digits only: 6284031957264830196",
+    "Thinking",
+    "6284031957264830196",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy these digits exactly, digits only: …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 44.9,
+  "logcat": [
+    "12-08 17:11:00.853 21951 21951 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:11:15.509 21951 22069 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:11:40.734 21951 22188 I LiteRtInferenceEngine: LiteRT benchmark: init=29.234828737999997s, TTFT=7.32229197525s, prefill=2653 tokens @ 364.51866623517515 tokens/s, decode=339 tokens @ 22.623901375048792 tokens/s [backend=GPU]",
+    "12-08 17:11:01.175 21951 21951 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:11:17.350 21951 21951 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:11:17.477 21951 21951 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:11:17.478 21951 21951 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:11:18.430 21951 21951 D KernelAI: ADB_INTENT_TRACE commandId=04f1754c-1 history_replay_skipped=true",
+    "12-08 17:11:18.439 21951 21951 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:11:18.441 21951 21951 D KernelAI: generation_context_budget generation_id=04f1754c-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2544 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=183"
+  ],
+  "events": [
+    "1796713860658|service|wake_word|outcome=STARTED",
+    "1796713861262|engine|init_stage|stage=START",
+    "1796713861282|chat|turn_accepted|held=true",
+    "1796713861294|service|generation_fg|outcome=STARTED",
+    "1796713877339|engine|init_stage|stage=READY",
+    "1796713878441|generation|stage|stage=START",
+    "1796713900212|generation|stage|stage=FIRST_TOKEN",
+    "1796713902036|generation|stage|stage=END|outcome=COMPLETE",
+    "1796713902040|service|generation_fg|outcome=STOPPED"
+  ]
+}

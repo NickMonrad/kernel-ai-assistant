@@ -1,0 +1,42 @@
+{
+  "id": "d6-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p2",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
+  "expected": null,
+  "reply": "Kia ora! Imagine you have a set of instructions, and one of those instructions tells you to do the exact same thing over and over again. Recursion is when a function calls itself to solve a smaller version of the same problem until it hits a simple answer. It keeps calling itself until it knows the simplest piece to handle.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Explain recursion to a 10 year old in no more than 50 words.",
+    "Thinking",
+    "Kia ora! Imagine you have a set of instructions, and one of those instructions tells you to do the exact same thing over and over again. Recursion is when a function calls itself to solve a smaller version of the same problem until it hits a simple answer. It keeps calling itself until it knows the simplest piece to handle.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Explain recursion to a 10 year old in no…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 66.1,
+  "logcat": [
+    "12-08 20:31:26.382 30507 30507 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:31:35.523 30507 30621 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:32:27.016 30507 30759 I LiteRtInferenceEngine: LiteRT benchmark: init=20.127504523999995s, TTFT=6.5869494295s, prefill=2687 tokens @ 413.99852424240237 tokens/s, decode=426 tokens @ 10.353239086113222 tokens/s [backend=GPU]",
+    "12-08 20:31:26.644 30507 30507 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:31:38.269 30507 30507 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:31:38.394 30507 30507 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:31:38.395 30507 30507 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 20:31:39.319 30507 30507 D KernelAI: ADB_INTENT_TRACE commandId=19ae6761-1 history_replay_skipped=true",
+    "12-08 20:31:39.333 30507 30507 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 20:31:39.339 30507 30507 D KernelAI: generation_context_budget generation_id=19ae6761-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2592 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=4135"
+  ],
+  "events": [
+    "1796725886686|engine|init_stage|stage=START",
+    "1796725886706|chat|turn_accepted|held=true",
+    "1796725886715|service|generation_fg|outcome=STARTED",
+    "1796725898260|engine|init_stage|stage=READY",
+    "1796725899339|generation|stage|stage=START",
+    "1796725939835|generation|stage|stage=FIRST_TOKEN",
+    "1796725948474|generation|stage|stage=END|outcome=COMPLETE",
+    "1796725948479|service|generation_fg|outcome=STOPPED"
+  ]
+}

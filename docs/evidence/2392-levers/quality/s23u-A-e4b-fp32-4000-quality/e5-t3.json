@@ -1,0 +1,32 @@
+{
+  "id": "e5-t3",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Now what's on the picnic list?",
+  "expected": null,
+  "reply": "You don't have a picnic list yet.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Now what's on the picnic list?",
+    "You don't have a picnic list yet.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Now what's on the picnic list?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.7,
+  "logcat": [
+    "12-08 18:29:06.202 18858 18858 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:29:06.232 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:29:06.253 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:29:06.261 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:29:06.268 18858 18858 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+  ],
+  "events": [
+    "1796718546268|chat|turn_accepted|held=true",
+    "1796718546302|service|generation_fg|outcome=STARTED",
+    "1796718547832|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
+    "1796718547853|service|generation_fg|outcome=STOPPED"
+  ]
+}

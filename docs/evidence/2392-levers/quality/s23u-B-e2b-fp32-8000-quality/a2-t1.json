@@ -1,0 +1,28 @@
+{
+  "id": "a2-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Set a reminder for 7:30 pm tonight to put the bins out.",
+  "expected": null,
+  "reply": "Added \"put the bins out\" to your to-do list, with a reminder today at 19:30.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Diverting power from life support to logic…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.1,
+  "logcat": [
+    "12-08 19:02:57.771  2118  2118 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:02:58.276  2118  2118 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796720577816|service|wake_word|outcome=STARTED",
+    "1796720578464|engine|init_stage|stage=START",
+    "1796720578494|chat|turn_accepted|held=true",
+    "1796720578507|service|generation_fg|outcome=STARTED",
+    "1796720578582|intent|add_reminder|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796720579768|service|generation_fg|outcome=STOPPED"
+  ]
+}

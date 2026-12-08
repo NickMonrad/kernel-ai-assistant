@@ -1,0 +1,51 @@
+{
+  "id": "g6-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+  "expected": null,
+  "reply": "query_wikipedia\nKia ora. I don't have the specific front desk phone number for Wellington Zoo; the information I could find does not include it.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+    "Thinking",
+    "query_wikipedia",
+    "Kia ora. I don't have the specific front desk phone number for Wellington Zoo; the information I could find does not include it.",
+    "https://en.wikipedia.org/wiki/List_of_Christmas_films",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the front desk phone number for …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 58.0,
+  "logcat": [
+    "12-08 19:01:00.229 32705 32705 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:01:11.800  3642  6264 W ActivityManager: Scheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 30000ms for connection marsRetrictRestart:false",
+    "12-08 19:01:11.800  3642  6264 W ActivityManager: Scheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 30000ms for connection",
+    "12-08 19:01:14.126 32705   352 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 19:01:16.121  3642  3759 W ActivityManager: Rescheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 0ms for mem-pressure-event marsRetrictRestart:false",
+    "12-08 19:01:16.121  3642  3759 W ActivityManager: Rescheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 0ms for mem-pressure-event",
+    "12-08 19:01:16.125  3642  3760 D ActivityManager: Delaying restart of ServiceRecord{eb5bb9b u0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl c:com.android.settings} because all clients are frozen",
+    "12-08 19:01:52.902 32705   550 I LiteRtInferenceEngine: LiteRT benchmark: init=28.600111604s, TTFT=7.30968552675s, prefill=160 tokens @ 39.565961413188816 tokens/s, decode=206 tokens @ 17.405576032628062 tokens/s [backend=GPU]",
+    "12-08 19:01:00.544 32705 32705 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:01:16.108 32705 32705 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:01:16.229 32705 32705 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:01:16.232 32705 32705 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 19:01:17.238 32705 32705 D KernelAI: ADB_INTENT_TRACE commandId=722938c2-1 history_replay_skipped=true",
+    "12-08 19:01:17.248 32705 32705 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 19:01:17.251 32705 32705 D KernelAI: generation_context_budget generation_id=722938c2-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2401 current_prompt_excluding_rag_tokens=255 response_reserve_tokens=1024 max_tool_result_tokens=320"
+  ],
+  "events": [
+    "1796720460124|service|wake_word|outcome=STARTED",
+    "1796720460586|chat|turn_accepted|held=true",
+    "1796720460588|engine|init_stage|stage=START",
+    "1796720460598|service|generation_fg|outcome=STARTED",
+    "1796720476090|engine|init_stage|stage=READY",
+    "1796720477251|generation|stage|stage=START",
+    "1796720497010|skill|query_wikipedia|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796720511422|generation|stage|stage=FIRST_TOKEN",
+    "1796720513633|generation|stage|stage=END|outcome=COMPLETE",
+    "1796720513641|service|generation_fg|outcome=STOPPED"
+  ]
+}

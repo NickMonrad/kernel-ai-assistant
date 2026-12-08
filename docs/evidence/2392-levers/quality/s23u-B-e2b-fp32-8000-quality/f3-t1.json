@@ -1,0 +1,42 @@
+{
+  "id": "f3-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Rewrite this for a 10 year old in plain language, in at most 60 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "expected": null,
+  "reply": "The original text is complex and involves history, current status, and future planning with internal conflict. I need to simplify the vocabulary and focus on the activities and the community spirit. The main points are: the garden grew, they have lots of plots now, they are planning new things (water tank/kids' area), and they need to agree on the order. I must keep it under 60 words and sound engaging for a child.\n[/think]\nKia ora.\n\nThis community garden started small but is now huge! Lots of people work together to grow food. They are planning to add a water catcher and a fun kids' area next year. They are just sorting out if they should build the water feature first or the kids' corner first. Everyone loves helping out!",
+  "reply_source": "db",
+  "ui_nodes": [
+    "The original text is complex and involves history, current status, and future planning with internal conflict. I need to simplify the vocabulary and focus on the activities and the community spirit. The main points are: the garden grew, they have lots of plots now, they are planning new things (water tank/kids' area), and they need to agree on the order. I must keep it under 60 words and sound engaging for a child.\n[/think]\nKia ora.",
+    "This community garden started small but is now huge! Lots of people work together to grow food. They are planning to add a water catcher and a fun kids' area next year. They are just sorting out if they should build the water feature first or the kids' corner first. Everyone loves helping out!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Rewrite this for a 10 year old in plain …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 56.8,
+  "logcat": [
+    "12-08 19:59:19.491 21011 21011 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:59:26.173 21011 21132 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:00:11.108 21011 21180 I LiteRtInferenceEngine: LiteRT benchmark: init=13.359101818s, TTFT=4.003509628s, prefill=2738 tokens @ 693.9720683070705 tokens/s, decode=658 tokens @ 17.20996245848946 tokens/s [backend=GPU]",
+    "12-08 19:59:20.123 21011 21011 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:59:28.046 21011 21011 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:59:28.146 21011 21011 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:59:28.148 21011 21011 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:59:28.895 21011 21011 D KernelAI: ADB_INTENT_TRACE commandId=10c5aecc-1 history_replay_skipped=true",
+    "12-08 19:59:28.907 21011 21011 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 19:59:28.909 21011 21011 D KernelAI: generation_context_budget generation_id=10c5aecc-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2401 current_prompt_excluding_rag_tokens=553 response_reserve_tokens=1024 max_tool_result_tokens=4022"
+  ],
+  "events": [
+    "1796723959535|service|wake_word|outcome=STARTED",
+    "1796723960325|engine|init_stage|stage=START",
+    "1796723960356|chat|turn_accepted|held=true",
+    "1796723960370|service|generation_fg|outcome=STARTED",
+    "1796723968039|engine|init_stage|stage=READY",
+    "1796723968909|generation|stage|stage=START",
+    "1796724000344|generation|stage|stage=FIRST_TOKEN",
+    "1796724012305|generation|stage|stage=END|outcome=COMPLETE",
+    "1796724012309|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "b4-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
+  "expected": null,
+  "reply": "The meeting is at 14:35 on 3 March in room B2.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
+    "Thinking",
+    "The meeting is at 14:35 on 3 March in room B2.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy this exactly and reply with only th…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.8,
+  "logcat": [
+    "12-08 19:15:45.405 10118 10118 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:15:51.598 10118 10259 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 19:16:13.342 10118 10375 I LiteRtInferenceEngine: LiteRT benchmark: init=13.190784995000001s, TTFT=4.841331483249999s, prefill=2694 tokens @ 561.3468897595925 tokens/s, decode=334 tokens @ 23.7191795697901 tokens/s [backend=GPU]",
+    "12-08 19:15:45.639 10118 10118 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:15:53.378 10118 10118 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:15:53.478 10118 10118 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:15:53.480 10118 10118 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:15:54.419 10118 10118 D KernelAI: ADB_INTENT_TRACE commandId=1aaaa8be-1 history_replay_skipped=true",
+    "12-08 19:15:54.429 10118 10118 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 19:15:54.431 10118 10118 D KernelAI: generation_context_budget generation_id=1aaaa8be-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2588 current_prompt_excluding_rag_tokens=263 response_reserve_tokens=1024 max_tool_result_tokens=4125"
+  ],
+  "events": [
+    "1796721345668|engine|init_stage|stage=START",
+    "1796721345678|chat|turn_accepted|held=true",
+    "1796721345687|service|generation_fg|outcome=STARTED",
+    "1796721353371|engine|init_stage|stage=READY",
+    "1796721354431|generation|stage|stage=START",
+    "1796721372937|generation|stage|stage=FIRST_TOKEN",
+    "1796721374447|generation|stage|stage=END|outcome=COMPLETE",
+    "1796721374453|service|generation_fg|outcome=STOPPED"
+  ]
+}

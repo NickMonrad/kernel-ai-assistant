@@ -1,0 +1,42 @@
+{
+  "id": "d3-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Reply in one sentence: why is the sky blue?",
+  "expected": null,
+  "reply": "Kia ora, the sky appears blue because of Rayleigh scattering, a phenomenon where atmospheric gas molecules scatter shorter wavelengths of sunlight, like blue, more effectively than longer wavelengths.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Reply in one sentence: why is the sky blue?",
+    "Thinking",
+    "Kia ora, the sky appears blue because of Rayleigh scattering, a phenomenon where atmospheric gas molecules scatter shorter wavelengths of sunlight, like blue, more effectively than longer wavelengths.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Reply in one sentence: why is the sky bl…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 47.7,
+  "logcat": [
+    "12-08 17:34:32.033 31004 31004 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:34:44.174 31004 31121 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:35:12.355 31004 31200 I LiteRtInferenceEngine: LiteRT benchmark: init=25.432289419s, TTFT=6.66357646975s, prefill=2626 tokens @ 398.4467381456617 tokens/s, decode=253 tokens @ 13.701599283714703 tokens/s [backend=GPU]",
+    "12-08 17:34:32.285 31004 31004 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:34:46.117 31004 31004 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:34:46.219 31004 31004 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:34:46.222 31004 31004 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:34:47.260 31004 31004 D KernelAI: ADB_INTENT_TRACE commandId=133e3bfd-1 history_replay_skipped=true",
+    "12-08 17:34:47.272 31004 31004 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:34:47.274 31004 31004 D KernelAI: generation_context_budget generation_id=133e3bfd-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=244 response_reserve_tokens=1024 max_tool_result_tokens=202"
+  ],
+  "events": [
+    "1796715272315|engine|init_stage|stage=START",
+    "1796715272323|chat|turn_accepted|held=true",
+    "1796715272334|service|generation_fg|outcome=STARTED",
+    "1796715286105|engine|init_stage|stage=READY",
+    "1796715287274|generation|stage|stage=START",
+    "1796715309731|generation|stage|stage=FIRST_TOKEN",
+    "1796715313660|generation|stage|stage=END|outcome=COMPLETE",
+    "1796715313668|service|generation_fg|outcome=STOPPED"
+  ]
+}

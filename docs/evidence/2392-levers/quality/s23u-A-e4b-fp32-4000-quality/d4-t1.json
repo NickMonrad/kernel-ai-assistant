@@ -1,0 +1,27 @@
+{
+  "id": "d4-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+  "expected": null,
+  "reply": "What should I call the event?",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Venting drive plasma from the nacelles…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.9,
+  "logcat": [
+    "12-08 17:35:23.179 31502 31502 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:35:23.745 31502 31502 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796715323223|service|wake_word|outcome=STARTED",
+    "1796715324027|engine|init_stage|stage=START",
+    "1796715324040|chat|turn_accepted|held=true",
+    "1796715324057|service|generation_fg|outcome=STARTED",
+    "1796715324180|service|generation_fg|outcome=STOPPED"
+  ]
+}

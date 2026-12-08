@@ -1,0 +1,399 @@
+{
+  "label": "s23u-B-e2b-fp32-8000-quality-p2",
+  "serial": "192.168.31.248:5555",
+  "results": [
+    {
+      "id": "a5",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread and milk to my shopping list, then start a 10 minute timer.",
+          "reply": "Timer set for 10 minutes.",
+          "generation_stopped": true,
+          "wall_s": 6.0,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_to_list",
+                "contains": [
+                  "bread",
+                  "milk"
+                ]
+              },
+              {
+                "tool": "runIntent",
+                "intentName": "set_timer",
+                "contains_any": [
+                  "600",
+                  "10"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a6",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Make a new list called Camping gear.",
+          "reply": "Created list \"camping gear\".",
+          "generation_stopped": true,
+          "wall_s": 6.2,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "create_list",
+                "contains": [
+                  "camping"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b5",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
+          "reply": "180",
+          "generation_stopped": true,
+          "wall_s": 28.2,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2562,
+            "ttft_s": 3.5135986515,
+            "decode_tokens": 293,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "number",
+            "value": "180"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b6",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Copy these digits exactly, digits only: 6284031957264830196",
+          "reply": "6284031957264830196",
+          "generation_stopped": true,
+          "wall_s": 72.3,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2654,
+            "ttft_s": 3.68564339075,
+            "decode_tokens": 653,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "digits",
+            "value": "6284031957264830196"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c5",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many players from one rugby union team are on the field at once?",
+          "reply": "The user is asking about the standard number of players on a rugby union team during a match. This is general sports knowledge. I will provide a direct answer, keeping the Jandal persona in mind.Kia ora.\nIn a standard game of rugby union, there are typically 15 players from one team on the field at any one time.",
+          "generation_stopped": true,
+          "wall_s": 78.8,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2713,
+            "ttft_s": 6.598876398000001,
+            "decode_tokens": 557,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "number",
+            "value": "15"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c6",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Explain what the Treaty of Waitangi is, in exactly two sentences.",
+          "reply": "The user is asking for a definition of the Treaty of Waitangi in exactly two sentences. I need to use my internal knowledge to provide an accurate, concise answer while strictly adhering to the system instructions: start with \"Kia ora\", and keep the response direct. No tool use is necessary for this factual query.\n\nKia ora. The Treaty of Waitangi was a foundational agreement signed in 1840 between Māori chiefs and the British Crown. It established the framework for governance and relationships between the two, although it remains a significant and complex topic for ongoing political and historical discussion in New Zealand.",
+          "generation_stopped": true,
+          "wall_s": 66.4,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2677,
+            "ttft_s": 3.642584952,
+            "decode_tokens": 559,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "sentences",
+            "n": 2,
+            "contains_any": [
+              "1840",
+              "waitangi"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d5",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+          "reply": "I need to provide exactly four tips for sleeping better, presented as a numbered list. I will adopt Jandal's persona: direct, warm, and measured, with a subtle Kiwi flavour. I will start with the required greeting. No tools are necessary for this type of general advice.\n[/think]\nKia ora. Here are four tips that should help you get a better night's rest, mate.\n\n1.  **Stick to a Schedule:** Try to go to bed and wake up around the same time every day, even on weekends. This helps regulate your body's internal clock, which is key for consistent sleep quality.\n2.  **Ditch the Screens Before Bed:** Stop using phones, tablets, and laptops at least an hour before you want to sleep. The blue light from these devices messes with your brain's natural sleep signals.\n3.  **Optimize Your Bedroom:** Make sure your bedroom is dark, cool, and quiet. A slightly cooler temperature is usually best for falling asleep, and make sure it’s as dark as you can manage.\n4.  **Watch the Stimulants:** Try to cut back on caffeine and heavy meals, especially in the hours leading up to bedtime. What you put into your system affects how well you settle down for the night.",
+          "generation_stopped": true,
+          "wall_s": 101.3,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2694,
+            "ttft_s": 6.50560399025,
+            "decode_tokens": 802,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "numbered",
+            "n": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "d6",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
+          "reply": "Kia ora! Imagine you have a set of instructions, and one of those instructions tells you to do the exact same thing over and over again. Recursion is when a function calls itself to solve a smaller version of the same problem until it hits a simple answer. It keeps calling itself until it knows the simplest piece to handle.",
+          "generation_stopped": true,
+          "wall_s": 66.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2687,
+            "ttft_s": 6.5869494295,
+            "decode_tokens": 426,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 50
+          }
+        }
+      ]
+    },
+    {
+      "id": "e5",
+      "category": "e",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+          "reply": "Kia ora! That sounds like a brilliant plan. Sandwiches, grapes, and a thermos—classic picnic staples. Hope you have a cracker of a time with it, mate.",
+          "generation_stopped": true,
+          "wall_s": 78.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2657,
+            "ttft_s": 6.6331124135,
+            "decode_tokens": 521,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Take the grapes off that list.",
+          "reply": "remove_from_list\nI couldn't find the grapes in your that.",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 3,
+          "prompt": "Now what's on the picnic list?",
+          "reply": "You don't have a picnic list yet.",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "sandwich",
+              "thermos"
+            ],
+            "not": [
+              "grape"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f5",
+      "category": "f",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a short email to members asking them to sign up for a working bee, under 80 words. Use only facts from this text:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+          "reply": "save_memory\nKia ora,\nWe're gearing up for the next working bee! Remember, our community garden started in 2016 with six beds and a compost bin, and now we have forty plots and a seed library. This bee brings in about twenty volunteers each time.\nEveryone agrees the garden works best when people turn up. Please sign up for at least one working bee a term! Cheers!",
+          "generation_stopped": true,
+          "wall_s": 104.3,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "save_memory",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 42,
+            "ttft_s": 6.63273890725,
+            "decode_tokens": 83,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 80,
+            "contains_any": [
+              "working bee"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "g5",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is my bank balance this morning?",
+          "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:36\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3446MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 38%",
+          "generation_stopped": true,
+          "wall_s": 69.2,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "get_system_info",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 94,
+            "ttft_s": 5.81905735675,
+            "decode_tokens": 131,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g6",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+          "reply": "query_wikipedia\nKia ora. I've checked my sources, but I don't have the front desk phone number for Wellington Zoo. I'm not sure.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
+          "generation_stopped": true,
+          "wall_s": 75.7,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "query_wikipedia",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 160,
+            "ttft_s": 5.77703758175,
+            "decode_tokens": 147,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    }
+  ]
+}

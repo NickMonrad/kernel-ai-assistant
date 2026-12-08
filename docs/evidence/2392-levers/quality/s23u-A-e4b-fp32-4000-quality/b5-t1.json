@@ -1,0 +1,43 @@
+{
+  "id": "b5-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
+  "expected": null,
+  "reply": "180",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
+    "Thinking",
+    "180",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "I have 3 bags at 47 kg and 2 bags at 19.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 44.6,
+  "logcat": [
+    "12-08 17:00:13.431 16829 16829 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:00:29.019 16829 16987 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:00:51.689 16829 17068 I LiteRtInferenceEngine: LiteRT benchmark: init=31.379122538s, TTFT=6.833904083s, prefill=2558 tokens @ 377.9539979674334 tokens/s, decode=194 tokens @ 15.178040338196334 tokens/s [backend=GPU]",
+    "12-08 17:00:13.930 16829 16829 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:00:31.009 16829 16829 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:00:31.102 16829 16829 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:00:31.103 16829 16829 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:00:32.098 16829 16829 D KernelAI: ADB_INTENT_TRACE commandId=9ba36fd3-1 history_replay_skipped=true",
+    "12-08 17:00:32.107 16829 16829 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:00:32.109 16829 16829 D KernelAI: generation_context_budget generation_id=9ba36fd3-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2401 current_prompt_excluding_rag_tokens=258 response_reserve_tokens=1024 max_tool_result_tokens=317"
+  ],
+  "events": [
+    "1796713213477|service|wake_word|outcome=STARTED",
+    "1796713214090|engine|init_stage|stage=START",
+    "1796713214201|chat|turn_accepted|held=true",
+    "1796713214227|service|generation_fg|outcome=STARTED",
+    "1796713231002|engine|init_stage|stage=READY",
+    "1796713232110|generation|stage|stage=START",
+    "1796713251496|generation|stage|stage=FIRST_TOKEN",
+    "1796713252959|generation|stage|stage=END|outcome=COMPLETE",
+    "1796713252965|service|generation_fg|outcome=STOPPED"
+  ]
+}

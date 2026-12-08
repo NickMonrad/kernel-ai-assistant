@@ -1,0 +1,43 @@
+{
+  "id": "c2-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "What does the te reo Māori phrase 'kia ora' mean?",
+  "expected": null,
+  "reply": "Kia ora. In te reo Māori, 'kia ora' literally means 'be well'. It's a versatile phrase that can also be used to say hello, cheers, give someone good luck, or even thank them.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What does the te reo Māori phrase 'kia ora' mean?",
+    "Thinking",
+    "Kia ora. In te reo Māori, 'kia ora' literally means 'be well'. It's a versatile phrase that can also be used to say hello, cheers, give someone good luck, or even thank them.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What does the te reo Māori phrase 'kia o…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 44.7,
+  "logcat": [
+    "12-08 17:13:02.069 22979 22979 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:13:15.120 22979 23116 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:13:40.774 22979 23232 I LiteRtInferenceEngine: LiteRT benchmark: init=26.660363167999996s, TTFT=6.87339151725s, prefill=2676 tokens @ 392.8622442044236 tokens/s, decode=255 tokens @ 16.169821068427755 tokens/s [backend=GPU]",
+    "12-08 17:13:02.365 22979 22979 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:13:17.075 22979 22979 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:13:17.195 22979 22979 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:13:17.196 22979 22979 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:13:18.152 22979 22979 D KernelAI: ADB_INTENT_TRACE commandId=8e4074b7-1 history_replay_skipped=true",
+    "12-08 17:13:18.161 22979 22979 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:13:18.163 22979 22979 D KernelAI: generation_context_budget generation_id=8e4074b7-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=246 response_reserve_tokens=1024 max_tool_result_tokens=151"
+  ],
+  "events": [
+    "1796713981812|service|wake_word|outcome=STARTED",
+    "1796713982394|engine|init_stage|stage=START",
+    "1796713982405|chat|turn_accepted|held=true",
+    "1796713982414|service|generation_fg|outcome=STARTED",
+    "1796713997066|engine|init_stage|stage=READY",
+    "1796713998163|generation|stage|stage=START",
+    "1796714017912|generation|stage|stage=FIRST_TOKEN",
+    "1796714022111|generation|stage|stage=END|outcome=COMPLETE",
+    "1796714022117|service|generation_fg|outcome=STOPPED"
+  ]
+}

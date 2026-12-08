@@ -1,0 +1,28 @@
+{
+  "id": "a3-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "192.168.31.248:5555",
+  "prompt": "What's on my calendar tomorrow?",
+  "expected": null,
+  "reply": "I need calendar access to read your events. Allow it when prompted and I'll answer. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Filtering out subspace interference…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.0,
+  "logcat": [
+    "12-08 19:03:07.677  2622  2622 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:03:08.153  2622  2622 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796720587668|service|wake_word|outcome=STARTED",
+    "1796720588395|engine|init_stage|stage=START",
+    "1796720588421|chat|turn_accepted|held=true",
+    "1796720588432|service|generation_fg|outcome=STARTED",
+    "1796720588466|skill|read_calendar_events|route=QUICK_REGEX|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796720588486|service|generation_fg|outcome=STOPPED"
+  ]
+}

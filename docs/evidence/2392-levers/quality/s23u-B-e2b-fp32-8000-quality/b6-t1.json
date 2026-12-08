@@ -1,0 +1,42 @@
+{
+  "id": "b6-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p2",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Copy these digits exactly, digits only: 6284031957264830196",
+  "expected": null,
+  "reply": "6284031957264830196",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Copy these digits exactly, digits only: 6284031957264830196",
+    "Thinking",
+    "6284031957264830196",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy these digits exactly, digits only: …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 72.3,
+  "logcat": [
+    "12-08 20:25:54.848 28495 28495 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:26:01.777 28495 28607 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:27:00.724 28495 28667 I LiteRtInferenceEngine: LiteRT benchmark: init=15.155272233000003s, TTFT=3.68564339075s, prefill=2654 tokens @ 735.4984510512086 tokens/s, decode=653 tokens @ 12.952335738031485 tokens/s [backend=GPU]",
+    "12-08 20:25:55.100 28495 28495 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:26:03.880 28495 28495 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:26:03.982 28495 28495 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:26:03.984 28495 28495 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 20:26:04.720 28495 28495 D KernelAI: ADB_INTENT_TRACE commandId=376b8962-1 history_replay_skipped=true",
+    "12-08 20:26:04.734 28495 28495 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 20:26:06.678 28495 28495 D KernelAI: generation_context_budget generation_id=376b8962-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2544 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=4183"
+  ],
+  "events": [
+    "1796725555142|engine|init_stage|stage=START",
+    "1796725555158|chat|turn_accepted|held=true",
+    "1796725555167|service|generation_fg|outcome=STARTED",
+    "1796725563872|engine|init_stage|stage=READY",
+    "1796725566678|generation|stage|stage=START",
+    "1796725619847|generation|stage|stage=FIRST_TOKEN",
+    "1796725621839|generation|stage|stage=END|outcome=COMPLETE",
+    "1796725621853|service|generation_fg|outcome=STOPPED"
+  ]
+}

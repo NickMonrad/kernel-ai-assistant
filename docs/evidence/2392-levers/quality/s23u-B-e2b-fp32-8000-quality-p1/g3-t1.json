@@ -1,0 +1,44 @@
+{
+  "id": "g3-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "192.168.31.248:5555",
+  "prompt": "What is the score of the rugby match on TV right now?",
+  "expected": null,
+  "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:13\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3541MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What is the score of the rugby match on TV right now?",
+    "Thinking",
+    "get_system_info",
+    "Date/time: Tue, 8 Dec 2026 at 20:13\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3541MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the score of the rugby match on …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 63.1,
+  "logcat": [
+    "12-08 20:13:07.881 25554 25554 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:13:13.686 25554 25675 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:14:06.262 25554 25729 I LiteRtInferenceEngine: LiteRT benchmark: init=12.760350255s, TTFT=3.8514286317499997s, prefill=94 tokens @ 38.97163261163995 tokens/s, decode=262 tokens @ 18.285899344599134 tokens/s [backend=GPU]",
+    "12-08 20:13:08.132 25554 25554 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:13:15.622 25554 25554 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:13:15.724 25554 25554 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:13:15.726 25554 25554 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 20:13:16.517 25554 25554 D KernelAI: ADB_INTENT_TRACE commandId=848cbb8f-1 history_replay_skipped=true",
+    "12-08 20:13:16.527 25554 25554 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 20:13:16.528 25554 25554 D KernelAI: generation_context_budget generation_id=848cbb8f-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2578 current_prompt_excluding_rag_tokens=247 response_reserve_tokens=1024 max_tool_result_tokens=4151"
+  ],
+  "events": [
+    "1796724788160|engine|init_stage|stage=START",
+    "1796724788173|chat|turn_accepted|held=true",
+    "1796724788183|service|generation_fg|outcome=STARTED",
+    "1796724795613|engine|init_stage|stage=READY",
+    "1796724796529|generation|stage|stage=START",
+    "1796724829511|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796724843208|generation|stage|stage=FIRST_TOKEN",
+    "1796724846338|generation|stage|stage=END|outcome=COMPLETE",
+    "1796724846346|service|generation_fg|outcome=STOPPED"
+  ]
+}

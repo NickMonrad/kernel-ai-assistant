@@ -84,6 +84,7 @@ def wake_if_dozing(serial):
 
 
 def main():
+    from tool_run import gate  # lazy: tool_run imports this module (battery 25% stop, 42 C pause, 10 min pause after 20 min generation)
     serial, label = sys.argv[1], sys.argv[2]
     only = None
     if "--only" in sys.argv:
@@ -93,15 +94,18 @@ def main():
     out_dir = os.path.join(HERE, label)
     os.makedirs(out_dir, exist_ok=True)
     results = []
+    state = {"gen_s": 0}
     for entry in prompts["prompts"]:
         if only and entry["id"] not in only:
             continue
         turns_out = []
         for i, turn in enumerate(entry["turns"]):
+            gate(serial, state)
             wake_if_dozing(serial)
             text = turn["text"].replace("{{paragraph_f1}}", para).replace("\n", " ")
             rec = r.run_turn(serial, label, {"id": f"{entry['id']}-t{i + 1}", "prompt": text, "timeout_s": 420},
                              out_dir=out_dir, wipe=(i == 0))
+            state["gen_s"] += rec.get("wall_s", 0)
             if "error" in rec:
                 turns_out.append({"turn": i + 1, "error": rec["error"]})
                 break

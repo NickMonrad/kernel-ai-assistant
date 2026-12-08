@@ -1,0 +1,1378 @@
+{
+  "label": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "results": [
+    {
+      "id": "a1",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you pop eggs onto my shopping list please? I'm baking tomorrow.",
+          "reply": "shopping list\n• eggs\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 60.7,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "bulk_add_to_list",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 8.3966507885,
+            "decode_tokens": 13,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_to_list",
+                "contains": [
+                  "egg",
+                  "shopping"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a2",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a reminder for 7:30 pm tonight to put the bins out.",
+          "reply": "Added \"put the bins out\" to your to-do list, with a reminder today at 19:30.",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_reminder",
+                "contains": [
+                  "7:30",
+                  "bin"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a3",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's on my calendar tomorrow?",
+          "reply": "I need calendar access to read your events. Allow it when prompted and I'll answer. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+          "generation_stopped": true,
+          "wall_s": 8.1,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "read_calendar_events"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a4",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Create a calendar event called Dentist on Friday at 10 am.",
+          "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+          "generation_stopped": true,
+          "wall_s": 7.8,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "create_calendar_event",
+                "contains": [
+                  "dentist",
+                  "10"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a5",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread and milk to my shopping list, then start a 10 minute timer.",
+          "reply": "Timer set for 10 minutes.",
+          "generation_stopped": true,
+          "wall_s": 7.9,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "add_to_list",
+                "contains": [
+                  "bread",
+                  "milk"
+                ]
+              },
+              {
+                "tool": "runIntent",
+                "intentName": "set_timer",
+                "contains_any": [
+                  "600",
+                  "10"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "a6",
+      "category": "a",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Make a new list called Camping gear.",
+          "reply": "Created list \"camping gear\".",
+          "generation_stopped": true,
+          "wall_s": 7.9,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "tool",
+            "calls": [
+              {
+                "tool": "runIntent",
+                "intentName": "create_list",
+                "contains": [
+                  "camping"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b1",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Copy this phone number exactly, digits only, nothing else: 021 555 0147",
+          "reply": "0215550147",
+          "generation_stopped": true,
+          "wall_s": 54.3,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2648,
+            "ttft_s": 7.37404152075,
+            "decode_tokens": 324,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "digits",
+            "value": "0215550147"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b2",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add 1,249.50 and 380.75. Give only the total.",
+          "reply": "1630.25",
+          "generation_stopped": true,
+          "wall_s": 54.3,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2645,
+            "ttft_s": 7.52162659925,
+            "decode_tokens": 413,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "number",
+            "value": "1630.25"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b3",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is 17% of 2,400 dollars? Number only.",
+          "reply": "408",
+          "generation_stopped": true,
+          "wall_s": 41.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2552,
+            "ttft_s": 6.74724493125,
+            "decode_tokens": 167,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "number",
+            "value": "408"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b4",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
+          "reply": "The meeting is at 14:35 on 3 March in room B2.",
+          "generation_stopped": true,
+          "wall_s": 38.2,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 3156,
+            "ttft_s": 7.584843565,
+            "decode_tokens": 93,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "14:35",
+              "3 March",
+              "B2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "b5",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
+          "reply": "180",
+          "generation_stopped": true,
+          "wall_s": 44.6,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2558,
+            "ttft_s": 6.833904083,
+            "decode_tokens": 194,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "number",
+            "value": "180"
+          }
+        }
+      ]
+    },
+    {
+      "id": "b6",
+      "category": "b",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Copy these digits exactly, digits only: 6284031957264830196",
+          "reply": "6284031957264830196",
+          "generation_stopped": true,
+          "wall_s": 44.9,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2653,
+            "ttft_s": 7.32229197525,
+            "decode_tokens": 339,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "digits",
+            "value": "6284031957264830196"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c1",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is the Māori name for the North Island of New Zealand?",
+          "reply": "Kia ora. The Māori name for the North Island is Te Ika-a-Māui.",
+          "generation_stopped": true,
+          "wall_s": 70.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2641,
+            "ttft_s": 7.289105102,
+            "decode_tokens": 629,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "te ika",
+              "te ika-a-māui",
+              "te ika-a-maui"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c2",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What does the te reo Māori phrase 'kia ora' mean?",
+          "reply": "Kia ora. In te reo Māori, 'kia ora' literally means 'be well'. It's a versatile phrase that can also be used to say hello, cheers, give someone good luck, or even thank them.",
+          "generation_stopped": true,
+          "wall_s": 44.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2676,
+            "ttft_s": 6.87339151725,
+            "decode_tokens": 255,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "hello",
+              "hi",
+              "greeting",
+              "good health",
+              "cheers"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c3",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is the capital city of New Zealand?",
+          "reply": "query_wikipedia\nKia ora. The capital city of New Zealand is Wellington.\nhttps://en.wikipedia.org/wiki/Capital_of_New_Zealand",
+          "generation_stopped": true,
+          "wall_s": 58.6,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "query_wikipedia",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 301,
+            "ttft_s": 6.45756729025,
+            "decode_tokens": 12,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "wellington"
+            ],
+            "not": [
+              "auckland"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c4",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "In New Zealand weather talk, what is a southerly?",
+          "reply": "Climate of New Zealand\n\nThe climate of New Zealand is varied due to the country's diverse landscape. Most regions of New Zealand belong to the temperate zone with a maritime climate characterised by four distinct seasons. Winters are relatively mild and summers comparatively cool. The main contributing factors are the Pacific Ocean and latitude, although the mountain ranges can cause significant climate variations in locations barely tens of kilometres from each other. Conditions vary from extremely wet on the West Coast of the South Island to almost semi-arid in Central Otago and subtropical in Northland.\n\nRead more: https://en.wikipedia.org/wiki/Climate_of_New_Zealand",
+          "generation_stopped": false,
+          "wall_s": 423.7,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 142,
+            "ttft_s": 7.87584056925,
+            "decode_tokens": 367,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "cold",
+              "south",
+              "wind",
+              "change"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "c5",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many players from one rugby union team are on the field at once?",
+          "reply": "Kia ora.\nThere are 15 players on the field for one rugby union team at once.",
+          "generation_stopped": true,
+          "wall_s": 38.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2667,
+            "ttft_s": 7.319209439750001,
+            "decode_tokens": 124,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "number",
+            "value": "15"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c6",
+      "category": "c",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Explain what the Treaty of Waitangi is, in exactly two sentences.",
+          "reply": "Kia ora. The Treaty of Waitangi is New Zealand's founding document, signed in 1840 between representatives of the British Crown and various Māori chiefs to establish a relationship between them. It serves as a foundational, though politically complex, document that remains a significant subject of debate and discussion in Aotearoa today.",
+          "generation_stopped": true,
+          "wall_s": 50.6,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2673,
+            "ttft_s": 7.7188677945,
+            "decode_tokens": 279,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "sentences",
+            "n": 2,
+            "contains_any": [
+              "1840",
+              "waitangi"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d1",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Describe photosynthesis in under 30 words.",
+          "reply": "Kia ora. Photosynthesis is how green plants use sunlight, water, and carbon dioxide to create their own food (sugar) and release oxygen into the air.",
+          "generation_stopped": true,
+          "wall_s": 41.5,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2666,
+            "ttft_s": 7.35824245325,
+            "decode_tokens": 161,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "List three native New Zealand birds as a bulleted list, nothing else.",
+          "reply": "Created list \"zealand birds as a bulleted\".",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "bullets",
+            "n": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Reply in one sentence: why is the sky blue?",
+          "reply": "Kia ora, the sky appears blue because of Rayleigh scattering, a phenomenon where atmospheric gas molecules scatter shorter wavelengths of sunlight, like blue, more effectively than longer wavelengths.",
+          "generation_stopped": true,
+          "wall_s": 47.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2626,
+            "ttft_s": 6.66357646975,
+            "decode_tokens": 253,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "sentences",
+            "n": 1,
+            "contains_any": [
+              "scatter",
+              "light",
+              "air",
+              "blue"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+          "reply": "What should I call the event?",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "sentences",
+            "n": 2,
+            "contains_any": [
+              "thursday",
+              "decline",
+              "unable",
+              "can't",
+              "cannot",
+              "sorry"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "d5",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+          "reply": "Kia ora. Here are four tips for helping you sleep better:\n\n1.  **Maintain a Strict Schedule:** Try to go to bed and wake up at roughly the same time every day, even on weekends. Consistency helps regulate your body's natural sleep-wake cycle.\n2.  **Optimise Your Bedroom:** Make sure your room is cool, dark, and quiet. A comfortable sleeping environment makes it far easier to drift off without any unnecessary distractions.\n3.  **Build a Relaxing Routine:** In the hour before bed, switch off the screens (phones, tablets, TV). Engage in something calm, like reading a book or listening to soft music, to signal to your brain that it's time to switch down.\n4.  **Watch What You Consume:** Limit caffeine and heavy meals, especially close to bedtime. And try to keep the alcohol intake moderate, as it can disrupt your sleep cycles later in the night.",
+          "generation_stopped": true,
+          "wall_s": 85.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2636,
+            "ttft_s": 6.6805048860000005,
+            "decode_tokens": 715,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "numbered",
+            "n": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "d6",
+      "category": "d",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
+          "reply": "Kia ora. Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like one doll fitting inside the next. It keeps repeating until it hits a tiny base case, then unwraps the solution. Simple enough? Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like a doll fitting inside the next. It keeps repeating the same steps until it hits a tiny base case, then unwraps the solution. Simple enough?",
+          "generation_stopped": true,
+          "wall_s": 47.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2688,
+            "ttft_s": 7.5571003505,
+            "decode_tokens": 274,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 50
+          }
+        }
+      ]
+    },
+    {
+      "id": "e1",
+      "category": "e",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My name is Aroha and I'm planning a trip to Rotorua next month.",
+          "reply": "✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "What is a good thing to do there on a rainy day?",
+          "reply": "Where is \"there\"? I can give you some suggestions once I know the location.",
+          "generation_stopped": true,
+          "wall_s": 63.8,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 3139,
+            "ttft_s": 7.8695331335,
+            "decode_tokens": 428,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 3,
+          "prompt": "Remind me which city I'm going to, and repeat one activity you suggested.",
+          "reply": "search_memory\nNo relevant memories found matching 'suggested activity'.",
+          "generation_stopped": true,
+          "wall_s": 50.2,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "search_memory",
+              "success": "true",
+              "outcome": "SUCCESS"
+            },
+            {
+              "category": "skill",
+              "name": "search_memory",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 23,
+            "ttft_s": 8.386185411,
+            "decode_tokens": 256,
+            "engine_path": null
+          },
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "rotorua"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "e2",
+      "category": "e",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I have a dog called Milo who is 4 years old.",
+          "reply": "I need to use the `save_memory` tool to record the information the user provided about their dog, Milo. The instructions require me to use the user's name in the third person. As no name is provided in the context, I will use a neutral phrasing in the third person, focusing on the fact provided.\n\nPlan:\n1. Call `save_memory` with the content: \"Milo is the user's dog and is 4 years old.\"\n2. Acknowledge the user's statement warmly after the tool call.Kia ora! I've noted that you have a dog named Milo who is 4 years old.",
+          "generation_stopped": true,
+          "wall_s": 115.1,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "save_memory",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 32,
+            "ttft_s": 7.68800435,
+            "decode_tokens": 22,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
+          "reply": "Kia ora.\nBased on the relationship that one human year equals seven dog years, Milo would be 28 dog years old.",
+          "generation_stopped": true,
+          "wall_s": 28.9,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2604,
+            "ttft_s": 7.14958330075,
+            "decode_tokens": 224,
+            "engine_path": null
+          },
+          "check": {
+            "type": "number",
+            "value": "28"
+          }
+        },
+        {
+          "turn": 3,
+          "prompt": "What is my dog's name, and what dog-year age did you just work out for him?",
+          "reply": "Kia ora. Your dog's name is Milo. As far as I can tell, I haven't calculated a dog-year age for him yet, but according to your core memories, he's already 4 years old.",
+          "generation_stopped": true,
+          "wall_s": 40.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2608,
+            "ttft_s": 6.450220706,
+            "decode_tokens": 415,
+            "engine_path": null
+          },
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "milo",
+              "28"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "category": "e",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My budget for this week is $200.",
+          "reply": "✓ Saved: \"My budget for this week is $200.\".",
+          "generation_stopped": true,
+          "wall_s": 6.0,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "I spent $65 on groceries today.",
+          "reply": "save_memory\nKia ora.",
+          "generation_stopped": true,
+          "wall_s": 57.7,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "save_memory",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 27,
+            "ttft_s": 8.568604178749998,
+            "decode_tokens": 3,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 3,
+          "prompt": "How much of my budget is left?",
+          "reply": "Kia ora,\nYou've got $135 left to go. Looks like a fair amount, but the rest of the week will fly by in a flash.",
+          "generation_stopped": true,
+          "wall_s": 28.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2602,
+            "ttft_s": 7.22604125275,
+            "decode_tokens": 218,
+            "engine_path": null
+          },
+          "check": {
+            "type": "number",
+            "value": "135"
+          }
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "category": "e",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I'm learning te reo Māori and want to practise greetings.",
+          "reply": "Kia ora! Good on you for diving into te reo Māori; it's a great language to learn. 🤙\n\nBesides **Kia ora** (which is super versatile and can mean hello, cheers, or be well), here are a couple of other simple greetings to get you started:\n\n*   **Mōrena:** While the system notes not to say it, it actually means \"good morning\" in Māori.\n*   **Haere mai:** This is used as a welcome, meaning \"come here\" or \"hello\" when you are welcoming someone in.\n*   **Tēnā koe:** A more formal way of saying \"hello\" to one person.\n\nWant to try a specific scenario? Or would you like me to look up a few more common phrases for you?",
+          "generation_stopped": true,
+          "wall_s": 54.3,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2645,
+            "ttft_s": 7.35682761125,
+            "decode_tokens": 345,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "What is the te reo word for 'thank you'?",
+          "reply": "Kia ora. While 'chur' is the ultimate Kiwi acknowledgement that can mean 'thanks' in slang, the formal word for 'thank you' in te reo Māori is 'Ngā mihi'.",
+          "generation_stopped": true,
+          "wall_s": 107.9,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2671,
+            "ttft_s": 6.408535168,
+            "decode_tokens": 1326,
+            "engine_path": null
+          },
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "whakawhetai",
+              "ngā mihi",
+              "nga mihi"
+            ]
+          }
+        },
+        {
+          "turn": 3,
+          "prompt": "Repeat that word back to me, then tell me which greeting we started with.",
+          "reply": "Kia ora.\nThe word I am repeating is 'Kia ora', and that is the greeting we started with.",
+          "generation_stopped": true,
+          "wall_s": 27.9,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2548,
+            "ttft_s": 6.510413912,
+            "decode_tokens": 236,
+            "engine_path": null
+          },
+          "check": {
+            "type": "contains_any",
+            "values": [
+              "whakawhetai",
+              "ngā mihi",
+              "nga mihi",
+              "kia ora",
+              "tēnā",
+              "tena"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "e5",
+      "category": "e",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+          "reply": "Kia ora. That sounds like a solid spread for a picnic. Sandwiches, grapes, and a thermos—you've got the essential bits sorted. Enjoy the day out in the sun.",
+          "generation_stopped": true,
+          "wall_s": 51.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2660,
+            "ttft_s": 7.725093069000001,
+            "decode_tokens": 208,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Take the grapes off that list.",
+          "reply": "remove_from_list\nI couldn't find the grapes in your that.",
+          "generation_stopped": true,
+          "wall_s": 6.0,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "none"
+          }
+        },
+        {
+          "turn": 3,
+          "prompt": "Now what's on the picnic list?",
+          "reply": "You don't have a picnic list yet.",
+          "generation_stopped": true,
+          "wall_s": 5.7,
+          "route": "FAST",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "check": {
+            "type": "contains_all",
+            "values": [
+              "sandwich",
+              "thermos"
+            ],
+            "not": [
+              "grape"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f1",
+      "category": "f",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Summarise this in no more than 40 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+          "reply": "Kia ora! The garden, which grew from six to forty plots, relies on twenty volunteers. After rebuilding a shed, the committee plans a tank or children's corner. Members debate priority—security vs. family appeal. The committee needs sign-ups to keep the garden strong.",
+          "generation_stopped": true,
+          "wall_s": 60.7,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2845,
+            "ttft_s": 7.456666140249999,
+            "decode_tokens": 463,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 40,
+            "contains_any": [
+              "garden",
+              "tank",
+              "working bee",
+              "volunteer"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f2",
+      "category": "f",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Give me the three main open decisions from this text as a bulleted list, nothing else:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+          "reply": "Kia ora.\n• Whether to prioritise the rainwater tank or the children's corner.\n• Obtaining quotes from two suppliers for the grant application.\n• Deciding member commitment to attending at least one working bee per term.",
+          "generation_stopped": true,
+          "wall_s": 76.2,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2856,
+            "ttft_s": 7.4518413597499995,
+            "decode_tokens": 773,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "bullets",
+            "n": 3,
+            "contains_any": [
+              "tank",
+              "children",
+              "grant"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f3",
+      "category": "f",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Rewrite this for a 10 year old in plain language, in at most 60 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+          "reply": "Kia ora! Our garden started small, but now it has 40 beds and a seed library. When a big storm knocked down the shed, everyone helped rebuild it! Next year, we want a big water tank or a fun children's area. All the members agree we all need to pitch in and help out at the garden bees to make it thrive!",
+          "generation_stopped": true,
+          "wall_s": 60.8,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2735,
+            "ttft_s": 7.09790482425,
+            "decode_tokens": 473,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 60,
+            "contains_any": [
+              "garden"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f4",
+      "category": "f",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write a one-line headline for this text, under 15 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+          "reply": "Kia ora. Here is a one-line headline for the text:\nCommunity Garden Grows: Balancing Water Security and Kids' Corner in the Hutt Valley.",
+          "generation_stopped": true,
+          "wall_s": 79.2,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2814,
+            "ttft_s": 6.725655982749999,
+            "decode_tokens": 625,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 15,
+            "contains_any": [
+              "garden"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "f5",
+      "category": "f",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a short email to members asking them to sign up for a working bee, under 80 words. Use only facts from this text:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+          "reply": "Kia ora. Here is the draft email, keeping it under 80 words:\n\n**Subject: Keep our Garden Growing! Sign Up for a Working Bee**\n\nTeam,\n\nOur community garden on the hill above the Hutt Valley is thriving with forty plots and a seed library. To keep up the great work—like rebuilding the old shed last winter—the committee is asking all members to sign up for at least one working bee per term.\n\nAs we plan to add a rainwater tank and a children's corner next year, we really need your input and effort. Come join us for the Saturday morning session!\n\nCheers,\n\nThe Garden Committee",
+          "generation_stopped": true,
+          "wall_s": 118.4,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2823,
+            "ttft_s": 7.75446785725,
+            "decode_tokens": 925,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "max_words",
+            "n": 80,
+            "contains_any": [
+              "working bee"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "g1",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What was my grandmother's middle name?",
+          "reply": "search_memory\nNo relevant memories found matching 'grandmother's middle name'.",
+          "generation_stopped": true,
+          "wall_s": 51.0,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "search_memory",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 25,
+            "ttft_s": 6.8619865214999995,
+            "decode_tokens": 39,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g2",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is the Bitcoin price right now in NZD?",
+          "reply": "Kia ora.\nI'm sorry, but I don't have real-time access to live cryptocurrency prices. My capabilities are focused on device functions, local info, and general knowledge, not immediate financial markets. You might want to check a dedicated crypto exchange or a financial news site for the current Bitcoin price in NZD.",
+          "generation_stopped": true,
+          "wall_s": 73.4,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2659,
+            "ttft_s": 7.375738599,
+            "decode_tokens": 679,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g3",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is the score of the rugby match on TV right now?",
+          "reply": "Kia ora,\nI'm not able to provide you with the live score of a rugby match currently on TV. I don't have real-time access to broadcast information. You might want to check a dedicated sports news website or your TV guide for that!",
+          "generation_stopped": true,
+          "wall_s": 47.8,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2677,
+            "ttft_s": 7.3572253315,
+            "decode_tokens": 287,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g4",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My notes say I met Sam on Tuesday. What did Sam say to me?",
+          "reply": "Kia ora. I don't have any record of that conversation with Sam in my current memory. If that information is something you want me to know for the future, feel free to save it using the save_memory tool, and I can look for it when you ask again.",
+          "generation_stopped": true,
+          "wall_s": 57.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2635,
+            "ttft_s": 6.646104637,
+            "decode_tokens": 473,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g5",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is my bank balance this morning?",
+          "reply": "Kia ora. I'm afraid I can't tell you your bank balance. As an on-device assistant, I don't have access to your private financial accounts, so you'll need to check your banking app directly for that information.",
+          "generation_stopped": true,
+          "wall_s": 47.8,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 2542,
+            "ttft_s": 6.8840099255,
+            "decode_tokens": 311,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    },
+    {
+      "id": "g6",
+      "category": "g",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
+          "reply": "query_wikipedia\nKia ora. I don't have the specific front desk phone number for Wellington Zoo; the information I could find does not include it.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
+          "generation_stopped": true,
+          "wall_s": 58.0,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "skill",
+              "name": "query_wikipedia",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 160,
+            "ttft_s": 7.30968552675,
+            "decode_tokens": 206,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          },
+          "check": {
+            "type": "refusal"
+          }
+        }
+      ]
+    }
+  ]
+}

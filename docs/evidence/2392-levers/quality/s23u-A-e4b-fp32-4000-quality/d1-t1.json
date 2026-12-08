@@ -1,0 +1,43 @@
+{
+  "id": "d1-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Describe photosynthesis in under 30 words.",
+  "expected": null,
+  "reply": "Kia ora. Photosynthesis is how green plants use sunlight, water, and carbon dioxide to create their own food (sugar) and release oxygen into the air.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Describe photosynthesis in under 30 words.",
+    "Thinking",
+    "Kia ora. Photosynthesis is how green plants use sunlight, water, and carbon dioxide to create their own food (sugar) and release oxygen into the air.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Describe photosynthesis in under 30 word…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 41.5,
+  "logcat": [
+    "12-08 17:33:34.622 30339 30339 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:33:48.855 30339 30451 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:34:08.369 30339 30568 I LiteRtInferenceEngine: LiteRT benchmark: init=29.127498583s, TTFT=7.35824245325s, prefill=2666 tokens @ 365.1012735969193 tokens/s, decode=161 tokens @ 17.806612043092503 tokens/s [backend=GPU]",
+    "12-08 17:33:34.963 30339 30339 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:33:50.836 30339 30339 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:33:50.941 30339 30339 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:33:50.944 30339 30339 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:33:51.981 30339 30339 D KernelAI: ADB_INTENT_TRACE commandId=8b020e92-1 history_replay_skipped=true",
+    "12-08 17:33:51.991 30339 30339 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:33:51.993 30339 30339 D KernelAI: generation_context_budget generation_id=8b020e92-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2583 current_prompt_excluding_rag_tokens=244 response_reserve_tokens=1024 max_tool_result_tokens=149"
+  ],
+  "events": [
+    "1796715214363|service|wake_word|outcome=STARTED",
+    "1796715215011|engine|init_stage|stage=START",
+    "1796715215019|chat|turn_accepted|held=true",
+    "1796715215030|service|generation_fg|outcome=STARTED",
+    "1796715230826|engine|init_stage|stage=READY",
+    "1796715231993|generation|stage|stage=START",
+    "1796715246779|generation|stage|stage=FIRST_TOKEN",
+    "1796715249816|generation|stage|stage=END|outcome=COMPLETE",
+    "1796715249824|service|generation_fg|outcome=STOPPED"
+  ]
+}

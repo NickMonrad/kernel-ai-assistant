@@ -1,0 +1,46 @@
+{
+  "id": "f3-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Rewrite this for a 10 year old in plain language, in at most 60 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "expected": null,
+  "reply": "Kia ora! Our garden started small, but now it has 40 beds and a seed library. When a big storm knocked down the shed, everyone helped rebuild it! Next year, we want a big water tank or a fun children's area. All the members agree we all need to pitch in and help out at the garden bees to make it thrive!",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Rewrite this for a 10 year old in plain language, in at most 60 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+    "Thinking",
+    "Kia ora! Our garden started small, but now it has 40 beds and a seed library. When a big storm knocked down the shed, everyone helped rebuild it! Next year, we want a big water tank or a fun children's area. All the members agree we all need to pitch in and help out at the garden bees to make it thrive!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Rewrite this for a 10 year old in plain …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 60.8,
+  "logcat": [
+    "12-08 18:31:37.715 22892 22892 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:31:52.933 22892 22996 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 18:32:30.883  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/date: open failed: EACCES (Permission denied)",
+    "12-08 18:32:30.883  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/time: open failed: EACCES (Permission denied)",
+    "12-08 18:32:30.884  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/since_epoch: open failed: EACCES (Permission denied)",
+    "12-08 18:32:32.741 22892 23124 I LiteRtInferenceEngine: LiteRT benchmark: init=31.197351394s, TTFT=7.09790482425s, prefill=2735 tokens @ 388.76302234734146 tokens/s, decode=473 tokens @ 15.930996533617375 tokens/s [backend=GPU]",
+    "12-08 18:31:38.021 22892 22892 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:31:54.881 22892 22892 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:31:54.978 22892 22892 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:31:54.980 22892 22892 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:31:55.974 22892 22892 D KernelAI: ADB_INTENT_TRACE commandId=76b270d7-1 history_replay_skipped=true",
+    "12-08 18:31:55.980 22892 22892 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 18:31:55.986 22892 22892 D KernelAI: generation_context_budget generation_id=76b270d7-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2401 current_prompt_excluding_rag_tokens=553 response_reserve_tokens=1024 max_tool_result_tokens=22"
+  ],
+  "events": [
+    "1796718697480|service|wake_word|outcome=STARTED",
+    "1796718698067|engine|init_stage|stage=START",
+    "1796718698077|chat|turn_accepted|held=true",
+    "1796718698086|service|generation_fg|outcome=STARTED",
+    "1796718714872|engine|init_stage|stage=READY",
+    "1796718715986|generation|stage|stage=START",
+    "1796718748609|generation|stage|stage=FIRST_TOKEN",
+    "1796718753991|generation|stage|stage=END|outcome=COMPLETE",
+    "1796718753995|service|generation_fg|outcome=STOPPED"
+  ]
+}

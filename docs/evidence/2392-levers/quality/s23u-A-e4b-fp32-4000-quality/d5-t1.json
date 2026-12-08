@@ -1,0 +1,51 @@
+{
+  "id": "d5-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+  "expected": null,
+  "reply": "Kia ora. Here are four tips for helping you sleep better:\n\n1.  **Maintain a Strict Schedule:** Try to go to bed and wake up at roughly the same time every day, even on weekends. Consistency helps regulate your body's natural sleep-wake cycle.\n2.  **Optimise Your Bedroom:** Make sure your room is cool, dark, and quiet. A comfortable sleeping environment makes it far easier to drift off without any unnecessary distractions.\n3.  **Build a Relaxing Routine:** In the hour before bed, switch off the screens (phones, tablets, TV). Engage in something calm, like reading a book or listening to soft music, to signal to your brain that it's time to switch down.\n4.  **Watch What You Consume:** Limit caffeine and heavy meals, especially close to bedtime. And try to keep the alcohol intake moderate, as it can disrupt your sleep cycles later in the night.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "1. Maintain a Strict Schedule: Try to go to bed and wake up at roughly the same time every day, even on weekends. Consistency helps regulate your body's natural sleep-wake cycle.",
+    "2. Optimise Your Bedroom: Make sure your room is cool, dark, and quiet. A comfortable sleeping environment makes it far easier to drift off without any unnecessary distractions.",
+    "3. Build a Relaxing Routine: In the hour before bed, switch off the screens (phones, tablets, TV). Engage in something calm, like reading a book or listening to soft music, to signal to your brain that it's time to switch down.",
+    "4. Watch What You Consume: Limit caffeine and heavy meals, especially close to bedtime. And try to keep the alcohol intake moderate, as it can disrupt your sleep cycles later in the night.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Give me exactly 4 tips for sleeping bett…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 85.7,
+  "logcat": [
+    "12-08 17:35:36.166 31812 31812 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:35:48.792 31812 31936 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:35:50.782  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/date: open failed: EACCES (Permission denied)",
+    "12-08 17:35:50.782  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/time: open failed: EACCES (Permission denied)",
+    "12-08 17:35:50.783  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/since_epoch: open failed: EACCES (Permission denied)",
+    "12-08 17:36:41.272  3642  7483 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 17:36:41.272  3642  7483 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 17:36:46.266  3642  6263 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 17:36:46.266  3642  6263 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 17:36:56.638 31812 32034 I LiteRtInferenceEngine: LiteRT benchmark: init=25.525927645s, TTFT=6.6805048860000005s, prefill=2636 tokens @ 399.44703843345883 tokens/s, decode=715 tokens @ 12.287694260866562 tokens/s [backend=GPU]",
+    "12-08 17:35:36.661 31812 31812 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:35:50.759 31812 31812 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:35:50.871 31812 31812 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:35:50.874 31812 31812 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:35:51.803 31812 31812 D KernelAI: ADB_INTENT_TRACE commandId=b72100c2-1 history_replay_skipped=true",
+    "12-08 17:35:51.815 31812 31812 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:35:51.820 31812 31812 D KernelAI: generation_context_budget generation_id=b72100c2-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=253 response_reserve_tokens=1024 max_tool_result_tokens=193"
+  ],
+  "events": [
+    "1796715336159|service|wake_word|outcome=STARTED",
+    "1796715336885|engine|init_stage|stage=START",
+    "1796715336914|chat|turn_accepted|held=true",
+    "1796715336922|service|generation_fg|outcome=STARTED",
+    "1796715350751|engine|init_stage|stage=READY",
+    "1796715351820|generation|stage|stage=START",
+    "1796715398504|generation|stage|stage=FIRST_TOKEN",
+    "1796715417855|generation|stage|stage=END|outcome=COMPLETE",
+    "1796715417859|service|generation_fg|outcome=STOPPED"
+  ]
+}

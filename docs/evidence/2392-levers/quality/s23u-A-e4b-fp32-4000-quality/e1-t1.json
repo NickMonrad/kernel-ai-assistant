@@ -1,0 +1,30 @@
+{
+  "id": "e1-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "192.168.31.248:5555",
+  "prompt": "My name is Aroha and I'm planning a trip to Rotorua next month.",
+  "expected": null,
+  "reply": "✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Brushing the crumbs off the keyboard…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.9,
+  "logcat": [
+    "12-08 17:57:56.227  6451  6451 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:57:58.739  3642  6366 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=7034, uid=10200, hasPermission=true",
+    "12-08 17:57:58.739  3642  6366 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=7034, uid=10200, hasPermission=true",
+    "12-08 17:57:56.693  6451  6451 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796716676268|service|wake_word|outcome=STARTED",
+    "1796716677035|engine|init_stage|stage=START",
+    "1796716677083|chat|turn_accepted|held=true",
+    "1796716677115|service|generation_fg|outcome=STARTED",
+    "1796716678363|skill|save_memory|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796716678400|service|generation_fg|outcome=STOPPED"
+  ]
+}
