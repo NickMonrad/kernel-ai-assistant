@@ -1,0 +1,37 @@
+{
+  "id": "deep-l04-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
+  "expected": null,
+  "reply": "waikato packing\n• socks\nrun_intent",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Also toss some socks onto the packing checklist for the trip, thanks.",
+    "Thinking",
+    "waikato packing",
+    "• socks",
+    "run_intent",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.7,
+  "logcat": [
+    "12-08 14:20:54.812 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.973609627000002s, TTFT=3.7726853605s, prefill=22 tokens @ 9.198246915820285 tokens/s, decode=159 tokens @ 17.584176028215367 tokens/s [backend=GPU]",
+    "12-08 14:20:24.925 14162 14162 D KernelOOM: tokens_in_use=4807 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:20:25.601 14162 14162 D KernelAI: generation_context_budget generation_id=4cb24dd5-9-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4999 current_prompt_excluding_rag_tokens=175 response_reserve_tokens=1024 max_tool_result_tokens=1802"
+  ],
+  "events": [
+    "1796703624811|chat|turn_accepted|held=true",
+    "1796703624827|service|generation_fg|outcome=STARTED",
+    "1796703625602|generation|stage|stage=START",
+    "1796703643368|intent|add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796703654227|generation|stage|stage=FIRST_TOKEN",
+    "1796703654894|generation|stage|stage=END|outcome=COMPLETE",
+    "1796703654907|service|generation_fg|outcome=STOPPED"
+  ]
+}

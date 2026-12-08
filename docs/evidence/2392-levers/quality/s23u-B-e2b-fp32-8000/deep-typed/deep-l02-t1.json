@@ -1,0 +1,38 @@
+{
+  "id": "deep-l02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
+  "expected": null,
+  "reply": "run_intent\nI can add things to a list or read one back. Try \"add milk to my shopping list\" or \"what's on my shopping list\".",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "run_intent",
+    "I can add things to a list or read one back. Try \"add milk to my shopping list\" or \"what's on my shopping list\".",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 79.2,
+  "logcat": [
+    "12-08 14:19:07.487  3642  6412 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 14:19:07.487  3642  6412 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 14:19:20.641 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.973609627000002s, TTFT=3.7726853605s, prefill=55 tokens @ 23.28098324596485 tokens/s, decode=504 tokens @ 16.523866009569804 tokens/s [backend=GPU]",
+    "12-08 14:18:05.731 14162 14162 D KernelOOM: tokens_in_use=3888 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:18:05.795 14162 14162 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 14:18:08.161 14162 14162 D KernelAI: generation_context_budget generation_id=0d809dd8-7-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1685 response_reserve_tokens=1024 max_tool_result_tokens=2891"
+  ],
+  "events": [
+    "1796703485656|chat|turn_accepted|held=true",
+    "1796703485669|service|generation_fg|outcome=STARTED",
+    "1796703488161|generation|stage|stage=START",
+    "1796703527760|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796703530587|generation|stage|stage=FIRST_TOKEN",
+    "1796703560652|generation|stage|stage=END|outcome=COMPLETE",
+    "1796703560717|service|generation_fg|outcome=STOPPED"
+  ]
+}

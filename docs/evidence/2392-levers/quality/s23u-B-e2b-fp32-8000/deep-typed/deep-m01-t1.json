@@ -1,0 +1,43 @@
+{
+  "id": "deep-m01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+  "expected": null,
+  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Draft a text to Aroha saying I'll be ten minutes late.",
+    "Thinking",
+    "run_intent",
+    "I couldn't do that one. Try asking another way.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 101.8,
+  "logcat": [
+    "12-08 14:27:26.618  3642  7820 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 14:27:26.618  3642  7820 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-08 14:28:21.322 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.975714941000001s, TTFT=3.99874563575s, prefill=37 tokens @ 15.276386808282279 tokens/s, decode=435 tokens @ 13.409641692454086 tokens/s [backend=GPU]",
+    "12-08 14:28:58.940 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.391703327000004s, TTFT=2.555091904s, prefill=37 tokens @ 15.812182263171904 tokens/s, decode=148 tokens @ 18.052660026460003 tokens/s [backend=GPU]",
+    "12-08 14:27:23.292 14162 14162 D KernelOOM: tokens_in_use=5048 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:27:23.790 14162 14162 D KernelAI: generation_context_budget generation_id=945b668b-18-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5175 current_prompt_excluding_rag_tokens=170 response_reserve_tokens=1024 max_tool_result_tokens=1631",
+    "12-08 14:28:23.110 14162 14162 D KernelAI: generation_context_budget generation_id=945b668b-18-g2 attempt=2 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5175 current_prompt_excluding_rag_tokens=0 response_reserve_tokens=1024 max_tool_result_tokens=1801"
+  ],
+  "events": [
+    "1796704043210|chat|turn_accepted|held=true",
+    "1796704043221|service|generation_fg|outcome=STARTED",
+    "1796704043790|generation|stage|stage=START",
+    "1796704066444|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796704101325|generation|stage|stage=END|outcome=COMPLETE",
+    "1796704103111|generation|stage|stage=START",
+    "1796704128384|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796704138012|generation|stage|stage=FIRST_TOKEN",
+    "1796704138992|generation|stage|stage=END|outcome=COMPLETE",
+    "1796704139025|service|generation_fg|outcome=STOPPED"
+  ]
+}

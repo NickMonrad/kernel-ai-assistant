@@ -1,0 +1,34 @@
+{
+  "id": "deep-n02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Write me a four line poem about the sea.",
+  "expected": null,
+  "reply": "The sea is a massive, dynamic entity, full of both calm and wild energy. I should aim for imagery that evokes depth, movement, and vastness, fitting the general Kiwi sensibility without resorting to forced slang.The endless blue, a restless tide,\nWhere ancient secrets softly hide.\nA salty breath across the shore,\nForever calling evermore.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "The sea is a massive, dynamic entity, full of both calm and wild energy. I should aim for imagery that evokes depth, movement, and vastness, fitting the general Kiwi sensibility without resorting to forced slang.The endless blue, a restless tide,\nWhere ancient secrets softly hide.\nA salty breath across the shore,\nForever calling evermore.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 21.7,
+  "logcat": [
+    "12-08 14:30:13.144 14162 14162 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
+    "12-08 14:30:28.948 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.757027596s, TTFT=5.2122678145s, prefill=3650 tokens @ 707.347463034556 tokens/s, decode=149 tokens @ 19.177407478150688 tokens/s [backend=GPU]",
+    "12-08 14:30:13.146 14162 14162 D KernelOOM: tokens_in_use=5974 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:30:13.852 14162 14162 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 14:30:16.002 14162 14162 D KernelAI: generation_context_budget generation_id=f57fe5f3-22-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3195 current_prompt_excluding_rag_tokens=166 response_reserve_tokens=1024 max_tool_result_tokens=3615"
+  ],
+  "events": [
+    "1796704213064|chat|turn_accepted|held=true",
+    "1796704213074|service|generation_fg|outcome=STARTED",
+    "1796704216002|generation|stage|stage=START",
+    "1796704224889|generation|stage|stage=FIRST_TOKEN",
+    "1796704230118|generation|stage|stage=END|outcome=COMPLETE",
+    "1796704230123|service|generation_fg|outcome=STOPPED"
+  ]
+}

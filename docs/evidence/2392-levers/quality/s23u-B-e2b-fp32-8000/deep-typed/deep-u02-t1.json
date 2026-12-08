@@ -1,0 +1,33 @@
+{
+  "id": "deep-u02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Convert 250 NZD into Australian dollars for me.",
+  "expected": null,
+  "reply": "250 NZD converts to approximately 204.81 AUD. 1 NZD = 0.8192 AUD. This uses the latest ECB reference rate via Frankfurter from 7 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "250 NZD converts to approximately 204.81 AUD. 1 NZD = 0.8192 AUD. This uses the latest ECB reference rate via Frankfurter from 7 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 15.5,
+  "logcat": [
+    "12-08 14:26:31.254 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.975714941000001s, TTFT=3.99874563575s, prefill=77 tokens @ 34.3503250880416 tokens/s, decode=18 tokens @ 25.755396625553118 tokens/s [backend=GPU]",
+    "12-08 14:26:20.178 14162 14162 D KernelOOM: tokens_in_use=4340 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:26:20.683 14162 14162 D KernelAI: generation_context_budget generation_id=2ad73429-16-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4528 current_prompt_excluding_rag_tokens=167 response_reserve_tokens=1024 max_tool_result_tokens=2281"
+  ],
+  "events": [
+    "1796703980088|chat|turn_accepted|held=true",
+    "1796703980099|service|generation_fg|outcome=STARTED",
+    "1796703980683|generation|stage|stage=START",
+    "1796703988297|skill|convert_currency|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796703990724|generation|stage|stage=FIRST_TOKEN",
+    "1796703991828|generation|stage|stage=END|outcome=COMPLETE",
+    "1796703991832|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "id": "deep-u01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "How many kilometres is 26.2 miles?",
+  "expected": null,
+  "reply": "26.2 miles is approximately 42.12 kilometres.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "How many kilometres is 26.2 miles?",
+    "Thinking",
+    "26.2 miles is approximately 42.12 kilometres.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 25.1,
+  "logcat": [
+    "12-08 14:26:00.319 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.975714941000001s, TTFT=3.99874563575s, prefill=108 tokens @ 429.41954580676344 tokens/s, decode=348 tokens @ 20.11769587539193 tokens/s [backend=GPU]",
+    "12-08 14:25:42.119 14162 14162 D KernelOOM: tokens_in_use=3894 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:25:42.757 14162 14162 D KernelAI: generation_context_budget generation_id=09bc1698-15-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3895 current_prompt_excluding_rag_tokens=161 response_reserve_tokens=1024 max_tool_result_tokens=2920"
+  ],
+  "events": [
+    "1796703942036|chat|turn_accepted|held=true",
+    "1796703942042|service|generation_fg|outcome=STARTED",
+    "1796703942757|generation|stage|stage=START",
+    "1796703959808|generation|stage|stage=FIRST_TOKEN",
+    "1796703961496|generation|stage|stage=END|outcome=COMPLETE",
+    "1796703961502|service|generation_fg|outcome=STOPPED"
+  ]
+}
