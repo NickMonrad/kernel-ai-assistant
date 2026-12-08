@@ -1,0 +1,50 @@
+{
+  "id": "plain-3",
+  "build": "s23u-C7000-e4b-fp32",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "What is seven times six? Number only.",
+  "expected": null,
+  "reply": "42",
+  "reply_source": "bubble",
+  "ui_reply": "42",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "What is seven times six? Number only.",
+    "Thinking",
+    "42",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Simple maths and French facts"
+  ],
+  "generation_stopped": true,
+  "wall_s": 22.9,
+  "logcat": [
+    "12-09 09:24:37.133  3642  3761 I ActivityManager: Start proc 19569:com.google.android.permissioncontroller/u0a267 for bound-service {com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl}",
+    "12-09 09:24:37.196 19569 19569 D nativeloader: Configuring clns-shared-9 for other apk /system_ext/framework/com.android.extensions.appfunctions.jar. target_sdk_version=37, uses_libraries=ALL, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@373041740/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/0/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@373041740:/system/lib64:/system_ext/lib64",
+    "12-09 09:24:37.220 19569 19569 D nativeloader: Configuring clns-shared-10 for other apk /apex/com.android.permission/priv-app/GooglePermissionController@373041740/GooglePermissionController.apk. target_sdk_version=37, uses_libraries=, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@373041740/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/0/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@373041740:/system/lib64:/system_ext/lib64",
+    "12-09 09:24:37.614 19569 19587 I PermissionControllerServiceImpl: Updating user sensitive for uid 10169",
+    "12-09 09:24:38.150 19604 19604 I NotificationPermission_19604_19604: registerListener true true",
+    "12-09 09:24:38.283 19604 19782 I NotificationPermission_19604_19782: registerListener true true",
+    "12-09 09:24:38.508 19604 19604 I NotificationPermission_19604_19604: registerListener true true",
+    "12-09 09:24:38.691  3642  7820 E DatabaseUtils: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-09 09:24:38.691  3642  7820 E DatabaseUtils: \tat com.android.providers.settings.SettingsProvider.enforceHasAtLeastOnePermission(SettingsProvider.java:3707)",
+    "12-09 09:24:38.697 19604 19844 E SettingsPropertiesUtil_19604_19844: setString, error Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-09 09:24:38.697 19604 19844 E SettingsPropertiesUtil_19604_19844: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-09 09:24:40.262 19569 19587 I PermissionControllerServiceImpl: Updating user sensitive for uid 10169",
+    "血压#registerAlarmPermission(10)",
+    "12-09 09:24:46.194 15240 15889 I LiteRtInferenceEngine: LiteRT benchmark: init=34.462885922999995s, TTFT=8.85964621625s, prefill=2727 tokens @ 309.76787974562 tokens/s, decode=64 tokens @ 17.768212206444677 tokens/s [backend=GPU]",
+    "12-09 09:24:31.271 15240 15240 D KernelOOM: tokens_in_use=3225 budget=7000 threshold=5250 proactive_reset=false",
+    "12-09 09:24:31.975 15240 15240 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 09:24:33.751 15240 15240 D KernelAI: generation_context_budget generation_id=7e867f06-3-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2687 current_prompt_excluding_rag_tokens=164 response_reserve_tokens=1024 max_tool_result_tokens=3125"
+  ],
+  "events": [
+    "1796772271086|chat|turn_accepted|held=true",
+    "1796772271112|service|generation_fg|outcome=STARTED",
+    "1796772273751|generation|stage|stage=START",
+    "1796772286190|generation|stage|stage=FIRST_TOKEN",
+    "1796772287597|generation|stage|stage=END|outcome=COMPLETE",
+    "1796772287613|service|generation_fg|outcome=STOPPED"
+  ]
+}

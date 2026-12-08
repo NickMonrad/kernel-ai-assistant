@@ -145,3 +145,16 @@ Pass = third item and last item in plain chat (turns 2–3). Turn 4 scored separ
 ## Pause
 - Battery 38%, temperature 44.1 °C (above the 42 °C pause). Lock released. B prefill not started.
 - B prefill plan: the probes wiped chats, so the 8-turn B prefill cannot resume at turn 9 (no turns 1–8 in the engine). Restart B from turn 1 in a fresh chat; keep the 8-turn record as `deep-typed/prefill-attempt1-superseded.json`.
+
+## Invalid: typed recall probes (A and B), not counted
+- `s23u-A-e4b-fp32-4000/deep-typed/recall-1.json`, `recall-4.json`, `recall-8.json` and the matching `s23u-B-e2b-fp32-8000/deep-typed/recall-{1,4,8}.json`: sent directly after s03 turn 2 ("Tomorrow at nine." → "Morning or evening?"). Each recall prompt was taken as the slot answer, failed to parse, and the app re-asked "Sorry, I didn't catch that. Morning or evening?" in about 3 s. `generation_fg` STARTED→STOPPED in under 100 ms, so the model never saw the question.
+- Files kept, not counted. A fair recall probe needs the pending slot question closed first (answer it, let that turn finish), then one plain turn with a real model answer, then recall.
+
+## C (E-4B FP32, 8000): recall probes cancelled by engine overflow (finding, not a recall result)
+- Recall recording fixed: `deep_run.run_recall` now sets `kind` (`generation_cancelled` | `answer` | `routed`), `counted`, and `remembered=false` on cancelled replies. Existing `s23u-C-e4b-fp32-8000/deep-typed/recall.json` patched the same way. All three C probes are `generation_cancelled`, `counted=false`. They do not measure recall.
+- Turn before recall (`recall-plain`, "What is two plus two?"): reply "4", same chat, real model answer, `tokens_in_use=3707`, `estimated_prior_fixed_tokens=3837`.
+- recall-1 (`generation_id=1fa4c549-57-g1`): `tokens_in_use=3855`, `estimated_prior_fixed_tokens=4215`, `current_prompt_excluding_rag_tokens=182`, `resolved_token_cap=8000`, `response_reserve_tokens=1024`. Engine: `LiteRtLmJniException Status Code 8: Not enough space left in the context window for the input: 7511 tokens in the context + 513 input tokens >= 8000`. The app estimate was about 4.4k while the engine held 7.5k: undercount of about 3.1k. `proactive_reset=false` (threshold 6000 not crossed by the estimate).
+- recall-4 and recall-8: `Status Code 13: Task failed with state 7`, no prior fix in those turns. Both start after the recall-1 failure in the same chat, and both have estimates of 4575 and 4937 (`tokens_in_use`). No reset line, no `CONV_REBUILD_TRIGGER`.
+- Classification: the failure shape matches #2409 (the app estimate under-counts the engine's context, so the native call overflows, and later turns fail). The Status Code 8 message is the over-window error reported in #2410. I did not read either issue's text (owner-tracked, not investigated), so this is a reproduction at 8000 of the under-count and overflow, not a confirmed link to either issue.
+- The plain turn just before recall succeeded in the same chat, so the failure begins between the plain turn and recall-1, not at chat start.
+- Harness path: typed turns in the same chat, no wipe. Battery 53–54%, temp 41 °C at recall time.

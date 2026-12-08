@@ -1,0 +1,11 @@
+{
+  "chunks": [
+    {
+      "label": "s23u-C-e4b-fp32-8000",
+      "mode": "early",
+      "started": "2026-12-09T05:47:26+1000",
+      "battery_start_pct": 100,
+      "temp_start_c": 37.7
+    }
+  ]
+}

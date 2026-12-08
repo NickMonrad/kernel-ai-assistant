@@ -1,0 +1,37 @@
+{
+  "id": "t02",
+  "build": "s23u-C7000-e4b-fp32",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+  "expected": null,
+  "reply": "OK, I've set the phone to sound at 06:45 on Thursday morning. Safe travels for your flight.",
+  "reply_source": "db",
+  "ui_reply": "run_intent\nOK, I've set the phone to sound at 06:45 on Thursday morning. Safe travels for your flight.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "run_intent",
+    "OK, I've set the phone to sound at 06:45 on Thursday morning. Safe travels for your flight.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "My flight leaves early on Thursday, so c…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 86.0,
+  "logcat": [
+    "12-09 09:26:48.511 20586 21425 I LiteRtInferenceEngine: LiteRT benchmark: init=30.616735926s, TTFT=10.448320927500001s, prefill=35 tokens @ 55.28686394174953 tokens/s, decode=27 tokens @ 10.62154695205086 tokens/s [backend=GPU]",
+    "12-09 09:25:27.411 20586 20586 D KernelOOM: tokens_in_use=0 budget=7000 threshold=5250 proactive_reset=false",
+    "12-09 09:25:27.458 20586 20586 D KernelAI: generation_context_budget generation_id=34b6e268-1-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1651 response_reserve_tokens=1024 max_tool_result_tokens=1925"
+  ],
+  "events": [
+    "1796772327233|chat|turn_accepted|held=true",
+    "1796772327250|service|generation_fg|outcome=STARTED",
+    "1796772327458|generation|stage|stage=START",
+    "1796772405319|intent|set_alarm|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796772406204|generation|stage|stage=FIRST_TOKEN",
+    "1796772408600|generation|stage|stage=END|outcome=COMPLETE",
+    "1796772408608|service|generation_fg|outcome=STOPPED"
+  ]
+}

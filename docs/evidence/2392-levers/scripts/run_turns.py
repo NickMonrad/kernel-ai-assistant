@@ -26,6 +26,9 @@ EVENTS = "files/jandal_events.log"
 CONFIG_SNAPSHOTS = {
     "cfgA": ("cfgA-e4b4000.db", "cfgA-prefs.pb"),
     "cfgB": ("cfgB-e2b8000.db", "cfgB-prefs.pb"),
+    "cfgC": ("cfgC-e4b8000.db", "cfgC-prefs.pb"),
+    "cfg7000": ("cfg7000-e4b.db", "cfg7000-prefs.pb"),
+    "cfg6000": ("cfg6000-e4b.db", "cfg6000-prefs.pb"),
 }
 SNAPSHOT_DIR = os.environ.get("JANDAL_SNAPSHOT_DIR", "/tmp/cfg")
 FOOTER = {"PTT", "Loop", "Message Jandal…", "Updating knowledge base…"}
@@ -381,6 +384,11 @@ def typed_turn(serial, build, turn, out_dir, wipe=False):
     tap_node(serial, send)
     stopped = wait_for_stop(serial, before, timeout_s=turn.get("timeout_s", 420))
     xml, nodes, reply, reply_source = wait_for_reply(serial, prompt)
+    ui_reply, ui_source = reply, reply_source
+    if reply_source != "bubble":
+        stored = db_reply(serial, prompt)
+        if stored is not None:
+            reply, reply_source = stored, "db"
     ev = events_text(serial).splitlines()[before:]
     rec = {
         "id": turn["id"], "build": build, "serial": serial, "input": "typed",

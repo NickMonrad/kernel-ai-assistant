@@ -1,0 +1,37 @@
+{
+  "id": "s01-t1",
+  "build": "s23u-C6000-e4b-fp32",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Could you set something up so I know when the timer's up? Eight minutes, the tea is brewing.",
+  "expected": null,
+  "reply": "I've got that sorted; a timer's ticking off for the tea. It's set for eight minutes.",
+  "reply_source": "db",
+  "ui_reply": "run_intent\nI've got that sorted; a timer's ticking off for the tea. It's set for eight minutes.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "run_intent",
+    "I've got that sorted; a timer's ticking off for the tea. It's set for eight minutes.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Could you set something up so I know whe…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 38.3,
+  "logcat": [
+    "12-09 09:48:42.680   428  1455 I LiteRtInferenceEngine: LiteRT benchmark: init=31.114980664999997s, TTFT=10.132775401249999s, prefill=20 tokens @ 3.484089177550849 tokens/s, decode=25 tokens @ 10.036491853357282 tokens/s [backend=GPU]",
+    "12-09 09:48:09.511   428   428 D KernelOOM: tokens_in_use=0 budget=6000 threshold=4500 proactive_reset=false",
+    "12-09 09:48:09.559   428   428 D KernelAI: generation_context_budget generation_id=84620399-1-g1 attempt=1 source=app_estimate resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1647 response_reserve_tokens=1024 max_tool_result_tokens=929"
+  ],
+  "events": [
+    "1796773689348|chat|turn_accepted|held=true",
+    "1796773689401|service|generation_fg|outcome=STARTED",
+    "1796773689560|generation|stage|stage=START",
+    "1796773714437|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796773720429|generation|stage|stage=FIRST_TOKEN",
+    "1796773722768|generation|stage|stage=END|outcome=COMPLETE",
+    "1796773722785|service|generation_fg|outcome=STOPPED"
+  ]
+}

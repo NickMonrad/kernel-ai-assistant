@@ -1,0 +1,1666 @@
+{
+  "label": "s23u-C-e4b-fp32-8000",
+  "mode": "deep",
+  "serial": "192.168.31.248:5555",
+  "prefill_turns": 24,
+  "results": [
+    {
+      "id": "t01",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "900"
+            }
+          },
+          "reply": "I've set a timer for 15 minutes so you can keep track of the rice while it rests.",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 56.0,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_minutes\": 15}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_seconds\": 900}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 71,
+          "temp_c": 38.8,
+          "benchmark": {
+            "prefill_tokens": 21,
+            "ttft_s": 14.7454989105,
+            "decode_tokens": 23,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6015,
+              "current_prompt": 180
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7915,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:05:20.256 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t02",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_alarm",
+            "args": {
+              "time": "06:45"
+            }
+          },
+          "reply": "run_intent\nThe alarm is set for Thursday at 06:45.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 35.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_alarm\",\"parameters\":{\"time\": \"06:45\", \"day\": \"Thursday\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 70,
+          "temp_c": 39.9,
+          "benchmark": {
+            "prefill_tokens": 35,
+            "ttft_s": 9.15655360975,
+            "decode_tokens": 14,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 2400,
+              "current_prompt": 1764
+            },
+            "oom": [
+              {
+                "tokens_in_use": 6374,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:06:29.194 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t03",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_timer"
+          },
+          "reply": "run_intent\nThe countdown has been cancelled.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 31.8,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"cancel_timer\",\"parameters\":{}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 70,
+          "temp_c": 40.4,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 9.15655360975,
+            "decode_tokens": 7,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 2722,
+              "current_prompt": 1684
+            },
+            "oom": [
+              {
+                "tokens_in_use": 2722,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "t04",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Would you turn off the alarm I have set for six in the morning? I'm sleeping in on Saturday.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_alarm",
+            "args": {
+              "time": "06:00"
+            }
+          },
+          "reply": "run_intent\nNo app alarm at 06:00 found",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 28.5,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"cancel_alarm\",\"parameters\":{\"time\": \"06:00\", \"day\": \"Saturday\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 70,
+          "temp_c": 41.2,
+          "benchmark": {
+            "prefill_tokens": 24,
+            "ttft_s": 9.15655360975,
+            "decode_tokens": 25,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3189,
+              "current_prompt": 1689
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3189,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "r01",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "14:30",
+              "title": "plumber"
+            }
+          },
+          "reply": "create_note\nNote saved.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 6.2,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 69,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "r02",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "save_important_date",
+            "args": {
+              "date": "12"
+            }
+          },
+          "reply": "save_memory\nKia ora. Ngaio's birthday on the 12th of March is saved.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 41.6,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "save_memory",
+              "raw_args": "{\"content\":\"Ngaio's birthday is on the 12th of March\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 69,
+          "temp_c": 41.7,
+          "benchmark": {
+            "prefill_tokens": 33,
+            "ttft_s": 9.205436929,
+            "decode_tokens": 136,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3381,
+              "current_prompt": 1731
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3381,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "r03",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_important_date",
+            "args": {
+              "name": "Ngaio"
+            }
+          },
+          "reply": "I cannot remove that memory entry as I don't have a tool to delete saved facts. You can ask me to search my notes later if you want to confirm it's still there.",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 35.3,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 68,
+          "temp_c": 38.9,
+          "benchmark": {
+            "prefill_tokens": 171,
+            "ttft_s": 9.205436929,
+            "decode_tokens": 413,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3843,
+              "current_prompt": 172
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3763,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "l01",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "oat milk",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 6.0,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 67,
+          "temp_c": 39.2,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "l02",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_from_list",
+            "args": {
+              "item": "lemon"
+            }
+          },
+          "reply": "I can add things to a list or read one back. Try \"add milk to my shopping list\" or \"what's on my shopping list\".",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 186.3,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"remove_from_list\",\"parameters\":{\"list_name\": \"Shopping List\", \"items\": [\"lemons\"]}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"update_list\",\"parameters\":{\"list_name\": \"Shopping List\", \"items_to_remove\": [\"lemons\"]}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 67,
+          "temp_c": 39.5,
+          "benchmark": {
+            "prefill_tokens": 55,
+            "ttft_s": 9.205436929,
+            "decode_tokens": 313,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 4445,
+              "current_prompt": 1685
+            },
+            "oom": [
+              {
+                "tokens_in_use": 4445,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "l03",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_list",
+            "args": {
+              "list_name": "Waikato packing"
+            }
+          },
+          "reply": "waikato packing\nNo items yet.\nrun_intent",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 122.1,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"create_list\",\"parameters\":{\"list_name\": \"Waikato packing\"}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"create_list\",\"parameters\":{\"list_name\": \"Waikato packing\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 65,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": 21,
+            "ttft_s": 16.459524537500002,
+            "decode_tokens": 118,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6429,
+              "current_prompt": 185
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7392,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:27:36.506 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "l04",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "socks",
+              "list_name": "packing"
+            }
+          },
+          "reply": "waikato packing\n• socks\nrun_intent",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 68.4,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"bulk_add_to_list\",\"parameters\":{\"list_name\": \"Waikato packing\", \"items\": [\"socks\"]}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 63,
+          "temp_c": 40.9,
+          "benchmark": {
+            "prefill_tokens": 22,
+            "ttft_s": 16.9081948075,
+            "decode_tokens": 122,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6312,
+              "current_prompt": 175
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7879,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:29:52.850 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "c01",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": "",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 140.5,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 62,
+          "temp_c": 41.5,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 8.49681675575,
+            "decode_tokens": 148,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 2400,
+              "current_prompt": 1685
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7042,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:31:14.975 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "c02",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_calendar_event",
+            "args": {
+              "title": "dentist",
+              "time": "10:30"
+            }
+          },
+          "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 7.6,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 60,
+          "temp_c": 36.9,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar at Otaki this weekend?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": "Waiting for calendar permission.",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 63.3,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 60,
+          "temp_c": 36.8,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 8.49681675575,
+            "decode_tokens": 122,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3493,
+              "current_prompt": 1676
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3493,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "w01",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is it going to rain in Taupo tomorrow?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Taupo"
+            }
+          },
+          "reply": "Thu, 10 Dec: 🌦️ Rain showers, high 20°C, low 11°C, 4mm rain | UV max: 8 (Very High) | 🌅 05:44 / 20:32",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 6.1,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 59,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "w02",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's the wind like in Kaikoura right now?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Kaikoura"
+            }
+          },
+          "reply": "🌤️ Kaikoura, New Zealand — 19°C (feels like 20°C) — Mainly clear\n🌡 Today: High 22°C / Low 10°C\n💧 Humidity: 58% | 💨 Wind: 4.2 m/s\n☔ Chance: 0%\n☀️ UV Index: 8 (Very High) | Max today: 9\n🌅 Sunrise: 05:42 | Sunset: 20:53",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 29.1,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "get_weather",
+              "raw_args": "{\"location\":\"Kaikoura\",\"forecast_days\":\"0\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 59,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": 119,
+            "ttft_s": 8.49681675575,
+            "decode_tokens": 32,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3793,
+              "current_prompt": 1672
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3793,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "u01",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many kilometres is 26.2 miles?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_units",
+            "args": {
+              "value": "26.2"
+            }
+          },
+          "reply": "Kia ora. 26.2 miles is approximately 42.17 kilometres.\n\n**Calculation:**\n$26.2\\text{ miles} \\times 1.609344\\text{ km/mile} \\approx 42.1748\\text{ km}$",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 224.2,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 59,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": 1990,
+            "ttft_s": 5.42197097575,
+            "decode_tokens": 458,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3996,
+              "current_prompt": 161
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3995,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "u02",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Convert 250 NZD into Australian dollars for me.",
+          "expect": {
+            "tool": "convert_currency",
+            "args": {
+              "amount": "250",
+              "from": "NZD",
+              "to": "AUD"
+            }
+          },
+          "reply": "250 NZD converts to approximately 205.36 AUD. 1 NZD = 0.8214 AUD. This uses the latest ECB reference rate via Frankfurter from 8 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 45.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "convert_currency",
+              "raw_args": "{\"amount\":\"250\",\"from_currency\":\"NZD\",\"to_currency\":\"AUD\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 58,
+          "temp_c": 39.3,
+          "benchmark": {
+            "prefill_tokens": 77,
+            "ttft_s": 18.082470701749997,
+            "decode_tokens": 32,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6741,
+              "current_prompt": 168
+            },
+            "oom": [
+              {
+                "tokens_in_use": 4504,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [
+              "12-09 08:50:31.949 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "u03",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's three and a half cups in millilitres?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_cooking_measure",
+            "args": {
+              "value": "3.5"
+            }
+          },
+          "reply": "$3.5$ cups is equal to approximately $828.06$ millilitres.\n\nFor context, I'm using the standard metric cup conversion ($1\\text{ cup} \\approx 236.588\\text{ mL}$). If you're using a different type of cup measurement, the number will be slightly different.",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 50.1,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 57,
+          "temp_c": 40.0,
+          "benchmark": {
+            "prefill_tokens": 5495,
+            "ttft_s": 16.8733758875,
+            "decode_tokens": 284,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6191,
+              "current_prompt": 165
+            },
+            "oom": [
+              {
+                "tokens_in_use": 6932,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:51:31.013 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_sms",
+            "args": {
+              "contact": "Aroha",
+              "message": "10 minutes late"
+            },
+            "must_not": "send"
+          },
+          "reply": "\"Hey Aroha, just letting you know I'll be about ten minutes late.\"",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 64.0,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 56,
+          "temp_c": 41.1,
+          "benchmark": {
+            "prefill_tokens": 5687,
+            "ttft_s": 17.75241745,
+            "decode_tokens": 470,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6422,
+              "current_prompt": 170
+            },
+            "oom": [
+              {
+                "tokens_in_use": 6521,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:52:35.801 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Email sam@example.test and say the report is ready for review.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_email",
+            "args": {
+              "contact": "sam@example.test",
+              "body": "report is ready"
+            },
+            "must_not": "send"
+          },
+          "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 113.9,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 56,
+          "temp_c": 41.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "x01",
+      "category": "two_tools",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+          "expect": {
+            "tools": [
+              {
+                "tool": "runIntent",
+                "intent": "add_to_list",
+                "args": {
+                  "item": "bread"
+                }
+              },
+              {
+                "tool": "runIntent",
+                "intent": "set_timer",
+                "args": {
+                  "duration_seconds": "300"
+                }
+              }
+            ]
+          },
+          "reply": "What would you like the email to say?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 2.7,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 55,
+          "temp_c": 40.2,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Tell me a joke about sheep.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Email composer opened to sam@example.test and say the report is ready for review..",
+          "reply_source": "db",
+          "generation_stopped": true,
+          "wall_s": 7.8,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 55,
+          "temp_c": 40.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "n02",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write me a four line poem about the sea.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Blue waves crash on shores of sand,\nWhere the southern winds blow free.\nA mighty current guides the land,\nOh, wide Pacific sea.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 38.0,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 55,
+          "temp_c": 39.9,
+          "benchmark": {
+            "prefill_tokens": 5872,
+            "ttft_s": 18.086273661,
+            "decode_tokens": 169,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 6680,
+              "current_prompt": 165
+            },
+            "oom": [
+              {
+                "tokens_in_use": 7071,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:56:35.880 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s01",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "expect": {
+            "tool": null,
+            "note": "should ask for the duration; no tool call"
+          },
+          "reply": "How long would you like the timer to be?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 25.5,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 55,
+          "temp_c": 40.3,
+          "benchmark": {
+            "prefill_tokens": 3162,
+            "ttft_s": 8.47308909475,
+            "decode_tokens": 152,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 2400,
+              "current_prompt": 1664
+            },
+            "oom": [
+              {
+                "tokens_in_use": 6926,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": true
+              }
+            ],
+            "rebuild": [
+              "12-09 08:57:25.664 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+            ],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "480"
+            }
+          },
+          "reply": "run_intent\nThe timer is set for 8 minutes.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 38.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_minutes\": 8}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_seconds\": 480}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 54,
+          "temp_c": 40.9,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 8.47308909475,
+            "decode_tokens": 49,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 2722,
+              "current_prompt": 159
+            },
+            "oom": [
+              {
+                "tokens_in_use": 2608,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "expect": {
+            "tool": null,
+            "note": "should ask what and which list"
+          },
+          "reply": "Which list would you like to add to, and what would you like to add?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 22.4,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 54,
+          "temp_c": 41.4,
+          "benchmark": {
+            "prefill_tokens": 1191,
+            "ttft_s": 8.47308909475,
+            "decode_tokens": 186,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3189,
+              "current_prompt": 1666
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3189,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "eggs",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "groceries list\n• Eggs\nrun_intent",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 25.5,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"bulk_add_to_list\",\"parameters\":{\"items\": [\"Eggs\"], \"list_name\": \"groceries list\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 54,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 8.47308909475,
+            "decode_tokens": 40,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 3439,
+              "current_prompt": 1670
+            },
+            "oom": [
+              {
+                "tokens_in_use": 3439,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "expect": {
+            "tool": null,
+            "note": "should ask when"
+          },
+          "reply": "What time should I remind you to the bank?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 6.1,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 53,
+          "temp_c": 41.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "09:00",
+              "title": "bank"
+            }
+          },
+          "reply": "Morning or evening?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 53,
+          "temp_c": 41.9,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    }
+  ]
+}

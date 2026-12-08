@@ -1,0 +1,41 @@
+{
+  "id": "deep-n01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Tell me a joke about sheep.",
+  "expected": null,
+  "reply": "Email composer opened to sam@example.test and say the report is ready for review..",
+  "reply_source": "db",
+  "ui_reply": "Email sam@example.test and say the report is ready for review.\nWhat's the subject of your email to sam@example.test and say the report is ready for review.?\nAdd bread to my shopping list and set a five minute timer for the oven.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Email sam@example.test and say the report is ready for review.",
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "Add bread to my shopping list and set a five minute timer for the oven.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.8,
+  "logcat": [
+    "12-09 08:56:15.024 15036 15036 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
+    "12-09 08:56:15.203  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-09 08:56:15.205  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-09 08:56:18.708  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-09 08:56:18.711  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
+    "12-09 08:56:19.029  3642  3691 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:56:19.043  3642  3691 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:56:22.057  3642  7773 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:56:22.058 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:56:22.069  3642  7773 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)"
+  ],
+  "events": [
+    "1796770574961|chat|turn_accepted|held=true",
+    "1796770574969|service|generation_fg|outcome=STARTED",
+    "1796770575104|intent|send_email|route=SLOT_FILL|success=true|outcome=SUCCESS",
+    "1796770575149|service|generation_fg|outcome=STOPPED"
+  ]
+}

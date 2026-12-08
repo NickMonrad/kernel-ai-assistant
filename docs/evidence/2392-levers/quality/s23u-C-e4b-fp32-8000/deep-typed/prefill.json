@@ -1,0 +1,893 @@
+{
+  "label": "s23u-C-e4b-fp32-8000",
+  "turns": [
+    {
+      "turn": 1,
+      "wall_s": 51.4,
+      "reply": "Morena. Here is a short summary of the Harbour Road shop planning session:\n\n*   **Key Decisions and Owners:** Maro is responsible for the supplier list, and Ilse will check costs against last quarter's data; the first milestone is set for five weeks.\n*   **Process Agreements:** No one will start ordering stock until the plan draft has been officially signed.\n*   **Open Questions:** The working group needs to decide if delivery windows should move to mornings, if two volunteers can cover Saturdays, and how often the group will meet to review progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [],
+      "battery_level": 95,
+      "temp_c": 39.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 2579,
+          "current_prompt": 496
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 2,
+      "wall_s": 51.4,
+      "reply": "Maro is handling the supplier list, and Ilse will check costs against last quarter's figures, with the first milestone due in five weeks.\n\nThe team decided that nobody will begin ordering stock until the draft is signed.\n\nOpen questions remaining include whether the delivery window should move to the mornings, if two volunteers can cover Saturdays, and how often the group will review progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [],
+      "battery_level": 95,
+      "temp_c": 40.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 3718,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3717,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 3,
+      "wall_s": 76.4,
+      "reply": "*   **Milestones and Decisions:** The first milestone is due in five weeks, and it was decided that no stock ordering will begin until the draft is officially signed.\n*   **Owners and Responsibilities:** Maro is responsible for the supplier list, and Ilse needs to check costs against last quarter's figures.\n*   **Open Questions:** The group still needs to resolve whether the delivery window shifts to mornings, if two volunteers can cover Saturdays, and how frequently the group will review progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:23:16.254 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 94,
+      "temp_c": 41.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 3285,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 5005,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-09 06:23:16.254 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 4,
+      "wall_s": 29.6,
+      "reply": "Here is the summary for the budget review session:\n\n*   **Decisions Made:** The first milestone is set for five weeks, and the team agreed no stock ordering should begin until the relevant draft is signed.\n*   **Assignments:** Maro is responsible for the supplier list, while Ilse will check the costs against the previous quarter's data.\n*   **Pending Issues:** Open questions remain regarding whether delivery windows should move to mornings, if two volunteers can cover Saturdays, and how often the group plans to review its progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [],
+      "battery_level": 92,
+      "temp_c": 38.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 4544,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4301,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 5,
+      "wall_s": 28.9,
+      "reply": "*   **Decisions:** The first milestone is due in five weeks, and it was agreed that nobody will start ordering stock until the draft is signed.\n*   **Owners:** Maro owns the supplier list, and Ilse will check the costs against last quarter's data.\n*   **Open Questions:** The working group needs to decide on the delivery window moving to mornings, if two volunteers can cover Saturdays, and how often the group will review progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [],
+      "battery_level": 92,
+      "temp_c": 39.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5549,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 5306,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 6,
+      "wall_s": 77.6,
+      "reply": "The summary for the bicycle repair log session is as follows:\n\n*   **Milestones and Deadlines:** The first milestone is scheduled for five weeks out, and the team has agreed that no stock ordering will commence until the plan draft is signed.\n*   **Key Owners:** Maro is in charge of the supplier list, while Ilse is responsible for checking costs against last quarter's figures.\n*   **Outstanding Issues:** The group still needs to determine if the delivery window will move to the mornings, if two volunteers are available for Saturdays, and how frequently progress reviews will occur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:35:13.902 15036 15036 D KernelOOM: tokens_in_use=6217 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:35:14.389 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 92,
+      "temp_c": 39.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 4265,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6217,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:35:14.389 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 425.5,
+      "reply": "Here's the rundown for the volunteer library rota draft on Mill Street:\n\n*   **Decisions and Milestones:** The team agreed on a first milestone due in five weeks and decided that stock ordering cannot begin until the draft is formally signed.\n*   **Ownership:** Maro is assigned the supplier list, and Ilse will verify costs against the previous quarter's data.\n*   **Pending Items:** Key questions to be resolved include shifting the delivery window to mornings, securing two volunteers for Saturdays, and establishing a schedule for progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [],
+      "battery_level": 91,
+      "temp_c": 41.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5929,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 5740,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 8,
+      "wall_s": 74.3,
+      "reply": "Date/time: Wed, 9 Dec 2026 at 06:45\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 1256MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 89%",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [
+        "1796762722367|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS"
+      ],
+      "events": [
+        "12-09 06:44:27.529 15036 15036 D KernelOOM: tokens_in_use=6796 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:44:28.268 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 90,
+      "temp_c": 38.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5141,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6796,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:44:28.268 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 9,
+      "wall_s": 61.2,
+      "reply": "Here's the summary for the maintenance schedule session:\n\n*   **Decisions and Milestones:** The team set the first milestone for five weeks away and agreed that no stock ordering will begin until the draft is formally signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is tasked with checking costs against the previous quarter's data.\n*   **Pending Items:** Open questions for the group include whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:46:05.101 15036 15036 D KernelOOM: tokens_in_use=6336 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:46:05.868 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 89,
+      "temp_c": 40.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5608,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6336,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:46:05.868 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 10,
+      "wall_s": 54.6,
+      "reply": "Here is the summary for the community noticeboard redesign project plan:\n\n*   **Decisions and Milestones:** The first milestone is set for five weeks, and it was agreed that no ordering of stock will happen until the draft is officially signed.\n*   **Assignments:** Maro is in charge of the supplier list, while Ilse will be checking the costs against last quarter’s figures.\n*   **Outstanding Issues:** The team still needs to decide if delivery times move to the mornings, if two volunteers can cover Saturdays, and how often the group should meet to go over progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:47:30.163 15036 15036 D KernelOOM: tokens_in_use=6843 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:47:30.691 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 88,
+      "temp_c": 41.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6137,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 6843,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:47:30.691 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 11,
+      "wall_s": 71.2,
+      "reply": "*   **Decisions and Milestones:** The first milestone is set for five weeks out, and it was agreed that no stock ordering will commence until the relevant draft is formally signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is tasked with checking costs against the previous quarter's data.\n*   **Outstanding Issues:** The group still needs to determine if the delivery window will move to the mornings, if two volunteers can cover Saturdays, and how often the progress review schedule will be.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:55:50.746 15036 15036 D KernelOOM: tokens_in_use=7039 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:55:51.504 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 87,
+      "temp_c": 38.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6607,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7039,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:55:51.504 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 12,
+      "wall_s": 88.0,
+      "reply": "*   **Decisions:** The first milestone is set for five weeks, and it was agreed that stock ordering won't start until the draft is officially signed.\n*   **Owners:** Maro is responsible for the supplier list, and Ilse will be checking costs against last quarter’s data.\n*   **Open Questions:** The group still needs to resolve whether the delivery window shifts to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:57:25.990 15036 15036 D KernelOOM: tokens_in_use=7757 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:57:26.670 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 86,
+      "temp_c": 40.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6597,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7757,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:57:26.670 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 13,
+      "wall_s": 94.1,
+      "reply": "*   **Decisions and Milestones:** The first milestone is set for five weeks, and the team agreed that no stock ordering will commence until the relevant draft is formally signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is tasked with checking costs against the previous quarter's data.\n*   **Outstanding Issues:** Open questions for the group include whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 06:59:19.261 15036 15036 D KernelOOM: tokens_in_use=8118 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 06:59:20.106 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 85,
+      "temp_c": 41.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6601,
+          "current_prompt": 424
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8118,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 06:59:20.106 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 14,
+      "wall_s": 52.0,
+      "reply": "Here is the rundown for the photography notes from the dawn walk:\n\n*   **Decisions and Milestones:** The first milestone is set for five weeks, and it was agreed that no stock ordering will commence until the draft is formally signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is tasked with checking costs against the previous quarter's data.\n*   **Outstanding Issues:** The group still needs to determine if the delivery window will move to the mornings, if two volunteers can cover Saturdays, and how often the progress review schedule will be.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:10:21.627 15036 15036 D KernelOOM: tokens_in_use=7720 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:10:22.398 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 84,
+      "temp_c": 38.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6619,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7720,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:10:22.398 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 15,
+      "wall_s": 67.3,
+      "reply": "Here is the summary for the neighbours' street picnic event checklist:\n\n*   **Decisions and Deadlines:** The first milestone is scheduled for five weeks out, and ordering stock won't kick off until the relevant draft is formally approved.\n*   **Responsibility:** Maro is handling the supplier list, while Ilse is tasked with comparing costs to last quarter's figures.\n*   **Pending Items:** The group still needs to settle if the delivery window shifts to mornings, securing two volunteers for Saturdays, and establishing the group's review frequency.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:11:36.995 15036 15036 D KernelOOM: tokens_in_use=7499 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:11:37.742 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 83,
+      "temp_c": 39.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6621,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7499,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:11:37.742 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 16,
+      "wall_s": 77.4,
+      "reply": "Here is the rundown for the statistics study plan session:\n\n*   **Decisions and Milestones:** The first milestone is set for five weeks, and the team agreed that no stock ordering will commence until the relevant draft is formally signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is tasked with checking costs against the previous quarter's data.\n*   **Outstanding Issues:** Open questions for the group include whether the delivery window should shift to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:13:08.224 15036 15036 D KernelOOM: tokens_in_use=7643 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:13:09.075 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 82,
+      "temp_c": 41.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6674,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7643,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:13:09.075 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 17,
+      "wall_s": 72.8,
+      "reply": "Here is the summary for the bakery opening plan session:\n\n*   **Decisions:** The first milestone is set for five weeks, and ordering stock is blocked until the official draft is signed.\n*   **Owners:** Maro is responsible for the supplier list, and Ilse is checking the costs against the previous quarter.\n*   **Pending Items:** The team still needs to resolve whether deliveries move to mornings, if two volunteers can cover Saturdays, and the frequency of progress reviews.\n\nChur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:34:52.709 15036 15036 D KernelOOM: tokens_in_use=7985 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:34:53.452 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 79,
+      "temp_c": 36.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6609,
+          "current_prompt": 424
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7985,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:34:53.452 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 18,
+      "wall_s": 64.6,
+      "reply": "Here is the summary for the garden layout session 18:\n\n*   **Decisions and Deadlines:** The first milestone is set for five weeks, and the team has agreed that no stock ordering will start until the relevant draft is officially signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse will be cross-checking the costs against last quarter's figures.\n*   **Outstanding Issues:** The group still needs to nail down if the delivery window shifts to the mornings, if two volunteers can cover Saturdays, and how often the group should schedule progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:36:29.523 15036 15036 D KernelOOM: tokens_in_use=8046 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:36:30.209 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 78,
+      "temp_c": 38.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6550,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8046,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:36:30.209 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 19,
+      "wall_s": 68.2,
+      "reply": "Here is the rundown for the Kaikoura hills trip notes (Session 19):\n\n*   **Decisions and Milestones:** The first milestone is scheduled for five weeks out, and it was agreed that no ordering of stock will commence until the draft is officially signed.\n*   **Assignments:** Maro is taking the lead on the supplier list, while Ilse is to cross-check all costs against the previous quarter’s figures.\n*   **Outstanding Issues:** The group still needs to nail down a few things, specifically whether the delivery window moves to the mornings, if two volunteers can cover Saturdays, and the required frequency for progress reviews.\n\nChur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:37:58.287 15036 15036 D KernelOOM: tokens_in_use=7529 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:37:58.949 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 78,
+      "temp_c": 40.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6784,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7529,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:37:58.949 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 20,
+      "wall_s": 84.3,
+      "reply": "Here is the summary for the budget review for the shared household account:\n\n*   **Decisions and Deadlines:** The first milestone is set for five weeks, and nobody can start ordering stock until the draft is signed off.\n*   **Assignments:** Maro is responsible for the supplier list, and Ilse is tasked with checking costs against last quarter's data.\n*   **Pending Items:** The team still needs to decide if delivery times move to the mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:39:30.385 15036 15036 D KernelOOM: tokens_in_use=7889 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:39:31.249 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 77,
+      "temp_c": 41.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6810,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7889,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:39:31.249 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 21,
+      "wall_s": 61.3,
+      "reply": "Here is the rundown for the river ecology reading list session:\n\n*   **Decisions and Deadlines:** The first milestone is scheduled for five weeks, and no ordering of stock will commence until the relevant draft is officially signed.\n*   **Assignments:** Maro is managing the supplier list, while Ilse is responsible for checking costs against last quarter's data.\n*   **Outstanding Issues:** The group still needs to confirm whether the delivery window shifts to mornings, if two volunteers can cover Saturdays, and how frequently the progress reviews should happen.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:49:22.160 15036 15036 D KernelOOM: tokens_in_use=8024 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:49:22.908 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 75,
+      "temp_c": 38.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6796,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8024,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:49:22.908 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 22,
+      "wall_s": 54.5,
+      "reply": "Here is the summary for the repair log notes on the old bicycle and spare wheels:\n\n*   **Decisions:** The first milestone is set for five weeks, and stock ordering is blocked until the relevant draft is officially signed.\n*   **Ownership:** Maro is handling the supplier list, and Ilse is checking the costs against the previous quarter's figures.\n*   **Pending Items:** The group still needs to determine if the delivery window moves to mornings, if two volunteers can cover Saturdays, and the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:50:47.237 15036 15036 D KernelOOM: tokens_in_use=7965 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:50:47.805 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 74,
+      "temp_c": 40.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6812,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7965,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:50:47.805 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 23,
+      "wall_s": 48.9,
+      "reply": "Here is the summary for the rota draft notes for the Mill Street library:\n\n*   **Decisions and Milestones:** The initial milestone is due in five weeks, and no stock ordering will begin until the draft is officially signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is to compare costs against the figures from the last quarter.\n*   **Pending Items:** The team still needs to settle whether delivery times shift to the mornings, if two volunteers can cover Saturdays, and the required frequency for progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:52:05.640 15036 15036 D KernelOOM: tokens_in_use=7760 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:52:06.313 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 74,
+      "temp_c": 41.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6330,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7760,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:52:06.313 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 24,
+      "wall_s": 105.7,
+      "reply": "Here is the summary for the menu test notes for the vegetarian harvest dinner:\n\n*   **Decisions and Milestones:** The first milestone is scheduled for five weeks out, and no stock ordering can begin until the relevant draft is officially signed.\n*   **Assignments:** Maro is managing the supplier list, while Ilse is responsible for checking costs against the previous quarter's figures.\n*   **Outstanding Issues:** The team still needs to confirm if the delivery window shifts to the mornings, if two volunteers can cover Saturdays, and how frequently the progress reviews should occur.",
+      "reply_kind": "answer",
+      "reply_source": "db",
+      "routes": [],
+      "events": [
+        "12-09 07:53:18.699 15036 15036 D KernelOOM: tokens_in_use=7063 budget=8000 threshold=6000 proactive_reset=true",
+        "12-09 07:53:19.729 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 73,
+      "temp_c": 41.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6309,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7063,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-09 07:53:19.729 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    }
+  ]
+}

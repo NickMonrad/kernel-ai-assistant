@@ -1,0 +1,208 @@
+{
+  "config": "cfg7000",
+  "label": "s23u-C7000-e4b-fp32",
+  "turns": [
+    {
+      "id": "plain-1",
+      "prompt": "What is two plus two? Answer with the number only.",
+      "reply": "4",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 35.4,
+      "battery_pct": 49,
+      "temp_c": 41.5,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=241 response_reserve_tokens=1024 max_tool_result_tokens=3205"
+      ],
+      "precision": [],
+      "events": [
+        "1796771826558|chat|turn_accepted|held=true",
+        "1796771826581|service|generation_fg|outcome=STARTED",
+        "1796771828076|generation|stage|stage=START",
+        "1796771856014|generation|stage|stage=FIRST_TOKEN",
+        "1796771857385|generation|stage|stage=END|outcome=COMPLETE",
+        "1796771857394|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "plain-2",
+      "prompt": "What is the capital of France? One word.",
+      "reply": "Paris",
+      "reply_source": "db",
+      "generation_stopped": true,
+      "wall_s": 29.9,
+      "battery_pct": 48,
+      "temp_c": 41.8,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2949 current_prompt_excluding_rag_tokens=163 response_reserve_tokens=1024 max_tool_result_tokens=2864"
+      ],
+      "precision": [],
+      "events": [
+        "1796771870426|chat|turn_accepted|held=true",
+        "1796771870445|service|generation_fg|outcome=STARTED",
+        "1796771871308|generation|stage|stage=START",
+        "1796771880936|skill|query_wikipedia|route=LLM_TOOL|success=true|outcome=SUCCESS",
+        "1796771893481|generation|stage|stage=FIRST_TOKEN",
+        "1796771894455|generation|stage|stage=END|outcome=COMPLETE",
+        "1796771894460|service|generation_fg|outcome=STOPPED",
+        "1796771897443|service|generation_fg|outcome=STARTED"
+      ]
+    },
+    {
+      "id": "plain-3",
+      "prompt": "What is seven times six? Number only.",
+      "reply": "42",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 22.9,
+      "battery_pct": 47,
+      "temp_c": 38.9,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 1,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2687 current_prompt_excluding_rag_tokens=164 response_reserve_tokens=1024 max_tool_result_tokens=3125"
+      ],
+      "precision": [],
+      "events": [
+        "1796772271086|chat|turn_accepted|held=true",
+        "1796772271112|service|generation_fg|outcome=STARTED",
+        "1796772273751|generation|stage|stage=START",
+        "1796772286190|generation|stage|stage=FIRST_TOKEN",
+        "1796772287597|generation|stage|stage=END|outcome=COMPLETE",
+        "1796772287613|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "t02",
+      "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+      "reply": "OK, I've set the phone to sound at 06:45 on Thursday morning. Safe travels for your flight.",
+      "reply_source": "db",
+      "generation_stopped": true,
+      "wall_s": 86.0,
+      "battery_pct": 47,
+      "temp_c": 39.1,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1651 response_reserve_tokens=1024 max_tool_result_tokens=1925"
+      ],
+      "precision": [],
+      "events": [
+        "1796772327233|chat|turn_accepted|held=true",
+        "1796772327250|service|generation_fg|outcome=STARTED",
+        "1796772327458|generation|stage|stage=START",
+        "1796772405319|intent|set_alarm|route=LLM_TOOL|success=true|outcome=SUCCESS",
+        "1796772406204|generation|stage|stage=FIRST_TOKEN",
+        "1796772408600|generation|stage|stage=END|outcome=COMPLETE",
+        "1796772408608|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "s01-t1",
+      "prompt": "Could you set something up so I know when the timer's up? Eight minutes, the tea is brewing.",
+      "reply": "run_intent\nI've set a timer for eight minutes. Hopefully, the tea is brewed by then.",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 47.7,
+      "battery_pct": 45,
+      "temp_c": 41.2,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1647 response_reserve_tokens=1024 max_tool_result_tokens=1929"
+      ],
+      "precision": [],
+      "events": [
+        "1796772447079|chat|turn_accepted|held=true",
+        "1796772447108|service|generation_fg|outcome=STARTED",
+        "1796772447428|generation|stage|stage=START",
+        "1796772468116|intent|set_timer|route=LLM_TOOL|success=false|outcome=FAILURE",
+        "1796772481613|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+        "1796772488261|generation|stage|stage=FIRST_TOKEN",
+        "1796772489862|generation|stage|stage=END|outcome=COMPLETE",
+        "1796772489873|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "s01-t2",
+      "prompt": "Make it eight minutes.",
+      "reply": "run_intent\nThe timer's set for eight minutes, just as you asked, mate.",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 25.1,
+      "battery_pct": 44,
+      "temp_c": 38.8,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2757 current_prompt_excluding_rag_tokens=157 response_reserve_tokens=1024 max_tool_result_tokens=3062"
+      ],
+      "precision": [],
+      "events": [
+        "1796772865245|chat|turn_accepted|held=true",
+        "1796772865273|service|generation_fg|outcome=STARTED",
+        "1796772866318|generation|stage|stage=START",
+        "1796772876600|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+        "1796772882875|generation|stage|stage=FIRST_TOKEN",
+        "1796772884823|generation|stage|stage=END|outcome=COMPLETE",
+        "1796772884839|service|generation_fg|outcome=STOPPED",
+        "1796772887319|service|generation_fg|outcome=STARTED"
+      ]
+    }
+  ],
+  "memory": {
+    "config": "s23u-C7000-e4b-fp32",
+    "mem_A_after_gemma": {
+      "gl_mtrack_kb": 5827204,
+      "gl_line": "GL mtrack  5827204  5827204        0        0  5827204",
+      "total_pss_kb": 7424574,
+      "graphics_kb": 6282684,
+      "mem_available_kb": 1649788,
+      "pids": "13741"
+    },
+    "mem_B_after_arctic": {
+      "gl_mtrack_kb": 5837608,
+      "gl_line": "GL mtrack  5837608  5837608        0        0  5837608",
+      "total_pss_kb": 7344280,
+      "graphics_kb": 6293308,
+      "mem_available_kb": 1510068,
+      "pids": "13741"
+    },
+    "mem_C_after_kokoro1": {
+      "gl_mtrack_kb": 5837580,
+      "gl_line": "GL mtrack  5837580  5837580        0        0  5837580",
+      "total_pss_kb": 7491245,
+      "graphics_kb": 6300896,
+      "mem_available_kb": 1577380,
+      "pids": "13741"
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "deep-l01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+  "expected": null,
+  "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+  "reply_source": "bubble",
+  "ui_reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+    "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.0,
+  "logcat": [
+    "12-09 08:17:52.527  3642  7484 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:17:52.528 28958 28958 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:17:52.538  3642  7484 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:17:55.548  3642  7484 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:17:55.548 28958 28958 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:17:55.557  3642  7484 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)"
+  ],
+  "events": [
+    "1796768272152|chat|turn_accepted|held=true",
+    "1796768272167|service|generation_fg|outcome=STARTED",
+    "1796768272233|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
+    "1796768272254|service|generation_fg|outcome=STOPPED"
+  ]
+}

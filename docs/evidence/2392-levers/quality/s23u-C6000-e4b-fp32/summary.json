@@ -1,0 +1,27 @@
+{
+  "config": "s23u-C6000-e4b-fp32",
+  "mem_A_after_gemma": {
+    "gl_mtrack_kb": 5403284,
+    "gl_line": "GL mtrack  5403284  5403284        0        0  5403284",
+    "total_pss_kb": 7238978,
+    "graphics_kb": 5829168,
+    "mem_available_kb": 1901672,
+    "pids": "26022"
+  },
+  "mem_B_after_arctic": {
+    "gl_mtrack_kb": 5406780,
+    "gl_line": "GL mtrack  5406780  5406780        0        0  5406780",
+    "total_pss_kb": 7331904,
+    "graphics_kb": 5840184,
+    "mem_available_kb": 1789884,
+    "pids": "26022"
+  },
+  "mem_C_after_kokoro1": {
+    "gl_mtrack_kb": 5408116,
+    "gl_line": "GL mtrack  5408116  5408116        0        0  5408116",
+    "total_pss_kb": 7357172,
+    "graphics_kb": 5841608,
+    "mem_available_kb": 1697600,
+    "pids": "26022"
+  }
+}

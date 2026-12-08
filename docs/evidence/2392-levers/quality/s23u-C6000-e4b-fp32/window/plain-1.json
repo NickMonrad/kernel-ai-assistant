@@ -1,0 +1,36 @@
+{
+  "id": "plain-1",
+  "build": "s23u-C6000-e4b-fp32",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "What is two plus two? Answer with the number only.",
+  "expected": null,
+  "reply": "4",
+  "reply_source": "bubble",
+  "ui_reply": "4",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "What is two plus two? Answer with the number only.",
+    "Thinking",
+    "4",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is two plus two? Answer with the nu…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 25.4,
+  "logcat": [
+    "12-09 09:38:22.832 27160 27730 I LiteRtInferenceEngine: LiteRT benchmark: init=34.322813946s, TTFT=7.930286322s, prefill=2620 tokens @ 332.7303126837165 tokens/s, decode=169 tokens @ 17.843974904911978 tokens/s [backend=GPU]",
+    "12-09 09:38:04.265 27160 27160 D KernelOOM: tokens_in_use=0 budget=6000 threshold=4500 proactive_reset=false",
+    "12-09 09:38:05.429 27160 27160 D KernelAI: generation_context_budget generation_id=4a4e1ef6-1-g1 attempt=1 source=app_estimate resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=241 response_reserve_tokens=1024 max_tool_result_tokens=2205"
+  ],
+  "events": [
+    "1796773084007|chat|turn_accepted|held=true",
+    "1796773084025|service|generation_fg|outcome=STARTED",
+    "1796773085429|generation|stage|stage=START",
+    "1796773102827|generation|stage|stage=FIRST_TOKEN",
+    "1796773104137|generation|stage|stage=END|outcome=COMPLETE",
+    "1796773104142|service|generation_fg|outcome=STOPPED"
+  ]
+}

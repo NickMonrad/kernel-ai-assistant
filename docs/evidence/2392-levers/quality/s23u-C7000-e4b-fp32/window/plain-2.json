@@ -1,0 +1,41 @@
+{
+  "id": "plain-2",
+  "build": "s23u-C7000-e4b-fp32",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "What is the capital of France? One word.",
+  "expected": null,
+  "reply": "Paris",
+  "reply_source": "db",
+  "ui_reply": "query_wikipedia\nParis\nhttps://en.wikipedia.org/wiki/List_of_capitals_of_France",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "query_wikipedia",
+    "Paris",
+    "https://en.wikipedia.org/wiki/List_of_capitals_of_France",
+    "Message Jandal…",
+    "What is two plus two? Answer with the nu…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 29.9,
+  "logcat": [
+    "12-09 09:18:13.467  3642  6344 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 09:18:13.467  3642  6344 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 09:18:13.473 15240 15889 I LiteRtInferenceEngine: LiteRT benchmark: init=34.508537278000006s, TTFT=8.426356938s, prefill=219 tokens @ 32.00027788047696 tokens/s, decode=110 tokens @ 19.39714393634805 tokens/s [backend=GPU]",
+    "12-09 09:18:18.696  3642  6251 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 09:18:18.696  3642  6251 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 09:17:50.595 15240 15240 D KernelOOM: tokens_in_use=2948 budget=7000 threshold=5250 proactive_reset=false",
+    "12-09 09:17:51.308 15240 15240 D KernelAI: generation_context_budget generation_id=3bfe4b68-2-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2949 current_prompt_excluding_rag_tokens=163 response_reserve_tokens=1024 max_tool_result_tokens=2864"
+  ],
+  "events": [
+    "1796771870426|chat|turn_accepted|held=true",
+    "1796771870445|service|generation_fg|outcome=STARTED",
+    "1796771871308|generation|stage|stage=START",
+    "1796771880936|skill|query_wikipedia|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796771893481|generation|stage|stage=FIRST_TOKEN",
+    "1796771894455|generation|stage|stage=END|outcome=COMPLETE",
+    "1796771894460|service|generation_fg|outcome=STOPPED",
+    "1796771897443|service|generation_fg|outcome=STARTED"
+  ]
+}

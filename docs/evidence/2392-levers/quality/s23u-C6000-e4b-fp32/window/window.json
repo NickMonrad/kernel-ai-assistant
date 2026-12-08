@@ -1,0 +1,197 @@
+{
+  "config": "cfg6000",
+  "label": "s23u-C6000-e4b-fp32",
+  "turns": [
+    {
+      "id": "plain-1",
+      "prompt": "What is two plus two? Answer with the number only.",
+      "reply": "4",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 25.4,
+      "battery_pct": 42,
+      "temp_c": 41.5,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=241 response_reserve_tokens=1024 max_tool_result_tokens=2205"
+      ],
+      "precision": [],
+      "events": [
+        "1796773084007|chat|turn_accepted|held=true",
+        "1796773084025|service|generation_fg|outcome=STARTED",
+        "1796773085429|generation|stage|stage=START",
+        "1796773102827|generation|stage|stage=FIRST_TOKEN",
+        "1796773104137|generation|stage|stage=END|outcome=COMPLETE",
+        "1796773104142|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "plain-2",
+      "prompt": "What is the capital of France? One word.",
+      "reply": "Paris",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 12.7,
+      "battery_pct": 42,
+      "temp_c": 41.9,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2779 current_prompt_excluding_rag_tokens=163 response_reserve_tokens=1024 max_tool_result_tokens=2034"
+      ],
+      "precision": [],
+      "events": [
+        "1796773117698|chat|turn_accepted|held=true",
+        "1796773117726|service|generation_fg|outcome=STARTED",
+        "1796773118522|generation|stage|stage=START",
+        "1796773124079|generation|stage|stage=FIRST_TOKEN",
+        "1796773125245|generation|stage|stage=END|outcome=COMPLETE",
+        "1796773125250|service|generation_fg|outcome=STOPPED",
+        "1796773127424|service|generation_fg|outcome=STARTED"
+      ]
+    },
+    {
+      "id": "plain-3",
+      "prompt": "What is seven times six? Number only.",
+      "reply": "42",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 18.9,
+      "battery_pct": 42,
+      "temp_c": 41.9,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 1,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2687 current_prompt_excluding_rag_tokens=164 response_reserve_tokens=1024 max_tool_result_tokens=2125"
+      ],
+      "precision": [],
+      "events": [
+        "1796773139038|chat|turn_accepted|held=true",
+        "1796773139052|service|generation_fg|outcome=STARTED",
+        "1796773141984|generation|stage|stage=START",
+        "1796773152246|generation|stage|stage=FIRST_TOKEN",
+        "1796773153747|generation|stage|stage=END|outcome=COMPLETE",
+        "1796773153750|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "t02",
+      "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+      "reply": "run_intent\nAlarm set for Thursday at 06:45. Safe travels.",
+      "reply_source": "bubble",
+      "generation_stopped": true,
+      "wall_s": 44.2,
+      "battery_pct": 41,
+      "temp_c": 38.6,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1651 response_reserve_tokens=1024 max_tool_result_tokens=925"
+      ],
+      "precision": [],
+      "events": [
+        "1796773612200|chat|turn_accepted|held=true",
+        "1796773612219|service|generation_fg|outcome=STARTED",
+        "1796773612403|generation|stage|stage=START",
+        "1796773647952|intent|set_alarm|route=LLM_TOOL|success=true|outcome=SUCCESS",
+        "1796773650804|generation|stage|stage=FIRST_TOKEN",
+        "1796773651596|generation|stage|stage=END|outcome=COMPLETE",
+        "1796773651606|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "s01-t1",
+      "prompt": "Could you set something up so I know when the timer's up? Eight minutes, the tea is brewing.",
+      "reply": "I've got that sorted; a timer's ticking off for the tea. It's set for eight minutes.",
+      "reply_source": "db",
+      "generation_stopped": true,
+      "wall_s": 38.3,
+      "battery_pct": 40,
+      "temp_c": 39.7,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1647 response_reserve_tokens=1024 max_tool_result_tokens=929"
+      ],
+      "precision": [],
+      "events": [
+        "1796773689348|chat|turn_accepted|held=true",
+        "1796773689401|service|generation_fg|outcome=STARTED",
+        "1796773689560|generation|stage|stage=START",
+        "1796773714437|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+        "1796773720429|generation|stage|stage=FIRST_TOKEN",
+        "1796773722768|generation|stage|stage=END|outcome=COMPLETE",
+        "1796773722785|service|generation_fg|outcome=STOPPED"
+      ]
+    },
+    {
+      "id": "s01-t2",
+      "prompt": "Make it eight minutes.",
+      "reply": "run_intent\nThe timer is set for eight minutes again.",
+      "reply_source": "bubble",
+      "generation_stopped": false,
+      "wall_s": 425.5,
+      "battery_pct": 39,
+      "temp_c": 40.9,
+      "resets": {
+        "CONV_REBUILD_TRIGGER": 0,
+        "proactive_reset=true": 0,
+        "Context truncated": 0,
+        "history_replay_skipped=true": 0
+      },
+      "cap": [
+        "resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2733 current_prompt_excluding_rag_tokens=157 response_reserve_tokens=1024 max_tool_result_tokens=2086"
+      ],
+      "precision": [],
+      "events": []
+    }
+  ],
+  "memory": {
+    "config": "s23u-C6000-e4b-fp32",
+    "mem_A_after_gemma": {
+      "gl_mtrack_kb": 5403284,
+      "gl_line": "GL mtrack  5403284  5403284        0        0  5403284",
+      "total_pss_kb": 7238978,
+      "graphics_kb": 5829168,
+      "mem_available_kb": 1901672,
+      "pids": "26022"
+    },
+    "mem_B_after_arctic": {
+      "gl_mtrack_kb": 5406780,
+      "gl_line": "GL mtrack  5406780  5406780        0        0  5406780",
+      "total_pss_kb": 7331904,
+      "graphics_kb": 5840184,
+      "mem_available_kb": 1789884,
+      "pids": "26022"
+    },
+    "mem_C_after_kokoro1": {
+      "gl_mtrack_kb": 5408116,
+      "gl_line": "GL mtrack  5408116  5408116        0        0  5408116",
+      "total_pss_kb": 7357172,
+      "graphics_kb": 5841608,
+      "mem_available_kb": 1697600,
+      "pids": "26022"
+    }
+  }
+}

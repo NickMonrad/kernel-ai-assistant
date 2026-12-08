@@ -171,10 +171,13 @@ def run_recall(serial, label, out_dir, state, chunk_s, chunk_t0):
             raise SystemExit(f"STOP at {probe['id']}: {rec['error']}")
         state["gen_s"] += rec.get("wall_s") or 0
         reply = rec.get("reply") or ""
+        cancelled = reply.strip() == "Sorry, generation was cancelled."
         routed = [e for e in rec.get("events", []) if "|skill|" in e or "route=" in e]
         num = probe["note"]
+        kind = "generation_cancelled" if cancelled else ("answer" if not routed else "routed")
         probes.append({"id": probe["id"], "note": num, "question": probe["text"], "reply": rec.get("reply"),
-                       "remembered": bool(re.search(rf"(?<![\d.]){num}(?!\d|\.\d)", reply)),
+                       "kind": kind, "counted": kind == "answer",
+                       "remembered": (not cancelled) and bool(re.search(rf"(?<![\d.]){num}(?!\d|\.\d)", reply)),
                        "plain_chat": not routed, "routed_events": routed,
                        "generation_stopped": rec.get("generation_stopped"), "wall_s": rec.get("wall_s"),
                        "budget": budget_numbers(rec.get("logcat", [])), "battery_level": level, "temp_c": temp})
@@ -295,7 +298,7 @@ def main():
         with open(out_path, "w") as f:
             json.dump({"label": label, "mode": "deep", "serial": serial, "prefill_turns": len(prefill),
                        "results": results}, f, indent=2, ensure_ascii=False)
-    if len(results) == len(prompts):
+    if len(results) == len(prompts) and "--skip-recall" not in sys.argv:
         run_recall(serial, label, out_dir, state, chunk_s, chunk_t0)
     print("done", label, "deep", flush=True)
 

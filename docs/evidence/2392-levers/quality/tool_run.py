@@ -30,14 +30,32 @@ def battery(serial):
     return level, status, temp, usb
 
 
+def sleep_screen_off(serial):
+    subprocess.run(["adb", "-s", serial, "shell", "input keyevent KEYCODE_SLEEP"], capture_output=True)
+
+
+def wake(serial):
+    subprocess.run(["adb", "-s", serial, "shell", "input keyevent KEYCODE_WAKEUP"], capture_output=True)
+    subprocess.run(["adb", "-s", serial, "shell", "wm dismiss-keyguard"], capture_output=True)
+
+
 def gate(serial, state):
+    # Checked before every turn. Heat rule (owner): at >=42 C, screen off and wait until below 39 C;
+    # TTFT is skewed by throttling, so the temperature of each turn is recorded by the caller.
     while True:
         level, status, temp, usb = battery(serial)
         if level < 25:
             raise SystemExit(f"STOP: battery {level}% below 25%")
-        if temp > 42.0:
-            print(f"pause: {temp} C above 42", flush=True)
-            time.sleep(PAUSE_S)
+        if temp >= 42.0:
+            print(f"pause: {temp} C at or above 42; screen off until below 39", flush=True)
+            sleep_screen_off(serial)
+            while temp >= 39.0:
+                time.sleep(60)
+                level, status, temp, usb = battery(serial)
+                if level < 25:
+                    raise SystemExit(f"STOP: battery {level}% below 25%")
+            print(f"resume: {temp} C", flush=True)
+            wake(serial)
             continue
         if state["gen_s"] >= GEN_CAP_S:
             print("pause: 10 min after 20 min generation", flush=True)

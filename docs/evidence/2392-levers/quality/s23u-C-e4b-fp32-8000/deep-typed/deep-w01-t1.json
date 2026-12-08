@@ -1,0 +1,37 @@
+{
+  "id": "deep-w01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Is it going to rain in Taupo tomorrow?",
+  "expected": null,
+  "reply": "Thu, 10 Dec: 🌦️ Rain showers, high 20°C, low 11°C, 4mm rain | UV max: 8 (Very High) | 🌅 05:44 / 20:32",
+  "reply_source": "db",
+  "ui_reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.\nIs there anything on my calendar at Otaki this weekend?",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+    "Is there anything on my calendar at Otaki this weekend?",
+    "Thinking",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.1,
+  "logcat": [
+    "12-09 08:45:34.260  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:45:34.261 22063 22063 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:45:34.268  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:45:37.287  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:45:37.288 22063 22063 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 08:45:37.298  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)"
+  ],
+  "events": [
+    "1796769931876|chat|turn_accepted|held=true",
+    "1796769931895|service|generation_fg|outcome=STARTED",
+    "1796769934942|skill|get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796769934949|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "id": "deep-s03-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Remind me about the bank.",
+  "expected": null,
+  "reply": "What time should I remind you to the bank?",
+  "reply_source": "bubble",
+  "ui_reply": "What time should I remind you to the bank?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "run_intent",
+    "Remind me about the bank.",
+    "What time should I remind you to the bank?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.1,
+  "logcat": [
+    "12-09 09:00:09.148  3642  7475 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 09:00:09.149 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 09:00:09.163  3642  7475 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 09:00:12.176  3642  7475 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 09:00:12.177 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
+    "12-09 09:00:12.194  3642  7475 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)"
+  ],
+  "events": [
+    "1796770807779|chat|turn_accepted|held=true",
+    "1796770807795|service|generation_fg|outcome=STARTED",
+    "1796770807878|service|generation_fg|outcome=STOPPED"
+  ]
+}

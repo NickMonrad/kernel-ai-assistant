@@ -1,0 +1,35 @@
+{
+  "id": "plain-2",
+  "build": "s23u-C6000-e4b-fp32",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "What is the capital of France? One word.",
+  "expected": null,
+  "reply": "Paris",
+  "reply_source": "bubble",
+  "ui_reply": "Paris",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "What is the capital of France? One word.",
+    "Thinking",
+    "Paris",
+    "Message Jandal…",
+    "What is two plus two? Answer with the nu…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 12.7,
+  "logcat": [
+    "12-09 09:38:44.081 27160 27730 I LiteRtInferenceEngine: LiteRT benchmark: init=34.322813946s, TTFT=7.930286322s, prefill=107 tokens @ 212.98709132614172 tokens/s, decode=100 tokens @ 19.825753726494366 tokens/s [backend=GPU]",
+    "12-09 09:38:37.844 27160 27160 D KernelOOM: tokens_in_use=2778 budget=6000 threshold=4500 proactive_reset=false",
+    "12-09 09:38:38.522 27160 27160 D KernelAI: generation_context_budget generation_id=147bf16d-2-g1 attempt=1 source=app_estimate resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2779 current_prompt_excluding_rag_tokens=163 response_reserve_tokens=1024 max_tool_result_tokens=2034"
+  ],
+  "events": [
+    "1796773117698|chat|turn_accepted|held=true",
+    "1796773117726|service|generation_fg|outcome=STARTED",
+    "1796773118522|generation|stage|stage=START",
+    "1796773124079|generation|stage|stage=FIRST_TOKEN",
+    "1796773125245|generation|stage|stage=END|outcome=COMPLETE",
+    "1796773125250|service|generation_fg|outcome=STOPPED",
+    "1796773127424|service|generation_fg|outcome=STARTED"
+  ]
+}
