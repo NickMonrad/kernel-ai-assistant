@@ -71,6 +71,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
@@ -3928,9 +3929,12 @@ class ActionsViewModelVoiceTest {
                 ),
             )
             advanceUntilIdle()
+            // A typed sheet has no mic to restart, so the re-arm flag stays off after the re-ask.
+            if (turn == 0) assertFalse(viewModel.slotReplyAutoRearmArmed.value)
         }
 
         assertNull(viewModel.pendingSlot.value)
+        assertFalse(viewModel.slotReplyAutoRearmArmed.value)
         coVerify(exactly = 1) {
             quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, I'll leave that." })
         }

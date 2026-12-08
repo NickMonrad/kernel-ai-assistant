@@ -608,8 +608,12 @@ class ActionsViewModel @Inject constructor(
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
                                     _pendingSlot.value = pending.copy(request = reask, primeId = ++slotPrimeSeq)
                                     val retryPrompt = "Sorry, I didn't catch that. ${reask.promptMessage}"
-                                    // Re-arm so the existing SpeakingStopped handler restarts the mic.
-                                    setSlotReplyAutoRearmArmed(true, "slotReplyVoiceRetry")
+                                    // Re-arm so the existing SpeakingStopped handler restarts the mic. Only a sheet opened by
+                                    // voice has a mic to restart; a sheet opened by typing must not leave the flag set.
+                                    setSlotReplyAutoRearmArmed(
+                                        pending.inputMode == InputMode.Voice && spokenResponsesEnabled,
+                                        "slotReplyVoiceRetry",
+                                    )
                                     // Flip pronouns on user slot values only — keep the "Sorry, I didn't
                                     // catch that." lead-in and template framing literal (see #1012 RCA).
                                     val spokenRetry = buildSpokenSlotPrompt(

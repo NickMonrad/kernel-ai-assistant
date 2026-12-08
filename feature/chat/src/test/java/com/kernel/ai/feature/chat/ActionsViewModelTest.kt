@@ -826,6 +826,24 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `reminder tonight then a bare hour and a no thanks runs at the pm hour and does not cancel`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("Remind me to buy milk tonight")
+        advanceUntilIdle()
+        viewModel.onSlotReply("3")
+        advanceUntilIdle()
+        viewModel.onSlotReply("No thanks")
+        advanceUntilIdle()
+
+        val arguments = runIntentSkill.calls.single().arguments
+        assertEquals("today", arguments["day"])
+        assertEquals("15:00", arguments["time"])
+        assertTrue(insertedActions.none { it.resultText == "OK, cancelled." })
+    }
+
+    @Test
     fun `spoken reminder item keeps its number words when the reply has a day`() = runTest(dispatcher) {
         viewModel.executeAction("Set a reminder")
         advanceUntilIdle()
