@@ -3784,9 +3784,9 @@ internal fun defaultReminderDate(time: LocalTime, now: LocalDateTime): LocalDate
 internal fun resolveTime(timeStr: String): LocalTime? {
     val raw = timeStr.trim()
 
-    // 0. Expand compact formats before any other normalisation.
-    //    "630am" → "6:30am", "630" → "6:30", "0630" → "06:30", "1245pm" → "12:45pm"
-    val expanded = Regex("""^(\d{1,2})(\d{2})\s*(am|pm|AM|PM)?$""").replace(raw) { m ->
+    // 0. Expand compact and dotted formats before any other normalisation.
+    //    "630am" → "6:30am", "930am" → "9:30am", "9.30 pm" → "9:30pm", "630" → "6:30", "0630" → "06:30"
+    val expanded = Regex("""^(\d{1,2})[:.]?(\d{2})\s*(am|pm|AM|PM)?$""").replace(raw) { m ->
         val meridiem = m.groupValues[3]
         "${m.groupValues[1]}:${m.groupValues[2]}${meridiem}"
     }
@@ -3812,7 +3812,8 @@ internal fun resolveTime(timeStr: String): LocalTime? {
             it.value.replace(".", "")
         }
         .let { normalized ->
-            Regex("""\b(am|pm)\b""", RegexOption.IGNORE_CASE).replace(normalized) {
+            // \b does not match between a digit and a letter ("9:30am"); text parsing below is case-sensitive.
+            Regex("""(?<![A-Za-z])(am|pm)(?![A-Za-z])""", RegexOption.IGNORE_CASE).replace(normalized) {
                 it.value.uppercase()
             }
         }
