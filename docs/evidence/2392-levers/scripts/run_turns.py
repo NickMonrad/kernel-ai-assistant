@@ -161,6 +161,36 @@ def wait_for_stop(serial, before_lines, timeout_s):
     return False
 
 
+def pull_bytes(serial, remote):
+    """Binary read of a debug-app file via run-as (empty bytes when absent)."""
+    out = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PKG, "cat", remote],
+                         capture_output=True, timeout=120)
+    return out.stdout if out.returncode == 0 else b""
+
+
+def db_reply(serial, prompt):
+    """Reply text from the app's Room store: the assistant row after the newest user row whose
+    content is exactly `prompt`. Used when the chat UI does not show the prompt bubble (the UI
+    text is then the previous turn's reply, see ui-fallback-audit-2392.md). None when not found."""
+    import sqlite3
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        db = os.path.join(tmp, "kernel_db")
+        with open(db, "wb") as f:
+            f.write(pull_bytes(serial, "databases/kernel_db"))
+        with open(db + "-wal", "wb") as f:
+            f.write(pull_bytes(serial, "databases/kernel_db-wal"))
+        conn = sqlite3.connect(db)
+        try:
+            rows = conn.execute("select role, content from messages order by timestamp").fetchall()
+        finally:
+            conn.close()
+    idx = [i for i, (role, content) in enumerate(rows) if role == "user" and content == prompt]
+    if not idx or idx[-1] + 1 >= len(rows) or rows[idx[-1] + 1][0] != "assistant":
+        return None
+    return rows[idx[-1] + 1][1].strip()
+
+
 def wait_for_reply(serial, prompt, timeout_s=60):
     """Poll the chat UI until a reply node is shown after the prompt and no loading string is the last node."""
     deadline = time.time() + timeout_s
@@ -212,6 +242,11 @@ def run_turn(serial, build, turn, out_dir, wipe=True):
                   f"--es chat_input {shlex.quote(prompt)}")
     stopped = wait_for_stop(serial, before, timeout_s=turn.get("timeout_s", 420))
     xml, nodes, reply, reply_source = wait_for_reply(serial, prompt)
+    ui_reply, ui_source = reply, reply_source
+    if reply_source != "bubble":
+        stored = db_reply(serial, prompt)
+        if stored is not None:
+            reply, reply_source = stored, "db"
     ev = events_text(serial).splitlines()[before:]
     rec = {
         "id": turn["id"],
@@ -350,6 +385,7 @@ def typed_turn(serial, build, turn, out_dir, wipe=False):
     rec = {
         "id": turn["id"], "build": build, "serial": serial, "input": "typed",
         "prompt": prompt, "expected": turn.get("expected"), "reply": reply, "reply_source": reply_source,
+        "ui_reply": ui_reply, "ui_reply_source": ui_source,
         "ui_nodes": nodes, "generation_stopped": stopped, "wall_s": round(time.time() - t0, 1),
         "logcat": logcat_all(serial), "events": ev,
     }
