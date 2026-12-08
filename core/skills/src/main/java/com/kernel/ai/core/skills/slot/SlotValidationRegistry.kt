@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.natives.resolveTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -85,6 +86,7 @@ class SlotValidationRegistry @Inject constructor() {
             Triple("set_timer", "duration_seconds", TimerDurationValidator),
             Triple("set_timer", "label", NonEmptyStringValidator("What should I call this timer?")),
             Triple("set_alarm", "time", AlarmTimeValidator),
+            Triple("add_reminder", "time", ReminderTimeValidator),
             Triple("set_alarm", "day", AlarmDayValidator),
             Triple("get_weather", "location", WeatherLocationValidator),
         )
@@ -137,6 +139,20 @@ class NonEmptyStringValidator(
         }
         return SlotValidationResult.valid()
     }
+}
+
+/**
+ * Validates the add_reminder time slot (#2413). A reply is valid when [resolveTime] reads it: the same parser the
+ * reminder handler uses at dispatch, so a time accepted here is accepted there. A reply it cannot read, such as
+ * "Tell me a joke", is an invalid value that counts against the slot's retry cap.
+ */
+object ReminderTimeValidator : SlotValidator {
+    override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult =
+        if (resolveTime(value.trim()) != null) {
+            SlotValidationResult.valid()
+        } else {
+            SlotValidationResult.invalid("Sorry, I didn't understand that time. What time should I remind you?")
+        }
 }
 
 /**

@@ -11,6 +11,7 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
 import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceSuggestion
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -133,6 +134,7 @@ class ActionsPlaceDidYouMeanTest {
 
     private fun newViewModel() = ActionsViewModel(
         quickIntentRouter = quickIntentRouter,
+        slotValidationRegistry = SlotValidationRegistry(),
         skillRegistry = skillRegistry,
         quickActionDao = quickActionDao,
         speechStopCoordinator = speechStopCoordinator,

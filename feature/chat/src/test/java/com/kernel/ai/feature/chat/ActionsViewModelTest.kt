@@ -9,6 +9,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -82,6 +84,7 @@ class ActionsViewModelTest {
         }
         viewModel = ActionsViewModel(
             quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
@@ -454,6 +457,57 @@ class ActionsViewModelTest {
         assertNull(viewModel.pendingSlot.value)
         assertEquals(0, insertedActions.size)
     }
+
+    @Test
+    fun `typed cancel word ends the open time question with a one-line reply and no action`() = runTest(dispatcher) {
+        viewModel.executeAction("Remind me to buy milk")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("stop")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals(listOf("OK, cancelled."), insertedActions.map { it.resultText })
+    }
+
+    @Test
+    fun `third typed non-answer to the am or pm question ends the slot and the reply runs as a normal turn`() =
+        runTest(dispatcher) {
+            viewModel.executeAction("Remind me to buy milk tomorrow")
+            advanceUntilIdle()
+            viewModel.onSlotReply("6")
+            advanceUntilIdle()
+            assertEquals("time_of_day", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+            viewModel.onSlotReply("hmm")
+            viewModel.onSlotReply("banana")
+            advanceUntilIdle()
+            assertNotNull(viewModel.pendingSlot.value)
+
+            viewModel.onSlotReply("what's the weather")
+            advanceUntilIdle()
+            assertNull(viewModel.pendingSlot.value)
+        }
+
+    @Test
+    fun `typed replies the reminder time cannot read count as misses and the third runs as a normal turn`() =
+        runTest(dispatcher) {
+            viewModel.executeAction("Remind me to buy milk")
+            advanceUntilIdle()
+            viewModel.onSlotReply("Tell me a joke")
+            advanceUntilIdle()
+            assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+            viewModel.onSlotReply("banana")
+            advanceUntilIdle()
+            assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+            assertTrue(insertedActions.isEmpty())
+
+            viewModel.onSlotReply("what's the weather")
+            advanceUntilIdle()
+            assertNull(viewModel.pendingSlot.value)
+        }
 
     @Test
     fun `executeAction is ignored while slot fill is pending`() = runTest(dispatcher) {

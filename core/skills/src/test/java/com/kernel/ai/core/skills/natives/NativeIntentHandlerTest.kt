@@ -319,12 +319,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveTime recovers flattened thirty format`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "36:00") as LocalTime?
+        val resolved = resolveTime("36:00")
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(6, 30), resolved)
@@ -332,12 +327,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveTime preserves valid dotted meridiem times`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "10:00 a.m.") as LocalTime?
+        val resolved = resolveTime("10:00 a.m.")
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(10, 0), resolved)
@@ -345,12 +335,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveTime recovers split minute voice transcript format`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "8:6:30 p.m.") as LocalTime?
+        val resolved = resolveTime("8:6:30 p.m.")
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(20, 36), resolved)
@@ -372,12 +357,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveTime recovers flattened seven oclock format`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "70:00") as LocalTime?
+        val resolved = resolveTime("70:00")
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(7, 0), resolved)
@@ -385,37 +365,22 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveTime parses bare lowercase am meridiem from slot reply`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        assertEquals(LocalTime.of(9, 0), method.invoke(handler, "9am") as LocalTime?)
-        assertEquals(LocalTime.of(21, 0), method.invoke(handler, "9pm") as LocalTime?)
-        assertEquals(LocalTime.of(0, 0), method.invoke(handler, "12am") as LocalTime?)
-        assertEquals(LocalTime.of(12, 0), method.invoke(handler, "12pm") as LocalTime?)
-        assertEquals(LocalTime.of(9, 0), method.invoke(handler, "9 am") as LocalTime?)
+        assertEquals(LocalTime.of(9, 0), resolveTime("9am"))
+        assertEquals(LocalTime.of(21, 0), resolveTime("9pm"))
+        assertEquals(LocalTime.of(0, 0), resolveTime("12am"))
+        assertEquals(LocalTime.of(12, 0), resolveTime("12pm"))
+        assertEquals(LocalTime.of(9, 0), resolveTime("9 am"))
     }
 
     @Test
     fun `resolveTime rejects invalid bare meridiem hours`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        assertNull(method.invoke(handler, "13pm") as LocalTime?)
-        assertNull(method.invoke(handler, "0am") as LocalTime?)
+        assertNull(resolveTime("13pm"))
+        assertNull(resolveTime("0am"))
     }
 
     @Test
     fun `resolveTime recovers flattened three oclock format`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "30:00") as LocalTime?
+        val resolved = resolveTime("30:00")
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(3, 0), resolved)
@@ -423,12 +388,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `resolveTime recovers flattened oclock format`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
-            "resolveTime",
-            String::class.java,
-        ).apply { isAccessible = true }
-
-        val resolved = method.invoke(handler, "80:00") as LocalTime?
+        val resolved = resolveTime("80:00")
 
         assertNotNull(resolved)
         assertEquals(LocalTime.of(8, 0), resolved)

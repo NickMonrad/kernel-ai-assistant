@@ -13,6 +13,7 @@ import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.intent.PlaceSuggestion
 import com.kernel.ai.core.skills.intent.lookupMissQuestion
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceCaptureMode
@@ -157,6 +158,7 @@ class ActionsPlaceMissOfferTest {
 
     private fun newViewModel() = ActionsViewModel(
         quickIntentRouter = quickIntentRouter,
+        slotValidationRegistry = SlotValidationRegistry(),
         skillRegistry = skillRegistry,
         quickActionDao = quickActionDao,
         speechStopCoordinator = speechStopCoordinator,

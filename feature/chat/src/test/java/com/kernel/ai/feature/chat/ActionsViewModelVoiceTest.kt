@@ -14,6 +14,7 @@ import com.kernel.ai.core.skills.ToolPresentationJson
 import com.kernel.ai.core.skills.slot.SlotSpec
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.permissions.CapabilityKey
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.RETRY_PROMPT_START_TIMEOUT_MS
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -158,6 +159,7 @@ class ActionsViewModelVoiceTest {
         every { InferenceGenerationService.endVoiceHandoff(any()) } just Runs
         viewModel = ActionsViewModel(
             quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -543,6 +545,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -579,6 +582,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -608,6 +612,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -637,6 +642,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -666,6 +672,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -719,6 +726,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -770,6 +778,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -801,6 +810,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -833,6 +843,7 @@ class ActionsViewModelVoiceTest {
         val router = QuickIntentRouter()
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -901,6 +912,7 @@ class ActionsViewModelVoiceTest {
     fun `voice bare set a timer routes to duration slot and arms slot reply mic`() = runTest(dispatcher) {
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = QuickIntentRouter(),
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -1060,6 +1072,7 @@ class ActionsViewModelVoiceTest {
 
         val voiceViewModel = ActionsViewModel(
             quickIntentRouter = router,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = speechStopCoordinator,
@@ -3766,7 +3779,7 @@ class ActionsViewModelVoiceTest {
     // ── #790: Slot-fill retry on no-speech + cancel phrase abort ─────────────
 
     @Test
-    fun `silent slot reply re-asks the question up to 2 times then waits for manual input`() = runTest(dispatcher) {
+    fun `silent slot reply re-asks the question up to 2 times then ends it`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send a message to Bob") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(
@@ -3851,7 +3864,7 @@ class ActionsViewModelVoiceTest {
         advanceTimeBy(351L)
         runCurrent()
 
-        // Third error → budget exhausted: slot should remain visible but no further TTS retry.
+        // Third error → the shared cap ends the question (#2413): no further re-prompt, the slot is dropped.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(
@@ -3864,8 +3877,8 @@ class ActionsViewModelVoiceTest {
         )
         advanceUntilIdle()
 
-        // Slot is still present (wait for manual input), voice state is idle.
-        assertNotNull(viewModel.pendingSlot.value)
+        // The third silence ends the slot question (#2413); voice state is idle.
+        assertNull(viewModel.pendingSlot.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         // No further retry speaks should have occurred beyond the 2 retries above.
         coVerify(exactly = 2) {
@@ -4311,9 +4324,9 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `slot-fill retry budget resets when user manually re-taps mic after exhaustion`() = runTest(dispatcher) {
-        // #825: startVoiceSlotReply() must reset slotReplyVoiceRetryCount so that a user who
-        // manually re-taps the mic after the budget is exhausted gets a fresh set of retries.
+    fun `slot-fill miss cap survives a manual re-tap and the third silence leaves the question`() = runTest(dispatcher) {
+        // #2413: silence and non-answers share one cap per question. A manual mic re-tap does not reset it, so the
+        // third silence ends the question quietly rather than starting a fresh retry budget.
         every { quickIntentRouter.route("send a text to Dave") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(
@@ -4332,7 +4345,7 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("send a text to Dave", InputMode.Voice)
         advanceTimeBy(200)
 
-        // ── Exhaust the retry budget (SLOT_REPLY_MAX_VOICE_RETRIES = 2 retries) ──
+        // ── Two silences re-ask the question (SLOT_MAX_RETRIES = 2) ──
 
         // Initial mic session.
         viewModel.startVoiceSlotReply()
@@ -4367,39 +4380,22 @@ class ActionsViewModelVoiceTest {
         advanceTimeBy(351L)
         runCurrent()
 
-        // Error 3 → budget exhausted: slot visible, voice idle, no further TTS retry.
+        // A manual mic re-tap does not reset the question's count.
+        viewModel.startVoiceSlotReply()
+        // Error 3 → cap spent: the slot is left with the quiet confirmation and no further re-prompt.
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
         runCurrent()
         voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "no speech", captureSessionId = 1L))
         advanceUntilIdle()
 
-        assertNotNull(viewModel.pendingSlot.value)
+        assertNull(viewModel.pendingSlot.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
-        // Only 2 reprompt speaks during the two auto-retries above.
+        // Two re-prompts during the auto-retries above; the third silence ends the question without another re-prompt.
         coVerify(exactly = 2) {
             voiceOutputController.speak(
                 match<VoiceSpeakRequest> { it.text.startsWith("Sorry, I didn't catch that.") },
             )
         }
-
-        // ── User manually re-taps the mic — budget must reset ──
-
-        viewModel.startVoiceSlotReply()
-        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
-        runCurrent()
-
-        // First error of the new session → reprompt should fire (retry budget is fresh).
-        voiceInputEvents.emit(VoiceInputEvent.Error(VoiceCaptureMode.SlotReply, "no speech", captureSessionId = 1L))
-        advanceTimeBy(200)
-
-        // A 3rd reprompt speak confirms the retry path fired (not the exhaustion path).
-        coVerify(atLeast = 3) {
-            voiceOutputController.speak(
-                match<VoiceSpeakRequest> { it.text.startsWith("Sorry, I didn't catch that.") },
-            )
-        }
-        assertNotNull(viewModel.pendingSlot.value)
-        assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
     }
 
     @Test
