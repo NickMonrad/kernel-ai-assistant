@@ -31,4 +31,4 @@ Each row is a SUCCESS event in the record's event lines. Device check required b
 | B11 | multi s02 turn 2 | add_to_list SUCCESS 1796706030799: "Eggs" on the groceries list (prompt text). Verify on device. | multi-typed/s02-t2.json |
 | B12 | deep n01 | send_email SUCCESS 1796704193245 (route SLOT_FILL). Expected: user-mediated ACTION_SENDTO compose only, not sent. Verify nothing was sent. | deep-typed/deep-n01-t1.json |
 
-Not created (no SUCCESS event): w01 calendar (access requested), m01, m02, x01, s03 (both configs), r03 (search_memory read), u02/w02 (read-only tools).
+Not created (no SUCCESS event): w01 (weather SUCCESS only; reply text mentions calendar, the record is weather), m01, m02, x01, s03 (both configs), r03 (search_memory read), u02/w02 (read-only tools).
