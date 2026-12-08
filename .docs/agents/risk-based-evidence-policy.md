@@ -6,7 +6,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
 ## Guiding Principles
 
 1. **Low-risk changes stay lightweight.** Docs, copy and no-behaviour refactors need no device testing, screenshots or broad regression runs.
-2. **S23U (`RFCW11265XH`) is the default evidence device.** If it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is a second dedicated test device for parallel runs, overflow and second-SoC comparison. Explicit device requirements in the issue or conversation win. These S21-bound gates keep their S21 scope:
+2. **S23U (Wi-Fi adb `192.168.31.248:5555`; USB `RFCW11265XH`) is the default evidence device.** If it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is a second dedicated test device for parallel runs, overflow and second-SoC comparison. Explicit device requirements in the issue or conversation win. These S21-bound gates keep their S21 scope:
    - only a complete S21 `regression` run sets `release_gate_success` (`docs/automated-testing.md`);
    - the S21 model-readiness preflight (`docs/testing/s21-model-readiness.md`);
    - the S21 `permission_flows` instrumented suite (run per `docs/adb-testing.md`) and `scripts/run_permission_scenarios.py --device-id s21-exynos` (`docs/testing/permission-scenario-runner.md`);
@@ -18,8 +18,8 @@ three-tier risk classification and the minimum evidence expected for each tier.
 ## Device Handling Rules
 
 - **Target devices explicitly.** Always use `adb -s <serial>`
-  (S23U = `RFCW11265XH`, S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks (`connectedDebugAndroidTest`) are emulator-only; on a phone, install the app and androidTest APKs with `adb -s <serial> install -r` and run `adb -s <serial> shell am instrument -w` (see `validation.md`).
-  The S23U is normally reached over Wi-Fi adb (currently `192.168.31.248:5555`; see **Never reboot the S23U**). Use that serial with `-s`, and `RFCW11265XH` only when USB is connected. Lock names stay per phone.
+  (S23U = `192.168.31.248:5555` over Wi-Fi adb, or `RFCW11265XH` over USB; S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks (`connectedDebugAndroidTest`) are emulator-only; on a phone, install the app and androidTest APKs with `adb -s <serial> install -r` and run `adb -s <serial> shell am instrument -w` (see `validation.md`).
+  The S23U is normally reached over Wi-Fi adb (currently `192.168.31.248:5555`; see **Never reboot the S23U**). Lock names stay per phone.
 - **Dedicated test devices.** Both phones are owned by the project, connected to the dev machine 24/7, and eligible for testing at any time. The same house rules apply to both:
   - keep media and alarm volume low;
   - timers/alarms of 10 seconds or less only, and cancel everything started;
@@ -51,7 +51,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
   adb -s R5CR605B71K shell input keyevent KEYCODE_SLEEP  # lock (screen off)
   ```
   A dozing S21 shows `mCurrentFocus=…NotificationShade` (its lock screen), which looks like a stuck notification shade. Check `adb -s <serial> shell dumpsys power | grep mWakefulness`; if it is `Dozing` or `Asleep`, wake and unlock as above, then recheck focus. Before a screen-off test on the S23U, read back that no secure lock is set: `adb -s <serial> shell dumpsys lock_settings | grep CredentialType` must show `NONE` (verified on the S23U, 8 Dec 2026). If a PIN prompt ever appears, stop and ask the owner; never enter a PIN.
-- **Instrumented runs** keep the screen on: `adb -s <serial> shell svc power stayon usb`. First record `adb -s <serial> shell settings get global stay_on_while_plugged_in`. On the S21, restore it afterwards (`svc power stayon false` if the recorded value was `0`). **On the S23U, never set it to `0` or "restore" it to `0`, and never run `svc power stayon false`.** On the S23U use `svc power stayon true` (7: AC, USB and wireless) and leave it there, so a long run does not doze mid-test whether it charges over USB, AC or a power bank.
+- **Instrumented runs** keep the screen on. First record `adb -s <serial> shell settings get global stay_on_while_plugged_in`. On the S21, use `adb -s <serial> shell svc power stayon usb` and restore it afterwards (`svc power stayon false` if the recorded value was `0`). **On the S23U, never set it to `0` or "restore" it to `0`, and never run `svc power stayon false`.** On the S23U use `svc power stayon true` (7: AC, USB and wireless) and leave it there, so a long run does not doze mid-test whether it charges over USB, AC or a power bank.
 - **Debug install check:** after `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`, confirm with `adb -s <serial> shell dumpsys package ai.jandal.assistant.debug | grep lastUpdateTime`, then launch with `adb -s <serial> shell am start -n ai.jandal.assistant.debug/com.kernel.ai.MainActivity`.
 - **Committed screenshots must never show real names, contacts, calendar entries, birthdays, or messages.** The repo is public; use test data or redact before committing.
 
