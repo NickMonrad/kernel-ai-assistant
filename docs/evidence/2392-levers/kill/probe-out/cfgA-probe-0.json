@@ -1,0 +1,166 @@
+{
+  "config": "cfgA",
+  "mode": "probe",
+  "trial": 0,
+  "prompt_id": "kill-long",
+  "prompt": "Explain in detail how a bill becomes law in New Zealand, step by step.",
+  "pid_before_send": "21876",
+  "pid_after": "21876",
+  "slept_at_s": null,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 101.26582050323486,
+  "reply_completed": true,
+  "reply_chars": 154,
+  "reply_head": "Bill (law)\n\nA bill is a proposal for a new law, or a proposal to substantially alter an existing law.\n\nRead more: https://en.wikipedia.org/wiki/Bill_(law)",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796707197312|chat|turn_accepted|held=true",
+    "1796707197337|service|generation_fg|outcome=STARTED",
+    "1796707198572|generation|stage|stage=START",
+    "1796707223775|skill|query_wikipedia|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796707256772|generation|stage|stage=FIRST_TOKEN",
+    "1796707295745|generation|stage|stage=END|outcome=COMPLETE",
+    "1796707295778|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 87,
+  "temp_before_c": 38.2,
+  "battery_after": 88,
+  "temp_after_c": 41.1,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "21876"
+    ],
+    [
+      6.3,
+      "21876"
+    ],
+    [
+      9.5,
+      "21876"
+    ],
+    [
+      12.8,
+      "21876"
+    ],
+    [
+      15.9,
+      "21876"
+    ],
+    [
+      19.1,
+      "21876"
+    ],
+    [
+      22.4,
+      "21876"
+    ],
+    [
+      25.7,
+      "21876"
+    ],
+    [
+      28.9,
+      "21876"
+    ],
+    [
+      32.1,
+      "21876"
+    ],
+    [
+      35.4,
+      "21876"
+    ],
+    [
+      38.8,
+      "21876"
+    ],
+    [
+      42.0,
+      "21876"
+    ],
+    [
+      45.3,
+      "21876"
+    ],
+    [
+      48.5,
+      "21876"
+    ],
+    [
+      51.9,
+      "21876"
+    ],
+    [
+      55.2,
+      "21876"
+    ],
+    [
+      58.5,
+      "21876"
+    ],
+    [
+      61.8,
+      "21876"
+    ],
+    [
+      65.1,
+      "21876"
+    ],
+    [
+      68.3,
+      "21876"
+    ],
+    [
+      71.6,
+      "21876"
+    ],
+    [
+      74.9,
+      "21876"
+    ],
+    [
+      78.3,
+      "21876"
+    ],
+    [
+      81.6,
+      "21876"
+    ],
+    [
+      84.9,
+      "21876"
+    ],
+    [
+      88.2,
+      "21876"
+    ],
+    [
+      91.4,
+      "21876"
+    ],
+    [
+      94.7,
+      "21876"
+    ],
+    [
+      98.0,
+      "21876"
+    ],
+    [
+      101.3,
+      "21876"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "A bill is a proposal for a new law, or a proposal to substantially alter an existing law.",
+    "Read more: https://en.wikipedia.org/wiki/Bill_(law)",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Explain in detail how a bill becomes law…"
+  ]
+}

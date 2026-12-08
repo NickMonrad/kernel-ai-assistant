@@ -1,0 +1,145 @@
+{
+  "config": "cfgB",
+  "mode": "probe",
+  "trial": 1,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "28845",
+  "pid_after": "28845",
+  "slept_at_s": null,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 84.5349326133728,
+  "reply_completed": true,
+  "reply_chars": 3449,
+  "reply_head": "The user wants a detailed, step-by-step explanation of photosynthesis, covering light capture, the two main stages, and the ultimate destination of the resulting sugar. I will structure this clearly, ",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796707710798|chat|turn_accepted|held=true",
+    "1796707710827|service|generation_fg|outcome=STARTED",
+    "1796707711893|generation|stage|stage=START",
+    "1796707749639|generation|stage|stage=FIRST_TOKEN",
+    "1796707794693|generation|stage|stage=END|outcome=COMPLETE",
+    "1796707794696|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 88,
+  "temp_before_c": 40.0,
+  "battery_after": 87,
+  "temp_after_c": 41.9,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "28845"
+    ],
+    [
+      6.3,
+      "28845"
+    ],
+    [
+      9.4,
+      "28845"
+    ],
+    [
+      12.6,
+      "28845"
+    ],
+    [
+      15.9,
+      "28845"
+    ],
+    [
+      19.1,
+      "28845"
+    ],
+    [
+      22.5,
+      "28845"
+    ],
+    [
+      25.8,
+      "28845"
+    ],
+    [
+      29.0,
+      "28845"
+    ],
+    [
+      32.3,
+      "28845"
+    ],
+    [
+      35.6,
+      "28845"
+    ],
+    [
+      38.9,
+      "28845"
+    ],
+    [
+      42.2,
+      "28845"
+    ],
+    [
+      45.4,
+      "28845"
+    ],
+    [
+      48.7,
+      "28845"
+    ],
+    [
+      52.0,
+      "28845"
+    ],
+    [
+      55.2,
+      "28845"
+    ],
+    [
+      58.4,
+      "28845"
+    ],
+    [
+      61.7,
+      "28845"
+    ],
+    [
+      64.9,
+      "28845"
+    ],
+    [
+      68.1,
+      "28845"
+    ],
+    [
+      71.4,
+      "28845"
+    ],
+    [
+      74.7,
+      "28845"
+    ],
+    [
+      78.0,
+      "28845"
+    ],
+    [
+      81.2,
+      "28845"
+    ],
+    [
+      84.5,
+      "28845"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "In short: Light powers the process to split water and create energy carriers, and those carriers power the process of converting atmospheric carbon dioxide into usable sugar. It’s a pretty slick system.",
+    "Let me know if you want me to dig into any of those parts in more detail!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

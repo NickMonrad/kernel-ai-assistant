@@ -1,0 +1,226 @@
+{
+  "config": "cfgA",
+  "mode": "trial",
+  "trial": 2,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "5068",
+  "pid_after": "5068",
+  "slept_at_s": 0.13732242584228516,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 126.7908763885498,
+  "reply_completed": true,
+  "reply_chars": 4110,
+  "reply_head": "Kia ora. Photosynthesis is essentially how plants \"cook\" their own food using sunlight. It's a complex, highly efficient process that turns light energy into chemical energy (sugar). Here’s a detailed",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796708670207|chat|turn_accepted|held=true",
+    "1796708670240|service|generation_fg|outcome=STARTED",
+    "1796708671428|generation|stage|stage=START",
+    "1796708704331|generation|stage|stage=FIRST_TOKEN",
+    "1796708796565|generation|stage|stage=END|outcome=COMPLETE",
+    "1796708796570|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 84,
+  "temp_before_c": 39.8,
+  "battery_after": 83,
+  "temp_after_c": 41.1,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.5,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.7,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.4,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      19.7,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.3,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      29.6,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      32.9,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.3,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      39.7,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.4,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      49.8,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.1,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.4,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      59.8,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.1,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      66.4,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      69.6,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      76.4,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      79.6,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      86.3,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      89.6,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      96.4,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      99.7,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      103.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      106.3,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      109.6,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      113.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      116.3,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      119.6,
+      "5068",
+      "mWakefulness=Dozing"
+    ],
+    [
+      123.0,
+      "5068",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "• Structure and Building: The plant uses the carbon from the sugar to build cell walls, stems, leaves, and cellulose—the very physical structure of the plant.",
+    "Basically, the plant takes simple, low-energy inputs (H_2O and CO₂) and uses sunlight as a power source to create complex, high-energy sugar compounds. Not bad, really, as if.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}
