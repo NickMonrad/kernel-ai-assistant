@@ -1,0 +1,131 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "config": "cfgA",
+  "results": [
+    {
+      "id": "s01",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "reply": "How long would you like the timer to run for?",
+          "generation_stopped": false,
+          "wall_s": 426.1,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 3526,
+            "ttft_s": 9.49236229975,
+            "decode_tokens": 259,
+            "engine_path": null
+          },
+          "battery_level": 56,
+          "temp_c": 38.6
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "reply": "Sorry, generation was cancelled.",
+          "generation_stopped": true,
+          "wall_s": 12.2,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "set_timer",
+              "success": "false",
+              "outcome": "FAILURE"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 64,
+          "temp_c": 38.6
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "reply": "What would you like to add to the list, and which list should I put it on?",
+          "generation_stopped": true,
+          "wall_s": 25.2,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 3536,
+            "ttft_s": 9.445741078,
+            "decode_tokens": 186,
+            "engine_path": null
+          },
+          "battery_level": 64,
+          "temp_c": 38.6
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "reply": "Sorry, generation was cancelled.",
+          "generation_stopped": true,
+          "wall_s": 5.6,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 65,
+          "temp_c": 39.6
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "reply": "What time should I remind you to the bank?",
+          "generation_stopped": true,
+          "wall_s": 5.9,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 65,
+          "temp_c": 39.7
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "reply": "Morning or evening?",
+          "generation_stopped": true,
+          "wall_s": 5.7,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 65,
+          "temp_c": 40.0
+        }
+      ]
+    }
+  ]
+}

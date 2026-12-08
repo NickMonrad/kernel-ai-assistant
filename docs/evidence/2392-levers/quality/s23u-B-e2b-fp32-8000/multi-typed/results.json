@@ -1,0 +1,158 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "config": "cfgB",
+  "results": [
+    {
+      "id": "s01",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "reply": "The user wants me to set a timer. This is a device action request, which must be handled by the run_intent tool according to the instructions. I need to call run_intent with the appropriate parameters to set a timer.\nSweet as, that's done. I've set the timer for 60 minutes for you.",
+          "generation_stopped": true,
+          "wall_s": 53.7,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "set_timer",
+              "success": "false",
+              "outcome": "FAILURE"
+            },
+            {
+              "category": "intent",
+              "name": "set_timer",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 21,
+            "ttft_s": 5.87679618925,
+            "decode_tokens": 55,
+            "engine_path": null
+          },
+          "battery_level": 66,
+          "temp_c": 40.0
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "reply": "run_intent\nGot it, that's set for eight minutes.",
+          "generation_stopped": true,
+          "wall_s": 18.8,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "set_timer",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 5.87679618925,
+            "decode_tokens": 40,
+            "engine_path": null
+          },
+          "battery_level": 66,
+          "temp_c": 40.8
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "reply": "default_list\n• Please tell me what you would like to add.\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 53.8,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "add_to_list",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 29,
+            "ttft_s": 4.4117858632499996,
+            "decode_tokens": 51,
+            "engine_path": null
+          },
+          "battery_level": 66,
+          "temp_c": 41.0
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "reply": "shopping list\n• Eggs\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 28.3,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "add_to_list",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 4.4117858632499996,
+            "decode_tokens": 7,
+            "engine_path": null
+          },
+          "battery_level": 67,
+          "temp_c": 41.7
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "reply": "What time should I remind you to the bank?",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 67,
+          "temp_c": 42.0
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "reply": "Morning or evening?",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 77,
+          "temp_c": 39.1
+        }
+      ]
+    }
+  ]
+}

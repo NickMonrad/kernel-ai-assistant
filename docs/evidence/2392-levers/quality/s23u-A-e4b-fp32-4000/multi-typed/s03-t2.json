@@ -1,0 +1,27 @@
+{
+  "id": "s03-t2",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "Tomorrow at nine.",
+  "expected": null,
+  "reply": "Morning or evening?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What time should I remind you to the bank?",
+    "Tomorrow at nine.",
+    "Morning or evening?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Remind me about the bank.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.7,
+  "logcat": [],
+  "events": [
+    "1796705795855|chat|turn_accepted|held=true",
+    "1796705795913|service|generation_fg|outcome=STARTED",
+    "1796705795985|service|generation_fg|outcome=STOPPED"
+  ]
+}
