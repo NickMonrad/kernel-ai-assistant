@@ -271,6 +271,8 @@ class ActionsViewModel @Inject constructor(
         val request: PendingSlotRequest,
         val originalQuery: String,
         val inputMode: InputMode,
+        // New for every prime, even when the prompt repeats. The sheet keys its field and submit state on it (#2413).
+        val primeId: Long,
     )
 
     /** State for the contextual hands-free calling permission dialog. */
@@ -348,6 +350,9 @@ class ActionsViewModel @Inject constructor(
     /** Non-null while waiting for the user to supply a missing slot value. */
     private val _pendingSlot = MutableStateFlow<PendingSlotState?>(null)
     val pendingSlot: StateFlow<PendingSlotState?> = _pendingSlot.asStateFlow()
+
+    /** Source of [PendingSlotState.primeId]. */
+    private var slotPrimeSeq = 0L
 
     /** Last error message to show in the UI. Cleared on next action. */
     private val _error = MutableStateFlow<String?>(null)
@@ -607,7 +612,7 @@ class ActionsViewModel @Inject constructor(
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
                                     val reask = pending.request.copy(misses = misses)
-                                    _pendingSlot.value = pending.copy(request = reask)
+                                    _pendingSlot.value = pending.copy(request = reask, primeId = ++slotPrimeSeq)
                                     val retryPrompt = "Sorry, I didn't catch that. ${reask.promptMessage}"
                                     // Re-arm so the existing SpeakingStopped handler restarts the mic.
                                     setSlotReplyAutoRearmArmed(true, "slotReplyVoiceRetry")
@@ -2282,6 +2287,7 @@ class ActionsViewModel @Inject constructor(
             ),
             originalQuery = originalQuery,
             inputMode = inputMode,
+            primeId = ++slotPrimeSeq,
         )
         setSlotReplyAutoRearmArmed(
             inputMode == InputMode.Voice && spokenResponsesEnabled,

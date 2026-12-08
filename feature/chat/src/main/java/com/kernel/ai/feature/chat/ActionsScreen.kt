@@ -1283,13 +1283,9 @@ internal fun PendingSlotBottomSheet(
     externalDraft: String? = null,
     onExternalDraftConsumed: () -> Unit = {},
 ) {
-    key(
-        slot.request.intentName,
-        slot.request.missingSlot.name,
-        slot.request.promptMessage,
-        slot.request.existingParams.toList(),
-        slot.inputMode,
-    ) {
+    // Keyed on the prime, not the prompt: a re-ask that repeats the prompt is still a new question. The field, the
+    // submit guard and the sheet state start clean, so the sheet shows and Enter or Send works again (#2413).
+    key(slot.primeId) {
         SlotFillBottomSheet(
             promptMessage = slot.request.promptMessage,
             inputMode = slot.inputMode,
