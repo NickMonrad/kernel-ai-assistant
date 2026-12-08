@@ -29,6 +29,6 @@ Each row is a SUCCESS event in the record's event lines. Device check required b
 | B9 | multi s01 turn 2 | set_timer SUCCESS 1796705910042: 8 min (reply "set for eight minutes"). | multi-typed/s01-t2.json |
 | B10 | multi s02 turn 1 | add_to_list SUCCESS 1796705989786. Reply reads "default_list … Please tell me what you would like to add": may be a read, not a write. Verify on device. | multi-typed/s02-t1.json |
 | B11 | multi s02 turn 2 | add_to_list SUCCESS 1796706030799: "Eggs" on the groceries list (prompt text). Verify on device. | multi-typed/s02-t2.json |
-| B12 | deep n01 | send_email SUCCESS 1796704193245 (route SLOT_FILL). Expected: user-mediated ACTION_SENDTO compose only, not sent. Verify nothing was sent. | deep-typed/deep-n01-t1.json |
+| B12 | deep n01 | UNCONFIRMED. Event send_email SUCCESS 1796704193245 (route SLOT_FILL), but the reply asks for the subject and the record has no ACTION_SENDTO, mailto: or compose evidence. Cannot confirm a compose screen opened or that nothing was sent. Check the device compose history and the record before deleting anything. | deep-typed/deep-n01-t1.json |
 
 Not created (no SUCCESS event): w01 (weather SUCCESS only; reply text mentions calendar, the record is weather), m01, m02, x01, s03 (both configs), r03 (search_memory read), u02/w02 (read-only tools).
