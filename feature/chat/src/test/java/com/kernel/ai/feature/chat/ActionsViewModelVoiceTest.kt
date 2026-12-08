@@ -3891,7 +3891,53 @@ class ActionsViewModelVoiceTest {
     }
 
     @Test
-    fun `cancel escape phrase during slot-fill aborts slot-fill cleanly`() = runTest(dispatcher) {
+    fun `silence on a sheet opened by typing counts against the cap once the mic is used`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("send a message to Bob") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(
+                    intentName = "send_sms",
+                    params = mapOf("contact" to "Bob"),
+                ),
+                missingSlot = SlotSpec(
+                    name = "message",
+                    promptTemplate = "What would you like to say to {contact}?",
+                ),
+            )
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("send a message to Bob", InputMode.Text)
+        advanceUntilIdle()
+        viewModel.startVoiceSlotReply()
+
+        // Three silent mic turns: the first two re-ask, the third ends the question (#2413, L3).
+        repeat(3) { turn ->
+            if (turn > 0) {
+                // A sheet opened by typing does not re-arm the mic after a re-ask: the user taps the mic again.
+                viewModel.startVoiceSlotReply()
+            }
+            voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+            runCurrent()
+            voiceInputEvents.emit(
+                VoiceInputEvent.Error(
+                    VoiceCaptureMode.SlotReply,
+                    "No speech heard. Try again.",
+                    captureSessionId = 1L,
+                    category = NO_SPEECH_WINDOW_EXHAUSTED,
+                ),
+            )
+            advanceUntilIdle()
+        }
+
+        assertNull(viewModel.pendingSlot.value)
+        coVerify(exactly = 1) {
+            quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, I'll leave that." })
+        }
+    }
+
+    @Test
+    fun `a spoken cancel word during slot-fill ends the question with the cancelled reply`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send a text to Carol") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(
@@ -3921,10 +3967,13 @@ class ActionsViewModelVoiceTest {
 
         assertEquals(null, viewModel.pendingSlot.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        // M1: a spoken cancel is answered as a typed one is: the cancelled reply is kept in the history and spoken.
+        coVerify { quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, cancelled." }) }
+        assertEquals(1, streamedSessions.sumOf { session -> session.count { it.first.contains("OK, cancelled") } })
     }
 
     @Test
-    fun `stop phrase during slot-fill aborts slot-fill cleanly`() = runTest(dispatcher) {
+    fun `a spoken stop during slot-fill ends the question with the cancelled reply`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send an email to Dave") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(
@@ -3952,10 +4001,13 @@ class ActionsViewModelVoiceTest {
 
         assertEquals(null, viewModel.pendingSlot.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        // M1: a spoken cancel is answered as a typed one is: the cancelled reply is kept in the history and spoken.
+        coVerify { quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, cancelled." }) }
+        assertEquals(1, streamedSessions.sumOf { session -> session.count { it.first.contains("OK, cancelled") } })
     }
 
     @Test
-    fun `stop that phrase during slot-fill aborts slot-fill cleanly`() = runTest(dispatcher) {
+    fun `a spoken stop that during slot-fill ends the question with the cancelled reply`() = runTest(dispatcher) {
         every { quickIntentRouter.route("send an email to Eve") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(
                 intent = QuickIntentRouter.MatchedIntent(
@@ -3983,6 +4035,9 @@ class ActionsViewModelVoiceTest {
 
         assertEquals(null, viewModel.pendingSlot.value)
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
+        // M1: a spoken cancel is answered as a typed one is: the cancelled reply is kept in the history and spoken.
+        coVerify { quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, cancelled." }) }
+        assertEquals(1, streamedSessions.sumOf { session -> session.count { it.first.contains("OK, cancelled") } })
     }
 
     @Test

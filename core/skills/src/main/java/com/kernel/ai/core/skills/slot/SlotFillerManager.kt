@@ -75,10 +75,6 @@ class SlotFillerManager @Inject constructor(
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
         val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
-        if (isSlotCancelReply(message)) {
-            dropPending(conversationId)
-            return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
-        }
         val reminderReply = scheduleSlotReply(
             pending.intentName,
             pending.missingSlot.name,
@@ -86,6 +82,15 @@ class SlotFillerManager @Inject constructor(
             pending.existingParams,
             now,
         )
+        // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
+        // Explicit replies ("5pm") keep the existing path and their raw value.
+        val alarmSchedule = bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)
+        // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer. "No thanks"
+        // answers the tonight yes/no question; a reply that the am/pm question does not take ("stop") still cancels.
+        if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null && isSlotCancelReply(message)) {
+            dropPending(conversationId)
+            return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        }
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
         if (reminderReply?.unanswered == true) {
             val reask = countMiss(
@@ -102,11 +107,7 @@ class SlotFillerManager @Inject constructor(
         ) {
             return answerWithSchedule(conversationId, pending, reminderSchedule)
         }
-        // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
-        // Explicit replies ("5pm") keep the existing path and their raw value.
-        bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)?.let { alarmSchedule ->
-            return answerWithSchedule(conversationId, pending, alarmSchedule)
-        }
+        alarmSchedule?.let { return answerWithSchedule(conversationId, pending, it) }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
         if (normalizedMessage.isBlank()) {
@@ -181,12 +182,13 @@ class SlotFillerManager @Inject constructor(
         pending: PendingSlotRequest,
         missingSlot: SlotSpec,
     ): PendingSlotRequest? {
-        val misses = nextMissCount(pending.misses)
-        if (misses == null) {
+        val next = pending.withMiss(missingSlot)
+        if (next == null) {
             dropPending(conversationId)
             return null
         }
-        return pending.copy(missingSlot = missingSlot, misses = misses).also { pendingRequests[conversationId] = it }
+        pendingRequests[conversationId] = next
+        return next
     }
 
     private fun dropPending(conversationId: String) {

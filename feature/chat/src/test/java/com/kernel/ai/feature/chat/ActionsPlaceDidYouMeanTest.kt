@@ -207,6 +207,34 @@ class ActionsPlaceDidYouMeanTest {
     }
 
     @Test
+    fun `no thanks on the did you mean question is a no, so the heard place runs`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to Porirwa", InputMode.Voice)
+        settleRealTime()
+        finishSpeech(prompt)
+
+        viewModel.onSlotReply("No thanks")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            navigateSkill.execute(match<SkillCall> { it.arguments["destination"] == "Porirwa" })
+        }
+        coVerify(exactly = 0) { quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, cancelled." }) }
+    }
+
+    @Test
+    fun `stop on the did you mean question cancels it and runs nothing`() = runTest(dispatcher) {
+        viewModel.executeAction("navigate to Porirwa", InputMode.Voice)
+        settleRealTime()
+        finishSpeech(prompt)
+
+        viewModel.onSlotReply("stop")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { quickActionDao.insert(match<QuickActionEntity> { it.resultText == "OK, cancelled." }) }
+        coVerify(exactly = 0) { navigateSkill.execute(any()) }
+    }
+
+    @Test
     fun `two silences re-ask then drop without running anything`() = runTest(dispatcher) {
         viewModel.executeAction("navigate to Porirwa", InputMode.Voice)
         settleRealTime()

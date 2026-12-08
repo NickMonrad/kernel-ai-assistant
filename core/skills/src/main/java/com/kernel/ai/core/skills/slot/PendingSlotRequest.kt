@@ -15,4 +15,13 @@ data class PendingSlotRequest(
     val misses: Int = 0,
 ) {
     val promptMessage: String get() = missingSlot.buildPrompt(existingParams)
+
+    /**
+     * This question after one more miss (#2413), or null when the cap ends it. Chat and Quick Actions both count a miss
+     * through this step, so the re-ask carries the count. [missingSlot] is what the re-ask asks.
+     */
+    fun withMiss(missingSlot: SlotSpec = this.missingSlot): PendingSlotRequest? {
+        val count = nextMissCount(misses) ?: return null
+        return copy(missingSlot = missingSlot, misses = count)
+    }
 }

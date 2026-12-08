@@ -488,6 +488,7 @@ class ActionsViewModelTest {
             viewModel.onSlotReply("what's the weather")
             advanceUntilIdle()
             assertNull(viewModel.pendingSlot.value)
+            assertEquals("what's the weather", insertedActions.last().userQuery)
         }
 
     @Test
@@ -507,6 +508,7 @@ class ActionsViewModelTest {
             viewModel.onSlotReply("what's the weather")
             advanceUntilIdle()
             assertNull(viewModel.pendingSlot.value)
+            assertEquals("what's the weather", insertedActions.last().userQuery)
         }
 
     @Test

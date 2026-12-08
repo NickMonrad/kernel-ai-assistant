@@ -2678,8 +2678,9 @@ class ChatViewModel @Inject constructor(
             val placeQuestion = pendingPlaceDidYouMean
             val placeAnswer = placeQuestion?.let { PlaceDidYouMeanReply.interpret(text) }
             pendingPlaceDidYouMean = null
-            // #2413: a cancel word ends a place question with nothing acted on, as it does a slot question.
-            if (placeQuestion != null && endPlaceQuestionOnCancelWord(convId, text)) return@launch
+            // #2413: a cancel word ends a place question with nothing acted on, as it does a slot question. A yes or no
+            // ("no thanks") is still an answer to it (H1).
+            if (placeAnswer == PlaceDidYouMeanAnswer.Other && endPlaceQuestionOnCancelWord(convId, text)) return@launch
             val routedText = placeQuestion?.let { question ->
                 when (placeAnswer) {
                     PlaceDidYouMeanAnswer.Yes -> question.suggestedText

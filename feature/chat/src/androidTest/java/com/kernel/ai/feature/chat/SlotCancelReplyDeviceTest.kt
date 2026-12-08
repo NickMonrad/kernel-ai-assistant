@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import com.kernel.ai.core.skills.slot.ReminderTimeValidator
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,5 +28,14 @@ class SlotCancelReplyDeviceTest {
         assertFalse(isSlotCancelReply("stop at the bakery"))
         assertFalse(isSlotCancelReply("stopwatch"))
         assertFalse(isSlotCancelReply("no"))
+    }
+
+    @Test
+    fun reminder_time_validator_accepts_spoken_clock_forms_on_android_regex() {
+        assertTrue(ReminderTimeValidator.validate("add_reminder", "time", "9:30am").isValid)
+        assertTrue(ReminderTimeValidator.validate("add_reminder", "time", "9.30 pm").isValid)
+        assertTrue(ReminderTimeValidator.validate("add_reminder", "time", "930am").isValid)
+        assertTrue(ReminderTimeValidator.validate("add_reminder", "time", "12am").isValid)
+        assertFalse(ReminderTimeValidator.validate("add_reminder", "time", "banana").isValid)
     }
 }

@@ -102,7 +102,6 @@ private const val SLOT_PROMPT_PLAYBACK_SAFETY_MS = 15_000L
 private const val VOICE_COMMAND_DUPLICATE_WINDOW_MS = 2_000L
 /** UI-side bound on one command-style capture (#2078). Above the controller's 30 s wall limit plus its 3 s join bound. */
 private const val CAPTURE_UI_DEADLINE_MS = 40_000L
-private val VOICE_ESCAPE_PHRASES = setOf("stop", "cancel", "stop that")
 /** Spoken and shown after a silent or unrecognised command capture (#790). */
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
 /** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
@@ -562,13 +561,8 @@ class ActionsViewModel @Inject constructor(
                         when (event.mode) {
                             VoiceCaptureMode.Command -> executeAction(normalizedTranscript, InputMode.Voice)
                             VoiceCaptureMode.SlotReply -> {
-                                // #790: Recognise escape phrases — abort slot-fill cleanly.
-                                if (isVoiceEscapePhrase(normalizedTranscript)) {
-                                    Log.d(TAG, "ActionsViewModel: escape phrase \"$normalizedTranscript\" — cancelling slot-fill")
-                                    cancelSlotFill()
-                                } else {
-                                    onSlotReply(normalizedTranscript)
-                                }
+                                // A spoken cancel word ends the question through onSlotReply, as a typed one does (M1).
+                                onSlotReply(normalizedTranscript, InputMode.Voice)
                             }
                             // Dictation has no chat surface and nothing starts it; its transcripts are not consumed here.
                             VoiceCaptureMode.AlertCommand, VoiceCaptureMode.Dictation -> Unit
@@ -598,20 +592,20 @@ class ActionsViewModel @Inject constructor(
                                     return@collect
                                 }
                                 val pending = _pendingSlot.value
-                                if (pending != null && pending.inputMode == InputMode.Voice && retryable) {
-                                    // #2413: a silent miss counts against the slot's cap, shared with its typed misses.
-                                    val misses = nextMissCount(pending.request.misses, SLOT_REPLY_MAX_VOICE_RETRIES)
-                                    if (misses == null) {
+                                if (pending != null && retryable) {
+                                    // #2413: a silent miss counts against the slot's cap, shared with its typed misses,
+                                    // whichever input opened the sheet.
+                                    val reask = pending.request.withMiss()
+                                    if (reask == null) {
                                         Log.d(TAG, "ActionsViewModel: slot-reply silence past the cap, question left")
                                         endOpenQuestion(pending.originalQuery, SLOT_LEFT_REPLY, InputMode.Voice)
                                         return@collect
                                     }
                                     Log.d(
                                         TAG,
-                                        "ActionsViewModel: slot-reply voice error — re-ask $misses/$SLOT_REPLY_MAX_VOICE_RETRIES",
+                                        "ActionsViewModel: slot-reply voice error — re-ask ${reask.misses}/$SLOT_REPLY_MAX_VOICE_RETRIES",
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    val reask = pending.request.copy(misses = misses)
                                     _pendingSlot.value = pending.copy(request = reask, primeId = ++slotPrimeSeq)
                                     val retryPrompt = "Sorry, I didn't catch that. ${reask.promptMessage}"
                                     // Re-arm so the existing SpeakingStopped handler restarts the mic.
@@ -1972,20 +1966,13 @@ class ActionsViewModel @Inject constructor(
      * Merges the reply into the accumulated params, then either prompts for the next
      * missing required slot or executes the intent once the slot contract is complete.
      */
-    fun onSlotReply(text: String) {
+    fun onSlotReply(text: String, replyMode: InputMode = InputMode.Text) {
         cancelPendingVoiceSpeech()
         pendingPlaceQuestion?.let { question ->
             handlePlaceReply(text, question, InputMode.Voice)
             return
         }
         val pending = _pendingSlot.value ?: return
-        if (isSlotCancelReply(text)) {
-            endOpenQuestion(text, SLOT_CANCELLED_REPLY, pending.inputMode)
-            return
-        }
-        Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} reply=\"$text\"")
-        setSlotReplyAutoRearmArmed(false, "onSlotReply")
-        clearExpectedSlotPromptSpeech()
         val reminderReply = scheduleSlotReply(
             pending.request.intentName,
             pending.request.missingSlot.name,
@@ -1993,11 +1980,23 @@ class ActionsViewModel @Inject constructor(
             pending.request.existingParams,
         ) ?: bareAlarmTimeSchedule(pending.request.intentName, pending.request.missingSlot.name, text)
             ?.let { ReminderSlotReply(value = null, schedule = it) }
+        // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer ("no thanks"
+        // answers the tonight yes/no question). A spoken cancel is confirmed aloud, as the sheet's mode allows.
+        if (reminderReply?.schedule.isNullOrEmpty() && isSlotCancelReply(text)) {
+            val cancelMode = if (replyMode == InputMode.Voice) InputMode.Voice else pending.inputMode
+            endOpenQuestion(text, SLOT_CANCELLED_REPLY, cancelMode)
+            return
+        }
+        Log.d(TAG, "ADB_SLOT_STATE action=reply intent=${pending.request.intentName} slot=${pending.request.missingSlot.name} reply=\"$text\"")
+        setSlotReplyAutoRearmArmed(false, "onSlotReply")
+        clearExpectedSlotPromptSpeech()
         // #2413: a reply to the am/pm question that is not an answer counts against the slot's cap. Past the cap the
         // reply is handled as a normal turn, and nothing is stored.
         if (reminderReply?.unanswered == true) {
-            val misses = nextMissCount(pending.request.misses, SLOT_REPLY_MAX_VOICE_RETRIES)
-            if (misses == null) {
+            val reask = pending.request.withMiss(
+                apologisedTimeOfDayQuestion(pending.request.missingSlot, pending.request.existingParams),
+            )
+            if (reask == null) {
                 _pendingSlot.value = null
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
                 return
@@ -2005,11 +2004,11 @@ class ActionsViewModel @Inject constructor(
             primePendingSlot(
                 intentName = pending.request.intentName,
                 existingParams = pending.request.existingParams,
-                missingSlot = apologisedTimeOfDayQuestion(pending.request.missingSlot, pending.request.existingParams),
+                missingSlot = reask.missingSlot,
                 originalQuery = pending.originalQuery,
                 inputMode = pending.inputMode,
                 delayVoicePrompt = pending.inputMode == InputMode.Voice,
-                misses = misses,
+                misses = reask.misses,
             )
             return
         }
@@ -2056,8 +2055,13 @@ class ActionsViewModel @Inject constructor(
             normalizedText,
         )
         if (!invalid.isValid) {
-            val misses = nextMissCount(pending.request.misses, SLOT_REPLY_MAX_VOICE_RETRIES)
-            if (misses == null) {
+            val reask = pending.request.withMiss(
+                SlotSpec(
+                    name = pending.request.missingSlot.name,
+                    promptTemplate = invalid.errorMessage ?: "Please try again.",
+                ),
+            )
+            if (reask == null) {
                 _pendingSlot.value = null
                 executeActionInternal(text, pending.inputMode, replayOfPlaceQuestion = false)
                 return
@@ -2065,14 +2069,11 @@ class ActionsViewModel @Inject constructor(
             primePendingSlot(
                 intentName = pending.request.intentName,
                 existingParams = pending.request.existingParams,
-                missingSlot = SlotSpec(
-                    name = pending.request.missingSlot.name,
-                    promptTemplate = invalid.errorMessage ?: "Please try again.",
-                ),
+                missingSlot = reask.missingSlot,
                 originalQuery = pending.originalQuery,
                 inputMode = pending.inputMode,
                 delayVoicePrompt = pending.inputMode == InputMode.Voice,
-                misses = misses,
+                misses = reask.misses,
             )
             return
         }
@@ -2206,11 +2207,13 @@ class ActionsViewModel @Inject constructor(
         pendingPlaceQuestion = null
         setSlotReplyAutoRearmArmed(false, "placeReply")
         clearExpectedSlotPromptSpeech()
-        if (isSlotCancelReply(text)) {
+        val answer = PlaceDidYouMeanReply.interpret(text)
+        // H1: a cancel word ends the question only when the reply is neither yes nor no ("no thanks" is a no).
+        if (answer == PlaceDidYouMeanAnswer.Other && isSlotCancelReply(text)) {
             endOpenQuestion(text, SLOT_CANCELLED_REPLY, inputMode)
             return
         }
-        when (PlaceDidYouMeanReply.interpret(text)) {
+        when (answer) {
             PlaceDidYouMeanAnswer.Yes ->
                 executeActionInternal(question.suggestedText, inputMode, replayOfPlaceQuestion = true)
             PlaceDidYouMeanAnswer.No ->
@@ -3064,13 +3067,6 @@ class ActionsViewModel @Inject constructor(
         recentVoiceCommandAtMs = nowMs
         return isDuplicate
     }
-
-    /**
-     * Returns true when [text] is a recognised escape phrase that should abort
-     * an in-progress slot-fill voice session (#790).
-     */
-    private fun isVoiceEscapePhrase(text: String): Boolean =
-        text.trim().lowercase() in VOICE_ESCAPE_PHRASES
 
     /**
      * Builds the spoken form of a slot-fill prompt. The pronoun flip (first→second person) is

@@ -105,6 +105,16 @@ class SlotMissBudgetTest {
     }
 
     @Test
+    fun `no thanks on the morning or evening question cancels it`() {
+        askMorningOrEvening("c15")
+
+        val result = manager.onUserReply("c15", "no thanks", now = at(14))
+
+        assertEquals(SLOT_CANCELLED_REPLY, assertInstanceOf(SlotFillResult.Cancelled::class.java, result).reply)
+        assertFalse(manager.hasPendingFor("c15"))
+    }
+
+    @Test
     fun `third typed non-answer hands the message back as a normal turn`() {
         askMorningOrEvening("c4")
 
