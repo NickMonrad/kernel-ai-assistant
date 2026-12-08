@@ -6,6 +6,13 @@
       "started": "2026-12-08T07:58:48+1000",
       "battery_start_pct": 26,
       "temp_start_c": 40.0
+    },
+    {
+      "label": "s23u-B-e2b-fp32-8000",
+      "mode": "deep",
+      "started": "2026-12-08T11:21:08+1000",
+      "battery_start_pct": 35,
+      "temp_start_c": 33.4
     }
   ]
 }

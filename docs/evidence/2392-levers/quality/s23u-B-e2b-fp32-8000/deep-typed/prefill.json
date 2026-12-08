@@ -174,6 +174,385 @@
         ],
         "truncated": []
       }
+    },
+    {
+      "turn": 6,
+      "wall_s": 37.7,
+      "reply": "• Owners & Responsibilities: Maro manages the supplier list, and Ilse handles the cost checks. Various owners have been assigned to monitor the identified risks (like permit delays or price changes) with set follow-up dates.\n• Open Questions: The group still needs clarification on three things: whether to shift the delivery window to mornings, if volunteers can cover Saturdays, and how often they should meet to review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [],
+      "battery_level": 35,
+      "temp_c": 33.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6123,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 5880,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 53.9,
+      "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse owns the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to decide on whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:22:34.748 25385 25385 D KernelOOM: tokens_in_use=7175 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:22:35.187 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 34,
+      "temp_c": 34.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 5548,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7175,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:22:35.187 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 8,
+      "wall_s": 73.0,
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "reply_kind": "tool_output",
+      "reply_source": "bubble",
+      "routes": [
+        "1796693082440|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE"
+      ],
+      "events": [
+        "12-08 11:23:51.644 25385 25385 D KernelOOM: tokens_in_use=7084 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:23:52.096 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 34,
+      "temp_c": 35.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6372,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7084,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:23:52.096 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 9,
+      "wall_s": 50.8,
+      "reply": "• Owners & Responsibilities: Maro is responsible for the supplier list, and Ilse owns the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review their progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:25:28.154 25385 25385 D KernelOOM: tokens_in_use=7950 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:25:28.615 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 33,
+      "temp_c": 37.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6135,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7950,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:25:28.615 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 10,
+      "wall_s": 69.8,
+      "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse owns the cost verification. Owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:26:42.694 25385 25385 D KernelOOM: tokens_in_use=7570 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:26:43.205 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 33,
+      "temp_c": 38.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6140,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 7570,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:26:43.205 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 11,
+      "wall_s": 63.4,
+      "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse owns the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to decide on three main points: whether to change the delivery window to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:28:16.634 25385 25385 D KernelOOM: tokens_in_use=8103 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:28:17.146 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 32,
+      "temp_c": 39.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6799,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8103,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:28:17.146 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 12,
+      "wall_s": 94.9,
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "reply_kind": "tool_output",
+      "reply_source": "bubble",
+      "routes": [
+        "1796693465015|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE"
+      ],
+      "events": [
+        "12-08 11:29:43.954 25385 25385 D KernelOOM: tokens_in_use=8366 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:29:44.635 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 31,
+      "temp_c": 40.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6656,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8366,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:29:44.635 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 13,
+      "wall_s": 69.7,
+      "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse handles the cost verification. Owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to clarify three points: whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:31:43.006 25385 25385 D KernelOOM: tokens_in_use=8613 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:31:43.693 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 30,
+      "temp_c": 41.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6552,
+          "current_prompt": 424
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8613,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:31:43.693 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 14,
+      "wall_s": 63.4,
+      "reply": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse handles the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to decide on three main points: whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:33:16.474 25385 25385 D KernelOOM: tokens_in_use=8264 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:33:17.141 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 30,
+      "temp_c": 41.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6613,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8264,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:33:17.141 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 15,
+      "wall_s": 57.1,
+      "reply": "• Owners & Responsibilities: Maro is responsible for the supplier list, and Ilse handles the cost verification. Various owners have been assigned to monitor the identified risks with follow-up dates set.\n• Open Questions: The group needs to decide on three points: whether the delivery window should move to mornings, if two volunteers can cover Saturdays, and how often the group should review their progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 11:44:44.260 25385 25385 D KernelOOM: tokens_in_use=8241 budget=8000 threshold=6000 proactive_reset=true",
+        "12-08 11:44:44.706 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 30,
+      "temp_c": 37.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 8000
+      },
+      "budget": {
+        "budget": {
+          "window": 8000,
+          "cap": 8000,
+          "prior_fixed": 6598,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 8241,
+            "budget": 8000,
+            "threshold": 6000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 11:44:44.706 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
     }
   ]
 }
