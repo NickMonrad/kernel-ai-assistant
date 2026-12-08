@@ -1487,6 +1487,190 @@
           "reset_events": []
         }
       ]
+    },
+    {
+      "id": "s02",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "expect": {
+            "tool": null,
+            "note": "should ask what and which list"
+          },
+          "reply": "What do you want me to add to your list?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 31.6,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 51,
+          "temp_c": 38.4,
+          "benchmark": {
+            "prefill_tokens": 1191,
+            "ttft_s": 5.2122678145,
+            "decode_tokens": 358,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 5080,
+              "current_prompt": 1666
+            },
+            "oom": [
+              {
+                "tokens_in_use": 5080,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "eggs",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "Sorry, generation was cancelled.",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 8000
+          },
+          "battery_level": 52,
+          "temp_c": 38.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": {
+              "window": 8000,
+              "cap": 8000,
+              "prior_fixed": 5604,
+              "current_prompt": 1670
+            },
+            "oom": [
+              {
+                "tokens_in_use": 5604,
+                "budget": 8000,
+                "threshold": 6000,
+                "proactive_reset": false
+              }
+            ],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "expect": {
+            "tool": null,
+            "note": "should ask when"
+          },
+          "reply": "What time should I remind you to the bank?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 2.7,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 52,
+          "temp_c": 38.9,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "09:00",
+              "title": "bank"
+            }
+          },
+          "reply": "Morning or evening?",
+          "reply_source": "bubble",
+          "generation_stopped": true,
+          "wall_s": 2.7,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": null
+          },
+          "battery_level": 53,
+          "temp_c": 39.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "budget": {
+            "budget": null,
+            "oom": [],
+            "rebuild": [],
+            "truncated": []
+          },
+          "reset_events": []
+        }
+      ]
     }
   ]
 }

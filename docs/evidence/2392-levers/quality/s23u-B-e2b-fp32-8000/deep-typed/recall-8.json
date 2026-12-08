@@ -1,0 +1,26 @@
+{
+  "id": "recall-8",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "192.168.31.248:5555",
+  "input": "typed",
+  "prompt": "The vegetarian harvest menu summary: what session number was it? Answer with the number only.",
+  "expected": null,
+  "reply": "Sorry, I didn't catch that. Morning or evening?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "The vegetarian harvest menu summary: what session number was it? Answer with the number only.",
+    "Sorry, I didn't catch that. Morning or evening?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 2.7,
+  "logcat": [],
+  "events": [
+    "1796705083366|chat|turn_accepted|held=true",
+    "1796705083375|service|generation_fg|outcome=STARTED",
+    "1796705083449|service|generation_fg|outcome=STOPPED"
+  ]
+}
