@@ -3930,7 +3930,7 @@ class ActionsViewModelVoiceTest {
             )
             advanceUntilIdle()
             // A typed sheet has no mic to restart, so the re-arm flag stays off after the re-ask.
-            if (turn == 0) assertFalse(viewModel.slotReplyAutoRearmArmed.value)
+            if (turn < 2) assertFalse(viewModel.slotReplyAutoRearmArmed.value)
         }
 
         assertNull(viewModel.pendingSlot.value)
