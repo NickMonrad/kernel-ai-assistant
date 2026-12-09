@@ -1,0 +1,10 @@
+safe_smoke on S21 (serial redacted), app ai.jandal.assistant.debug versionCode 8, branch fix/2409-context-overflow-recovery at merge eb4a233fc (includes origin/main 1e560830c).
+Command: python3 scripts/adb_skill_test.py --tags safe_smoke --serial <redacted>
+Result: PASSED 24/27  INDETERMINATE 1/27  FAILED 2/27  (1135.0 s)
+
+Failures (both pre-existing on origin/main, not fixed here):
+- [22] "Don't forget to add milk" routed as save_memory [forbidden_intent_fired]
+- [25] "What's the weather like in Game of Thrones" routed as get_weather [forbidden_intent_fired]
+
+Indeterminate:
+- [16] "Send a calendar invite to John": forbidden create_calendar_event, no fallthrough oracle [false_positive_no_fallthrough]

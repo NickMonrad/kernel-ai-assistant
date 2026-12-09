@@ -1,0 +1,23 @@
+18:28:28.807  8682  9102 I LiteRtInferenceEngine: CONV_REBUILD count=1 reason=updateSystemPrompt backend=GPU
+18:29:57.910  8682  9102 I LiteRtInferenceEngine: CONV_REBUILD count=2 reason=updateSystemPrompt backend=GPU
+18:34:02.824  8682  8682 D KernelOOM: native_tokens=none app_estimate=0 next_turn_tokens=2502 projected=2502 threshold=5250 proactive_reset=false
+18:34:02.845  8682  9102 D LiteRtInferenceEngine: generation_diagnostic generation_id=70b37729-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+18:35:32.013  8682 11148 D LiteRtInferenceEngine: generation_diagnostic generation_id=70b37729-1-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+18:35:32.035  8682 11148 I LiteRtInferenceEngine: Generation complete: total=89176ms, TTFT=28725ms, visibleChunks=178 [backend=GPU]
+18:35:35.765  8682  8682 D KernelOOM: turn_context native_tokens=7002 app_estimate=7571 window=7000
+18:59:47.388  8682  8682 D KernelOOM: native_tokens=7002 app_estimate=7002 next_turn_tokens=2674 projected=9676 threshold=5250 proactive_reset=true
+18:59:47.397  8682  8682 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+18:59:47.923  8682  9102 I LiteRtInferenceEngine: CONV_REBUILD count=3 reason=updateSystemPrompt backend=GPU
+18:59:52.628  8682  9102 D LiteRtInferenceEngine: generation_diagnostic generation_id=bcf1c816-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+18:59:52.702  8682 11148 W native  : W0000 00:00:1796806792.702234   11148 litertlm.cc:1560] Receive callback OnError: INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7672 >= 7000
+18:59:52.710  8682 11148 D LiteRtInferenceEngine: generation_diagnostic generation_id=bcf1c816-2-g1 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+18:59:52.712  8682 11148 E LiteRtInferenceEngine: com.google.ai.edge.litertlm.LiteRtLmJniException: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7672 >= 7000
+18:59:52.720  8682  8682 W KernelAI: context_overflow_retry_scheduled
+18:59:52.731  8682  8682 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+18:59:52.915  8682  9102 I LiteRtInferenceEngine: CONV_REBUILD count=4 reason=updateSystemPrompt backend=GPU
+18:59:57.009  8682  9102 D LiteRtInferenceEngine: generation_diagnostic generation_id=bcf1c816-2-g2 send_attempt=1 stage=initial_prompt event=send_start
+18:59:57.038  8682 11148 W native  : W0000 00:00:1796806797.038268   11148 litertlm.cc:1560] Receive callback OnError: INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7286 >= 7000
+18:59:57.038  8682 11148 D LiteRtInferenceEngine: generation_diagnostic generation_id=bcf1c816-2-g2 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+18:59:57.038  8682 11148 E LiteRtInferenceEngine: com.google.ai.edge.litertlm.LiteRtLmJniException: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7286 >= 7000
+18:59:57.047  8682  8682 E KernelAI: com.kernel.ai.core.inference.ContextOverflowException: Generation failed: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7286 >= 7000
+18:59:57.047  8682  8682 E KernelAI: Caused by: com.google.ai.edge.litertlm.LiteRtLmJniException: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7286 >= 7000
