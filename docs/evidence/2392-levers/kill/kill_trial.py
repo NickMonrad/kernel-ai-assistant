@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Kill-survival trial for #2392 (debug package, S23U). Not part of the quality set.
 
-usage: kill_trial.py <serial> <cfgA|cfgB> <probe|trial> <trial-no> <out-dir>
+usage: kill_trial.py <serial> <lock-dir> <cfgA|cfgB> <probe|trial> <trial-no> <out-dir>
 
 probe: screen stays on for the whole turn; records generation time (must run well past 2 s).
 trial: the screen is put to sleep within 2 s of Send; waits up to 120 s, then wakes the device.
 Both: force-stop, restore the config snapshot, open the chat, type the prompt (kill_prompt.json),
 check the composer text and Send, tap Send. Records process liveness, lmkd/am_kill lines,
 exit-info, generation events, the reply from the Room DB, battery and temperature.
-Takes /tmp/jandal-s23u.lock with flock (non-blocking) for the whole run; exits if another run holds it.
+Takes the device lock as the directory <lock-dir> (os.mkdir; the documented protocol in README "Scripts"). Exits with "device lock held" if it exists. Writes <lock-dir>/owner (AGENT_ID, pid, time) and removes the directory on exit only if owner still holds this run's token.
 """
-import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -22,7 +22,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import run_turns as rt  # noqa: E402
 
-LOCK_PATH = "/tmp/jandal-s23u.lock"
 PROMPT = json.load(open(os.path.join(HERE, "kill_prompt.json"), encoding="utf-8"))["prompt"]
 
 
@@ -37,13 +36,41 @@ def pid_of(serial):
     return rt.shell(serial, f"pidof {rt.PKG}").strip()
 
 
-def main():
-    serial, cfg, mode, trial_no, out_dir = sys.argv[1:6]
-    lock = open(LOCK_PATH, "a+")
+def acquire(lock_dir, agent):
+    os.mkdir(lock_dir)  # FileExistsError: another run holds the device
+    token = f"agent={agent} pid={os.getpid()} t={time.time():.3f}"
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise SystemExit(f"device lock held: {LOCK_PATH}")
+        with open(os.path.join(lock_dir, "owner"), "w", encoding="utf-8") as f:
+            f.write(token + "\n")
+    except BaseException:
+        shutil.rmtree(lock_dir, ignore_errors=True)
+        raise
+    return token
+
+
+def release(lock_dir, token):
+    try:
+        with open(os.path.join(lock_dir, "owner"), encoding="utf-8") as f:
+            owner = f.read().strip()
+    except FileNotFoundError:
+        return
+    if owner == token:
+        shutil.rmtree(lock_dir)
+
+
+def main():
+    serial, lock_dir, cfg, mode, trial_no, out_dir = sys.argv[1:7]
+    try:
+        token = acquire(lock_dir, os.environ.get("AGENT_ID", "unset"))
+    except FileExistsError:
+        raise SystemExit(f"device lock held: {lock_dir}")
+    try:
+        run(serial, cfg, mode, trial_no, out_dir)
+    finally:
+        release(lock_dir, token)
+
+
+def run(serial, cfg, mode, trial_no, out_dir):
     os.environ["JANDAL_CONFIG"] = cfg
     level, temp = battery(serial)
     if level < 25:
