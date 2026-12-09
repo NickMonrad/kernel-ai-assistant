@@ -1,6 +1,6 @@
 # Settings save test (#2392 item 5): E-4B context window on S23U
 
-Device: S23U (SM-S918B), `192.168.31.248:5555`, build debug `ai.jandal.assistant.debug`.
+Device: S23U (SM-S918B), `<adb-tcp>`, build debug `ai.jandal.assistant.debug`.
 Start state each run: `cfgB` snapshot restored (`model_settings.gemma_4_e4b` = 8000), app relaunched via `am start` (monkey launches LeakCanary's launcher in this debug build, which was fixed for the runs). Focus checked as `ai.jandal.assistant.debug/com.kernel.ai.MainActivity` before every tap. DB read after force-stop by copying `kernel_db` + `-wal` + `-shm` off the device and querying on the host. Restored to cfgB after the tests.
 
 ## Results

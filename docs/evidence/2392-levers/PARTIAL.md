@@ -1,6 +1,6 @@
 # #2392 memory-lever measurement: partial record (paused)
 
-Status: PAUSED. The S23U (RFCW11265XH) dropped off adb during attempt 2. Nothing else was run on the S21, which is busy with #2388.
+Status: PAUSED. The S23U (<s23u-serial>) dropped off adb during attempt 2. Nothing else was run on the S21, which is busy with #2388.
 
 ## Build under test
 - Source: PR #2388 head `6499a0c48`. Its `core/inference` diff against main `bdf5d59d4` is empty, so the engine is main's.

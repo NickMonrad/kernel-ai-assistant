@@ -4,7 +4,7 @@ Owner asked: delete the save_memory entry the B Monday probe (list probe v3, tur
 
 Result: NOT FOUND. Nothing deleted.
 
-Evidence (device 192.168.31.198:5555, debug app; read-only pull of kernel_db + WAL, 2026-12-07):
+Evidence (device <adb-tcp>, debug app; read-only pull of kernel_db + WAL, 2026-12-07):
 - Route log: `1796624410112|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS` (events file `files/jandal_events.log`). The save arguments were not logged.
 - `core_memories`: 0 rows. `episodic_memories`: 4 rows; all four created 1796627037563–1796627039182 ms, conversation `d204b22c-…`, which is the A Monday chat ("Here is a shopping list: Monday…"). Their `lastDistilledAt` 1796627039192 shows automatic end-of-chat distillation, not the B save.
 - No row in any table of `kernel_db` has an integer timestamp in 1796624380000–1796624440000 (the B save window). `kiwi_memories`: 168 rows, all `jandal_persona`.

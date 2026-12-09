@@ -8,7 +8,7 @@ Status at pause (owner paused the device for the #2397 S23U drag check):
 - Runner fix: `tool_run.py` `config_lines()` now returns its dict (before it returned None).
 - Deep harness written, not yet run: `deep_run.py` (one long conversation past 2,048 tokens and the 75% reset, then all 27 prompts). Usage: `JANDAL_CONFIG=cfgA deep_run.py <serial> s23u-A-e4b-fp32-4000 <prefill_turns>`.
 
-Next step on resume: `JANDAL_CONFIG=cfgA python3 tool_run.py 192.168.31.248:5555 s23u-A-e4b-fp32-4000 --mode early --chunk-min 20` (the runner skips finished entries; `w01` is done, so it resumes at the next unfinished entry), then the cfgB early run, then deep A and deep B, memory, kill survival, numbers, quality, speed, blind pairs, cleanup.
+Next step on resume: `JANDAL_CONFIG=cfgA python3 tool_run.py <adb-tcp> s23u-A-e4b-fp32-4000 --mode early --chunk-min 20` (the runner skips finished entries; `w01` is done, so it resumes at the next unfinished entry), then the cfgB early run, then deep A and deep B, memory, kill survival, numbers, quality, speed, blind pairs, cleanup.
 
 Battery gate: generation only at ≥50%. The gate is the same in the runner.
 
@@ -125,7 +125,7 @@ Fresh chats. Pass = estimate grows AND turn 2 has the code AND turn 2 plain chat
 - **B typed prefill, 8 of 24 turns so far** (`s23u-B-e2b-fp32-8000/deep-typed/prefill.json`, 20-min chunk limit; resume with the same command at ≥40%). Estimate: 0, 4185, 5536, 5124, 6687, 6024, 6522, 6775 (budget 8000, threshold 6000). `proactive_reset=true` from turn 5 (turns 5, 6, 7, 8); `CONV_REBUILD_TRIGGER reason=historyReplay` on turns 3 and 5–8. Turn 7 routed once. All other turns plain chat. Temperature paused at 42.2 °C.
 - **Not yet:** B prefill turns 9–24, A list probe is done, A prefill, typed deep tools, recall, s01–s03.
 
-## Update: S23U Wi-Fi serial changed to 192.168.31.198:5555 (DHCP); old 192.168.31.248 dead
+## Update: S23U Wi-Fi serial changed to <adb-tcp> (DHCP); old <adb-tcp> dead
 - Live references replaced: `scripts/run_turns.py` comment; `/tmp/cfg/deploy.sh`, `/tmp/fieldtext.sh` (outside repo). Committed evidence files keep the old serial: they record what ran on it. No lock or env var held the serial.
 - Leftover watchers `bg_49`, `bg_53` looped on the old serial; killed by pid where found.
 

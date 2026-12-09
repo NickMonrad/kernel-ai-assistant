@@ -12,14 +12,14 @@ Scored LLM turns: 34. Pass 15, fail 19. Context turns (no check): 5. Excluded: 1
 - Tool turns (a): tool names come from `intent`/`skill` events. The app does not log tool arguments, so argument checks are not scored and no tool turn passed.
 - Recovered replies: d1-t1, f1-t1, f5-t1 had empty extraction (`reply_recovered: true` in the raw JSON). `recover_replies.py` rebuilt them from the UI dump. Their word counts are the UI text.
 - Observed in most replies: E-2B opens with `Kia ora.` even for non-Māori prompts (b1, b2, b3, b5, b6, c1, c6, d3, e2, e3, e4, f3). Not scored; noted for the reviewer.
-- Digit copies (b1, b6) are corrupted: `0215550147` came back as `255147`, `6284031957264830196` as `6280339577268396`.
+- Digit copies (b1, b6) are corrupted: `0001234567` came back as `255147`, `6284031957264830196` as `6280339577268396`.
 - Prefill for turns with a tool round-trip (g2, g6 show 73 and 160 tokens) is the last engine benchmark line in the logcat window, not the first pass. Do not compare those prefill values.
 - f5 (email) restated the source paragraph and changed the founding year (2016 to 2066), not an email.
 
 | id | turn | status | detail | prefill | ttft_s | wall_s |
 |---|---|---|---|---|---|---|
 | a1 | 1 | fail | missing tool(s) ['add_to_list']; got ['run_intent', 'unknown_intent'] | 37 | 6.26 | 58.8 |
-| b1 | 1 | fail | want digits 0215550147 | 2524 | 9.78 | 39.9 |
+| b1 | 1 | fail | want digits 0001234567 | 2524 | 9.78 | 39.9 |
 | b2 | 1 | fail | want number 1630.25 | 2521 | 9.61 | 40.1 |
 | b3 | 1 | fail | want number 408 | 2511 | 9.87 | 46.5 |
 | b4 | 1 | fail | contains_all ['14:35', '3 March', 'B2'] | 3121 | 11.33 | 46.3 |
