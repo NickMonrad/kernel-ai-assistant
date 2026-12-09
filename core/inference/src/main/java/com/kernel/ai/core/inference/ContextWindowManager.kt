@@ -54,10 +54,8 @@ class ContextWindowManager {
 
         /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
-         * sent after the replay, so it is reserved too (#2409). [perTurnReset] is true when every turn rebuilds
-         * a fresh conversation (GPU workaround): the replay then only has to fit the window, not the reset
-         * trigger. [overflowRecovery] always uses the trigger-sized budget halved, because an overflow means the
-         * estimate was wrong.
+         * sent after the replay, so it is reserved too (#2409). [overflowRecovery] always uses the trigger-sized
+         * budget halved, because an overflow means the estimate was wrong.
          *
          * Not yet reserved: the per-turn instruction prefix that ChatViewModel sends after the replay (tool-use
          * prompt, turn and greeting instructions). #2410 owns it.
@@ -66,14 +64,13 @@ class ContextWindowManager {
             contextWindowSize: Int,
             fixedPromptTokens: Int = SYSTEM_OVERHEAD,
             currentPromptTokens: Int = 0,
-            perTurnReset: Boolean,
             overflowRecovery: Boolean,
         ): Int {
             val reserved = fixedPromptTokens.coerceAtLeast(0) + currentPromptTokens.coerceAtLeast(0)
-            return when {
-                overflowRecovery -> replayHistoryBudget(contextWindowSize, reserved) / 2
-                perTurnReset -> historyBudget(contextWindowSize, reserved)
-                else -> replayHistoryBudget(contextWindowSize, reserved)
+            return if (overflowRecovery) {
+                replayHistoryBudget(contextWindowSize, reserved) / 2
+            } else {
+                replayHistoryBudget(contextWindowSize, reserved)
             }
         }
 

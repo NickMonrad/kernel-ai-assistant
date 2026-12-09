@@ -854,9 +854,6 @@ fun ChatScreen(
                             model = currentModel!!,
                             capabilities = capabilities!!,
                             activeBackend = state.activeBackend,
-                            debugForceGpuConversationReset = state.debugForceGpuConversationReset,
-                            onDebugForceGpuConversationResetChange =
-                                viewModel::setDebugForceGpuConversationResetEachTurn,
                             temperature = temp,
                             onTemperatureChange = { temp = it },
                             topP = topP,
@@ -3064,8 +3061,6 @@ private fun ModelSettingsSheet(
     onTopKChange: (Int) -> Unit,
     showThinking: Boolean,
     onShowThinkingChange: (Boolean) -> Unit,
-    debugForceGpuConversationReset: Boolean,
-    onDebugForceGpuConversationResetChange: (Boolean) -> Unit,
     isApplying: Boolean = false,
     onApply: () -> Unit,
     onCancel: () -> Unit,
@@ -3179,31 +3174,6 @@ private fun ModelSettingsSheet(
                 Switch(
                     checked = showThinking,
                     onCheckedChange = onShowThinkingChange,
-                )
-            }
-        }
-
-        if (BuildConfig.DEBUG && activeBackend == BackendType.GPU) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Reset GPU conversation every turn (debug)",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = "Off reuses the conversation and KV cache. Debug-only; release behavior is unchanged.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = debugForceGpuConversationReset,
-                    onCheckedChange = onDebugForceGpuConversationResetChange,
-                    modifier = Modifier.testTag("debug_gpu_per_turn_reset_switch"),
                 )
             }
         }

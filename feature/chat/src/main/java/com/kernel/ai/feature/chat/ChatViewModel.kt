@@ -180,11 +180,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 private const val TAG = "KernelAI"
-internal fun shouldForceGpuConversationResetEachTurn(
-    backend: BackendType?,
-    isDebugBuild: Boolean,
-    debugForceReset: Boolean,
-): Boolean = backend == BackendType.GPU && (!isDebugBuild || debugForceReset)
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
@@ -520,7 +515,6 @@ class ChatViewModel @Inject constructor(
     /** True while Gemma-4 is being lazily initialised in response to a [sendMessage] call. */
     private val _isLoadingModel = MutableStateFlow(false)
     private val _isPreparingResponse = MutableStateFlow(false)
-    private val _debugForceGpuConversationReset = MutableStateFlow(false)
     private var activeTurnAcceptedAtNanos = 0L
     private var firstVisibleFeedbackLogged = false
     private var activeTurnCommandId = ""
@@ -696,7 +690,6 @@ class ChatViewModel @Inject constructor(
         val conversationInitialized: Boolean,
         val activeBackend: BackendType?,
         val isPreparingResponse: Boolean,
-        val debugForceGpuConversationReset: Boolean,
     )
     private data class InputState(
         val messages: List<ChatMessage>,
@@ -720,8 +713,7 @@ class ChatViewModel @Inject constructor(
     private val engineState = combine(
         engineCoreState,
         _isPreparingResponse,
-        _debugForceGpuConversationReset,
-    ) { core, isPreparingResponse, debugForceGpuConversationReset ->
+    ) { core, isPreparingResponse ->
         EngineState(
             core.isReady,
             core.isGenerating,
@@ -729,7 +721,6 @@ class ChatViewModel @Inject constructor(
             core.conversationInitialized,
             core.activeBackend,
             isPreparingResponse,
-            debugForceGpuConversationReset,
         )
     }
 
@@ -839,7 +830,6 @@ class ChatViewModel @Inject constructor(
                 errorRecovery = input.errorRecovery,
                 isLoadingModel = engine.isLoadingModel,
                 isPreparingResponse = engine.isPreparingResponse,
-                debugForceGpuConversationReset = engine.debugForceGpuConversationReset,
                 showThinkingProcess = showThinking,
                 modelCapabilities = activeModel?.capabilities,
                 temperature = activeModelSettings?.temperature ?: 0.7f,
@@ -2491,9 +2481,6 @@ class ChatViewModel @Inject constructor(
     fun sendMessage() {
         sendMessage(SubmitMode.Text)
     }
-    fun setDebugForceGpuConversationResetEachTurn(enabled: Boolean) {
-        if (BuildConfig.DEBUG) _debugForceGpuConversationReset.value = enabled
-    }
 
     fun logFirstVisibleResponseFeedback() {
         if (!BuildConfig.DEBUG || firstVisibleFeedbackLogged || !_isPreparingResponse.value) return
@@ -2623,7 +2610,7 @@ class ChatViewModel @Inject constructor(
             // to prevent stale KV-cache carryover between invocations (#1190).
             // Also clear all ViewModel-level mutable state that could leak:
             // - pendingConfirmationIntent (#621 classifier confirmation)
-            // - needsHistoryReplay (GPU backend set-this flag per-turn)
+            // - needsHistoryReplay (pending history replay from the prior turn)
             // - estimatedTokensUsed / turnsSinceReset (token tracking from prior command)
             if (needsConversationReset || safeRunIntentTest) {
                 needsConversationReset = false
@@ -2634,14 +2621,8 @@ class ChatViewModel @Inject constructor(
                     slotFillerManager.cancel()
                     pendingConfirmationIntent = null
                 }
-                // GPU turns replay history through updateSystemPrompt (a rebuild), so resetting here
-                // as well would rebuild twice per command. The replay below covers the reset (#1920).
-                val gpuReplayThisTurn = shouldForceGpuConversationResetEachTurn(
-                    backend = inferenceEngine.activeBackend.value,
-                    isDebugBuild = BuildConfig.DEBUG,
-                    debugForceReset = _debugForceGpuConversationReset.value,
-                )
-                needsHistoryReplay = safeRunIntentTest || gpuReplayThisTurn
+                // A safe-run intent test replays history, and that rebuild is its reset (#1920).
+                needsHistoryReplay = safeRunIntentTest
                 clearContextEstimates()
                 turnsSinceReset = 0
                 // A replay this turn rebuilds the conversation, so it is the reset. Otherwise a fresh
@@ -3769,16 +3750,7 @@ class ChatViewModel @Inject constructor(
                 contextWindowManager.conservativeTokenEstimate(anaphoraContext) +
                 contextWindowManager.conservativeTokenEstimate(effectiveRagContext)
 
-            // GPU backends (e.g. Mali Exynos 2100) can corrupt tensor buffers between
-            // turns, causing Status Code 13 on subsequent generations (#684, #1089).
-            // Release keeps the per-turn fresh Conversation workaround. Debug builds expose
-            // a default-off switch for testing shared conversation/KV-cache stability.
-            val perTurnGpuReset = shouldForceGpuConversationResetEachTurn(
-                backend = inferenceEngine.activeBackend.value,
-                isDebugBuild = BuildConfig.DEBUG,
-                debugForceReset = _debugForceGpuConversationReset.value,
-            )
-            if (safeRunIntentTest || perTurnGpuReset) {
+            if (safeRunIntentTest) {
                 needsHistoryReplay = true
             }
 
@@ -3818,7 +3790,6 @@ class ChatViewModel @Inject constructor(
                     contextWindowSize = activeContextWindowSize,
                     fixedPromptTokens = fixedPromptTokens,
                     currentPromptTokens = currentPromptTokens,
-                    perTurnReset = perTurnGpuReset,
                     overflowRecovery = overflowRecovery,
                 )
                 val selected = contextWindowManager.selectHistory(turns, replayBudget, conservative = true)

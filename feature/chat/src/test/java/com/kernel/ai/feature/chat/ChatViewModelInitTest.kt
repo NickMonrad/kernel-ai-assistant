@@ -1040,7 +1040,7 @@ class ChatViewModelInitTest {
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
         coEvery { inferenceEngine.resetConversation() } just runs
-        // CPU keeps the explicit reset path; on GPU the reset is folded into the history replay (#1920).
+        // Independent commands reset the conversation explicitly.
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.CPU)
         coEvery { slotFillerManager.cancel() } just runs
 
@@ -1051,21 +1051,15 @@ class ChatViewModelInitTest {
         coVerify(atLeast = 1) { inferenceEngine.resetConversation() }
     }
 
-    @ParameterizedTest(name = "{0} releaseGpuPath={1}")
+    @ParameterizedTest(name = "{0}")
     @CsvSource(
-        "Look up the weather in Apia, true, true",
-        "Tell me a short story about a dog, true, false",
-        "Look up the weather in Apia, false, false",
-        "Tell me a short story about a dog, false, false",
+        "Look up the weather in Apia",
+        "Tell me a short story about a dog",
     )
-    fun `GPU voice command installs one prompt from chat open to generation`(
-        query: String,
-        releaseGpuPath: Boolean,
-        expectMinimalPrompt: Boolean,
-    ) = runTest(dispatcher) {
+    fun `GPU voice command installs one prompt from chat open to generation`(query: String) = runTest(dispatcher) {
         // #1920: each engine prompt install or reset is a native conversation rebuild. Counted from
         // ViewModel creation, an Actions-to-chat voice command must install exactly one prompt: the
-        // replay's (MINIMAL for tool queries on the release GPU path) or the deferred FULL prompt.
+        // deferred FULL prompt.
         val systemPrompts = mutableListOf<String>()
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
@@ -1083,16 +1077,50 @@ class ChatViewModelInitTest {
         val viewModel = createViewModel(
             SavedStateHandle(mapOf("initialQuery" to query, "minimalContext" to true)),
         )
-        viewModel.setDebugForceGpuConversationResetEachTurn(releaseGpuPath)
         advanceUntilIdle()
         viewModel.submitInitialQueryIfNeeded(query, speakResponse = true)
         advanceUntilIdle()
 
         coVerify(exactly = 0) { inferenceEngine.resetConversation() }
         assertEquals(1, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
-        val expectedIdentity = if (expectMinimalPrompt) MINIMAL_SYSTEM_PROMPT else DEFAULT_SYSTEM_PROMPT
-        assertTrue(systemPrompts.single().contains(expectedIdentity), systemPrompts.single())
+        assertTrue(systemPrompts.single().contains(DEFAULT_SYSTEM_PROMPT), systemPrompts.single())
         verify(exactly = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `GPU plain chat turns keep the conversation instead of rebuilding per turn`() = runTest(dispatcher) {
+        // #1703: GPU turns no longer rebuild the native conversation or replay history on every turn.
+        val systemPrompts = mutableListOf<String>()
+        var resets = 0
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Done."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.resetConversation() } answers { resets++ }
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+        every { slotValidationRegistry.validateParams(any(), any()) } returns null
+        every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+            listOf("user-1", "assistant-1", "user-2", "assistant-2")
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("What is the capital of France?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterFirstTurn = systemPrompts.size
+        val resetsAfterFirstTurn = resets
+        viewModel.onInputChanged("Tell me a short fact about Lyon.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsAfterFirstTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+        assertEquals(resetsAfterFirstTurn, resets)
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
     }
 
     @Test
@@ -1116,7 +1144,6 @@ class ChatViewModelInitTest {
             listOf("user-msg", "assistant-msg")
 
         val viewModel = createViewModel(SavedStateHandle(mapOf("initialQuery" to query)))
-        viewModel.setDebugForceGpuConversationResetEachTurn(true)
         advanceUntilIdle()
         every { jandalPersona.currentPersonaMode } returns PersonaMode.BORING
         personaMode.value = PersonaMode.BORING
@@ -1247,7 +1274,6 @@ class ChatViewModelInitTest {
             QuickIntentRouter.RouteResult.FallThrough(input = query)
 
         val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
-        viewModel.setDebugForceGpuConversationResetEachTurn(true)
         advanceUntilIdle()
         viewModel.onInputChanged(query)
         viewModel.sendMessage()

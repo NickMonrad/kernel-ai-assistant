@@ -1473,7 +1473,6 @@ class ChatViewModelRetryStateMachineTest {
         }
 
         val viewModel = createViewModel()
-        viewModel.setDebugForceGpuConversationResetEachTurn(true)
         advanceUntilIdle()
         viewModel.onInputChanged("Tell me about trains")
         viewModel.sendMessage()
@@ -1525,18 +1524,22 @@ class ChatViewModelRetryStateMachineTest {
         )
 
         val viewModel = createViewModel()
-        viewModel.setDebugForceGpuConversationResetEachTurn(true)
         advanceUntilIdle()
         viewModel.onInputChanged("Earlier marker: HISTORY-RECALL-604")
         viewModel.sendMessage()
         advanceUntilIdle()
+
+        val promptsBeforeRecall = replayedPrompts.size
 
         viewModel.onInputChanged("What did I say earlier?")
         viewModel.sendMessage()
         advanceUntilIdle()
 
         assertTrue(replayedPrompts.last().contains(com.kernel.ai.core.inference.DEFAULT_SYSTEM_PROMPT))
-        assertTrue(replayedPrompts.last().contains("HISTORY-RECALL-604"), replayedPrompts.last())
+        assertTrue(
+            replayedPrompts.size == promptsBeforeRecall,
+            "Recall turn should reuse the live conversation that holds the earlier marker, not rebuild it",
+        )
         assertTrue(generationPrompts.last().contains("do not call any tools"))
         assertFalse(generationPrompts.last().contains("[Tool Use]"))
         coVerify(exactly = 0) { searchMemory.execute(any()) }
