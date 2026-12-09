@@ -1,7 +1,7 @@
 {
  "id": "s01-t2",
  "build": "s23u-B-e2b-fp32-8000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Make it eight minutes.",
  "expected": null,
  "reply": "run_intent\nMorena, \nMorena, \nMorena, The timer has been set for eight minutes.",
@@ -20,14 +20,6 @@
  "wall_s": 100.9,
  "logcat": [
   "12-07 10:20:36.692 14788 14788 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 10:21:03.744  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:21:03.744  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:21:24.081  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:21:24.081  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:21:24.107  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:21:24.107  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:22:04.757  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 10:22:04.757  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 10:22:12.803 14788 14963 I LiteRtInferenceEngine: LiteRT benchmark: init=11.319477132s, TTFT=3.0611056645000003s, prefill=20 tokens @ 8.421303430405446 tokens/s, decode=76 tokens @ 14.528569722562322 tokens/s [backend=GPU]"
  ],
  "events": [

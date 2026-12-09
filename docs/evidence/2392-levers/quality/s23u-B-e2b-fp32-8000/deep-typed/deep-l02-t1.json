@@ -1,7 +1,7 @@
 {
   "id": "deep-l02-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
   "expected": null,
@@ -19,8 +19,6 @@
   "generation_stopped": true,
   "wall_s": 79.2,
   "logcat": [
-    "12-08 14:19:07.487  3642  6412 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:19:07.487  3642  6412 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 14:19:20.641 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.973609627000002s, TTFT=3.7726853605s, prefill=55 tokens @ 23.28098324596485 tokens/s, decode=504 tokens @ 16.523866009569804 tokens/s [backend=GPU]",
     "12-08 14:18:05.731 14162 14162 D KernelOOM: tokens_in_use=3888 budget=8000 threshold=6000 proactive_reset=false",
     "12-08 14:18:05.795 14162 14162 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",

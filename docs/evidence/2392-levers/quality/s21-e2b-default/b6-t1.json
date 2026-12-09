@@ -1,7 +1,7 @@
 {
   "id": "b6-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Copy these digits exactly, digits only: 6284031957264830196",
   "expected": null,
   "reply": "Kia ora.\n6280339577268396",
@@ -20,11 +20,7 @@
   "logcat": [
     "12-06 19:59:09.608  5745  5745 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-06 19:59:10.313  5745  5745 I MiniLMIntentClassifier: classify('Copy these digits exactly, digits only: 6284031957264830196') — below threshold: best=make_call score=0.283 threshold=0.5 top5=[make_call=0.283 | open_app=0.242 | next_track=0.239 | send_email=0.222 | send_sms=0.215]",
-    "12-06 19:59:15.224  1457  1479 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:59:15.224  1457  1479 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 19:59:17.834  5745  5881 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 19:59:35.707  1457  2802 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:59:35.707  1457  2802 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 19:59:39.943  5745  6010 I LiteRtInferenceEngine: LiteRT benchmark: init=19.641527833s, TTFT=9.6695374285s, prefill=2521 tokens @ 266.2568524559555 tokens/s, decode=21 tokens @ 4.969277128250545 tokens/s [backend=GPU]"
   ],
   "events": [

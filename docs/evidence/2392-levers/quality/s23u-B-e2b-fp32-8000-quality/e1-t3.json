@@ -1,7 +1,7 @@
 {
   "id": "e1-t3",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Remind me which city I'm going to, and repeat one activity you suggested.",
   "expected": null,
   "reply": "search_memory\nI don't have any specific city details saved, so I can't remind you where you're headed.\nAs for an activity, I remember suggesting some varied options for a rainy day—something to keep things interesting while the weather's miserable.",

@@ -1,7 +1,7 @@
 {
   "id": "t04-t1",
   "build": "s23u-C-e4b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Would you turn off the alarm I have set for six in the morning? I'm sleeping in on Saturday.",
   "expected": null,
   "reply": "run_intent\nNo app alarms to cancel",

@@ -1,7 +1,7 @@
 {
   "id": "deep-n01-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Tell me a joke about sheep.",
   "expected": null,
@@ -19,11 +19,7 @@
   "generation_stopped": true,
   "wall_s": 7.3,
   "logcat": [
-    "12-08 14:29:53.209 14162 14162 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
-    "12-08 14:29:53.335  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:29:53.338  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:29:56.900  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:29:56.904  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject"
+    "12-08 14:29:53.209 14162 14162 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]"
   ],
   "events": [
     "1796704193165|chat|turn_accepted|held=true",

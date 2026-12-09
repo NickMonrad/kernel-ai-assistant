@@ -1,7 +1,7 @@
 {
  "id": "deep-m01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
  "expected": null,
  "reply": "Kia ora, I've put that together for you:\n\"Kia ora, just letting you know I'll be ten minutes late.\"",
@@ -20,10 +20,6 @@
  "wall_s": 60.4,
  "logcat": [
   "12-07 12:39:28.514 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:39:39.792  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:39:39.792  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:40:00.138  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:40:00.138  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:40:23.963 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.103279208s, TTFT=6.342352402s, prefill=2643 tokens @ 421.06575069880853 tokens/s, decode=717 tokens @ 15.285149468746253 tokens/s [backend=GPU]"
  ],
  "events": [

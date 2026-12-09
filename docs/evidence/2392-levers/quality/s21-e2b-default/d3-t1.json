@@ -1,7 +1,7 @@
 {
   "id": "d3-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Reply in one sentence: why is the sky blue?",
   "expected": null,
   "reply": "Kia ora. The sky appears blue because of Rayleigh scattering, where shorter-wavelength blue light is scattered more effectively by the Earth's atmosphere.",

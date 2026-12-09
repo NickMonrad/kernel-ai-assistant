@@ -1,7 +1,7 @@
 {
  "id": "n01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Tell me a joke about sheep.",
  "expected": null,
  "reply": "Morena.\nWhy don't sheep like to go to parties?\nBecause they are afraid of the shear!",
@@ -22,8 +22,6 @@
   "12-07 08:26:39.916 13457 13457 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
   "12-07 08:26:40.754 13457 13457 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
   "12-07 08:26:53.140 13457 13590 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-  "12-07 08:27:02.333  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 08:27:02.334  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 08:27:16.694 13457 13667 I LiteRtInferenceEngine: LiteRT benchmark: init=26.621448583000003s, TTFT=7.27602969075s, prefill=2636 tokens @ 365.00496190113034 tokens/s, decode=245 tokens @ 18.446761366941523 tokens/s [backend=GPU]"
  ],
  "events": [

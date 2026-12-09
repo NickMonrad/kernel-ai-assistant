@@ -1,7 +1,7 @@
 {
  "id": "c02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
  "expected": null,
  "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",

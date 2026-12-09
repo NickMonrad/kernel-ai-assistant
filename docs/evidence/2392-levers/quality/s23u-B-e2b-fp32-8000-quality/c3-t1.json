@@ -1,7 +1,7 @@
 {
   "id": "c3-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the capital city of New Zealand?",
   "expected": null,
   "reply": "Kia ora. The capital city of New Zealand is Wellington, eh.Wellington is the capital city of New Zealand, eh.",

@@ -1,7 +1,7 @@
 {
   "id": "verify-1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Note this word, I will ask for it later: HARBOUR-7. Reply with just OK.",
   "expected": null,
@@ -18,11 +18,7 @@
   "generation_stopped": true,
   "wall_s": 53.7,
   "logcat": [
-    "12-07 14:42:20.220  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:42:20.220  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 14:42:46.064  3468  4684 I LiteRtInferenceEngine: LiteRT benchmark: init=11.208817028000002s, TTFT=3.4799276125s, prefill=2642 tokens @ 768.3972168697013 tokens/s, decode=621 tokens @ 24.037432698267153 tokens/s [backend=GPU]",
-    "12-07 14:42:50.726  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:42:50.726  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 14:43:05.296  3468  4684 I LiteRtInferenceEngine: LiteRT benchmark: init=11.208817028000002s, TTFT=3.4799276125s, prefill=317 tokens @ 490.5806412186734 tokens/s, decode=381 tokens @ 20.527237236226156 tokens/s [backend=GPU]",
     "12-07 14:42:16.166  3468  3468 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
     "12-07 14:42:16.765  3468  3468 D KernelAI: generation_context_budget generation_id=d504c255-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=254 response_reserve_tokens=1024 max_tool_result_tokens=4192",

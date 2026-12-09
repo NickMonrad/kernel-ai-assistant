@@ -1,7 +1,7 @@
 {
   "id": "deep-t03-t1",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
   "expected": null,
@@ -19,12 +19,6 @@
   "generation_stopped": true,
   "wall_s": 5.8,
   "logcat": [
-    "12-08 00:38:24.077  3325  4086 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:24.078 21032 21032 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:24.084  3325  4086 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:27.104  3325  6200 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:27.105 21032 21032 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:27.116  3325  6200 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
     "12-08 00:38:23.415 13508 13508 D KernelOOM: tokens_in_use=2952 budget=4000 threshold=3000 proactive_reset=false",
     "12-08 00:38:23.416 13508 13508 D KernelAI: generation_context_budget generation_id=00f11427-27-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2952 current_prompt_excluding_rag_tokens=1684 response_reserve_tokens=1024 max_tool_result_tokens=0"
   ],

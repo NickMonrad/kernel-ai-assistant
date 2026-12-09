@@ -1,7 +1,7 @@
 {
  "id": "r03-t1",
  "build": "s23u-B-e2b-fp32-8000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
  "expected": null,
  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
@@ -20,12 +20,6 @@
  "logcat": [
   "12-07 09:33:31.979 30745 30745 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
   "12-07 09:33:37.296 30745 30854 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-  "12-07 09:33:37.420  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 09:33:37.420  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 09:33:57.743  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 09:33:57.743  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 09:34:18.075  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 09:34:18.075  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 09:34:36.399 30745 30929 I LiteRtInferenceEngine: LiteRT benchmark: init=11.657552286999998s, TTFT=3.077847609s, prefill=39 tokens @ 176.39397259081903 tokens/s, decode=39 tokens @ 20.21980123652307 tokens/s [backend=GPU]"
  ],
  "events": [

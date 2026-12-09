@@ -1,7 +1,7 @@
 {
   "id": "t04-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Would you turn off the alarm I have set for six in the morning? I'm sleeping in on Saturday.",
   "expected": null,
   "reply": null,
@@ -10,19 +10,7 @@
   "wall_s": 168.4,
   "logcat": [
     "12-07 00:06:43.333 18035 18035 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 00:07:00.693  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:07:00.693  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 00:07:02.278 18035 18214 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 00:07:20.996  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:07:20.996  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:07:41.346  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:07:41.346  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:08:11.872  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:08:11.872  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:08:11.882  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:08:11.882  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:08:22.005  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:08:22.005  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 00:08:25.881 18035 18341 I LiteRtInferenceEngine: LiteRT benchmark: init=39.088057692999996s, TTFT=10.3146493255s, prefill=24 tokens @ 20.009644415162256 tokens/s, decode=106 tokens @ 7.898927144711443 tokens/s [backend=GPU]"
   ],
   "events": [

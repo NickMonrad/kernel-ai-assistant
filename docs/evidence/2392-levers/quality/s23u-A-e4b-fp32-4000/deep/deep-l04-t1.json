@@ -1,7 +1,7 @@
 {
  "id": "deep-l04-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
  "expected": null,
  "reply": "packing checklist\n• socks\nrun_intent",
@@ -20,9 +20,6 @@
  "wall_s": 92.1,
  "logcat": [
   "12-07 12:05:01.855 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:05:05.849  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:05:05.849  3325  4986 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:05:39.151 26472 26481 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 32",
   "12-07 12:06:30.366 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.175369052s, TTFT=7.24063763475s, prefill=20 tokens @ 3.9814939753911434 tokens/s, decode=27 tokens @ 8.278591735713855 tokens/s [backend=GPU]"
  ],
  "events": [

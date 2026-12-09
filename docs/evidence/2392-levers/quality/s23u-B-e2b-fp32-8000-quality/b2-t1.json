@@ -1,7 +1,7 @@
 {
   "id": "b2-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Add 1,249.50 and 380.75. Give only the total.",
   "expected": null,
   "reply": "run_intent\nI couldn't do that one. Try asking another way.",

@@ -1,7 +1,7 @@
 {
   "id": "s03-t2",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Tomorrow at nine.",
   "expected": null,

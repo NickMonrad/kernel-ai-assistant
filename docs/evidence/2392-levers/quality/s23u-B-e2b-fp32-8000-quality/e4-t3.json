@@ -1,7 +1,7 @@
 {
   "id": "e4-t3",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Repeat that word back to me, then tell me which greeting we started with.",
   "expected": null,
   "reply": "Kia ora.\nThat word back to me. The greeting we started with was 'Kia ora'.",

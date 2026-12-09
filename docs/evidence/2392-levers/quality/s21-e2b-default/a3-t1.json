@@ -1,7 +1,7 @@
 {
   "id": "a3-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What's on my calendar tomorrow?",
   "expected": null,
   "reply": "I need calendar access to read your events. Allow it when prompted and I'll answer. If Android doesn't ask, turn on Calendar in App info, then ask again.",
@@ -18,9 +18,7 @@
   "wall_s": 16.4,
   "logcat": [
     "12-06 19:54:05.458 32424 32424 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-06 19:54:12.279 32424 32543 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 19:54:17.927  1457  3409 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:54:17.927  1457  3409 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-06 19:54:12.279 32424 32543 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
   ],
   "events": [
     "1796550846029|engine|init_stage|stage=START",

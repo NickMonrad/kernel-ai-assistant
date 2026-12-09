@@ -1,7 +1,7 @@
 {
   "id": "recall-8",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "The vegetarian harvest menu summary: what session number was it? Answer with the number only.",
   "expected": null,
@@ -17,14 +17,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 5.8,
-  "logcat": [
-    "12-08 07:58:11.197  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:58:11.198  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:58:11.207  3325  3345 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:58:14.222  3325  3347 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:58:14.223  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:58:14.232  3325  5498 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
-  ],
+  "logcat": [],
   "events": [
     "1796680688951|chat|turn_accepted|held=true",
     "1796680688967|service|generation_fg|outcome=STARTED",

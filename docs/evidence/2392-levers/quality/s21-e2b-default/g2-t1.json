@@ -1,7 +1,7 @@
 {
   "id": "g2-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is the Bitcoin price right now in NZD?",
   "expected": null,
   "reply": "convert_currency\n1 USD converts to approximately 1.86 NZD. 1 USD = 1.8625 NZD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",

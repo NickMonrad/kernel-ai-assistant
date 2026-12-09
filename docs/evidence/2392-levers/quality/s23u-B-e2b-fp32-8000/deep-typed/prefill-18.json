@@ -1,7 +1,7 @@
 {
   "id": "prefill-18",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Summarise these working notes on the garden layout for the back courtyard with raised beds (session 18). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
   "expected": null,
@@ -19,14 +19,6 @@
   "wall_s": 70.3,
   "logcat": [
     "12-08 11:59:28.909 25385 25385 I MiniLMIntentClassifier: classify('Summarise these working notes on the garden layout for the back courtyard with raised beds (session 18). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=navigate_to score=0.271 threshold=0.5 top5=[navigate_to=0.271 | create_calendar_event=0.260 | smart_home_on=0.259 | make_call=0.242 | add_reminder=0.241]",
-    "12-08 11:59:43.453  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 11:59:43.453  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 11:59:53.621  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 11:59:53.622  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 12:00:03.791  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 12:00:03.791  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 12:00:13.967  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 12:00:13.967  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 12:00:33.834 25385 26002 I LiteRtInferenceEngine: LiteRT benchmark: init=15.790795202000002s, TTFT=7.683525586s, prefill=5705 tokens @ 746.9699306171618 tokens/s, decode=1194 tokens @ 21.73789230698608 tokens/s [backend=GPU]",
     "12-08 11:59:28.952 25385 25385 D KernelOOM: tokens_in_use=8006 budget=8000 threshold=6000 proactive_reset=true",
     "12-08 11:59:29.460 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",

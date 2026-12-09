@@ -1,7 +1,7 @@
 {
  "id": "recall-1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
  "expected": null,
  "reply": "Kia ora.\nI'm not sure what session number that was. That information isn't in the context I have.",
@@ -19,22 +19,7 @@
  "generation_stopped": false,
  "wall_s": 424.5,
  "logcat": [
-  "12-07 13:31:28.010 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 13:32:41.974  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:32:41.974  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:33:51.168  3325  3702 I ActivityManager: Start proc 21250:com.google.android.permissioncontroller/u10a267 for bound-service {com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionEventCleanupJobService}",
-  "12-07 13:33:51.223 21250 21250 D nativeloader: Configuring clns-shared-9 for other apk /system_ext/framework/com.android.extensions.appfunctions.jar. target_sdk_version=37, uses_libraries=ALL, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@373041740/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/10/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@373041740:/system/lib64:/system_ext/lib64",
-  "12-07 13:33:51.291 21250 21250 D nativeloader: Configuring clns-shared-10 for other apk /apex/com.android.permission/priv-app/GooglePermissionController@373041740/GooglePermissionController.apk. target_sdk_version=37, uses_libraries=, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@373041740/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/10/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@373041740:/system/lib64:/system_ext/lib64",
-  "12-07 13:33:51.376 21250 21250 I PermissionEventCleanupJobService: onStartJob",
-  "12-07 13:33:51.386 21250 21250 I PermissionEventCleanupJobService: Job already scheduled.",
-  "12-07 13:33:51.412 21250 21299 D BasePermissionEventStorage: 0 old permission events removed",
-  "12-07 13:34:03.306  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:34:03.306  3325  4086 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:35:34.808  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:35:34.808  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:35:39.931 26472 12387 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 20",
-  "12-07 13:36:56.133  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:36:56.133  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1"
+  "12-07 13:31:28.010 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT"
  ],
  "events": [],
  "reply_kind": "answer"

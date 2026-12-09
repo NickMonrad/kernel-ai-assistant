@@ -1,7 +1,7 @@
 {
   "id": "d1-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Describe photosynthesis in under 30 words.",
   "expected": null,
   "reply": "Kia ora.\nPhotosynthesis is the process where plants use sunlight, water, and carbon dioxide to convert them into food (sugar) and release oxygen.Photosynthesis is the process where plants use sunlight, water, and carbon dioxide to convert them into food (sugar) and release oxygen.",

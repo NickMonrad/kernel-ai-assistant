@@ -1,7 +1,7 @@
 {
   "id": "verify-1",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "We'll call this project HARBOUR-7. Reply with OK.",
   "expected": null,
@@ -20,10 +20,6 @@
   "wall_s": 44.4,
   "logcat": [
     "12-07 14:50:45.032 12307 12307 I MiniLMIntentClassifier: classify('We'll call this project HARBOUR-7. Reply with OK.') — below threshold: best=make_call score=0.332 threshold=0.5 top5=[make_call=0.332 | navigate_to=0.328 | get_weather=0.326 | open_app=0.291 | toggle_airplane_mode=0.285]",
-    "12-07 14:50:58.592  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:50:58.592  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:51:18.972  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:51:18.972  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 14:50:45.066 12307 12307 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
     "12-07 14:50:45.118 12307 12307 D KernelAI: generation_context_budget generation_id=3474ac18-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1633 response_reserve_tokens=1024 max_tool_result_tokens=0"
   ],

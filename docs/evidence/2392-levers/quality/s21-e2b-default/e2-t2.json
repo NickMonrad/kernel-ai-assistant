@@ -1,7 +1,7 @@
 {
   "id": "e2-t2",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
   "expected": null,
   "reply": "Kia ora.\nIf a human is 7 years old, and the dog is 7 years old, Milo is 7 years old.",

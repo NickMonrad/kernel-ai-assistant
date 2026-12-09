@@ -1,7 +1,7 @@
 {
  "id": "deep-s01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Set a timer for me.",
  "expected": null,
  "reply": "How long should the timer be for?",
@@ -19,12 +19,6 @@
  "wall_s": 31.5,
  "logcat": [
   "12-07 12:41:59.556 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:42:12.347  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:42:12.347  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:42:12.370  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:42:12.370  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:42:22.508  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:42:22.508  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:42:26.252 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.095760874s, TTFT=8.20115204075s, prefill=3532 tokens @ 433.76216883013996 tokens/s, decode=288 tokens @ 17.111273810608214 tokens/s [backend=GPU]"
  ],
  "events": [

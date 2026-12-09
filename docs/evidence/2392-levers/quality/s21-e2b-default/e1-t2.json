@@ -1,7 +1,7 @@
 {
   "id": "e1-t2",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is a good thing to do there on a rainy day?",
   "expected": null,
   "reply": "run_intent\nI couldn't do that one. Try asking another way.",

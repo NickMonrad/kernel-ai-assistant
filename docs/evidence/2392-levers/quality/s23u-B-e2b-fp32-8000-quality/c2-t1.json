@@ -1,7 +1,7 @@
 {
   "id": "c2-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What does the te reo Māori phrase 'kia ora' mean?",
   "expected": null,
   "reply": "Kia ora! 'Kia ora' is a versatile phrase in te reo Māori. It can mean several things depending on the context, but generally it translates to 'hello', 'cheers', 'good luck', or 'best wishes'. Literally, it means 'be well', and it can also be used as a way to say thank you, or to greet someone in the morning or afternoon.Kia ora! 'Kia ora' is a versatile phrase in te reo Māori. It can mean several things depending on the context, but generally it translates to 'hello', 'cheers', 'good luck', or 'best wishes'. Literally, it means 'be well', and it can also be used as a way to say thank you, or to greet someone in the morning or afternoon.",

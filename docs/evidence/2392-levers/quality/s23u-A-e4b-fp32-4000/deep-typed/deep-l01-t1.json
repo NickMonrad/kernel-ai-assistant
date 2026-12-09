@@ -1,7 +1,7 @@
 {
   "id": "deep-l01-t1",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
   "expected": null,
@@ -17,14 +17,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 6.0,
-  "logcat": [
-    "12-08 07:33:31.080  3325  5498 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:33:31.081  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:33:31.089  3325  5498 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:33:34.103  3325  5498 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:33:34.104  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:33:34.113  3325  5498 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
-  ],
+  "logcat": [],
   "events": [
     "1796679209709|chat|turn_accepted|held=true",
     "1796679209739|service|generation_fg|outcome=STARTED",

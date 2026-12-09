@@ -1,7 +1,7 @@
 {
   "id": "deep-m01-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
   "expected": null,
@@ -20,8 +20,6 @@
   "generation_stopped": true,
   "wall_s": 101.8,
   "logcat": [
-    "12-08 14:27:26.618  3642  7820 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:27:26.618  3642  7820 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 14:28:21.322 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.975714941000001s, TTFT=3.99874563575s, prefill=37 tokens @ 15.276386808282279 tokens/s, decode=435 tokens @ 13.409641692454086 tokens/s [backend=GPU]",
     "12-08 14:28:58.940 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.391703327000004s, TTFT=2.555091904s, prefill=37 tokens @ 15.812182263171904 tokens/s, decode=148 tokens @ 18.052660026460003 tokens/s [backend=GPU]",
     "12-08 14:27:23.292 14162 14162 D KernelOOM: tokens_in_use=5048 budget=8000 threshold=6000 proactive_reset=false",

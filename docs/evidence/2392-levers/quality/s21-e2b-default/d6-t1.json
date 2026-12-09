@@ -1,7 +1,7 @@
 {
   "id": "d6-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
   "expected": null,
   "reply": "Kia ora.\nRecursion is repeating itself.",

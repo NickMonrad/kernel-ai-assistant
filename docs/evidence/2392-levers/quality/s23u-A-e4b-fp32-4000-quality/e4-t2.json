@@ -1,7 +1,7 @@
 {
   "id": "e4-t2",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the te reo word for 'thank you'?",
   "expected": null,
   "reply": "Kia ora. While 'chur' is the ultimate Kiwi acknowledgement that can mean 'thanks' in slang, the formal word for 'thank you' in te reo Māori is 'Ngā mihi'.",

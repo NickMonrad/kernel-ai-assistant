@@ -1,7 +1,7 @@
 {
   "id": "deep-x01-t1",
   "build": "s23u-C-e4b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
   "expected": null,
@@ -20,11 +20,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 2.7,
-  "logcat": [
-    "12-09 08:56:01.653  3642  7333 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:56:01.653 28466 28466 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:56:01.662  3642  7333 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)"
-  ],
+  "logcat": [],
   "events": [
     "1796770560352|chat|turn_accepted|held=true",
     "1796770560365|service|generation_fg|outcome=STARTED",

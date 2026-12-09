@@ -1,6 +1,6 @@
 {
   "label": "s23u-C-e4b-fp32-8000-typed",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "config": "cfgC",
   "results": [
     {

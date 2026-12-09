@@ -1,13 +1,7 @@
   "prompt": "Put a dentist appointment in my calendar for next Tuesday at ten thirty in the morning.",
   "wall_s": 68.3,
     "12-07 00:43:19.428 32593 32593 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 00:43:36.196  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:43:36.196  3325  3347 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:43:36.444  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:43:36.444  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 00:43:38.596 32593 32766 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 00:44:06.628  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:44:06.628  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1"
     "1796568199798|engine|init_stage|stage=START",
     "1796568199842|chat|turn_accepted|held=true",
     "1796568199903|service|generation_fg|outcome=STARTED",

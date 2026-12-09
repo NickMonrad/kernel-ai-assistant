@@ -1,7 +1,7 @@
 {
   "id": "d2-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "List three native New Zealand birds as a bulleted list, nothing else.",
   "expected": null,
   "reply": "Created list \"zealand birds as a bulleted\".",

@@ -1,7 +1,7 @@
 {
   "id": "list-4",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Repeat my list back to me.",
   "expected": null,
@@ -19,8 +19,6 @@
   "generation_stopped": true,
   "wall_s": 25.8,
   "logcat": [
-    "12-07 16:20:49.170  3325  4883 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:20:49.170  3325  4883 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 16:21:02.247 12733 13141 I LiteRtInferenceEngine: LiteRT benchmark: init=11.970853538s, TTFT=3.3667951292500002s, prefill=1192 tokens @ 618.6493991350064 tokens/s, decode=340 tokens @ 17.511223392054585 tokens/s [backend=GPU]",
     "12-07 16:20:40.885 12733 12733 D KernelOOM: tokens_in_use=4479 budget=8000 threshold=6000 proactive_reset=false",
     "12-07 16:20:40.887 12733 12733 D KernelAI: generation_context_budget generation_id=e3557406-4-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4479 current_prompt_excluding_rag_tokens=1667 response_reserve_tokens=1024 max_tool_result_tokens=830"

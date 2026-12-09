@@ -1,7 +1,7 @@
 {
   "id": "deep-r01-t1",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
   "expected": null,
@@ -16,14 +16,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 5.9,
-  "logcat": [
-    "12-08 00:38:57.313  3325  8323 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:57.314 21032 21032 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:38:57.322  3325  8323 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:39:00.339  3325  8288 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:39:00.340 21032 21032 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 00:39:00.349  3325  8288 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
-  ],
+  "logcat": [],
   "events": [
     "1796654337335|chat|turn_accepted|held=true",
     "1796654337344|service|generation_fg|outcome=STARTED",

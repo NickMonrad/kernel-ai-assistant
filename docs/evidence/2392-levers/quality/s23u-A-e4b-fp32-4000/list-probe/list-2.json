@@ -1,7 +1,7 @@
 {
   "id": "list-2",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Which item came third?",
   "expected": null,
@@ -17,8 +17,6 @@
   "generation_stopped": true,
   "wall_s": 35.3,
   "logcat": [
-    "12-07 16:25:23.676  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:25:23.676  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 16:25:29.302 16199 17002 I LiteRtInferenceEngine: LiteRT benchmark: init=34.416454362s, TTFT=10.47289010225s, prefill=102 tokens @ 204.3804456155346 tokens/s, decode=169 tokens @ 15.316483934299153 tokens/s [backend=GPU]",
     "12-07 16:25:45.027 16199 17002 I LiteRtInferenceEngine: LiteRT benchmark: init=34.620066758s, TTFT=6.3995691555s, prefill=2381 tokens @ 376.48352945411085 tokens/s, decode=98 tokens @ 13.288099844177761 tokens/s [backend=GPU]",
     "12-07 16:25:16.959 16199 16199 D KernelOOM: tokens_in_use=2694 budget=4000 threshold=3000 proactive_reset=false",

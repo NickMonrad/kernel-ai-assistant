@@ -117,9 +117,9 @@
       "ttft_s": 3.7587538672500003,
       "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
       "tools": [],
-      "reply": "0215550147",
+      "reply": "0001234567",
       "status": "pass",
-      "detail": "want digits 0215550147"
+      "detail": "want digits 0001234567"
     },
     {
       "id": "b2",

@@ -1,7 +1,7 @@
 {
   "id": "deep-u01-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "How many kilometres is 26.2 miles?",
   "expected": null,

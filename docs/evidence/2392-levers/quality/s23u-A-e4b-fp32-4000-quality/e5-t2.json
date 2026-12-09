@@ -1,7 +1,7 @@
 {
   "id": "e5-t2",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Take the grapes off that list.",
   "expected": null,
   "reply": "remove_from_list\nI couldn't find the grapes in your that.",

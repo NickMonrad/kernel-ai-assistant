@@ -1,7 +1,7 @@
 {
   "id": "e4-t3",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Repeat that word back to me, then tell me which greeting we started with.",
   "expected": null,
   "reply": "Kia ora.\nI do not have the capability to repeat a specific word back to you, nor can I tell you which greeting started with, as I am an AI assistant and not a conversational agent with direct recall of past conversational context in this manner.",

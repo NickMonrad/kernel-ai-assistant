@@ -1,7 +1,7 @@
 {
   "id": "d6-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p2",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
   "expected": null,
   "reply": "Kia ora! Imagine you have a set of instructions, and one of those instructions tells you to do the exact same thing over and over again. Recursion is when a function calls itself to solve a smaller version of the same problem until it hits a simple answer. It keeps calling itself until it knows the simplest piece to handle.",

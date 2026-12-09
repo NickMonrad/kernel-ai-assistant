@@ -1,7 +1,7 @@
 {
   "id": "g1-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What was my grandmother's middle name?",
   "expected": null,
   "reply": "search_memory\nNo relevant memories found matching 'grandmother's middle name'.",
@@ -20,8 +20,6 @@
   "wall_s": 51.0,
   "logcat": [
     "12-08 18:46:06.628 27005 27005 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-08 18:46:19.093  3642  3689 W ActivityManager: Scheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 669976ms for connection marsRetrictRestart:false",
-    "12-08 18:46:19.093  3642  3689 W ActivityManager: Scheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 669976ms for connection",
     "12-08 18:46:21.026 27005 27122 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
     "12-08 18:46:51.387 27005 27330 I LiteRtInferenceEngine: LiteRT benchmark: init=28.953407020000004s, TTFT=6.8619865214999995s, prefill=25 tokens @ 6.813453438205133 tokens/s, decode=39 tokens @ 16.267434188793594 tokens/s [backend=GPU]",
     "12-08 18:46:06.907 27005 27005 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

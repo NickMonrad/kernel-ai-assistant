@@ -1,7 +1,7 @@
 {
   "id": "d3-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Reply in one sentence: why is the sky blue?",
   "expected": null,
   "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 19:20\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3491MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 58%",

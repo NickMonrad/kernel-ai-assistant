@@ -1,7 +1,7 @@
 {
   "id": "e1-t3",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Remind me which city I'm going to, and repeat one activity you suggested.",
   "expected": null,
   "reply": "run_intent\nI couldn't do that one. Try asking another way.",

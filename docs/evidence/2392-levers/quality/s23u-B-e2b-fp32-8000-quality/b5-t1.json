@@ -1,7 +1,7 @@
 {
   "id": "b5-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p2",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
   "expected": null,
   "reply": "180",

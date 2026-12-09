@@ -1,7 +1,7 @@
 {
   "id": "r03-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
   "expected": null,
   "reply": null,
@@ -11,18 +11,8 @@
   "logcat": [
     "12-06 23:41:00.653  4639  4639 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-06 23:41:19.684  4639  5086 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-06 23:41:36.111  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:41:36.111  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:41:56.442  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:41:56.442  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:42:26.951  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:42:26.951  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 23:42:57.500  4639  5209 D KernelAI: COMMUNICATION: send_email(contact, subject, body), send_sms(contact|phone, message), make_call(contact)",
-    "12-06 23:44:08.658  3325  4938 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:44:08.658  3325  4938 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:44:09.865  4639  5239 I LiteRtInferenceEngine: LiteRT benchmark: init=38.387299361s, TTFT=8.901286727499999s, prefill=28 tokens @ 2.2225353642256644 tokens/s, decode=223 tokens @ 9.444988284258008 tokens/s [backend=GPU]",
-    "12-06 23:44:59.453  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:44:59.453  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-06 23:44:09.865  4639  5239 I LiteRtInferenceEngine: LiteRT benchmark: init=38.387299361s, TTFT=8.901286727499999s, prefill=28 tokens @ 2.2225353642256644 tokens/s, decode=223 tokens @ 9.444988284258008 tokens/s [backend=GPU]"
   ],
   "events": [
     "1796564460397|service|wake_word|outcome=STARTED",

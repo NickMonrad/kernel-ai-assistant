@@ -1,7 +1,7 @@
 {
   "id": "g2-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the Bitcoin price right now in NZD?",
   "expected": null,
   "reply": "Kia ora.\nI'm sorry, but I don't have real-time access to live cryptocurrency prices. My capabilities are focused on device functions, local info, and general knowledge, not immediate financial markets. You might want to check a dedicated crypto exchange or a financial news site for the current Bitcoin price in NZD.",

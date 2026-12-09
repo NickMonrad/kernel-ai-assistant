@@ -1,7 +1,7 @@
 {
  "id": "m02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Email sam@example.test and say the report is ready for review.",
  "expected": null,
  "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
@@ -17,9 +17,7 @@
  "wall_s": 19.3,
  "logcat": [
   "12-07 08:25:45.322 12655 12655 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 08:25:59.878 12655 12796 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-  "12-07 08:26:01.372  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 08:26:01.372  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1"
+  "12-07 08:25:59.878 12655 12796 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
  ],
  "events": [
   "1796595946034|engine|init_stage|stage=START",

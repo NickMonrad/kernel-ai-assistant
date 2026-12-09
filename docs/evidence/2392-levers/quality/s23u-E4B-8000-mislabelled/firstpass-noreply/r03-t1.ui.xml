@@ -1,1 +1,1 @@
-cat: /sdcard/ui-192.168.31.248:5555.xml: No such file or directory
+cat: /sdcard/ui-<adb-tcp>.xml: No such file or directory

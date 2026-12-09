@@ -1,7 +1,7 @@
 {
   "id": "d4-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
   "expected": null,
   "reply": "The user wants me to draft a two-sentence, polite reply declining a meeting invitation for Thursday, while adhering to the established Jandal persona rules (start with 'Kia ora', maintain a measured, warm, Kiwi tone). I need to ensure the response is exactly two sentences.\nKia ora, thanks for inviting me to meet on Thursday. Unfortunately, I won't be able to make it then, but I'd be keen to catch up another time soon.",

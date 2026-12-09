@@ -1,7 +1,7 @@
 {
   "id": "e2-t3",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is my dog's name, and what dog-year age did you just work out for him?",
   "expected": null,
   "reply": "Kia ora. I don't have access to your personal information like your dog's name or any information about a dog's age. I'm sorry, I can't tell you that.",

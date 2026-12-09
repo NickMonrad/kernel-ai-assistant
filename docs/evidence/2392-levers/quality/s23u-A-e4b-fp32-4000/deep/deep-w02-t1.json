@@ -1,7 +1,7 @@
 {
  "id": "deep-w02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "What's the wind like in Kaikōura right now?",
  "expected": null,
  "reply": "Kaikōura, New Zealand\n☁️\n25°C / 14°C\nOvercast\n🌡 High 25°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:42 • Sunset 20:51\nForecast\nMon, 7 Dec\n☁️\nOvercast\nHigh 25°C / Low 14°C\nget_weather",
@@ -32,11 +32,6 @@
  "wall_s": 34.2,
  "logcat": [
   "12-07 12:37:12.673 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:37:27.651  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:37:27.651  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:37:39.982  8170  8398 E SDHMS:i : e = /sys/class/rtc/rtc0/date: open failed: EACCES (Permission denied)",
-  "12-07 12:37:39.983  8170  8398 E SDHMS:i : e = /sys/class/rtc/rtc0/time: open failed: EACCES (Permission denied)",
-  "12-07 12:37:39.983  8170  8398 E SDHMS:i : e = /sys/class/rtc/rtc0/since_epoch: open failed: EACCES (Permission denied)",
   "12-07 12:37:44.202 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.067537281s, TTFT=8.237395033999999s, prefill=79 tokens @ 149.86511845300075 tokens/s, decode=241 tokens @ 17.64630972626764 tokens/s [backend=GPU]"
  ],
  "events": [

@@ -1,7 +1,7 @@
 {
   "id": "e4-t2",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the te reo word for 'thank you'?",
   "expected": null,
   "reply": "Kia ora. The most common way to express 'thank you' in Te Reo Māori is 'kia ora'.",

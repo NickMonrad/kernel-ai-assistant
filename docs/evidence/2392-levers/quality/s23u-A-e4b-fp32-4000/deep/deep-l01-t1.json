@@ -1,7 +1,7 @@
 {
  "id": "deep-l01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
  "expected": null,
  "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",

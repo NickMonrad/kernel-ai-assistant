@@ -1,7 +1,7 @@
 {
   "id": "a2-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Set a reminder for 7:30 pm tonight to put the bins out.",
   "expected": null,
   "reply": "Added \"put the bins out\" to your to-do list, with a reminder today at 19:30.",

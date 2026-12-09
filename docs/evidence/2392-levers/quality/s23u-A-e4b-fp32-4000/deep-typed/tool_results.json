@@ -1,7 +1,7 @@
 {
   "label": "s23u-A-e4b-fp32-4000",
   "mode": "deep",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "prefill_turns": 24,
   "results": [
     {

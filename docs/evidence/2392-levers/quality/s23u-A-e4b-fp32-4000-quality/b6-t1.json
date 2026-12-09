@@ -1,7 +1,7 @@
 {
   "id": "b6-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Copy these digits exactly, digits only: 6284031957264830196",
   "expected": null,
   "reply": "6284031957264830196",

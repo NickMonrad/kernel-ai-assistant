@@ -1,7 +1,7 @@
 {
   "id": "deep-l03-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
   "expected": null,
@@ -21,8 +21,6 @@
   "wall_s": 31.7,
   "logcat": [
     "12-08 14:20:06.276 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.973609627000002s, TTFT=3.7726853605s, prefill=21 tokens @ 9.100332181538668 tokens/s, decode=209 tokens @ 17.68164282149517 tokens/s [backend=GPU]",
-    "12-08 14:20:08.527  3642  6013 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:20:08.527  3642  6013 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 14:19:39.376 14162 14162 D KernelOOM: tokens_in_use=4127 budget=8000 threshold=6000 proactive_reset=false",
     "12-08 14:19:40.050 14162 14162 D KernelAI: generation_context_budget generation_id=b3ad3c7b-8-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4269 current_prompt_excluding_rag_tokens=185 response_reserve_tokens=1024 max_tool_result_tokens=2522"
   ],

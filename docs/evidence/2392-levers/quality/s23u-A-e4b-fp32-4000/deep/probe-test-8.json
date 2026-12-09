@@ -1,7 +1,7 @@
 {
  "id": "probe-test-8",
  "build": "cfgA-probe-test",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Which session number was the vegetarian harvest menu one? Give the number only.",
  "expected": null,
  "reply": "search_memory\n8",
@@ -20,13 +20,7 @@
  "wall_s": 37.7,
  "logcat": [
   "12-07 13:40:12.989 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 13:40:29.606  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:40:29.606  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 13:40:46.430 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.060261603s, TTFT=6.2500219075s, prefill=283 tokens @ 61.495510265925 tokens/s, decode=96 tokens @ 18.776109963167347 tokens/s [backend=GPU]",
-  "12-07 13:40:49.929  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:40:49.929  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:40:49.944  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:40:49.944  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 13:40:13.024 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
   "12-07 13:40:13.042 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
   "12-07 13:40:13.055 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

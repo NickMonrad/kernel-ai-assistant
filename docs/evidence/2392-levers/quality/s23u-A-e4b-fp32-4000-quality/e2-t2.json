@@ -1,7 +1,7 @@
 {
   "id": "e2-t2",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
   "expected": null,
   "reply": "Kia ora.\nBased on the relationship that one human year equals seven dog years, Milo would be 28 dog years old.",

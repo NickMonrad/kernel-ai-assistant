@@ -1,7 +1,7 @@
 {
   "id": "c4-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "In New Zealand weather talk, what is a southerly?",
   "expected": null,
   "reply": "Kia ora. Aotearoa! A southerly wind is a common weather pattern in New Zealand. It generally brings cooler, often drier air, and can bring in some cooler temperatures, but is not usually the strongest wind direction as a northerly or southerly.",
@@ -19,12 +19,7 @@
   "logcat": [
     "12-06 20:02:30.707  7559  7559 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-06 20:02:42.197  7559  7684 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 20:03:22.513  7559  7813 I LiteRtInferenceEngine: LiteRT benchmark: init=28.317618862000003s, TTFT=11.694322045s, prefill=3103 tokens @ 270.3575911968395 tokens/s, decode=55 tokens @ 4.609776729797283 tokens/s [backend=GPU]",
-    "12-06 20:03:31.788  1457  1540 I ActivityManager: Start proc 7859:com.samsung.android.privacydashboard/u0a91 for content provider {com.samsung.android.privacydashboard/com.samsung.android.privacydashboard.provider.PermissionAccessInformationContentProvider}",
-    "12-06 20:03:32.090  1457 18725 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationWriter.write(PermissionAccessInformationWriter.java:52)",
-    "12-06 20:03:32.090  1457 18725 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController.flush(PermissionAccessInformationController.java:99)",
-    "12-06 20:03:32.090  1457 18725 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController$1.run(PermissionAccessInformationController.java:78)",
-    "12-06 20:03:32.250  7859  7867 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 47"
+    "12-06 20:03:22.513  7559  7813 I LiteRtInferenceEngine: LiteRT benchmark: init=28.317618862000003s, TTFT=11.694322045s, prefill=3103 tokens @ 270.3575911968395 tokens/s, decode=55 tokens @ 4.609776729797283 tokens/s [backend=GPU]"
   ],
   "events": [
     "1796551351298|engine|init_stage|stage=START",

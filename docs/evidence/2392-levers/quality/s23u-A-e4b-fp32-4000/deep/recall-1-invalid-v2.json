@@ -1,7 +1,7 @@
 {
  "id": "recall-1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Earlier in this chat I pasted working notes about the Harbour Road bakery. Which session number was that note? Reply with the number only.",
  "expected": null,
  "reply": "search_memory\n1",
@@ -20,10 +20,6 @@
  "wall_s": 32.0,
  "logcat": [
   "12-07 13:29:16.133 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 13:29:38.958  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:29:38.958  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:29:38.973  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:29:38.973  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 13:29:44.025 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.156207125s, TTFT=7.4195536650000005s, prefill=118 tokens @ 230.20965173474193 tokens/s, decode=152 tokens @ 24.20205793493278 tokens/s [backend=GPU]",
   "12-07 13:29:16.173 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
   "12-07 13:29:16.190 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

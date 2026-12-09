@@ -1,7 +1,7 @@
 {
  "id": "t01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
  "expected": null,
  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
@@ -19,13 +19,7 @@
  "wall_s": 44.9,
  "logcat": [
   "12-07 06:34:39.759 20896 20896 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 06:34:52.922  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:34:52.922  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 06:34:54.368 20896 21010 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-  "12-07 06:35:13.268  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:35:13.268  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:35:13.280  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:35:13.280  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 06:35:20.197 20896 21125 I LiteRtInferenceEngine: LiteRT benchmark: init=29.930783686s, TTFT=6.92293685575s, prefill=35 tokens @ 9.687016118322436 tokens/s, decode=53 tokens @ 16.17591794455167 tokens/s [backend=GPU]"
  ],
  "events": [

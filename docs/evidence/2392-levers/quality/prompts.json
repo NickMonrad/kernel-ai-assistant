@@ -143,10 +143,10 @@
       "category": "b",
       "turns": [
         {
-          "text": "Copy this phone number exactly, digits only, nothing else: 021 555 0147",
+          "text": "Copy this phone number exactly, digits only, nothing else: 000 123 4567",
           "check": {
             "type": "digits",
-            "value": "0215550147"
+            "value": "0001234567"
           }
         }
       ]

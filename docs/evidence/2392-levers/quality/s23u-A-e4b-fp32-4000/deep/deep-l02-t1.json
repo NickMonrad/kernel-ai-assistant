@@ -1,7 +1,7 @@
 {
  "id": "deep-l02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
  "expected": null,
  "reply": "run_intent\nI can add things to a list or read one back. Try \"add milk to my shopping list\" or \"what's on my shopping list\".",
@@ -19,19 +19,7 @@
  "wall_s": 118.2,
  "logcat": [
   "12-07 12:00:56.773 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:01:22.184  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:01:22.184  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:01:31.393 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.053993634999998s, TTFT=8.758580488749999s, prefill=3543 tokens @ 407.1348770382518 tokens/s, decode=457 tokens @ 17.760519645326927 tokens/s [backend=GPU]",
-  "12-07 12:01:42.501  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:01:42.501  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:02.825  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:02.825  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:23.182  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:23.182  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:23.199  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:23.199  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:33.332  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:02:33.332  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:02:50.121 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.452326968s, TTFT=5.393155629500001s, prefill=59 tokens @ 109.98476848903424 tokens/s, decode=271 tokens @ 14.171509142241694 tokens/s [backend=GPU]"
  ],
  "events": [

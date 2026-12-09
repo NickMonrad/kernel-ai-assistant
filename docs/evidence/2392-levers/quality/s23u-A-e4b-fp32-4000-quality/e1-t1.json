@@ -1,7 +1,7 @@
 {
   "id": "e1-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "My name is Aroha and I'm planning a trip to Rotorua next month.",
   "expected": null,
   "reply": "✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",
@@ -15,8 +15,6 @@
   "wall_s": 5.9,
   "logcat": [
     "12-08 17:57:56.227  6451  6451 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-08 17:57:58.739  3642  6366 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=7034, uid=10200, hasPermission=true",
-    "12-08 17:57:58.739  3642  6366 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=7034, uid=10200, hasPermission=true",
     "12-08 17:57:56.693  6451  6451 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
   ],
   "events": [

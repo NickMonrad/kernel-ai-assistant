@@ -1,7 +1,7 @@
 {
  "id": "x01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
  "expected": null,
  "reply": "Timer set for 5 minutes.",

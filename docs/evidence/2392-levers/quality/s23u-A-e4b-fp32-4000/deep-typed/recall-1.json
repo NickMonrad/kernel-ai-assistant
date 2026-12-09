@@ -1,7 +1,7 @@
 {
   "id": "recall-1",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
   "expected": null,
@@ -17,11 +17,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 2.8,
-  "logcat": [
-    "12-08 07:57:44.001  3325  4280 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:57:44.002  1408  1408 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)",
-    "12-08 07:57:44.015  3325  4280 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/115377217 beaa6963e2d61e532f52e0d4029b70eb8d75e4d9c1d5a6364748278c88fe5259:5)"
-  ],
+  "logcat": [],
   "events": [
     "1796680663179|chat|turn_accepted|held=true",
     "1796680663192|service|generation_fg|outcome=STARTED",

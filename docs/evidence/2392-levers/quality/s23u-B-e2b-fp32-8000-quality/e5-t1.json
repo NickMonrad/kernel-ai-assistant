@@ -1,7 +1,7 @@
 {
   "id": "e5-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p2",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
   "expected": null,
   "reply": "Kia ora! That sounds like a brilliant plan. Sandwiches, grapes, and a thermos—classic picnic staples. Hope you have a cracker of a time with it, mate.",

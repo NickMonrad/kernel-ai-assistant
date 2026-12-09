@@ -1,7 +1,7 @@
 {
   "id": "deep-t03-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
   "expected": null,
@@ -20,11 +20,6 @@
   "generation_stopped": true,
   "wall_s": 101.6,
   "logcat": [
-    "12-08 14:11:29.208  3642  3691 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:11:29.208  3642  3691 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:11:29.235  3642  3691 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:11:29.237  3642  3691 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:12:03.082 15759 18220 I PermissionControllerServiceImpl: Updating user sensitive for uid 10169",
     "12-08 14:13:01.392 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.286587753s, TTFT=6.09885983025s, prefill=17 tokens @ 64.9658512544086 tokens/s, decode=145 tokens @ 15.280668004160352 tokens/s [backend=GPU]",
     "12-08 14:11:23.534 14162 14162 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
     "12-08 14:11:23.585 14162 14162 D KernelAI: generation_context_budget generation_id=04a08a8f-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1643 response_reserve_tokens=1024 max_tool_result_tokens=2933"

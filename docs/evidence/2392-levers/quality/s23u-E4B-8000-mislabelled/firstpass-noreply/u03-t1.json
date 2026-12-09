@@ -1,7 +1,7 @@
 {
   "id": "u03-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What's three and a half cups in millilitres?",
   "expected": null,
   "reply": null,
@@ -11,16 +11,6 @@
   "logcat": [
     "12-07 04:17:05.832  3517  3517 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-07 04:17:24.500  3517  4161 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 04:17:28.914  3325  6200 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:17:28.914  3325  6200 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:17:49.235  3325  6107 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:17:49.235  3325  6107 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:18:19.702  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:18:19.702  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:18:29.922  3325  8290 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:18:29.922  3325  8290 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:18:50.220  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:18:50.220  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 04:18:55.578  3517  4349 I LiteRtInferenceEngine: LiteRT benchmark: init=37.939829464s, TTFT=8.83295304125s, prefill=24 tokens @ 20.726264885321694 tokens/s, decode=145 tokens @ 7.62712732553069 tokens/s [backend=GPU]"
   ],
   "events": [

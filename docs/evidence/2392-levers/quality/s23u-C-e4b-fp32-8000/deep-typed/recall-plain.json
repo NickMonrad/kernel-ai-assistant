@@ -1,7 +1,7 @@
 {
   "id": "recall-plain",
   "build": "s23u-C-e4b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "What is two plus two? Answer with the number only.",
   "expected": null,
@@ -22,16 +22,7 @@
   "generation_stopped": true,
   "wall_s": 9.2,
   "logcat": [
-    "12-09 09:01:09.642  3642  3689 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:09.643 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:09.654  3642  3689 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
     "12-09 09:01:10.932 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.140845719s, TTFT=8.47308909475s, prefill=196 tokens @ 131.55400756879604 tokens/s, decode=1 tokens @ 3.8855353761268767 tokens/s [backend=GPU]",
-    "12-09 09:01:12.675  3642  5825 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:12.676 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:12.685  3642  5825 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:15.703  3642  5825 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:15.704 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:01:15.714  3642  5825 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
     "12-09 09:01:08.513 15036 15036 D KernelOOM: tokens_in_use=3707 budget=8000 threshold=6000 proactive_reset=false",
     "12-09 09:01:09.146 15036 15036 D KernelAI: generation_context_budget generation_id=93d30dc0-56-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3837 current_prompt_excluding_rag_tokens=169 response_reserve_tokens=1024 max_tool_result_tokens=2970"
   ],

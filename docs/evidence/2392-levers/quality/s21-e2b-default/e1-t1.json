@@ -1,7 +1,7 @@
 {
   "id": "e1-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "My name is Aroha and I'm planning a trip to Rotorua next month.",
   "expected": null,
   "reply": "save_memory\n✓ Saved: \"My name is Aroha and I'm planning a trip to Rotorua next month.\".",

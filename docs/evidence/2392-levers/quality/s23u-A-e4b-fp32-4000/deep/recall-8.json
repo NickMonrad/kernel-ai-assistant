@@ -1,7 +1,7 @@
 {
  "id": "recall-8",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "The vegetarian harvest menu summary: what session number was it? Answer with the number only.",
  "expected": null,
  "reply": "search_memory\n8",
@@ -20,12 +20,6 @@
  "wall_s": 59.7,
  "logcat": [
   "12-07 13:38:58.952 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 13:39:08.300  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:39:08.301  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:39:28.616  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:39:28.616  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:39:48.969  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 13:39:48.969  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 13:39:54.098 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.055382385s, TTFT=6.2557148115s, prefill=283 tokens @ 58.06520345478128 tokens/s, decode=134 tokens @ 20.533992682821427 tokens/s [backend=GPU]",
   "12-07 13:38:58.978 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
   "12-07 13:38:58.993 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

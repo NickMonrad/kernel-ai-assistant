@@ -1,7 +1,7 @@
 {
  "id": "deep-u01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "How many kilometres is 26.2 miles?",
  "expected": null,
  "reply": "run_intent\n26.2 miles is 42.1648128 kilometers.",
@@ -20,8 +20,6 @@
  "wall_s": 24.9,
  "logcat": [
   "12-07 12:37:52.088 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:37:58.152  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:37:58.152  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:38:12.113 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.109979311000004s, TTFT=5.903632249s, prefill=32 tokens @ 8.035389195928866 tokens/s, decode=18 tokens @ 21.539374741675587 tokens/s [backend=GPU]"
  ],
  "events": [

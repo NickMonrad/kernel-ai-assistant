@@ -1,7 +1,7 @@
 {
   "id": "plain-2",
   "build": "s23u-C6000-e4b-fp32",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "What is the capital of France? One word.",
   "expected": null,

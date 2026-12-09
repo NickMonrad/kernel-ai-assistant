@@ -1,7 +1,7 @@
 {
   "id": "e3-t2",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "I spent $65 on groceries today.",
   "expected": null,
   "reply": "save_memory\nThat's noted.",

@@ -1,7 +1,7 @@
 {
   "id": "verify-2",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "What was the word I asked you to note a moment ago? Answer with the word only.",
   "expected": null,
@@ -18,8 +18,6 @@
   "generation_stopped": true,
   "wall_s": 41.2,
   "logcat": [
-    "12-07 14:45:53.700  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:45:53.700  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 14:46:03.021  5854  7051 I LiteRtInferenceEngine: LiteRT benchmark: init=31.359653218s, TTFT=6.21897935275s, prefill=23 tokens @ 6.0753325578666155 tokens/s, decode=214 tokens @ 18.83800451206229 tokens/s [backend=GPU]",
     "12-07 14:45:27.153  5854  5854 D KernelOOM: tokens_in_use=3524 budget=4000 threshold=3000 proactive_reset=true",
     "12-07 14:45:27.661  5854  5854 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",

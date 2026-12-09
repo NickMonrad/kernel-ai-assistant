@@ -1,7 +1,7 @@
 {
   "id": "b4-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
   "expected": null,
   "reply": "The meeting is at 14:35 on 3 March in room B2.",

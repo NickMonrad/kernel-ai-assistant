@@ -1,7 +1,7 @@
 {
   "id": "e3-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "My budget for this week is $200.",
   "expected": null,
   "reply": "✓ Saved: \"My budget for this week is $200.\".",

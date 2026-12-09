@@ -1,7 +1,7 @@
 {
   "id": "g5-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is my bank balance this morning?",
   "expected": null,
   "reply": "Kia ora. I can't check your bank balance directly, as I don't have access to your personal financial information. You'll need to check your banking app or website.",
@@ -18,21 +18,7 @@
   "wall_s": 59.4,
   "logcat": [
     "12-06 20:35:14.422 22784 22784 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-06 20:35:20.256  1457  2149 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
-    "12-06 20:35:20.257  1457  2149 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
-    "12-06 20:35:20.260  1457  2149 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
-    "12-06 20:35:20.261  1457  2149 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
-    "12-06 20:35:20.262  1457  2149 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
-    "12-06 20:35:20.263  1457  2149 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
-    "12-06 20:35:20.265  1457  2149 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1364 android.content.Context.sendBroadcastMultiplePermissions:2529 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:62 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 ",
-    "12-06 20:35:20.277  1457  2149 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1397 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:89 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 android.os.Binder.execTransactInternal:1541 ",
-    "12-06 20:35:20.282  1457  2149 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1397 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:120 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 android.os.Binder.execTransactInternal:1541 ",
-    "12-06 20:35:20.286  1457  2149 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1397 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:145 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 android.os.Binder.execTransactInternal:1541 ",
-    "12-06 20:35:20.294  2010  2978 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
-    "12-06 20:35:20.296  2010  2978 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
     "12-06 20:35:26.568 22784 22918 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 20:35:57.535  1457  4675 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 20:35:57.535  1457  4675 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 20:35:59.553 22784 23035 I LiteRtInferenceEngine: LiteRT benchmark: init=29.603732747000002s, TTFT=11.9478442255s, prefill=2500 tokens @ 212.59618685295473 tokens/s, decode=39 tokens @ 5.306133170978212 tokens/s [backend=GPU]"
   ],
   "events": [

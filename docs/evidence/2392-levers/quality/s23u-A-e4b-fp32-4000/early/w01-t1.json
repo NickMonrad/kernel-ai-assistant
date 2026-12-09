@@ -1,7 +1,7 @@
 {
  "id": "w01-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Is it going to rain in Taupō tomorrow?",
  "expected": null,
  "reply": "Taupō, New Zealand\n🌦️\n19°C / 14°C\nDrizzle\n🌡 High 19°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:30\nget_weather",

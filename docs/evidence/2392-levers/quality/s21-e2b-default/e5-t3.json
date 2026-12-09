@@ -1,7 +1,7 @@
 {
   "id": "e5-t3",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Now what's on the picnic list?",
   "expected": null,
   "reply": "You don't have a picnic list yet.",

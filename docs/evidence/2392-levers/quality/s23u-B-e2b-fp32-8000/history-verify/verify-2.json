@@ -1,7 +1,7 @@
 {
   "id": "verify-2",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "What did I say this project is called?",
   "expected": null,
@@ -20,8 +20,6 @@
   "logcat": [
     "12-07 14:49:44.372 11208 11208 I MiniLMIntentClassifier: classify('What did I say this project is called?') — below threshold: best=open_app score=0.271 threshold=0.5 top5=[open_app=0.271 | find_nearby=0.262 | get_date=0.256 | make_call=0.244 | play_plex=0.241]",
     "12-07 14:49:45.470 11208 11208 I MiniLMIntentClassifier: classify('We'll call this project HARBOUR-7. Reply with OK.') — below threshold: best=make_call score=0.332 threshold=0.5 top5=[make_call=0.332 | navigate_to=0.328 | get_weather=0.326 | open_app=0.291 | toggle_airplane_mode=0.285]",
-    "12-07 14:49:47.461  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:49:47.461  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 14:49:59.691 11208 11704 I LiteRtInferenceEngine: LiteRT benchmark: init=14.623059107000001s, TTFT=2.4325558335s, prefill=2097 tokens @ 874.6555195617685 tokens/s, decode=290 tokens @ 28.538387138893835 tokens/s [backend=GPU]",
     "12-07 14:49:45.472 11208 11208 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
     "12-07 14:49:45.500 11208 11208 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",

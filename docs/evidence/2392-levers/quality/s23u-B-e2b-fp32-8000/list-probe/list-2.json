@@ -1,7 +1,7 @@
 {
   "id": "list-2",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Which item came third?",
   "expected": null,

@@ -1,7 +1,7 @@
 {
   "id": "e5-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
   "expected": null,
   "reply": "Kia ora! That sounds like a brilliant for a picnic. Sandwiches, grapes, and a thermos—perfect. Hope you have a wonderful time enjoying everything in the New Zealand scenery.",

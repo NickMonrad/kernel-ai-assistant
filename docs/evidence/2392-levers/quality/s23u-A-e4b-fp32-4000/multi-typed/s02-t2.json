@@ -1,7 +1,7 @@
 {
   "id": "s02-t2",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Eggs, please, on the groceries list.",
   "expected": null,
@@ -19,7 +19,6 @@
   "generation_stopped": true,
   "wall_s": 5.6,
   "logcat": [
-    "12-08 14:55:46.677  9263  9441 I [SC]MediaApi: hasGooglePhotoSyncSetting: hasPolicy=false, hasPermission=false",
     "12-08 14:55:46.951  8112  8112 D KernelOOM: tokens_in_use=2649 budget=4000 threshold=3000 proactive_reset=false",
     "12-08 14:55:46.952  8112  8112 D KernelAI: generation_context_budget generation_id=340060b7-2-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2649 current_prompt_excluding_rag_tokens=1670 response_reserve_tokens=1024 max_tool_result_tokens=0",
     "12-08 14:55:46.967  8112  9015 E LiteRtInferenceEngine: Generation error",

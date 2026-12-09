@@ -1,7 +1,7 @@
 {
   "id": "c02-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
   "expected": null,
   "reply": null,
@@ -10,13 +10,7 @@
   "wall_s": 68.4,
   "logcat": [
     "12-07 04:07:43.056 29190 29190 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 04:07:43.722 29459 29459 I SENL$Ai$AiPermissionUtils: getRequestSystemAiPermission",
-    "12-07 04:07:43.723 29459 29459 I SENL$Ai$AiPermissionUtils: supportSystemAiPermission# true",
-    "12-07 04:07:59.926  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:07:59.926  3325  8291 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:08:04.228 29190 29484 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 04:08:40.562  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 04:08:40.562  3325  6208 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-07 04:08:04.228 29190 29484 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
   ],
   "events": [
     "1796580463425|engine|init_stage|stage=START",

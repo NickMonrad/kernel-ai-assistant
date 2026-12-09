@@ -1,7 +1,7 @@
 {
   "id": "deep-w01-t1",
   "build": "s23u-C-e4b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Is it going to rain in Taupo tomorrow?",
   "expected": null,
@@ -20,14 +20,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 6.1,
-  "logcat": [
-    "12-09 08:45:34.260  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:45:34.261 22063 22063 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:45:34.268  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:45:37.287  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:45:37.288 22063 22063 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 08:45:37.298  3642  6146 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)"
-  ],
+  "logcat": [],
   "events": [
     "1796769931876|chat|turn_accepted|held=true",
     "1796769931895|service|generation_fg|outcome=STARTED",

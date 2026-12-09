@@ -1,7 +1,7 @@
 {
   "id": "e1-t2",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is a good thing to do there on a rainy day?",
   "expected": null,
   "reply": "The user is asking for suggestions on what to do on a rainy day. This is a general knowledge question, not a request for a specific tool execution. I should provide a few varied, easy-to-digest suggestions. I'll keep the tone friendly and measured, fitting the Jandal persona.Sounds like a classic Kiwi situation. Nothing beats a good cozy day when the rain is coming down.\n\nYou could always have a proper binge-watch session with a stack of good books and a mug of something piping hot. Or, if you're feeling ambitious, get into a baking session—maybe try making some ridiculously complicated sourdough. Alternatively, if you're feeling a bit more active, you could tackle a home project you've been putting off, or maybe even learn a new recipe. It's about embracing the slow, warm bits of the day.",

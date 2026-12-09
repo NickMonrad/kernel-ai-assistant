@@ -1,7 +1,7 @@
 {
   "id": "m01-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
   "expected": null,
   "reply": null,

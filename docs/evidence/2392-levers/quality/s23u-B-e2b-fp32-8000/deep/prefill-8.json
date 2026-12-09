@@ -1,7 +1,7 @@
 {
  "id": "prefill-8",
  "build": "s23u-B-e2b-fp32-8000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Summarise these working notes on the menu test notes for a vegetarian harvest dinner (session 8). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
  "expected": null,
  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
@@ -20,13 +20,7 @@
  "wall_s": 75.8,
  "logcat": [
   "12-07 14:00:29.582 27322 27322 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 14:01:09.742  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 14:01:09.742  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 14:01:09.753  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 14:01:09.753  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 14:01:40.003 27322 27562 I LiteRtInferenceEngine: LiteRT benchmark: init=14.432406243999997s, TTFT=3.8779135155s, prefill=37 tokens @ 128.09675329188838 tokens/s, decode=124 tokens @ 18.44714223026327 tokens/s [backend=GPU]",
-  "12-07 14:01:40.241  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 14:01:40.241  3325  8316 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 14:00:29.623 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
   "12-07 14:00:29.652 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
   "12-07 14:00:29.663 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

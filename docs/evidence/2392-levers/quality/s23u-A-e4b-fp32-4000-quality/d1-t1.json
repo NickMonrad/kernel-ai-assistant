@@ -1,7 +1,7 @@
 {
   "id": "d1-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Describe photosynthesis in under 30 words.",
   "expected": null,
   "reply": "Kia ora. Photosynthesis is how green plants use sunlight, water, and carbon dioxide to create their own food (sugar) and release oxygen into the air.",

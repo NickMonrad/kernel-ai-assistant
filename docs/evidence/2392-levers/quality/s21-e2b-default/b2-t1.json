@@ -1,7 +1,7 @@
 {
   "id": "b2-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Add 1,249.50 and 380.75. Give only the total.",
   "expected": null,
   "reply": "Kia ora.\nThe total is 14000.2.",
@@ -19,11 +19,7 @@
   "wall_s": 40.1,
   "logcat": [
     "12-06 19:56:04.524  3748  3748 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-06 19:56:10.656  1457  2169 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:56:10.656  1457  2169 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 19:56:13.279  3748  3955 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 19:56:31.155  1457  2216 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:56:31.155  1457  2216 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 19:56:35.570  3748  4097 I LiteRtInferenceEngine: LiteRT benchmark: init=20.326998216s, TTFT=9.608064872s, prefill=2521 tokens @ 269.2272853772853 tokens/s, decode=16 tokens @ 4.094510840164989 tokens/s [backend=GPU]"
   ],
   "events": [

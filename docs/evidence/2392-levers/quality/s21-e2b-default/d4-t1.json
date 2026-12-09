@@ -1,7 +1,7 @@
 {
   "id": "d4-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
   "expected": null,
   "reply": "What should I call the event?",

@@ -1,7 +1,7 @@
 {
   "id": "a2-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Set a reminder for 7:30 pm tonight to put the bins out.",
   "expected": null,
   "reply": "7:30 pm tonight has passed. Say 'tomorrow at 7:30 pm' to set it for tomorrow.",
@@ -18,11 +18,7 @@
   "wall_s": 16.5,
   "logcat": [
     "12-06 19:53:45.998 32059 32059 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-06 19:53:47.239  1457  4652 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:53:47.240  1457  4652 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:53:52.558 32059 32201 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 19:53:57.493  1457  2177 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:53:57.493  1457  2177 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-06 19:53:52.558 32059 32201 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
   ],
   "events": [
     "1796550826569|engine|init_stage|stage=START",

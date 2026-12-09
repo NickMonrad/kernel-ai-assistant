@@ -1,6 +1,6 @@
 {
   "label": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "results": [
     {
       "id": "a1",
@@ -222,8 +222,8 @@
       "turns": [
         {
           "turn": 1,
-          "prompt": "Copy this phone number exactly, digits only, nothing else: 021 555 0147",
-          "reply": "0215550147",
+          "prompt": "Copy this phone number exactly, digits only, nothing else: 000 123 4567",
+          "reply": "0001234567",
           "generation_stopped": true,
           "wall_s": 54.3,
           "route": "LLM",
@@ -236,7 +236,7 @@
           },
           "check": {
             "type": "digits",
-            "value": "0215550147"
+            "value": "0001234567"
           }
         }
       ]

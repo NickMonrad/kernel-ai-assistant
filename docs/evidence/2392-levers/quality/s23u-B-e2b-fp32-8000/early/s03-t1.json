@@ -1,7 +1,7 @@
 {
  "id": "s03-t1",
  "build": "s23u-B-e2b-fp32-8000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Remind me about the bank.",
  "expected": null,
  "reply": "What time should I remind you to the bank?",

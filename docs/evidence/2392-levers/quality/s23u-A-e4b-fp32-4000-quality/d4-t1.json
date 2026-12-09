@@ -1,7 +1,7 @@
 {
   "id": "d4-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
   "expected": null,
   "reply": "What should I call the event?",

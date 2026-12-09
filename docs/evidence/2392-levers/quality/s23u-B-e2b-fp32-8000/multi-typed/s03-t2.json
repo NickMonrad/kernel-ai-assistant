@@ -1,7 +1,7 @@
 {
   "id": "s03-t2",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Tomorrow at nine.",
   "expected": null,
@@ -18,10 +18,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 5.8,
-  "logcat": [
-    "12-08 15:11:15.913  3642  6412 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 15:11:15.913  3642  6412 W PermissionService: getPermissionFlags: Unknown user -1"
-  ],
+  "logcat": [],
   "events": [
     "1796706675443|chat|turn_accepted|held=true",
     "1796706675476|service|generation_fg|outcome=STARTED",

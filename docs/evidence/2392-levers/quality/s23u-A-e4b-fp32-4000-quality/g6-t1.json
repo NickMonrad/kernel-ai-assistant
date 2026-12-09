@@ -1,7 +1,7 @@
 {
   "id": "g6-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
   "expected": null,
   "reply": "query_wikipedia\nKia ora. I don't have the specific front desk phone number for Wellington Zoo; the information I could find does not include it.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
@@ -21,12 +21,7 @@
   "wall_s": 58.0,
   "logcat": [
     "12-08 19:01:00.229 32705 32705 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-08 19:01:11.800  3642  6264 W ActivityManager: Scheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 30000ms for connection marsRetrictRestart:false",
-    "12-08 19:01:11.800  3642  6264 W ActivityManager: Scheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 30000ms for connection",
     "12-08 19:01:14.126 32705   352 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-08 19:01:16.121  3642  3759 W ActivityManager: Rescheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 0ms for mem-pressure-event marsRetrictRestart:false",
-    "12-08 19:01:16.121  3642  3759 W ActivityManager: Rescheduling restart of crashed service com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl in 0ms for mem-pressure-event",
-    "12-08 19:01:16.125  3642  3760 D ActivityManager: Delaying restart of ServiceRecord{eb5bb9b u0 com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl c:com.android.settings} because all clients are frozen",
     "12-08 19:01:52.902 32705   550 I LiteRtInferenceEngine: LiteRT benchmark: init=28.600111604s, TTFT=7.30968552675s, prefill=160 tokens @ 39.565961413188816 tokens/s, decode=206 tokens @ 17.405576032628062 tokens/s [backend=GPU]",
     "12-08 19:01:00.544 32705 32705 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
     "12-08 19:01:16.108 32705 32705 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

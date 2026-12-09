@@ -1,7 +1,7 @@
 {
  "id": "l02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
  "expected": null,
  "reply": "I lost my train of thought there — could you say that again?",
@@ -19,17 +19,7 @@
  "logcat": [
   "12-07 06:49:50.868 29850 29850 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
   "12-07 06:50:04.832 29850 29977 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-  "12-07 06:50:17.962  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:50:17.962  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:50:38.281  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:50:38.281  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:50:58.623  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:50:58.623  3325  6225 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:51:18.960  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:51:18.960  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 06:51:30.586 29850 30059 I LiteRtInferenceEngine: LiteRT benchmark: init=28.219492333999998s, TTFT=7.722631046s, prefill=3143 tokens @ 411.59980335246456 tokens/s, decode=857 tokens @ 11.550948621381245 tokens/s [backend=GPU]",
-  "12-07 06:54:42.373  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:54:42.373  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 06:55:01.225 29850 30059 I LiteRtInferenceEngine: LiteRT benchmark: init=28.310109885s, TTFT=5.5836845195s, prefill=59 tokens @ 87.71681906522386 tokens/s, decode=1158 tokens @ 9.229538870481345 tokens/s [backend=GPU]"
  ],
  "events": [

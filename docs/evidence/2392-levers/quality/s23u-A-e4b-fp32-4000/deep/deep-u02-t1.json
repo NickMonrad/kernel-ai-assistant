@@ -1,7 +1,7 @@
 {
  "id": "deep-u02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Convert 250 NZD into Australian dollars for me.",
  "expected": null,
  "reply": "convert_currency\n250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
@@ -20,8 +20,6 @@
  "wall_s": 24.9,
  "logcat": [
   "12-07 12:38:22.067 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:38:28.657  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:38:28.657  3325  6886 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:38:40.649 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.093174207s, TTFT=6.32400038875s, prefill=77 tokens @ 20.183745262381205 tokens/s, decode=22 tokens @ 19.978634612034753 tokens/s [backend=GPU]"
  ],
  "events": [

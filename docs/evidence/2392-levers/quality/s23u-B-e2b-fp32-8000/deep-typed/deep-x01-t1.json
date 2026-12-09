@@ -1,7 +1,7 @@
 {
   "id": "deep-x01-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
   "expected": null,
@@ -18,10 +18,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 2.8,
-  "logcat": [
-    "12-08 14:29:39.045  3642  3691 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:29:39.045  3642  3691 W PermissionService: getPermissionFlags: Unknown user -1"
-  ],
+  "logcat": [],
   "events": [
     "1796704178281|chat|turn_accepted|held=true",
     "1796704178294|service|generation_fg|outcome=STARTED",

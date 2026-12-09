@@ -1,7 +1,7 @@
 {
  "id": "deep-u03-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "What's three and a half cups in millilitres?",
  "expected": null,
  "reply": "run_intent\n3.5 cups is 875 milliliters.",
@@ -20,12 +20,6 @@
  "wall_s": 31.1,
  "logcat": [
   "12-07 12:38:52.026 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 12:38:59.154  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:38:59.154  3325  5498 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:39:19.501  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:39:19.501  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:39:19.505  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 12:39:19.505  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
   "12-07 12:39:19.539 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.086890094s, TTFT=5.83402493475s, prefill=24 tokens @ 5.940179762744662 tokens/s, decode=16 tokens @ 15.744084813510842 tokens/s [backend=GPU]"
  ],
  "events": [

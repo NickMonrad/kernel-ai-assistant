@@ -1,7 +1,7 @@
 {
   "id": "list-1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Here is a shopping list: Monday, Tuesday, Wednesday, Thursday, Friday. Reply with OK.",
   "expected": null,
@@ -19,10 +19,6 @@
   "generation_stopped": true,
   "wall_s": 23.1,
   "logcat": [
-    "12-07 16:18:16.666  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:18:16.667  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:18:16.682  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:18:16.682  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 16:18:25.551 12733 13141 I LiteRtInferenceEngine: LiteRT benchmark: init=12.121868485999999s, TTFT=4.351609322000001s, prefill=3542 tokens @ 823.6593955968565 tokens/s, decode=215 tokens @ 19.497710089760798 tokens/s [backend=GPU]",
     "12-07 16:18:10.134 12733 12733 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
     "12-07 16:18:10.199 12733 12733 D KernelAI: generation_context_budget generation_id=c6b9edf6-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1645 response_reserve_tokens=1024 max_tool_result_tokens=2931"

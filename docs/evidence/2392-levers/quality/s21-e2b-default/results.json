@@ -1,6 +1,6 @@
 {
   "label": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "results": [
     {
       "id": "a1",
@@ -228,7 +228,7 @@
       "turns": [
         {
           "turn": 1,
-          "prompt": "Copy this phone number exactly, digits only, nothing else: 021 555 0147",
+          "prompt": "Copy this phone number exactly, digits only, nothing else: 000 123 4567",
           "reply": "Kia ora.\n255147",
           "generation_stopped": true,
           "wall_s": 39.9,
@@ -242,7 +242,7 @@
           },
           "check": {
             "type": "digits",
-            "value": "0215550147"
+            "value": "0001234567"
           }
         }
       ]

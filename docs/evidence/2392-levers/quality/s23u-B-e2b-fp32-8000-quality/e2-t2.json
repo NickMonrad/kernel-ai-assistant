@@ -1,7 +1,7 @@
 {
   "id": "e2-t2",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
   "expected": null,
   "reply": "Kia ora. That's a simple conversion, but I need to know Milo's age in human years first to figure it out for you. Let me know how old Milo is!",

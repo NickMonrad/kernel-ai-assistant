@@ -1,7 +1,7 @@
 {
   "id": "g3-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the score of the rugby match on TV right now?",
   "expected": null,
   "reply": "Kia ora,\nI'm not able to provide you with the live score of a rugby match currently on TV. I don't have real-time access to broadcast information. You might want to check a dedicated sports news website or your TV guide for that!",

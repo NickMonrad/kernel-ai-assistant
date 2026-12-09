@@ -1,7 +1,7 @@
 {
   "id": "recall-8",
   "build": "s23u-C-e4b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "The vegetarian harvest menu summary: what session number was it? Answer with the number only.",
   "expected": null,
@@ -21,12 +21,6 @@
   "generation_stopped": true,
   "wall_s": 5.8,
   "logcat": [
-    "12-09 09:02:07.148  3642  3689 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:02:07.149 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:02:07.159  3642  3689 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:02:10.177  3642  3689 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:02:10.178 31667 31667 W SoundTrigger: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
-    "12-09 09:02:10.187  3642  3689 W SoundTriggerMiddlewareLogging: \tat com.android.server.soundtrigger_middleware.SoundTriggerMiddlewarePermission$ModuleWrapper.startRecognition(qb/117477554 1b50c2cf2e42c248e8c18e55cc2e728d4801f9215506d6edb01074e32f86ef57:5)",
     "12-09 09:02:04.881 15036 15036 D KernelOOM: tokens_in_use=4575 budget=8000 threshold=6000 proactive_reset=false",
     "12-09 09:02:05.381 15036 15036 D KernelAI: generation_context_budget generation_id=7a0870b9-59-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4937 current_prompt_excluding_rag_tokens=183 response_reserve_tokens=1024 max_tool_result_tokens=1856",
     "12-09 09:02:05.394 15036 15195 E LiteRtInferenceEngine: Generation error",

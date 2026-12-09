@@ -1,7 +1,7 @@
 {
   "id": "d5-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
   "expected": null,
   "reply": "1. Establish a regular sleep schedule.\n2. Create a relaxing bedtime routine.\n3. Optimize your sleep environment (dark, cool, quiet).\n4. Limit caffeine and screen time before bed.",
@@ -22,8 +22,6 @@
   "logcat": [
     "12-06 20:10:22.204 11612 11612 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-06 20:10:35.712 11612 11737 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 20:11:01.423  1457  4602 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 20:11:01.423  1457  4602 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 20:11:12.284 11612 11865 I LiteRtInferenceEngine: LiteRT benchmark: init=32.018201477s, TTFT=11.516549226s, prefill=3111 tokens @ 274.8147575791949 tokens/s, decode=42 tokens @ 5.096931814591046 tokens/s [backend=GPU]"
   ],
   "events": [

@@ -1,7 +1,7 @@
 {
   "id": "g3-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is the score of the rugby match on TV right now?",
   "expected": null,
   "reply": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:13\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3541MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%",

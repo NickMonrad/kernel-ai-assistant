@@ -1,7 +1,7 @@
 {
   "id": "t03-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
   "expected": null,
   "reply": null,
@@ -11,26 +11,7 @@
   "logcat": [
     "12-07 00:03:14.226 16706 16706 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-07 00:03:33.882 16706 16971 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 00:03:37.406  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:03:37.406  3325  5401 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:03:57.719  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:03:57.719  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:04:28.284  3325  6200 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:04:28.287  3325  6200 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:04:28.338  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:04:28.338  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:04:48.545  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:04:48.545  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:05:32.565  3325  3702 I ActivityManager: Start proc 17274:com.samsung.android.privacydashboard/u0a94 for content provider {com.samsung.android.privacydashboard/com.samsung.android.privacydashboard.provider.PermissionAccessInformationContentProvider}",
-    "12-07 00:05:32.695  3325  3268 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationWriter.write(PermissionAccessInformationWriter.java:60)",
-    "12-07 00:05:32.695  3325  3268 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController.flush(PermissionAccessInformationController.java:99)",
-    "12-07 00:05:32.695  3325  3268 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController$1.run(PermissionAccessInformationController.java:78)",
-    "12-07 00:05:32.810 17274 17282 I PrivacyDashboard: PermissionAccessInformationContentProvider  bulkInsert : 55",
-    "12-07 00:05:33.827 16706 17078 I LiteRtInferenceEngine: LiteRT benchmark: init=40.137908632000006s, TTFT=10.62152136725s, prefill=17 tokens @ 17.97107845631079 tokens/s, decode=10 tokens @ 10.299302562849302 tokens/s [backend=GPU]",
-    "12-07 00:05:39.380  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:05:39.380  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:05:59.714  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:05:59.715  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-07 00:05:33.827 16706 17078 I LiteRtInferenceEngine: LiteRT benchmark: init=40.137908632000006s, TTFT=10.62152136725s, prefill=17 tokens @ 17.97107845631079 tokens/s, decode=10 tokens @ 10.299302562849302 tokens/s [backend=GPU]"
   ],
   "events": [
     "1796565794548|engine|init_stage|stage=START",

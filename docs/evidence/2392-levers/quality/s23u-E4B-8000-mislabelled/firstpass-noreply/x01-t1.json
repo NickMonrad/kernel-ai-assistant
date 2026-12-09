@@ -1,7 +1,7 @@
 {
   "id": "x01-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
   "expected": null,
   "reply": null,
@@ -10,27 +10,7 @@
   "wall_s": 68.2,
   "logcat": [
     "12-07 05:13:35.096 20902 20902 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 05:13:43.768  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:13:43.768  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:13:53.637 20902 21084 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 05:14:04.218  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:14:04.218  3325  5869 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:14:04.495 21509 21509 I NotificationPermission_21509_21509: registerListener true true",
-    "12-07 05:14:04.803 21509 21699 I NotificationPermission_21509_21699: registerListener true true",
-    "12-07 05:14:04.829 21509 21509 I NotificationPermission_21509_21509: registerListener true true",
-    "12-07 05:14:05.196  3325  5396 E DatabaseUtils: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
-    "12-07 05:14:05.196  3325  5396 E DatabaseUtils: \tat com.android.providers.settings.SettingsProvider.enforceHasAtLeastOnePermission(SettingsProvider.java:3707)",
-    "12-07 05:14:05.202 21509 21806 E SettingsPropertiesUtil_21509_21806: setString, error Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
-    "12-07 05:14:05.202 21509 21806 E SettingsPropertiesUtil_21509_21806: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
-    "12-07 05:14:05.724  3325  3702 I ActivityManager: Start proc 22007:com.google.android.permissioncontroller/u0a267 for bound-service {com.google.android.permissioncontroller/com.android.permissioncontroller.permission.service.PermissionControllerServiceImpl}",
-    "12-07 05:14:05.842 22007 22007 D nativeloader: Configuring clns-shared-9 for other apk /system_ext/framework/com.android.extensions.appfunctions.jar. target_sdk_version=37, uses_libraries=ALL, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@373041740/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/0/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@373041740:/system/lib64:/system_ext/lib64",
-    "12-07 05:14:05.955 22007 22007 D nativeloader: Configuring clns-shared-10 for other apk /apex/com.android.permission/priv-app/GooglePermissionController@373041740/GooglePermissionController.apk. target_sdk_version=37, uses_libraries=, library_path=/apex/com.android.permission/priv-app/GooglePermissionController@373041740/lib/arm64:/system/lib64:/system_ext/lib64, permitted_path=/data:/mnt/expand:/data/user_de/0/com.google.android.permissioncontroller:/apex/com.android.permission/priv-app/GooglePermissionController@373041740:/system/lib64:/system_ext/lib64",
-    "12-07 05:14:06.149 22007 22025 I PermissionControllerServiceImpl: Updating user sensitive for uid 10169",
-    "血压#registerAlarmPermission(10)",
-    "12-07 05:14:34.578  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:14:34.578  3325  8305 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:14:34.595  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 05:14:34.595  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-07 05:13:53.637 20902 21084 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
   ],
   "events": [
     "1796584415386|engine|init_stage|stage=START",

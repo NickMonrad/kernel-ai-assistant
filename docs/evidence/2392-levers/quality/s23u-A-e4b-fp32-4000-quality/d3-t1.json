@@ -1,7 +1,7 @@
 {
   "id": "d3-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Reply in one sentence: why is the sky blue?",
   "expected": null,
   "reply": "Kia ora, the sky appears blue because of Rayleigh scattering, a phenomenon where atmospheric gas molecules scatter shorter wavelengths of sunlight, like blue, more effectively than longer wavelengths.",

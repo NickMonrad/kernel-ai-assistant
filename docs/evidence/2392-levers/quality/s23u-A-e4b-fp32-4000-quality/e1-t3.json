@@ -1,7 +1,7 @@
 {
   "id": "e1-t3",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Remind me which city I'm going to, and repeat one activity you suggested.",
   "expected": null,
   "reply": "search_memory\nNo relevant memories found matching 'suggested activity'.",

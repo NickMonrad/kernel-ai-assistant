@@ -1,7 +1,7 @@
 {
   "id": "list-4",
   "build": "s23u-A-e4b-fp32-4000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Repeat my list back to me.",
   "expected": null,
@@ -20,8 +20,6 @@
   "wall_s": 177.1,
   "logcat": [
     "12-07 16:29:24.292 16199 17002 I LiteRtInferenceEngine: LiteRT benchmark: init=35.24286175700001s, TTFT=11.020628348999999s, prefill=3163 tokens @ 289.9215857867981 tokens/s, decode=837 tokens @ 9.02675005631084 tokens/s [backend=GPU]",
-    "12-07 16:29:37.961  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:29:37.961  3325  6835 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 16:30:30.882 16199 17002 I LiteRtInferenceEngine: LiteRT benchmark: init=35.910793163s, TTFT=7.20511226325s, prefill=82 tokens @ 97.38650476082658 tokens/s, decode=114 tokens @ 8.613566170162471 tokens/s [backend=GPU]",
     "12-07 16:27:37.949 16199 16199 D KernelOOM: tokens_in_use=3433 budget=4000 threshold=3000 proactive_reset=true",
     "12-07 16:27:37.999 16199 16199 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",

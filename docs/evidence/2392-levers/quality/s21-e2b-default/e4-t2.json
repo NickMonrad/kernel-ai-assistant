@@ -1,7 +1,7 @@
 {
   "id": "e4-t2",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is the te reo word for 'thank you'?",
   "expected": null,
   "reply": "Kia ora. The te reo Māori word for 'thank you' is ki roto iaro.",

@@ -1,7 +1,7 @@
 {
   "id": "e2-t3",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "What is my dog's name, and what dog-year age did you just work out for him?",
   "expected": null,
   "reply": "Kia ora. Your dog's name is Milo. As far as I can tell, I haven't calculated a dog-year age for him yet, but according to your core memories, he's already 4 years old.",

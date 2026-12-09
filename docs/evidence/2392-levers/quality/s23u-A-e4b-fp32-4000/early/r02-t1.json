@@ -1,7 +1,7 @@
 {
  "id": "r02-t1",
  "build": "s23u-A-e4b-fp32-4000",
- "serial": "192.168.31.248:5555",
+ "serial": "<adb-tcp>",
  "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
  "expected": null,
  "reply": "save_memory\nKia ora. I've saved that note for you.",
@@ -19,13 +19,8 @@
  "wall_s": 44.2,
  "logcat": [
   "12-07 06:46:25.376 28183 28183 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-  "12-07 06:46:26.685  3325 28330 I engmode_client_list: checkPermission: [ProcessName = system_server]",
   "12-07 06:46:40.607 28183 28326 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-  "12-07 06:46:54.656  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:46:54.656  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:47:04.757 28183 28453 I LiteRtInferenceEngine: LiteRT benchmark: init=30.906488216000003s, TTFT=7.48196286375s, prefill=33 tokens @ 65.40324315061811 tokens/s, decode=78 tokens @ 18.187225909674243 tokens/s [backend=GPU]",
-  "12-07 06:47:04.816  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1",
-  "12-07 06:47:04.816  3325  8288 W PermissionService: getPermissionFlags: Unknown user -1"
+  "12-07 06:47:04.757 28183 28453 I LiteRtInferenceEngine: LiteRT benchmark: init=30.906488216000003s, TTFT=7.48196286375s, prefill=33 tokens @ 65.40324315061811 tokens/s, decode=78 tokens @ 18.187225909674243 tokens/s [backend=GPU]"
  ],
  "events": [
   "1796589985742|engine|init_stage|stage=START",

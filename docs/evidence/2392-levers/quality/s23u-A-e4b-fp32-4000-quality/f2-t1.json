@@ -1,7 +1,7 @@
 {
   "id": "f2-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Give me the three main open decisions from this text as a bulleted list, nothing else:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
   "expected": null,
   "reply": "Kia ora.\n• Whether to prioritise the rainwater tank or the children's corner.\n• Obtaining quotes from two suppliers for the grant application.\n• Deciding member commitment to attending at least one working bee per term.",
@@ -22,7 +22,6 @@
   "wall_s": 76.2,
   "logcat": [
     "12-08 18:30:18.242 22230 22230 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-08 18:30:23.300 22251 22260 I PermissionControllerServiceImpl: Updating user sensitive for uid 10169",
     "12-08 18:30:31.930 22230 22373 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
     "12-08 18:31:29.777 22230 22617 I LiteRtInferenceEngine: LiteRT benchmark: init=28.131371291999997s, TTFT=7.4518413597499995s, prefill=2856 tokens @ 386.4258261427166 tokens/s, decode=773 tokens @ 16.385116338769702 tokens/s [backend=GPU]",
     "12-08 18:30:18.532 22230 22230 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

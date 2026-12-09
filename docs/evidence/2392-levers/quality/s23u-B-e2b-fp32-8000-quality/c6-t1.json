@@ -1,7 +1,7 @@
 {
   "id": "c6-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p2",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Explain what the Treaty of Waitangi is, in exactly two sentences.",
   "expected": null,
   "reply": "The user is asking for a definition of the Treaty of Waitangi in exactly two sentences. I need to use my internal knowledge to provide an accurate, concise answer while strictly adhering to the system instructions: start with \"Kia ora\", and keep the response direct. No tool use is necessary for this factual query.\n\nKia ora. The Treaty of Waitangi was a foundational agreement signed in 1840 between Māori chiefs and the British Crown. It established the framework for governance and relationships between the two, although it remains a significant and complex topic for ongoing political and historical discussion in New Zealand.",

@@ -1,7 +1,7 @@
 {
   "id": "e3-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "My budget for this week is $200.",
   "expected": null,
   "reply": "✓ Saved: \"My budget for this week is $200.\".",
@@ -14,12 +14,7 @@
   "generation_stopped": true,
   "wall_s": 6.0,
   "logcat": [
-    "12-08 18:03:13.074  2768 10183 V MediaPlayerService: disconnect(16) from AttributionSource AttributionSourceState{pid: 6036, uid: 10041, deviceId: 0, packageName: com.android.systemui, attributionTag: (null), token: binder:0xf4881450, renouncedPermissions: [], next: []}",
-    "12-08 18:03:13.077  2768 10183 V MediaPlayerService: Client(16) destructor AttributionSource = AttributionSourceState{pid: 6036, uid: 10041, deviceId: 0, packageName: com.android.systemui, attributionTag: (null), token: binder:0xf4881450, renouncedPermissions: [], next: []}",
-    "12-08 18:03:13.077  2768 10183 V MediaPlayerService: disconnect(16) from AttributionSource AttributionSourceState{pid: 6036, uid: 10041, deviceId: 0, packageName: com.android.systemui, attributionTag: (null), token: binder:0xf4881450, renouncedPermissions: [], next: []}",
     "12-08 18:03:13.201 10718 10718 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-08 18:03:15.349  3642  6146 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 18:03:15.349  3642  6146 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 18:03:13.687 10718 10718 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
   ],
   "events": [

@@ -1,7 +1,7 @@
 {
   "id": "r02-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
   "expected": null,
   "reply": null,
@@ -11,17 +11,7 @@
   "logcat": [
     "12-06 23:38:26.754  2814  2814 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
     "12-06 23:38:45.684  2814  3101 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-06 23:38:53.554  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:38:53.554  3325  4819 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:39:13.833  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:39:13.833  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:39:34.159  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:39:34.159  3325  6206 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:39:51.804  2814  3231 I LiteRtInferenceEngine: LiteRT benchmark: init=38.710627328s, TTFT=10.387278814999998s, prefill=33 tokens @ 27.103534355497686 tokens/s, decode=5 tokens @ 3.9818457680891015 tokens/s [backend=GPU]",
-    "12-06 23:40:24.979  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:40:24.979  3325  8289 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:40:24.985  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 23:40:24.985  3325  8311 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-06 23:39:51.804  2814  3231 I LiteRtInferenceEngine: LiteRT benchmark: init=38.710627328s, TTFT=10.387278814999998s, prefill=33 tokens @ 27.103534355497686 tokens/s, decode=5 tokens @ 3.9818457680891015 tokens/s [backend=GPU]"
   ],
   "events": [
     "1796564306555|service|wake_word|outcome=STARTED",

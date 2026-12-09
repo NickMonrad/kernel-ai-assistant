@@ -1,7 +1,7 @@
 {
   "id": "s02-t2",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Eggs, please, on the groceries list.",
   "expected": null,
@@ -22,8 +22,6 @@
   "wall_s": 28.3,
   "logcat": [
     "12-08 15:00:31.476 12835 13308 I LiteRtInferenceEngine: LiteRT benchmark: init=12.131264578s, TTFT=4.4117858632499996s, prefill=20 tokens @ 69.55702683969868 tokens/s, decode=7 tokens @ 18.489783633819787 tokens/s [backend=GPU]",
-    "12-08 15:00:33.650  3642  7627 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 15:00:33.650  3642  7627 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 15:00:06.554 12835 12835 D KernelOOM: tokens_in_use=3441 budget=8000 threshold=6000 proactive_reset=false",
     "12-08 15:00:06.555 12835 12835 D KernelAI: generation_context_budget generation_id=270f29b0-2-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3441 current_prompt_excluding_rag_tokens=1670 response_reserve_tokens=1024 max_tool_result_tokens=1865"
   ],

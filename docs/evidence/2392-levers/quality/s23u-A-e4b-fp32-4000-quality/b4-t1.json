@@ -1,7 +1,7 @@
 {
   "id": "b4-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Copy this exactly and reply with only the copied text: The meeting is at 14:35 on 3 March in room B2.",
   "expected": null,
   "reply": "The meeting is at 14:35 on 3 March in room B2.",
@@ -19,8 +19,6 @@
   "wall_s": 38.2,
   "logcat": [
     "12-08 16:59:31.652 16147 16147 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-08 16:59:42.716  3642  7334 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 16:59:42.716  3642  7334 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 16:59:45.672 16147 16298 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
     "12-08 17:00:04.803 16147 16563 I LiteRtInferenceEngine: LiteRT benchmark: init=27.897386136s, TTFT=7.584843565s, prefill=3156 tokens @ 420.557872720608 tokens/s, decode=93 tokens @ 12.418411162180927 tokens/s [backend=GPU]",
     "12-08 16:59:32.161 16147 16147 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",

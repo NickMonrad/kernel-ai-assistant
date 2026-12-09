@@ -1,7 +1,7 @@
 {
   "id": "a6-t1",
   "build": "s23u-A-e4b-fp32-4000-quality",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "Make a new list called Camping gear.",
   "expected": null,
   "reply": "Created list \"camping gear\".",

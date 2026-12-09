@@ -1,7 +1,7 @@
 {
   "id": "b5-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "I have 3 bags at 47 kg and 2 bags at 19.5 kg. What is the total weight in kg? Number only.",
   "expected": null,
   "reply": "Kia ora.\n14.55",
@@ -19,13 +19,7 @@
   "wall_s": 39.9,
   "logcat": [
     "12-06 19:58:26.558  5277  5277 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-06 19:58:34.184  1457  1479 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:58:34.184  1457  1479 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 19:58:34.881  5277  5409 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 19:58:54.699  1457  9495 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:58:54.699  1457  9495 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:58:54.739  1457  9495 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:58:54.739  1457  9495 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 19:58:56.553  5277  5541 I LiteRtInferenceEngine: LiteRT benchmark: init=19.451966294s, TTFT=9.7010743205s, prefill=2530 tokens @ 269.210367856842 tokens/s, decode=10 tokens @ 3.2979428154636823 tokens/s [backend=GPU]"
   ],
   "events": [

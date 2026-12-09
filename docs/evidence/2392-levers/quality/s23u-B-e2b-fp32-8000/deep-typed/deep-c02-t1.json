@@ -1,7 +1,7 @@
 {
   "id": "deep-c02-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
   "expected": null,
@@ -20,12 +20,7 @@
   ],
   "generation_stopped": true,
   "wall_s": 4.2,
-  "logcat": [
-    "12-08 14:22:15.390  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:22:15.400  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:22:16.214  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:22:16.217  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject"
-  ],
+  "logcat": [],
   "events": [
     "1796703735222|chat|turn_accepted|held=true",
     "1796703735238|service|generation_fg|outcome=STARTED",

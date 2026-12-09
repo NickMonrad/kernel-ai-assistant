@@ -1,7 +1,7 @@
 {
   "id": "t02-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
   "expected": null,
   "reply": null,
@@ -10,22 +10,8 @@
   "wall_s": 172.9,
   "logcat": [
     "12-07 00:00:16.570 15227 15227 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-07 00:00:34.474  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:00:34.474  3325  3345 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 00:00:35.722 15227 15363 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
-    "12-07 00:00:54.784  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:00:54.784  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:04.955  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:04.955  3325  5506 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:25.308  3325  8312 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:25.308  3325  8312 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:25.343  3325  8312 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:25.343  3325  8312 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:45.626  3325  8312 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:01:45.626  3325  8312 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:02:02.425 15227 15886 I LiteRtInferenceEngine: LiteRT benchmark: init=39.12095170400001s, TTFT=9.367008512s, prefill=35 tokens @ 56.21442989787389 tokens/s, decode=481 tokens @ 11.0226415162742 tokens/s [backend=GPU]",
-    "12-07 00:02:05.950  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 00:02:05.950  3325  4280 W PermissionService: getPermissionFlags: Unknown user -1"
+    "12-07 00:02:02.425 15227 15886 I LiteRtInferenceEngine: LiteRT benchmark: init=39.12095170400001s, TTFT=9.367008512s, prefill=35 tokens @ 56.21442989787389 tokens/s, decode=481 tokens @ 11.0226415162742 tokens/s [backend=GPU]"
   ],
   "events": [
     "1796565616893|engine|init_stage|stage=START",

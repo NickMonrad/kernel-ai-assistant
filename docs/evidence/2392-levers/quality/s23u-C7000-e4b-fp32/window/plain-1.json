@@ -1,7 +1,7 @@
 {
   "id": "plain-1",
   "build": "s23u-C7000-e4b-fp32",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "What is two plus two? Answer with the number only.",
   "expected": null,

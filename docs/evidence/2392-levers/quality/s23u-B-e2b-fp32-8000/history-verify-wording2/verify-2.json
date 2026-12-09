@@ -1,7 +1,7 @@
 {
   "id": "verify-2",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "What was the word I asked you to note a moment ago? Answer with the word only.",
   "expected": null,
@@ -19,8 +19,6 @@
   "generation_stopped": true,
   "wall_s": 15.4,
   "logcat": [
-    "12-07 14:43:21.234  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 14:43:21.234  3325  5396 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 14:43:29.924  3468  4684 I LiteRtInferenceEngine: LiteRT benchmark: init=11.208817028000002s, TTFT=3.4799276125s, prefill=244 tokens @ 552.7889362919246 tokens/s, decode=246 tokens @ 23.826299265288256 tokens/s [backend=GPU]",
     "12-07 14:43:18.692  3468  3468 D KernelOOM: tokens_in_use=3127 budget=8000 threshold=6000 proactive_reset=false",
     "12-07 14:43:19.146  3468  3468 D KernelAI: generation_context_budget generation_id=9081082c-2-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3308 current_prompt_excluding_rag_tokens=178 response_reserve_tokens=1024 max_tool_result_tokens=3490"

@@ -1,7 +1,7 @@
 {
   "id": "s01-t2",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Make it eight minutes.",
   "expected": null,

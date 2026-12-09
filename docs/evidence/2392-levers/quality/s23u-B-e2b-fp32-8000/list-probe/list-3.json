@@ -1,7 +1,7 @@
 {
   "id": "list-3",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.198:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "And which came last?",
   "expected": null,
@@ -19,10 +19,6 @@
   "generation_stopped": true,
   "wall_s": 86.7,
   "logcat": [
-    "12-07 16:19:27.809  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:19:27.809  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:19:58.342  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-07 16:19:58.342  3325  6209 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-07 16:20:22.998 12733 13141 I LiteRtInferenceEngine: LiteRT benchmark: init=11.970853538s, TTFT=3.3667951292500002s, prefill=38 tokens @ 15.747234103898279 tokens/s, decode=201 tokens @ 19.209231141327027 tokens/s [backend=GPU]",
     "12-07 16:19:02.596 12733 12733 D KernelOOM: tokens_in_use=2926 budget=8000 threshold=6000 proactive_reset=false",
     "12-07 16:19:03.069 12733 12733 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",

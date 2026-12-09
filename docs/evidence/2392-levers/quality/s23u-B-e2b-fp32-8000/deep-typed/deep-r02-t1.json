@@ -1,7 +1,7 @@
 {
   "id": "deep-r02-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
   "expected": null,

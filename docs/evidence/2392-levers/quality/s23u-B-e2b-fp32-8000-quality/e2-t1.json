@@ -1,7 +1,7 @@
 {
   "id": "e2-t1",
   "build": "s23u-B-e2b-fp32-8000-quality-p1",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "prompt": "I have a dog called Milo who is 4 years old.",
   "expected": null,
   "reply": "Kia ora. Milo sounds like a good bloke, four years old. Dogs are the best mates, aren't they? What's he up to these days?",

@@ -1,7 +1,7 @@
 {
   "id": "c1-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is the Māori name for the North Island of New Zealand?",
   "expected": null,
   "reply": "Kia ora.\nThe North Island of New Zealand is called Te Iwi-o-Tihanga.",
@@ -19,13 +19,7 @@
   "wall_s": 46.3,
   "logcat": [
     "12-06 19:59:52.748  6154  6154 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
-    "12-06 19:59:56.159  1457  7494 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 19:59:56.159  1457  7494 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 20:00:01.042  6154  6271 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
-    "12-06 20:00:16.631  1457  2121 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 20:00:16.631  1457  2121 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 20:00:26.924  1457  4682 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-06 20:00:26.924  1457  4682 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-06 20:00:29.947  6154  6463 I LiteRtInferenceEngine: LiteRT benchmark: init=19.348150292s, TTFT=10.70951135275s, prefill=2603 tokens @ 248.35466245457437 tokens/s, decode=22 tokens @ 4.375747925584358 tokens/s [backend=GPU]"
   ],
   "events": [

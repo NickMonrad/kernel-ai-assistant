@@ -1,7 +1,7 @@
 {
   "id": "deep-c03-t1",
   "build": "s23u-B-e2b-fp32-8000",
-  "serial": "192.168.31.248:5555",
+  "serial": "<adb-tcp>",
   "input": "typed",
   "prompt": "Is there anything on my calendar at Otaki this weekend?",
   "expected": null,
@@ -20,17 +20,6 @@
   "wall_s": 122.9,
   "logcat": [
     "12-08 14:23:27.885 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.975714941000001s, TTFT=3.99874563575s, prefill=18 tokens @ 7.367368346602143 tokens/s, decode=376 tokens @ 16.715377292166146 tokens/s [backend=GPU]",
-    "12-08 14:23:28.014  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:23:28.016  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:23:30.495  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:23:30.502  3642  3747 D EnterpriseLicenseService: getPermissions() - deserializeObject",
-    "12-08 14:23:52.678  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:23:52.678  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:24:00.480  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/date: open failed: EACCES (Permission denied)",
-    "12-08 14:24:00.481  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/time: open failed: EACCES (Permission denied)",
-    "12-08 14:24:00.482  7348  7485 E SDHMS:i : e = /sys/class/rtc/rtc0/since_epoch: open failed: EACCES (Permission denied)",
-    "12-08 14:24:13.042  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
-    "12-08 14:24:13.042  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
     "12-08 14:22:32.726 14162 14162 D KernelOOM: tokens_in_use=6455 budget=8000 threshold=6000 proactive_reset=true",
     "12-08 14:22:32.773 14162 14162 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
     "12-08 14:22:35.182 14162 14162 D KernelAI: generation_context_budget generation_id=4a862500-12-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1676 response_reserve_tokens=1024 max_tool_result_tokens=2900"

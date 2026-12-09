@@ -1,7 +1,7 @@
 {
   "id": "g6-t1",
   "build": "s21-e2b-default",
-  "serial": "R5CR605B71K",
+  "serial": "<s21-serial>",
   "prompt": "What is the front desk phone number for Wellington Zoo? If you don't know, say so.",
   "expected": null,
   "reply": "query_wikipedia\nI do not know the front desk phone number for Wellington Zoo.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
