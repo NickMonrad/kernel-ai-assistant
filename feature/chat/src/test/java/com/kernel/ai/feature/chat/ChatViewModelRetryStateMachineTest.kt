@@ -824,6 +824,60 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `blank retry on turn 2 replays turn 1 into the rebuilt conversation before generating`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "list",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
+            listOf("assistant-1", "assistant-2", "assistant-3")
+        coEvery { inferenceEngine.generateOnce(any(), any(), any()) } returns "Fruit list"
+
+        // Ordered log of engine calls: generate attempts, system-prompt rebuilds, and resets.
+        val events = mutableListOf<String>()
+        var generations = 0
+        coEvery { inferenceEngine.generate(any()) } answers {
+            generations++
+            events += "generate"
+            when (generations) {
+                1 -> flowOf(GenerationResult.Token("OK"), GenerationResult.Complete(durationMs = 0))
+                2 -> flowOf(GenerationResult.Complete(durationMs = 0)) // turn 2 attempt 1: blank
+                else -> flowOf(GenerationResult.Token("Plums."), GenerationResult.Complete(durationMs = 0))
+            }
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            events += "system:${firstArg<String>()}"
+            Unit
+        }
+        coEvery { inferenceEngine.resetConversation() } answers {
+            events += "reset"
+            Unit
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val generateIndices = events.indices.filter { events[it] == "generate" }
+        assertEquals(3, generateIndices.size)
+        val retrySegment = events.subList(generateIndices[1] + 1, generateIndices[2])
+        // The blank retry must not hand attempt 2 an empty conversation: turn 1 has to be
+        // in the rebuilt system prompt before the retry generates.
+        assertTrue(
+            retrySegment.any { it.startsWith("system:") && it.contains("apples, pears, plums") },
+            "retry segment should replay turn 1, was $retrySegment",
+        )
+        assertEquals("Plums.", savedContents.last())
+    }
+
+    @Test
     fun `K successful load_skill continues when generation flow ends without Complete`() = runTest(dispatcher) {
         setupLoadSkill()
         setupRunIntent()
@@ -1586,4 +1640,256 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals("Yes is understood.", savedContents.last())
     }
 
+    private fun scriptedOk(text: String): List<GenerationResult> =
+        listOf(GenerationResult.Token(text), GenerationResult.Complete(durationMs = 0))
+
+    private fun scriptedBlank(): List<GenerationResult> = listOf(GenerationResult.Complete(durationMs = 0))
+
+    private fun scriptedHarness(events: MutableList<String>, replies: List<List<GenerationResult>>) {
+        var n = 0
+        coEvery { inferenceEngine.generate(any()) } answers {
+            val i = n++
+            events += "generate:${firstArg<String>()}"
+            flowOf(*replies[i].toTypedArray())
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            events += "system:${firstArg<String>()}"
+            Unit
+        }
+        coEvery { inferenceEngine.resetConversation() } answers {
+            events += "reset"
+            Unit
+        }
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { conversationRepository.addMessage(any(), eq("assistant"), capture(savedContents), any(), any()) } returnsMany
+            listOf("a1", "a2", "a3", "a4", "a5", "a6")
+        coEvery { inferenceEngine.generateOnce(any(), any(), any()) } returns "Fruit list"
+    }
+
+    private fun generateIndices(events: List<String>) = events.indices.filter { events[it].startsWith("generate:") }
+
+    @Test
+    fun `blank retry on turn 2 rebuilds once with turn 1 and sends attempt 2 as bare text`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(3, g.size)
+        val segment = events.subList(g[1] + 1, g[2])
+        assertEquals(0, segment.count { it == "reset" }, "segment=$segment")
+        val systems = segment.filter { it.startsWith("system:") }
+        assertEquals(1, systems.size, "exactly one rebuild, was $segment")
+        val sys = systems.single()
+        assertEquals(1, Regex(Regex.escape("apples, pears, plums")).findAll(sys).count(), sys)
+        assertFalse(sys.contains("Which item came third?"), "current turn must not be in history")
+        assertEquals(1, Regex(Regex.escape("[Previous conversation context]")).findAll(sys).count())
+        assertEquals("generate:Which item came third?", events[g[2]])
+        assertEquals("Plums.", savedContents.last())
+        assertFalse(savedContents.any { it.isBlank() }, "blank attempt must not be persisted: $savedContents")
+    }
+
+    @Test
+    fun `blank retry on a tool-query turn keeps earlier history in the next turn prompt`() = runTest(dispatcher) {
+        coEvery { conversationRepository.getConversation(any()) } answers {
+            ConversationEntity(id = firstArg(), title = "Existing title", createdAt = 1L, updatedAt = 1L)
+        }
+        val events = mutableListOf<String>()
+        scriptedHarness(
+            events,
+            listOf(scriptedOk("OK"), scriptedBlank(), scriptedOk("Plums are a fruit."), scriptedOk("Plums.")),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("And which came last?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val lastSystemBeforeTurn3 = events.subList(0, g[3]).last { it.startsWith("system:") }
+        assertTrue(
+            lastSystemBeforeTurn3.contains("apples, pears, plums"),
+            "turn 3 runs on a prompt without turn 1: ${lastSystemBeforeTurn3.take(300)}",
+        )
+    }
+
+    @Test
+    fun `a second blank still schedules a rebuild before the next turn`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("And which came last?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val beforeTurn3 = events.subList(g[2] + 1, g[3])
+        assertTrue(
+            beforeTurn3.any { it.startsWith("system:") || it == "reset" },
+            "turn 3 reuses the session that produced two blanks: $beforeTurn3",
+        )
+    }
+
+    @Test
+    fun `blank first-pass test hook is DEBUG-only`() {
+        val command = "__orchtest:blank_first_pass:Which item came third?"
+        assertTrue(isBlankFirstPassTestCommand(command, isDebugBuild = true))
+        assertFalse(isBlankFirstPassTestCommand(command, isDebugBuild = false))
+        assertFalse(isBlankFirstPassTestCommand("Which item came third?", isDebugBuild = true))
+    }
+
+    @Test
+    fun `blank first-pass hook runs the real blank guard and replays turn 1 into attempt 2`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedOk("Plums are third."), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("__orchtest:blank_first_pass:Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(3, g.size, "events=$events")
+        val segment = events.subList(g[1] + 1, g[2])
+        val sys = segment.single { it.startsWith("system:") }
+        assertTrue(sys.contains("apples, pears, plums"), sys.take(300))
+        assertEquals("generate:Which item came third?", events[g[2]])
+        assertEquals("Plums.", savedContents.last())
+        coVerify(exactly = 0) {
+            conversationRepository.addMessage(any(), eq("user"), match { it.contains("__orchtest") }, any(), any())
+        }
+    }
+
+    @Test
+    fun `blank retry on a tool-routed follow-up rebuilds with the turn history`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(3, g.size, "events=$events")
+        val sys = events.subList(g[1] + 1, g[2]).single { it.startsWith("system:") }
+        assertTrue(sys.contains("[Previous conversation context]"), "rebuild dropped history: ${sys.take(300)}")
+        assertTrue(sys.contains("apples, pears, plums"), "rebuild dropped turn 1: ${sys.take(300)}")
+        assertEquals("Plums.", savedContents.last())
+    }
+
+    @Test
+    fun `blank retry on a first-turn tool query restores the FULL prompt with history next turn`() = runTest(dispatcher) {
+        // Tool-routed turn 1 has no history, so its retry rebuild falls back to MINIMAL. Turn 2 must rebuild
+        // with FULL and turn 1 in history; without the H1 restore it continues the MINIMAL live KV.
+        coEvery { conversationRepository.getConversation(any()) } answers {
+            ConversationEntity(id = firstArg(), title = "Existing title", createdAt = 1L, updatedAt = 1L)
+        }
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedBlank(), scriptedOk("Plums are a fruit."), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me") // looksLikeToolQuery: "look up"
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("And which came last?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(3, g.size, "events=$events")
+        val beforeTurn2 = events.subList(g[1] + 1, g[2])
+        assertTrue(
+            beforeTurn2.any { it.startsWith("system:") && it.contains("[Previous conversation context]") },
+            "turn 2 has no rebuild with history: $beforeTurn2",
+        )
+    }
+
+    @Test
+    fun `a correction retry after a tool-turn blank retry does not resend the tool prompt on FULL history`() = runTest(dispatcher) {
+        // Blank -> FULL + history rebuild for the bare attempt 2. If attempt 2 then hallucinates an action, the
+        // correction retry resends the turn prompt (tool prompt included), so its rebuild must keep the tool tier.
+        every { skillRegistry.buildNativeDeclarations() } returns "run_intent: list actions"
+        val events = mutableListOf<String>()
+        scriptedHarness(
+            events,
+            listOf(scriptedOk("OK"), scriptedBlank(), scriptedOk("Done! All sorted."), scriptedOk("Plums.")),
+        )
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val blankRetrySys = events.subList(g[1] + 1, g[2]).single { it.startsWith("system:") }
+        assertTrue(blankRetrySys.contains("apples, pears, plums"), "bare retry lost history: ${blankRetrySys.take(200)}")
+        assertEquals("generate:Look up the third item for me", events[g[2]])
+        assertTrue(events[g[3]].contains("[Tool Use]"), "attempt 3 should resend the tool prompt: ${events[g[3]].take(200)}")
+        val correctionSys = events.subList(g[2] + 1, g[3]).single { it.startsWith("system:") }
+        assertFalse(
+            correctionSys.contains("[Previous conversation context]"),
+            "tool prompt sent on FULL + history: ${correctionSys.take(200)}",
+        )
+    }
+
+    @Test
+    fun `turn-start history replay on a tool-routed turn keeps the tool tier without history`() = runTest(dispatcher) {
+        // Only the blank-retry rebuild uses FULL with history; a turn-start replay on a tool turn stays MINIMAL
+        // without history so the tool prompt fits the window and the load_skill budget (#2404 H3, #438).
+        val events = mutableListOf<String>()
+        scriptedHarness(events, listOf(scriptedOk("OK"), scriptedBlank(), scriptedBlank(), scriptedOk("Plums.")))
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Here is a list: apples, pears, plums. Reply with OK.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the third item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Look up the last item for me")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val g = generateIndices(events)
+        assertEquals(4, g.size, "events=$events")
+        val replay = events.subList(g[2] + 1, g[3]).last { it.startsWith("system:") }
+        assertFalse(replay.contains("[Previous conversation context]"), "tool-turn replay carried history: ${replay.take(300)}")
+        assertFalse(replay.contains("apples, pears, plums"), "tool-turn replay carried turn 1: ${replay.take(300)}")
+    }
 }

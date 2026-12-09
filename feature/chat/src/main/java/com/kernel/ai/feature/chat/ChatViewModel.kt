@@ -192,6 +192,11 @@ private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT =
     "Run the load_skill native continuation probe."
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT = "Run the load_skill abort replay probe."
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows form in one sentence."
+private const val BLANK_FIRST_PASS_TEST_PREFIX = "__orchtest:blank_first_pass:"
+
+/** DEBUG-only hook (#2404): true when [submittedText] asks for pass 1 of this turn to produce no visible tokens. */
+internal fun isBlankFirstPassTestCommand(submittedText: String, isDebugBuild: Boolean): Boolean =
+    isDebugBuild && submittedText.startsWith(BLANK_FIRST_PASS_TEST_PREFIX)
 
 /** Stop phrases that terminate the back-and-forth voice loop (#754). */
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
@@ -1324,6 +1329,72 @@ class ChatViewModel @Inject constructor(
             reportModelInitializationFailure(operation, error)
             false
         }
+
+    /**
+     * Rebuilds the native conversation for a blank-response retry with this turn's history in the
+     * system prompt, so attempt 2 sees earlier turns (#2404).
+     */
+    private suspend fun rebuildConversationForBlankRetry(
+        buildSystemPrompt: (suspend (Boolean) -> String)?,
+        bareRetry: Boolean,
+    ): Boolean {
+        val systemPrompt = checkNotNull(buildSystemPrompt) { "set once per turn before generation" }(bareRetry)
+        try {
+            inferenceEngine.updateSystemPrompt(systemPrompt)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            reportModelInitializationFailure("rebuildConversationBeforeRetry", error)
+            return false
+        }
+        deferPromptInstallToFirstTurn = false
+        // Baseline before the user message, as the historyReplay path does; Complete adds this turn's text and reply.
+        estimatedTokensUsed = estimateSystemAndToolPromptTokens(systemPrompt)
+        turnsSinceReset = 0
+        return true
+    }
+
+    /**
+     * System prompt with [history] selected as background context under the turn-count cap and
+     * the history token budget. Shared by history replay and the blank-response rebuild (#2404).
+     */
+    private suspend fun buildSystemPromptWithHistory(
+        history: List<ChatMessage>,
+        isFirstReply: Boolean,
+        identityTier: IdentityTier,
+        includeCurrentDateTime: Boolean,
+        includeProfile: Boolean,
+    ): String {
+        val tier = identityTier
+        val rawTurns = contextWindowManager.extractTurns(
+            history.map { it.content to (it.role == ChatMessage.Role.USER) }
+        )
+        // Apply turn-count cap before token-budget selection so both limits are enforced.
+        val maxTurns = ContextWindowManager.maxTurnsForContext(activeContextWindowSize)
+        val turns = rawTurns.takeLast(maxTurns)
+        if (turns.size < rawTurns.size) {
+            Log.d("KernelAI", "Context truncated (turn limit $maxTurns for ${activeContextWindowSize}t window): kept last ${turns.size} of ${rawTurns.size} turns")
+        }
+        val baseSystemPrompt = buildSystemPrompt(
+            isFirstReply = isFirstReply,
+            identityTier = tier,
+            includeCurrentDateTime = includeCurrentDateTime,
+            includeProfile = includeProfile,
+        )
+        val fixedPromptTokens = estimateSystemAndToolPromptTokens(baseSystemPrompt)
+        val selected = contextWindowManager.selectHistory(
+            turns,
+            ContextWindowManager.historyBudget(activeContextWindowSize, fixedPromptTokens),
+        )
+        Log.d("KernelAI", "history_rebuild tier=$tier history_turns=${if (tier == IdentityTier.FULL) selected.size else 0}")
+        return buildSystemPrompt(
+            selected,
+            isFirstReply = isFirstReply,
+            identityTier = tier,
+            includeCurrentDateTime = includeCurrentDateTime,
+            includeProfile = includeProfile,
+        )
+    }
 
     private suspend fun initializeConversation() {
         try {
@@ -2494,10 +2565,12 @@ class ChatViewModel @Inject constructor(
             (submittedText.startsWith(SAFE_RUN_INTENT_TEST_PREFIX) ||
                 loadSkillAbortProbe ||
                 loadSkillNativeContinuationProbe)
+        val blankFirstPassTest = isBlankFirstPassTestCommand(submittedText, BuildConfig.DEBUG)
         val text = when {
             loadSkillAbortProbe -> LOAD_SKILL_ABORT_REPLAY_PROBE_USER_TEXT
             loadSkillNativeContinuationProbe -> LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT
             safeRunIntentTest -> submittedText.removePrefix(SAFE_RUN_INTENT_TEST_PREFIX).trim()
+            blankFirstPassTest -> submittedText.removePrefix(BLANK_FIRST_PASS_TEST_PREFIX).trim()
             else -> submittedText
         }
         if (text.isBlank()) {
@@ -2581,6 +2654,9 @@ class ChatViewModel @Inject constructor(
             // Used by the history replay section to exclude previous independent-command
             // messages from the system prompt, preventing stale tool-bias carryover (#1190).
             var wasConversationReset = false
+            // Builds the system prompt, with this turn's history, for a blank-response retry on a rebuilt
+            // conversation. Set once the turn's history and identity tier are known (#2404).
+            var retrySystemPromptWithHistory: (suspend (Boolean) -> String)? = null
             // Reset LiteRT conversation for independent commands (ADB test, widget, side-key)
             // to prevent stale KV-cache carryover between invocations (#1190).
             // Also clear all ViewModel-level mutable state that could leak:
@@ -3653,6 +3729,18 @@ class ChatViewModel @Inject constructor(
             val preferImmediateContext =
                 !safeRunIntentTest && prefersImmediateConversationContext(text) && priorMessages.isNotEmpty()
             val effectiveIdentityTier = if (isToolQuery) IdentityTier.MINIMAL else IdentityTier.FULL
+            retrySystemPromptWithHistory = { bareRetry ->
+                val retryHistory = if (wasConversationReset) emptyList() else priorMessages
+                // FULL + history only when the next attempt is the bare blank-retry text (no tool prompt). A correction
+                // retry resends the turn prompt, tool prompt included, so it keeps the turn's tier like a replay (#2404, #438).
+                buildSystemPromptWithHistory(
+                    retryHistory,
+                    isFirstReply = isFirstReply,
+                    identityTier = if (bareRetry && retryHistory.isNotEmpty()) IdentityTier.FULL else effectiveIdentityTier,
+                    includeCurrentDateTime = !safeRunIntentTest,
+                    includeProfile = !safeRunIntentTest,
+                )
+            }
             var effectiveRagContext: String
             when {
                 isToolQuery -> {
@@ -3739,28 +3827,8 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> conversationMessages(dropLast = 2)
                 }
-                val rawTurns = contextWindowManager.extractTurns(
-                    allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
-                )
-                // Apply turn-count cap before token-budget selection so both limits are enforced.
-                val turns = rawTurns.takeLast(maxTurns)
-                if (turns.size < rawTurns.size) {
-                    Log.d("KernelAI", "Context truncated (turn limit $maxTurns for ${activeContextWindowSize}t window): kept last ${turns.size} of ${rawTurns.size} turns")
-                }
-                val baseSystemPrompt = buildSystemPrompt(
-                    isFirstReply = isFirstReply,
-                    identityTier = effectiveIdentityTier,
-                    includeCurrentDateTime = !safeRunIntentTest,
-                    includeProfile = !safeRunIntentTest,
-                )
-                val fixedPromptTokens = estimateSystemAndToolPromptTokens(baseSystemPrompt)
-                val selected = contextWindowManager.selectHistory(
-                    turns,
-                    ContextWindowManager.historyBudget(activeContextWindowSize, fixedPromptTokens),
-                )
-                // Inject history into the system prompt so Gemma treats it as background context.
-                val systemPromptWithHistory = buildSystemPrompt(
-                    selected,
+                val systemPromptWithHistory = buildSystemPromptWithHistory(
+                    allMessages,
                     isFirstReply = isFirstReply,
                     identityTier = effectiveIdentityTier,
                     includeCurrentDateTime = !safeRunIntentTest,
@@ -3991,6 +4059,11 @@ class ChatViewModel @Inject constructor(
                 }
                 JandalEvents.record("generation", "stage", "stage" to GenerationStage.END, "outcome" to outcome)
             }.collect { result ->
+                    if (blankFirstPassTest && !blankResponseRetryAttempted && result is GenerationResult.Token) {
+                        // DEBUG hook: drop pass 1's visible tokens so the real blank guard, rebuild and attempt 2 run (#2404).
+                        Log.d("KernelAI", "OrchTest: blank_first_pass dropped token")
+                        return@collect
+                    }
                     when (result) {
                         is GenerationResult.Token -> {
                             if (!firstTokenLogged) {
@@ -4119,6 +4192,8 @@ class ChatViewModel @Inject constructor(
                                     needsHallucinationRetry = true
                                 } else {
                                     Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
+                                    // Two blank passes: do not carry this session into the next turn (#684).
+                                    forceHistoryReplayAfterTurn = true
                                     val fallback = "I lost my train of thought there — could you say that again?"
                                     _messages.update { msgs ->
                                         msgs.map {
@@ -4532,16 +4607,16 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 if (needsHallucinationRetry && blankResponseRetryAttempted) {
-                    // KV cache was corrupted (model emitted EOS immediately).
-                    // Reset conversation so the retry gets a clean cache.
-                    // Flag needsHistoryReplay so the next user turn re-injects full context.
+                    // Discard the failed attempt's prompt and output from the native KV so the user turn is not
+                    // duplicated, and rebuild with this turn's history so attempt 2 still sees earlier turns (#2404, #684).
                     // Defensive: a hold exists only on pass 1 (retry() disables holding), and this branch is reached
                     // only after a blank pass 1, which opens none. The discard is a no-op today; keep it so no reset path leaks.
-                    if (!resetInferenceConversation("resetConversationBeforeRetry")) {
+                    if (!rebuildConversationForBlankRetry(retrySystemPromptWithHistory, bareRetry = !currentPrompt.endsWith(prompt))) {
                         voicePresynthesis.discard()
                         return@launch
                     }
-                    needsHistoryReplay = true
+                    // Replay with history at the next turn's tier after a tool turn's rebuild (#2404, H1).
+                    if (isToolQueryForTurn) restoreFullPromptAfterTurn = true
                 }
             } while (needsHallucinationRetry)
 
