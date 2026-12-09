@@ -1,0 +1,20 @@
+12-09 22:09:10.511 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=6187f735-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:11:12.610 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=6187f735-1-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:11:12.617 I/LiteRtInferenceEngine(12350): Generation complete: total=122100ms, TTFT=120919ms, visibleChunks=7 [backend=GPU]
+12-09 22:11:14.002 D/KernelOOM(12350): turn_context native_tokens=6900 app_estimate=6734 window=7000
+12-09 22:12:27.041 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e8257aa9-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:14:24.510 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e8257aa9-2-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:14:24.514 I/LiteRtInferenceEngine(12350): Generation complete: total=117470ms, TTFT=-1ms, visibleChunks=0 [backend=GPU]
+12-09 22:14:24.532 W/KernelAI(12350): blank_response_guard: 0 tokens — retrying without RAG context
+12-09 22:14:26.414 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e8257aa9-2-g2 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:17:13.545 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e8257aa9-2-g2 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:17:13.546 I/LiteRtInferenceEngine(12350): Generation complete: total=167133ms, TTFT=-1ms, visibleChunks=0 [backend=GPU]
+12-09 22:17:13.547 W/KernelAI(12350): blank_response_guard: retry also produced 0 tokens — showing fallback
+12-09 22:29:12.593 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f3eba9b8-3-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:30:00.043 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f3eba9b8-3-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:30:00.044 I/LiteRtInferenceEngine(12350): Generation complete: total=47451ms, TTFT=-1ms, visibleChunks=0 [backend=GPU]
+12-09 22:30:00.044 W/KernelAI(12350): blank_response_guard: 0 tokens — retrying without RAG context
+12-09 22:30:02.233 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f3eba9b8-3-g2 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:30:42.397 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f3eba9b8-3-g2 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:30:42.397 I/LiteRtInferenceEngine(12350): Generation complete: total=40168ms, TTFT=37826ms, visibleChunks=14 [backend=GPU]
+12-09 22:30:43.684 D/KernelOOM(12350): turn_context native_tokens=6045 app_estimate=6397 window=7000

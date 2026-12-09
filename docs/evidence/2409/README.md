@@ -37,3 +37,8 @@ Results:
 - After each overflow, the next three sends completed. Chat A: 21:32:20, 21:33:27, 21:34:16. Chat C: 22:03:44, 22:04:36, 22:05:14. Each finished with `Generation complete` and `turn_context`.
 - `generation was cancelled`: 0 occurrences in the app log for both chats.
 - Observed, not caused by #2409: chat C d2 (2,050 digits, 21:46:10) produced thinking only (1,793 then 2,581 chars) with no visible text. The `blank_response_guard` retried once, produced nothing again, and showed the fallback. This path does not emit `turn_context`.
+
+## S23U chat D (no overflow reached)
+
+- `s23u-chatD-driver.log` and `s23u-chatD-events.log`: fresh chat; 2,050 digits (22:09:09) completed at native 6,900 with a visible answer; second 2,050-digit message (22:12:23) returned thinking only (`visibleChunks=0`), retried, and then showed the blank-response fallback (`blank_response_guard`). It emits no `turn_context`, so the driver's wait timed out at 22:27:31. A 3,000-digit message (22:29:08) returned no tokens on the first generation, the guard retried, and the retry produced a visible reply at native 6,045. No overflow, no retry scheduled. The driver was stopped at 22:33 because the overflow step could not be reached.
+- Net: on the S23U, the stop-during-retry-prefill step has still not been reached. Retries that were scheduled all overflowed at prefill (chats A and C). Chat D produced no overflow at all.
