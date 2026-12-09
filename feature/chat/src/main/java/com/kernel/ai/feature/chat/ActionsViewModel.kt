@@ -270,7 +270,7 @@ class ActionsViewModel @Inject constructor(
         val request: PendingSlotRequest,
         val originalQuery: String,
         val inputMode: InputMode,
-        // Identifies the question. A silent re-ask keeps it, so the sheet's half-typed draft survives (L5).
+        // Identifies the question for the draft. A new question gets a new id; a silent voice re-ask keeps it (L5).
         val questionId: Long,
         // New for every prime, even when the prompt repeats. The sheet keys its field and submit state on it (#2413).
         val primeId: Long,
@@ -352,8 +352,11 @@ class ActionsViewModel @Inject constructor(
     private val _pendingSlot = MutableStateFlow<PendingSlotState?>(null)
     val pendingSlot: StateFlow<PendingSlotState?> = _pendingSlot.asStateFlow()
 
-    /** Source of [PendingSlotState.primeId]. */
-    private var slotPrimeSeq = 0L
+    /**
+     * Source of [PendingSlotState.questionId] and [PendingSlotState.primeId]. Seeded from the wall clock, not 0: a draft
+     * restored after process death carries a questionId from the old process, and this process must not reissue it.
+     */
+    private var slotPrimeSeq = System.currentTimeMillis()
 
     /** Last error message to show in the UI. Cleared on next action. */
     private val _error = MutableStateFlow<String?>(null)

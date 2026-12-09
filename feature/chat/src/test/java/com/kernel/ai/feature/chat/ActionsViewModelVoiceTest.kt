@@ -3822,6 +3822,7 @@ class ActionsViewModelVoiceTest {
         // A silent re-ask keeps the question and takes a new prime, so the sheet's draft survives it (L5).
         assertEquals(question, viewModel.pendingSlot.value!!.questionId)
         assertTrue(firstPrime != viewModel.pendingSlot.value!!.primeId)
+        val firstReaskPrime = viewModel.pendingSlot.value!!.primeId
         coVerify(atLeast = 1) {
             voiceOutputController.speak(
                 match<VoiceSpeakRequest> {
@@ -3854,6 +3855,7 @@ class ActionsViewModelVoiceTest {
 
         assertNotNull(viewModel.pendingSlot.value)
         assertEquals(question, viewModel.pendingSlot.value!!.questionId)
+        assertTrue(firstReaskPrime != viewModel.pendingSlot.value!!.primeId)
         coVerify(atLeast = 2) {
             voiceOutputController.speak(
                 match<VoiceSpeakRequest> {

@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -504,13 +505,17 @@ class ActionsViewModelTest {
             stubRunIntent(runIntentSkill)
             viewModel.executeAction("Remind me to buy milk")
             advanceUntilIdle()
+            val openQuestion = requireNotNull(viewModel.pendingSlot.value).questionId
             viewModel.onSlotReply("Tell me a joke")
             advanceUntilIdle()
             assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+            val firstMissQuestion = requireNotNull(viewModel.pendingSlot.value).questionId
+            assertNotEquals(openQuestion, firstMissQuestion)
 
             viewModel.onSlotReply("banana")
             advanceUntilIdle()
             assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+            assertNotEquals(firstMissQuestion, requireNotNull(viewModel.pendingSlot.value).questionId)
             assertTrue(insertedActions.isEmpty())
 
             viewModel.onSlotReply("what is the capital of France")
@@ -642,6 +647,7 @@ class ActionsViewModelTest {
     fun `reminder item reply with a count keeps the count in the item and asks for the time`() = runTest(dispatcher) {
         viewModel.executeAction("Set a reminder")
         advanceUntilIdle()
+        val itemQuestion = requireNotNull(viewModel.pendingSlot.value).questionId
 
         viewModel.onSlotReply("call 3 people")
         advanceUntilIdle()
@@ -649,6 +655,7 @@ class ActionsViewModelTest {
         val pending = requireNotNull(viewModel.pendingSlot.value).request
         assertEquals("time", pending.missingSlot.name)
         assertEquals(mapOf("item" to "call 3 people"), pending.existingParams)
+        assertNotEquals(itemQuestion, requireNotNull(viewModel.pendingSlot.value).questionId)
     }
 
     @Test

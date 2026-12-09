@@ -1,12 +1,15 @@
 package com.kernel.ai.feature.chat
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -87,11 +90,32 @@ class ActionsSlotFillBottomSheetTest {
         composeTestRule.onNodeWithTag(SLOT_INPUT).performTextInput("half")
         pendingSlot.value = timeSlot(misses = 1, primeId = 2L, prompt = REASK_PROMPT).copy(questionId = 1L)
 
-        composeTestRule.waitUntil(timeoutMillis = 5_000) { pendingSlot.value?.primeId == 2L }
         composeTestRule.onNodeWithText(REASK_PROMPT).assertIsDisplayed()
         composeTestRule.onNodeWithTag(SLOT_INPUT).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("half")),
         )
+    }
+
+    // #2413 review: a draft saved before process death must not reappear in a different question after restore.
+    @Test
+    fun `a draft restored after process death does not show in a new question`() {
+        val pendingSlot: MutableState<ActionsViewModel.PendingSlotState?> =
+            mutableStateOf(timeSlot(misses = 0, primeId = 1L, prompt = TIME_PROMPT))
+        val restorer = StateRestorationTester(composeTestRule)
+        // Process death tears the sheet down with its draft saved. The restored screen then opens another question
+        // at the same prime, the case a draft restored under the prime alone would reach.
+        restorer.setContent {
+            SlotSheetHost(pendingSlot, onTornDown = {
+                pendingSlot.value = timeSlot(misses = 0, primeId = 1L, prompt = NEW_QUESTION_PROMPT)
+                    .copy(questionId = 2L)
+            })
+        }
+
+        composeTestRule.onNodeWithTag(SLOT_INPUT).performTextInput("half")
+        restorer.emulateSavedInstanceStateRestore()
+
+        composeTestRule.onNodeWithText(NEW_QUESTION_PROMPT).assertIsDisplayed()
+        assertFieldEmpty()
     }
 
     private fun assertFieldEmpty() {
@@ -220,10 +244,32 @@ class ActionsSlotFillBottomSheetTest {
         questionId = primeId,
     )
 
+    @Composable
+    private fun SlotSheetHost(
+        pendingSlot: MutableState<ActionsViewModel.PendingSlotState?>,
+        onTornDown: () -> Unit,
+    ) {
+        DisposableEffect(Unit) { onDispose(onTornDown) }
+        MaterialTheme {
+            pendingSlot.value?.let { slot ->
+                PendingSlotBottomSheet(
+                    slot = slot,
+                    uiState = ActionsViewModel.UiState.Idle,
+                    voiceCaptureState = ActionsViewModel.VoiceCaptureState.Idle,
+                    onDismiss = { pendingSlot.value = null },
+                    onSubmit = {},
+                    onVoiceReply = {},
+                    onStopVoiceReply = {},
+                )
+            }
+        }
+    }
+
     private companion object {
         const val SLOT_INPUT = "slot_reply_input"
         const val SLOT_SUBMIT = "slot_reply_submit_button"
         const val TIME_PROMPT = "What time should I remind you to call the plumber?"
         const val REASK_PROMPT = "Sorry, I didn't understand that time. What time should I remind you?"
+        const val NEW_QUESTION_PROMPT = "What time should I remind you about the dentist?"
     }
 }
