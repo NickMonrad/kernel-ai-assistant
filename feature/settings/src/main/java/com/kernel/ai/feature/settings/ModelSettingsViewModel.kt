@@ -7,6 +7,8 @@ import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.DownloadSource
 import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import com.kernel.ai.core.model.availability.ModelAvailabilityState
 import com.kernel.ai.core.model.availability.toAvailability
 import kotlinx.coroutines.flow.collect
@@ -25,6 +27,7 @@ import javax.inject.Inject
 class ModelSettingsViewModel @Inject constructor(
     private val modelDownloadManager: ModelDownloadManager,
     private val modelSettingsRepository: ModelSettingsRepository,
+    private val hardwareProfileDetector: HardwareProfileDetector,
 ) : ViewModel() {
     data class ModelSettingsUiState(
         /** Current draft values shown in the UI. Not persisted until [saveSettings] is called. */
@@ -36,12 +39,21 @@ class ModelSettingsViewModel @Inject constructor(
         val isSaving: Boolean = false,
         val e2bAvailability: ModelAvailabilityState? = null,
         val e4bAvailability: ModelAvailabilityState? = null,
+        /** Context-window cap for E-2B on this phone (AUTO backend). Display only: saved values are not clamped. */
+        val e2bContextCapTokens: Int,
+        /** Context-window cap for E-4B on this phone (AUTO backend). Display only: saved values are not clamped. */
+        val e4bContextCapTokens: Int,
     ) {
         val hasUnsavedChanges: Boolean
             get() = e2bSettings != persistedE2b || e4bSettings != persistedE4b
     }
 
-    private val _uiState = MutableStateFlow(ModelSettingsUiState())
+    private val _uiState = MutableStateFlow(
+        ModelSettingsUiState(
+            e2bContextCapTokens = recommendedMaxTokensFor(hardwareProfileDetector.profile.tier, KernelModel.GEMMA_4_E2B),
+            e4bContextCapTokens = recommendedMaxTokensFor(hardwareProfileDetector.profile.tier, KernelModel.GEMMA_4_E4B),
+        ),
+    )
     val uiState: StateFlow<ModelSettingsUiState> = _uiState.asStateFlow()
 
     init {

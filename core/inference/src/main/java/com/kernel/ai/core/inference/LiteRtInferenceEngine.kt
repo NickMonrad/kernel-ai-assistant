@@ -12,6 +12,8 @@ import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.diagnostics.ModelInitStage
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.QuantizationVerifier
+import com.kernel.ai.core.inference.hardware.effectiveContextTokens
+import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import java.io.File
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -1130,14 +1132,20 @@ class LiteRtInferenceEngine @Inject constructor(
 
                         // Apply hardware-aware defaults when AUTO is specified.
                         val profile = hardwareProfileDetector.profile
-                        val resolvedConfig = if (config.backendType == BackendType.AUTO) {
-                            config.copy(
-                                backendType = profile.recommendedBackend,
-                                maxTokens = safeTokenCount(config.maxTokens.coerceAtMost(profile.recommendedMaxTokens)),
-                            )
-                        } else {
-                            config.copy(maxTokens = safeTokenCount(config.maxTokens))
-                        }
+                        val kernelModel = com.kernel.ai.core.inference.download.KernelModel.entries
+                            .firstOrNull { it.fileName == File(config.modelPath).name }
+                        val resolvedConfig = config.copy(
+                            backendType = if (config.backendType == BackendType.AUTO) {
+                                profile.recommendedBackend
+                            } else {
+                                config.backendType
+                            },
+                            maxTokens = effectiveContextTokens(
+                                requested = config.maxTokens,
+                                tierCap = recommendedMaxTokensFor(profile.tier, kernelModel),
+                                backend = config.backendType,
+                            ),
+                        )
 
                         Log.i(TAG, "Initializing engine — model: ${resolvedConfig.modelPath}, " +
                             "backend: ${resolvedConfig.backendType}, tier: ${profile.tier}, " +
@@ -2606,23 +2614,4 @@ class LiteRtInferenceEngine @Inject constructor(
             Log.w(TAG, "LiteRT context token count unavailable: ${e.message}")
             null
         }
-
-    companion object {
-        /**
-         * Avoids exact powers-of-2 token counts that trigger a buffer-alignment bug
-         * in LiteRT's GPU `reshape::Eval` operation (observed on Adreno 740 / SM8550).
-         * Nudges e.g. 4096→4000, 8192→8000 while leaving non-power-of-2 values untouched.
-         */
-        internal fun safeTokenCount(tokens: Int): Int {
-            if (tokens <= 0) return tokens
-            // Check if tokens is an exact power of 2
-            if (tokens and (tokens - 1) == 0) {
-                val safe = (tokens * 125) / 128  // ~97.6% — e.g. 4096→4000, 8192→8000
-                Log.w("LiteRtInferenceEngine",
-                    "Adjusted maxTokens from $tokens to $safe (avoid GPU reshape alignment bug)")
-                return safe
-            }
-            return tokens
-        }
-    }
 }

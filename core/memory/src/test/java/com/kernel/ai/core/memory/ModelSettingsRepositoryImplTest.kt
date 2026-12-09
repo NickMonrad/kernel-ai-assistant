@@ -30,12 +30,10 @@ class ModelSettingsRepositoryImplTest {
         socManufacturer = "Qualcomm",
         socModel = "SM8550",
         recommendedBackend = BackendType.GPU,
-        recommendedMaxTokens = 8192,
     )
     private val midRangeProfile = flagshipProfile.copy(
         tier = HardwareTier.MID_RANGE,
         totalRamBytes = 8L * 1024 * 1024 * 1024,
-        recommendedMaxTokens = 3072,
     )
 
     private lateinit var repository: ModelSettingsRepositoryImpl
@@ -66,7 +64,7 @@ class ModelSettingsRepositoryImplTest {
 
         assertTrue(settings.speculativeDecodingEnabled)
         assertTrue(settings.showThinkingProcess)
-        assertEquals(8192, settings.contextWindowSize)
+        assertEquals(7_000, settings.contextWindowSize)
         coVerify(exactly = 0) { dao.upsertSettings(any()) }
     }
 
@@ -78,7 +76,7 @@ class ModelSettingsRepositoryImplTest {
         val settings = repository.getSettings("gemma_4_e2b")
 
         assertFalse(settings.showThinkingProcess)
-        assertEquals(3072, settings.contextWindowSize)
+        assertEquals(7_000, settings.contextWindowSize)
         coVerify(exactly = 0) { dao.upsertSettings(any()) }
     }
 
@@ -90,11 +88,31 @@ class ModelSettingsRepositoryImplTest {
             val defaults = repository.defaultSettings("gemma_4")
 
             assertEquals(expectedThinking, defaults.showThinkingProcess)
-            assertEquals(profile.recommendedMaxTokens, defaults.contextWindowSize)
         }
 
         coVerify(exactly = 0) { dao.getSettings(any()) }
         coVerify(exactly = 0) { dao.upsertSettings(any()) }
+    }
+
+    @Test
+    fun `default context window is the tier cap, per model on FLAGSHIP`() {
+        every { hardwareProfileDetector.profile } returns flagshipProfile
+        assertEquals(7_000, repository.defaultSettings("gemma_4_e4b").contextWindowSize)
+        assertEquals(8_000, repository.defaultSettings("gemma_4_e2b").contextWindowSize)
+        every { hardwareProfileDetector.profile } returns midRangeProfile
+        assertEquals(7_000, repository.defaultSettings("gemma_4_e2b").contextWindowSize)
+        every { hardwareProfileDetector.profile } returns midRangeProfile.copy(tier = HardwareTier.LOW_POWER)
+        assertEquals(1_000, repository.defaultSettings("gemma_4_e2b").contextWindowSize)
+    }
+
+    @Test
+    fun `resetToDefaults on FLAGSHIP writes the per-model cap`() = runTest {
+        every { hardwareProfileDetector.profile } returns flagshipProfile
+        coEvery { dao.upsertSettings(any()) } just Runs
+        assertEquals(7_000, repository.resetToDefaults("gemma_4_e4b").contextWindowSize)
+        assertEquals(8_000, repository.resetToDefaults("gemma_4_e2b").contextWindowSize)
+        coVerify { dao.upsertSettings(match { it.modelId == "gemma_4_e4b" && it.contextWindowSize == 7_000 }) }
+        coVerify { dao.upsertSettings(match { it.modelId == "gemma_4_e2b" && it.contextWindowSize == 8_000 }) }
     }
 
     @Test

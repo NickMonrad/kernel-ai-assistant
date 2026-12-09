@@ -61,7 +61,6 @@ class LiteRtInferenceEngineInitializationFailureTest {
             socManufacturer = "Qualcomm",
             socModel = "SM8550",
             recommendedBackend = BackendType.GPU,
-            recommendedMaxTokens = 8192,
         )
 
         mockkObject(InferenceLoadingService.Companion)

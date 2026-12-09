@@ -12,7 +12,11 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.download.ModelDownloadManager
+import com.kernel.ai.core.inference.hardware.HardwareProfile
+import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import io.mockk.coEvery
@@ -51,7 +55,16 @@ class ModelSettingsScreenDraftComposeTest {
         val dm = mockk<ModelDownloadManager>(relaxed = true)
         every { dm.downloadStates } returns MutableStateFlow(emptyMap())
         every { dm.downloadSources } returns MutableStateFlow(emptyMap())
-        val vm = ModelSettingsViewModel(dm, repo)
+        val detector = mockk<HardwareProfileDetector> {
+            every { profile } returns HardwareProfile(
+                tier = HardwareTier.FLAGSHIP,
+                totalRamBytes = 12L * 1024 * 1024 * 1024,
+                socManufacturer = "",
+                socModel = "",
+                recommendedBackend = BackendType.GPU,
+            )
+        }
+        val vm = ModelSettingsViewModel(dm, repo, detector)
         rule.setContent { ModelSettingsScreen(onBack = {}, viewModel = vm) }
         rule.waitForIdle()
         return vm
