@@ -153,6 +153,26 @@ class LiteRtInferenceEngineCancellationTest {
     }
 
     @Test
+    fun `native context overflow statuses 8 and 9 fail with ContextOverflowException`() = runBlocking {
+        for (status in listOf("8", "9")) {
+            val result = async {
+                try {
+                    inferenceEngine.generate("overflow request").toList()
+                    null
+                } catch (throwable: Throwable) {
+                    throwable
+                }
+            }
+            nextCallback().onError(
+                IllegalStateException("Status Code: $status Prefill input length exceeds available state entries"),
+            )
+
+            val error = withTimeout(3_000) { result.await() }
+            assertInstanceOf(ContextOverflowException::class.java, error, "status $status")
+        }
+    }
+
+    @Test
     fun `normal completion ends the reply with stopAfterReply and never a plain stop`() = runBlocking {
         val result = async { inferenceEngine.generate("completed request").toList() }
         val callback = nextCallback()

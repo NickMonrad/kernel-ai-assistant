@@ -1,0 +1,46 @@
+package com.kernel.ai.core.inference
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class ContextWindowManagerReplayBudgetTest {
+
+    private val manager = ContextWindowManager()
+
+    // S21 tier: window 7000 → reset trigger 5250; fixed prompt 2612 → 5250 - 1024 - 2612 = 1614
+    @Test
+    fun replayBudget_7000window_isSizedToResetTrigger() {
+        assertEquals(1614, ContextWindowManager.replayHistoryBudget(7000, fixedPromptTokens = 2612))
+    }
+
+    @Test
+    fun overflowRecoveryBudget_isHalfOfReplayBudget() {
+        assertEquals(807, ContextWindowManager.overflowRecoveryHistoryBudget(7000, fixedPromptTokens = 2612))
+    }
+
+    // 4096 window → trigger 3072; fixed prompt 2612 leaves no room, so the floor keeps recent history
+    @Test
+    fun replayBudget_fixedPromptFillingTrigger_keepsMinimumHistory() {
+        assertEquals(
+            ContextWindowManager.MIN_REPLAY_HISTORY_TOKENS,
+            ContextWindowManager.replayHistoryBudget(4096, fixedPromptTokens = 2612),
+        )
+    }
+
+    @Test
+    fun conservativeEstimate_countsMoreTokensThanDefaultEstimate() {
+        val text = "x".repeat(700)
+        assertEquals(400, manager.conservativeTokenEstimate(text))
+        assertEquals(233, manager.estimateTokens(text))
+    }
+
+    @Test
+    fun selectHistory_conservativeCost_truncatesTurnThatDefaultCostKeeps() {
+        val turn = "x".repeat(300) to "y".repeat(300)
+        assertEquals(listOf(turn), manager.selectHistory(listOf(turn), budget = 300))
+        val conservative = manager.selectHistory(listOf(turn), budget = 300, conservative = true).single()
+        assertTrue(conservative.first.length < turn.first.length)
+        assertTrue(conservative.second.length < turn.second.length)
+    }
+}

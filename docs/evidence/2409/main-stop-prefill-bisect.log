@@ -1,0 +1,11 @@
+START 12:43:30 last_gen=d42a6175-4-g1
+PREFILL_GEN e20a8f50-5-g1 12:43:39
+STOP_TAP 12:43:42 gen=e20a8f50-5-g1
+STOP_RESOLVED 12:43:54
+LATER_START 12:44:18 gen=adcb756a-6-g1 :: hi%sthere
+LATER_DONE 12:44:34 gen=adcb756a-6-g1 :: event=on_done
+LATER_START 12:44:41 gen=1d4ae4f6-7-g1 :: what%sis%sthe%scapital%sof%sNew%sZealand
+LATER_DONE 12:44:46 gen=1d4ae4f6-7-g1 :: event=on_done
+LATER_START 12:44:51 gen=691808d5-8-g1 :: tell%sme%sa%sshort%sjoke
+LATER_DONE 12:44:56 gen=691808d5-8-g1 :: event=on_done
+END 12:44:56

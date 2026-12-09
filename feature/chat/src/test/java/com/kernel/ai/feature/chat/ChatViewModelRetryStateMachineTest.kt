@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
@@ -958,6 +959,137 @@ class ChatViewModelRetryStateMachineTest {
             Log.d("KernelAI", "llm_tools_tool_sequence: attempt=load_skill turn=load_skill terminal=none")
         }
     }
+
+    @Test
+    fun `M context overflow before output retries once on a rebuilt conversation`() = runTest(dispatcher) {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "hello there",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flow { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") },
+            flowOf(GenerationResult.Token("Hi there"), GenerationResult.Complete(durationMs = 0)),
+        )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("hello there")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertEquals("Hi there", savedContents.last())
+        assertFalse(savedContents.any { it.contains("wasn't able to complete") })
+    }
+
+    @Test
+    fun `M2 context overflow on the retry surfaces failure without a third attempt`() = runTest(dispatcher) {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "hello there",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returns flow {
+            throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries")
+        }
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("hello there")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        val readyState = viewModel.uiState.value as ChatUiState.Ready
+        assertFalse(readyState.isGenerating)
+    }
+
+    @Test
+    fun `M3 context overflow after a load_skill tool call does not retry the prefill`() = runTest(dispatcher) {
+        setupLoadSkill()
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "set an alarm for 7 AM",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            toolChainFlow(chain = { realToolSet.loadSkill("run_intent") }),
+            flow { throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries") },
+        )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("set an alarm for 7 AM")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertTrue(savedContents.last().contains("wasn't able to complete that action"))
+    }
+
+    @Test
+    fun `native context count above the reset trigger replays history before the next turn`() = runTest(dispatcher) {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val replayedPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { replayedPrompts += firstArg<String>() }
+        // Default 4096 window: reset trigger 3072. The app estimate stays far below it; only the native count is high.
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("Noted."),
+            GenerationResult.Complete(durationMs = 0, contextTokenCount = 3500),
+        )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Remember marker NATIVE-COUNT-377")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val replaysAfterFirstTurn = replayedPrompts.size
+
+        viewModel.onInputChanged("Second turn")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(replayedPrompts.size > replaysAfterFirstTurn)
+        assertTrue(replayedPrompts.last().contains("NATIVE-COUNT-377"), replayedPrompts.last())
+    }
+
+    @Test
+    fun `missing native context count keeps the app estimate and does not reset a short conversation`() =
+        runTest(dispatcher) {
+            every { downloadManager.areRequiredModelsDownloaded() } returns true
+            every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            val replayedPrompts = mutableListOf<String>()
+            coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { replayedPrompts += firstArg<String>() }
+            every { inferenceEngine.generate(any()) } returns flowOf(
+                GenerationResult.Token("Noted."),
+                GenerationResult.Complete(durationMs = 0),
+            )
+
+            val viewModel = createViewModel()
+            viewModel.uiState.launchIn(backgroundScope)
+            advanceUntilIdle()
+            viewModel.onInputChanged("Remember marker NO-NATIVE-COUNT-12")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            val replaysAfterFirstTurn = replayedPrompts.size
+
+            viewModel.onInputChanged("Second turn")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            assertEquals(replaysAfterFirstTurn, replayedPrompts.size)
+        }
 
     @Test
     fun `oversized load_skill failure resets and replays before the next user turn`() = runTest(dispatcher) {

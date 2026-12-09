@@ -76,6 +76,7 @@ private const val DEBUG_INIT_PROBE_PREFS = "pr1758_init_probe"
 private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
 private const val DEBUG_INIT_PROBE_STALL_NEXT_MS = "stall_next_ms"
 private const val LITERT_STATUS_MARKER = "Status Code:"
+private val LITERT_CONTEXT_OVERFLOW_STATUSES = setOf("8", "9")
 private enum class DebugLoadSkillProbeMode {
     ABORT_BEFORE_NATIVE_CONTINUATION,
     SEND_NATIVE_CONTINUATION,
@@ -108,6 +109,18 @@ private fun liteRtStatusCode(throwable: Throwable): String =
             message.substring(statusStart, statusEnd).takeIf { statusEnd > statusStart }
         }
         .firstOrNull() ?: "unknown"
+
+/**
+ * Maps a native generation failure to [ContextOverflowException] when LiteRT reports a context overflow
+ * (status 8: "Not enough space left in the context window"; status 9: "Prefill input length exceeds available
+ * state entries", both seen on device at ~7000 tokens), else [InferenceException].
+ */
+private fun liteRtGenerationFailure(message: String, throwable: Throwable): InferenceException =
+    if (liteRtStatusCode(throwable) in LITERT_CONTEXT_OVERFLOW_STATUSES) {
+        ContextOverflowException(message, throwable)
+    } else {
+        InferenceException(message, throwable)
+    }
 
 /**
  * Decision result from [checkGpuRestartNeeded].
@@ -1679,6 +1692,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         emitEmission(thinkingStateMachine.finish())
                                         val durationMs = System.currentTimeMillis() - start
                                         val prefillTokenCount = logLiteRtBenchmarkInfo(conv, _activeBackend.value)
+                                        val contextTokenCount = readContextTokenCount(conv)
                                         if (thinkingCharCount > 0) {
                                             Log.d("KernelAI", "Thinking tokens: $thinkingCharCount chars")
                                         }
@@ -1697,6 +1711,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                             GenerationResult.Complete(
                                                 durationMs = durationMs,
                                                 prefillTokenCount = prefillTokenCount,
+                                                contextTokenCount = contextTokenCount,
                                             ),
                                         )
                                     } finally {
@@ -1722,7 +1737,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         close()
                                     } else {
                                         Log.e(TAG, "Generation error", throwable)
-                                        close(InferenceException("Generation failed: ${throwable.message}", throwable))
+                                        close(liteRtGenerationFailure("Generation failed: ${throwable.message}", throwable))
                                     }
                                 }
                             }
@@ -1748,7 +1763,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         )
                     }
                     stream.finish {
-                        close(InferenceException("sendMessageAsync failed: ${e.message}", e))
+                        close(liteRtGenerationFailure("sendMessageAsync failed: ${e.message}", e))
                     }
                 }
             }
@@ -1799,7 +1814,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
         } catch (e: Exception) {
             stream.finish {
-                close(InferenceException("sendMessageAsync failed: ${e.message}", e))
+                close(liteRtGenerationFailure("sendMessageAsync failed: ${e.message}", e))
             }
         }
 
@@ -2513,6 +2528,18 @@ class LiteRtInferenceEngine @Inject constructor(
             .firstOrNull { it.fileName == fileName }
             ?.approxSizeBytes ?: 0L
     }
+
+    /**
+     * Whole-context token count of [conversation] after a completed turn, routed through [safeTokenCount].
+     * Null when the native count is unavailable (conversation no longer alive, or the call threw).
+     */
+    private fun readContextTokenCount(conversation: Conversation): Int? =
+        try {
+            conversation.getTokenCount().takeIf { it > 0 }?.let { safeTokenCount(it) }
+        } catch (e: Exception) {
+            Log.w(TAG, "LiteRT context token count unavailable: ${e.message}")
+            null
+        }
 
     companion object {
         /**

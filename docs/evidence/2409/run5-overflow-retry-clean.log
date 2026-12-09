@@ -1,0 +1,101 @@
+12:04:02.033 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:04:05.557 KernelOOM: native_tokens=none app_estimate=0 next_turn_tokens=270 projected=270 threshold=5250 proactive_reset=false
+12:04:05.584 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:05:50.059 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:05:54.087 KernelOOM: turn_context native_tokens=3199 app_estimate=4459 window=7000
+12:06:03.138 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:06:05.560 KernelOOM: native_tokens=3199 app_estimate=3199 next_turn_tokens=227 projected=3426 threshold=5250 proactive_reset=false
+12:06:05.568 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:06:32.818 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:06:36.436 KernelOOM: turn_context native_tokens=3577 app_estimate=3899 window=7000
+12:06:44.300 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:06:46.529 KernelOOM: native_tokens=3577 app_estimate=3577 next_turn_tokens=378 projected=3955 threshold=5250 proactive_reset=false
+12:06:46.547 KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+12:06:46.976 LiteRtInferenceEngine: CONV_REBUILD count=1 reason=updateSystemPrompt backend=GPU
+12:06:51.357 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:07:31.167 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:07:34.964 KernelOOM: turn_context native_tokens=2934 app_estimate=3191 window=7000
+12:07:44.728 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:07:46.926 KernelOOM: native_tokens=2934 app_estimate=2934 next_turn_tokens=221 projected=3155 threshold=5250 proactive_reset=false
+12:07:46.934 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:09:47.202 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:09:51.149 KernelOOM: turn_context native_tokens=3832 app_estimate=4778 window=7000
+12:10:01.700 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:10:03.968 KernelOOM: native_tokens=3832 app_estimate=3832 next_turn_tokens=898 projected=4730 threshold=5250 proactive_reset=false
+12:10:03.973 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:10:16.438 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:10:20.054 KernelOOM: turn_context native_tokens=4084 app_estimate=4149 window=7000
+12:10:32.185 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:10:34.453 KernelOOM: native_tokens=4084 app_estimate=4084 next_turn_tokens=252 projected=4336 threshold=5250 proactive_reset=false
+12:10:34.456 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:10:49.890 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:10:53.451 KernelOOM: turn_context native_tokens=4399 app_estimate=4505 window=7000
+12:11:02.530 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:11:04.699 KernelOOM: native_tokens=4399 app_estimate=4399 next_turn_tokens=315 projected=4714 threshold=5250 proactive_reset=false
+12:11:04.703 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:11:13.875 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:11:17.359 KernelOOM: turn_context native_tokens=4684 app_estimate=4750 window=7000
+12:11:25.961 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:11:28.097 KernelOOM: native_tokens=4684 app_estimate=4684 next_turn_tokens=285 projected=4969 threshold=5250 proactive_reset=false
+12:11:28.102 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:11:48.833 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:11:52.519 KernelOOM: turn_context native_tokens=4964 app_estimate=5105 window=7000
+12:12:03.903 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:12:06.038 KernelOOM: native_tokens=4964 app_estimate=4964 next_turn_tokens=280 projected=5244 threshold=5250 proactive_reset=false
+12:12:06.042 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:12:22.561 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:12:26.060 KernelOOM: turn_context native_tokens=5238 app_estimate=5329 window=7000
+12:12:34.896 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:12:37.029 KernelOOM: native_tokens=5238 app_estimate=5238 next_turn_tokens=274 projected=5512 threshold=5250 proactive_reset=false
+12:12:37.033 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:12:51.231 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:12:55.151 KernelOOM: turn_context native_tokens=5567 app_estimate=5681 window=7000
+12:13:06.761 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:13:08.923 KernelOOM: native_tokens=5567 app_estimate=5567 next_turn_tokens=329 projected=5896 threshold=5250 proactive_reset=false
+12:13:08.927 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:13:14.277 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:13:18.175 KernelOOM: turn_context native_tokens=5785 app_estimate=5775 window=7000
+12:13:31.855 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:13:34.013 KernelOOM: native_tokens=5785 app_estimate=5785 next_turn_tokens=218 projected=6003 threshold=5250 proactive_reset=false
+12:13:34.017 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:13:49.364 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:13:53.068 KernelOOM: turn_context native_tokens=6057 app_estimate=6156 window=7000
+12:14:04.110 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:14:06.297 KernelOOM: native_tokens=6057 app_estimate=6057 next_turn_tokens=272 projected=6329 threshold=5250 proactive_reset=false
+12:14:06.300 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:14:19.603 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:14:23.081 KernelOOM: turn_context native_tokens=6354 app_estimate=6434 window=7000
+12:14:37.105 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:14:39.174 KernelOOM: native_tokens=6354 app_estimate=6354 next_turn_tokens=297 projected=6651 threshold=5250 proactive_reset=false
+12:14:39.178 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:14:53.986 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:14:57.598 KernelOOM: turn_context native_tokens=6652 app_estimate=6747 window=7000
+12:15:10.313 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:15:12.493 KernelOOM: native_tokens=6652 app_estimate=6652 next_turn_tokens=298 projected=6950 threshold=5250 proactive_reset=false
+12:15:12.498 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:15:34.871 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:15:38.379 KernelOOM: turn_context native_tokens=6939 app_estimate=7014 window=7000
+12:15:51.414 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:15:53.713 KernelOOM: native_tokens=6939 app_estimate=6939 next_turn_tokens=287 projected=7226 threshold=5250 proactive_reset=false
+12:15:53.717 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:15:53.736 W/native  (23190): W0000 00:00:1796782553.736564   25783 litertlm.cc:1560] Receive callback OnError: RESOURCE_EXHAUSTED: Not enough space left in the context window for the input: 6939 tokens in the context + 235 input tokens >= 7000 max number of tokens.
+12:15:53.758 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=8
+12:15:53.768 KernelAI: context_overflow_retry_scheduled
+12:15:53.834 KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+12:15:54.333 LiteRtInferenceEngine: CONV_REBUILD count=2 reason=updateSystemPrompt backend=GPU
+12:15:58.744 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g2 send_attempt=1 stage=initial_prompt event=send_start
+12:18:12.578 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g2 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:18:16.592 KernelOOM: turn_context native_tokens=3642 app_estimate=4718 window=7000
+12:18:28.167 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:18:30.361 KernelOOM: native_tokens=3642 app_estimate=3642 next_turn_tokens=170 projected=3812 threshold=5250 proactive_reset=false
+12:18:30.367 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:18:50.196 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:18:53.725 KernelOOM: turn_context native_tokens=3950 app_estimate=4166 window=7000
+12:19:03.563 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:19:05.700 KernelOOM: native_tokens=3950 app_estimate=3950 next_turn_tokens=308 projected=4258 threshold=5250 proactive_reset=false
+12:19:05.707 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
+12:20:37.934 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12:20:41.666 KernelOOM: turn_context native_tokens=4719 app_estimate=5027 window=7000
+12:20:50.832 KernelAI: ADB_INTENT_TRACE commandId=<redacted> input=redacted submitMode=Text
+12:20:52.972 KernelOOM: native_tokens=4719 app_estimate=4719 next_turn_tokens=769 projected=5488 threshold=5250 proactive_reset=false
+12:20:52.976 LiteRtInferenceEngine: generation_diagnostic generation_id=<turn>-g1 send_attempt=1 stage=initial_prompt event=send_start
