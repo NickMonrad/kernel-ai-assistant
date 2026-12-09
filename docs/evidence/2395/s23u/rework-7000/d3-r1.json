@@ -1,0 +1,43 @@
+{
+  "id": "d3-r1",
+  "build": "head-7000",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+  "expected": "1586402937718462093514708263911548207316",
+  "reply": "1586402937718462093514708263911548207316",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+    "Thinking",
+    "1586402937718462093514708263911548207316",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 89.4,
+  "logcat": [
+    "12-09 23:16:20.586 11069 11069 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 23:16:21.345 11069 11069 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316') — below threshold: best=open_app score=0.248 threshold=0.5 top5=[open_app=0.248 | next_track=0.212 | send_sms=0.212 | set_volume=0.209 | make_call=0.205]",
+    "12-09 23:16:38.087  3642  7620 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:16:38.087  3642  7620 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:16:43.494 11069 11199 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 23:17:38.348  3642  7620 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:17:38.348  3642  7620 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:17:38.416  3642  7620 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:17:38.418  3642  7620 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:17:40.447 11069 11427 I LiteRtInferenceEngine: LiteRT benchmark: init=46.381990451s, TTFT=14.79611416175s, prefill=3178 tokens @ 216.63632463734476 tokens/s, decode=289 tokens @ 7.9134270541397385 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796822180294|service|wake_word|outcome=STARTED",
+    "1796822181060|engine|init_stage|stage=START",
+    "1796822181211|chat|turn_accepted|held=true",
+    "1796822181300|service|generation_fg|outcome=STARTED",
+    "1796822206434|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=7634|mem_after_mb=1470",
+    "1796822209200|generation|stage|stage=START",
+    "1796822257235|generation|stage|stage=FIRST_TOKEN",
+    "1796822263543|generation|stage|stage=END|outcome=COMPLETE",
+    "1796822263555|service|generation_fg|outcome=STOPPED"
+  ]
+}
