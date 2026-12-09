@@ -153,6 +153,7 @@ class ChatViewModelRetryStateMachineTest {
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
         every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(null)
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(0)
+        every { inferenceEngine.conversationEpoch } returns MutableStateFlow(0L)
         every { inferenceEngine.evictionEvents } returns emptyFlow()
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             debugTraceIds += secondArg<String>()
@@ -405,6 +406,47 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals("run_intent", realToolSet.terminalToolName())
         assertTrue(realToolSet.terminalToolSucceeded())
         // Turn sequence includes both attempts
+        assertEquals("load_skill>run_intent", realToolSet.turnToolSequence())
+    }
+
+    @Test
+    fun `tool follow-up continues the live conversation with no prompt install or reset`() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        setupLoadSkill()
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "set an alarm for 7 AM",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { events += "prompt" }
+        coEvery { inferenceEngine.resetConversation() } answers { events += "reset" }
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            toolChainFlow(
+                tokens = listOf("The alarm has been set."),
+                chain = {
+                    events += "generate1"
+                    realToolSet.loadSkill("run_intent")
+                },
+            ),
+            toolChainFlow(
+                tokens = listOf("Alarm set for 7 AM"),
+                chain = {
+                    events += "generate2"
+                    realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                },
+            ),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("set an alarm for 7 AM")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val first = events.indexOf("generate1")
+        val second = events.indexOf("generate2")
+        assertTrue(first >= 0 && second > first, "Both generations must run in order: $events")
+        assertEquals(emptyList<String>(), events.subList(first + 1, second), "The follow-up must reuse the live conversation: $events")
         assertEquals("load_skill>run_intent", realToolSet.turnToolSequence())
     }
 
@@ -1158,6 +1200,8 @@ class ChatViewModelRetryStateMachineTest {
     fun `missing native context count keeps the app estimate and does not reset a short conversation`() =
         runTest(dispatcher) {
             every { downloadManager.areRequiredModelsDownloaded() } returns true
+            // A production MID_RANGE window (7000): the 4096 default is only pre-init, and the reserve moves the trigger on it.
+            every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
             every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
             coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
             val replayedPrompts = mutableListOf<String>()
@@ -1496,6 +1540,9 @@ class ChatViewModelRetryStateMachineTest {
     fun `current conversation recall ignores memory classifier guess and preserves full history`() = runTest(dispatcher) {
         val searchMemory = setupSearchMemory(SkillResult.DirectReply("No relevant memories found."))
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
+        // A production MID_RANGE window (7000): the 4096 default is only pre-init, and the reserve moves the trigger on it.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
         every { jandalPersona.nzTruths } returns emptyList()
         every { quickIntentRouter.route(any()) } answers {
             val input = firstArg<String>()
@@ -1536,14 +1583,16 @@ class ChatViewModelRetryStateMachineTest {
         advanceUntilIdle()
 
         assertTrue(replayedPrompts.last().contains(com.kernel.ai.core.inference.DEFAULT_SYSTEM_PROMPT))
-        assertTrue(
-            replayedPrompts.size == promptsBeforeRecall,
+        assertEquals(
+            promptsBeforeRecall,
+            replayedPrompts.size,
             "Recall turn should reuse the live conversation that holds the earlier marker, not rebuild it",
         )
         assertTrue(generationPrompts.last().contains("do not call any tools"))
         assertFalse(generationPrompts.last().contains("[Tool Use]"))
         coVerify(exactly = 0) { searchMemory.execute(any()) }
-        coVerify(exactly = 2) { ragRepository.getRelevantContext(any(), any(), any()) }
+        // The RAG token budget is sized from the window, so match it rather than the 4096-window default (204).
+        coVerify(exactly = 2) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { intentRecoveryOrchestrator.recover(any(), any(), any()) }
     }
 

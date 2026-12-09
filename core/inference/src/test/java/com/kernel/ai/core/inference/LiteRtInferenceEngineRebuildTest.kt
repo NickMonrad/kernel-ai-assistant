@@ -25,6 +25,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -141,6 +142,33 @@ class LiteRtInferenceEngineRebuildTest {
 
         assertInstanceOf(IllegalStateException::class.java, firstFailure)
         verify(exactly = 2) { engineFake.createConversation(any()) }
+    }
+
+    @Test
+    fun `one-shot generation on the shared conversation advances the conversation epoch`() = runBlocking {
+        val before = inferenceEngine.conversationEpoch.value
+        val title = async { inferenceEngine.generateOnce("generate a title") }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { title.await() }
+
+        assertTrue(inferenceEngine.conversationEpoch.value > before)
+    }
+
+    @Test
+    fun `memory-pressure release advances the conversation epoch`() = runBlocking {
+        setReady()
+        val before = inferenceEngine.conversationEpoch.value
+
+        inferenceEngine.releaseForMemoryPressure()
+
+        assertTrue(inferenceEngine.conversationEpoch.value > before)
+    }
+
+    private fun setReady() {
+        @Suppress("UNCHECKED_CAST")
+        val ready = inferenceEngine.javaClass.getDeclaredField("_isReady").apply { isAccessible = true }
+            .get(inferenceEngine) as kotlinx.coroutines.flow.MutableStateFlow<Boolean>
+        ready.value = true
     }
 
     private fun setPrivateField(target: Any, fieldName: String, value: Any?) {

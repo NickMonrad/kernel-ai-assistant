@@ -1,5 +1,9 @@
 package com.kernel.ai.core.inference
 
+import com.kernel.ai.core.inference.hardware.LOAD_SKILL_ENVELOPE_TOKENS
+import com.kernel.ai.core.inference.hardware.TOOL_USE_PROMPT_TOKENS
+import com.kernel.ai.core.inference.hardware.safeTokenCount
+
 /**
  * Manages context window budget for LiteRT-LM conversations.
  *
@@ -44,7 +48,7 @@ class ContextWindowManager {
          * a replay that lands above [resetTriggerTokens] would reset again on the next turn.
          * [fixedPromptTokens] is the estimated system prompt plus native tool declaration cost.
          * When the fixed prompt alone fills the trigger, the floor [MIN_REPLAY_HISTORY_TOKENS] keeps the
-         * most recent turns; every turn then resets anyway, so dropping all history would add nothing.
+         * most recent turns, and the next turn may reset again.
          */
         fun replayHistoryBudget(
             contextWindowSize: Int,
@@ -53,12 +57,20 @@ class ContextWindowManager {
             .coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
 
         /**
+         * Prompt tokens a tool turn adds on top of the user text: the load_skill envelope, and the tool-use rules
+         * unless the turn is a personal-memory or conversation recall (#1703).
+         */
+        fun toolTurnPromptTokens(includeToolUseRules: Boolean): Int = safeTokenCount(
+            LOAD_SKILL_ENVELOPE_TOKENS + if (includeToolUseRules) TOOL_USE_PROMPT_TOKENS else 0,
+        )
+
+        /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
          * sent after the replay, so it is reserved too (#2409). [overflowRecovery] always uses the trigger-sized
          * budget halved, because an overflow means the estimate was wrong.
          *
-         * Not yet reserved: the per-turn instruction prefix that ChatViewModel sends after the replay (tool-use
-         * prompt, turn and greeting instructions). #2410 owns it.
+         * The tool-turn prefix is reserved by the caller through [currentPromptTokens] (see [toolTurnPromptTokens]).
+         * Not yet reserved: the greeting and turn instructions ChatViewModel sends after the replay. #2410 owns them.
          */
         fun turnReplayBudget(
             contextWindowSize: Int,

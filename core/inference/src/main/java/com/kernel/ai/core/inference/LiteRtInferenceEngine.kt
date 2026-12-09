@@ -50,6 +50,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -909,6 +910,9 @@ class LiteRtInferenceEngine @Inject constructor(
     private val _activeBackend = MutableStateFlow<BackendType?>(null)
     override val activeBackend: StateFlow<BackendType?> = _activeBackend.asStateFlow()
 
+    private val _conversationEpoch = MutableStateFlow(0L)
+    override val conversationEpoch: StateFlow<Long> = _conversationEpoch.asStateFlow()
+
     private val _resolvedMaxTokens = MutableStateFlow(0)
     override val resolvedMaxTokens: StateFlow<Int> = _resolvedMaxTokens.asStateFlow()
 
@@ -1168,6 +1172,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         }
                         engine = eng
                         conversation = createdConversation
+                        _conversationEpoch.update { it + 1 }
                         conversationDirty = false
                         conversationPoisoned = false
                         currentConfig = resolvedConfig
@@ -1429,6 +1434,7 @@ class LiteRtInferenceEngine @Inject constructor(
         _isReady.value = false
         _isGenerating.value = false
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
+        _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
             safeCancel(conversation)
             safeClose(conversation, "conversation")
@@ -1926,6 +1932,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     resetConversationForConfig(requestedConfig, "generateOnceSwap")
                 }
                 if (conversation == null) return@withContext ""
+                _conversationEpoch.update { it + 1 }
                 var acquired = false
                 for (attempt in 0 until 20) {
                     if (generationMutex.tryLock()) {
@@ -2581,6 +2588,7 @@ class LiteRtInferenceEngine @Inject constructor(
         reason: String,
     ): com.google.ai.edge.litertlm.Conversation {
         conversationRebuildCount++
+        _conversationEpoch.update { it + 1 }
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
         val created = eng.createConversation(buildConversationConfig(backend, config))
         conversationDirty = false
