@@ -3,7 +3,7 @@
 Usage: tool_run.py <serial> <label> [--mode early|deep] [--only ids]
 
 Reuses run_turns.run_turn per turn; reads KernelAI logcat after each turn for
-  tool_call route=gemma skill=<name> raw_args=<json>      (debug build, #2392 logging)
+  verbose_tool_call: name=<skill> request=<json>      (debug build with the harness token; DebugVerboseLog, KernelAIToolSet.kt setLastToolCall)
 and the JandalEvents stream for engine init_stage READY (config verification).
 Battery/heat rules: start >=40% (wait), stop <25%, pause 10 min per 20 min of generation,
 pause 10 min above 42 C.
@@ -70,7 +70,7 @@ def logcat_kernel(serial):
                           capture_output=True, text=True).stdout.splitlines()
 
 
-TOOL_LINE = re.compile(r"tool_call route=gemma skill=(\S+) raw_args=(.*)$")
+TOOL_LINE = re.compile(r"verbose_tool_call: name=(\S+) request=(.*)$")
 
 
 def config_lines(lines, events):
