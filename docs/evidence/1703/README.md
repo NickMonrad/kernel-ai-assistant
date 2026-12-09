@@ -1,17 +1,19 @@
 # #1703 evidence: remove the per-turn GPU conversation reset
 
-Build under test: debug APK from commit `dae1b88cb4` (`fix(#1703): remove per-turn GPU conversation reset`), `versionCode 5581`, `applicationId ai.jandal.assistant.debug`. The debug build stands in for release. Devices and serials are redacted.
+Soak build: debug APK from commit `dae1b88cb4` (`fix(#1703): remove per-turn GPU conversation reset`), `versionCode 5581`, `applicationId ai.jandal.assistant.debug`. The debug build stands in for release. Devices and serials are redacted.
+
+The PR head has later code changes that this soak did not run (see flag 7). The soak evidence covers `dae1b88cb4` only.
 
 ## Evidence Manifest
 
 - **Issue:** #1703 (owner option 2: remove the #684 per-turn GPU conversation reset on every phone)
 - **Branch:** `fix/1703-remove-per-turn-gpu-reset`, from `origin/main` 48b4f840f
-- **Risk tier:** Medium (changes conversation-rebuild behaviour on every GPU turn; no schema or UI change)
+- **Risk tier:** High for the PR head (conversation-rebuild behaviour on every GPU turn, plus history replay after eviction and tool turns). The soak build was assessed as Medium.
 
 | Device | Model | Android | Connection | Soak |
 |---|---|---|---|---|
-| S21 | SM-G991B | 15 (SDK 35) | USB | 48 intents, 44 LLM replies, 3 chats |
-| S23U | SM-S918B | 17 (SDK 37) | Wi-Fi ADB | 48 intents, 43 LLM replies, 3 chats |
+| S21 | SM-G991B | 15 (SDK 35) | USB | 48 intents, 44 `llm_tools_assistant_reply` markers, 3 chats |
+| S23U | SM-S918B | 17 (SDK 37) | Wi-Fi ADB | 48 intents, 43 `llm_tools_assistant_reply` markers, 3 chats |
 
 Each soak: short plain chat, a tool/intent chat (time, weather, arithmetic), and an overflow-pressure chat with 300-word essays and "continue" follow-ups.
 
@@ -20,7 +22,7 @@ Each soak: short plain chat, a tool/intent chat (time, weather, arithmetic), and
 | Check | S21 | S23U |
 |---|---|---|
 | Intents sent | 48 | 48 |
-| LLM replies logged (`llm_tools_assistant_reply`) | 44 | 43 |
+| `llm_tools_assistant_reply` markers | 44 (42 turns plus 2 second-pass markers, in turns `5e6038fc-12` and `9a59f271-17`) | 43 (second-pass markers not split out) |
 | Intent-routed turns (`result=classified`, no LLM reply marker) | 6 | 5 |
 | `CONV_REBUILD_TRIGGER` events | 10 | 16 |
 | Rebuilds on a turn with no reset (per-turn rebuild) | 0 | 0 |
@@ -28,58 +30,64 @@ Each soak: short plain chat, a tool/intent chat (time, weather, arithmetic), and
 | `context_overflow` markers | 0 | 0 |
 | App `FATAL EXCEPTION` | 0 | 0 |
 | Harness `FATAL EXCEPTION` (uiautomator, not Jandal) | 2 | 0 |
-| Peak native context tokens (window 7000) | 7001 | 5228 |
+| Peak native context tokens (window 7000) | 7001 (turn `9330df93-4`, see flag 2) | 5228 |
 | Min battery during soak | 91% | 73% |
 | Peak temperature | 42.4 °C | 42.6 °C |
 
-The per-turn GPU reset is gone: no turn rebuilt the conversation just because it was a GPU turn. Rebuilds happen only where the table below attributes them.
+The per-turn GPU reset is gone: no turn rebuilt the conversation just because it was a GPU turn. Rebuilds happen only where the table below attributes them, or where the logs cannot attribute them (flag 1).
 
 Intent-routed turns (time, weather, arithmetic) answer on screen without a model turn. On-screen answers checked: "17 times 23" = 391 (S21). The S23U and S21 weather and time answers were read from logs only, not verified on screen.
 
 ## Rebuild attribution (`CONV_REBUILD_TRIGGER reason=historyReplay`)
 
-Every logged rebuild has `reason=historyReplay`. That reason is shared by every path that sets `needsHistoryReplay`, so the reason string alone cannot say which path fired. Attribution below uses the `KernelOOM` `proactive_reset` value at the same second, the title-generation log that precedes it, and the turn ID.
+Every logged rebuild has `reason=historyReplay`. At `dae1b88cb4` that reason was shared by every path that set `needsHistoryReplay`, so the reason string alone cannot say which path fired. Attribution below uses the `KernelOOM` `proactive_reset` value at the same second, the title-generation log that precedes it, and the turn ID.
 
 | Trigger | S21 | S23U | Meaning |
 |---|---|---|---|
 | Context pressure (`proactive_reset=true`) | 6 | 12 | projected tokens above threshold 5250 (window 7000); the reset is context management, not the removed GPU rule |
-| New chat, title generation | 2 | 3 | `generateTitle()` sets `needsHistoryReplay = true` (ChatViewModel ~4951) |
-| Unattributed (no logged trigger) | 2 | 1 | see flags |
+| New chat, title generation | 2 | 3 | `generateTitle()` set `needsHistoryReplay = true` at `dae1b88cb4` (ChatViewModel ~4951) |
+| Unattributed (no logged trigger) | 2 | 1 | see flag 1 |
 | Overflow | 0 | 0 | not exercised |
-| Tool | 0 | 0 | not logged as a rebuild trigger |
+| Tool | 0 | 0 | no tool turn is logged in the soak. `llm_tools_assistant_reply` logs only when `nativeToolCall == null`, so tool-turn coverage is unverified and the tool path was not exercised on device |
 | Turn-count reset | 0 | 0 | ruled out: limit is `(7000-1024-1400)/100 = 45` generations; the largest gap between rebuilds was 8 generations |
 
 Rebuild lists: `rebuild-tally-s21.txt`, `rebuild-tally-s23u.txt`. Redacted excerpts: `kai-turn-excerpt-s21.txt`, `kai-turn-excerpt-s23u.txt`.
 
 ## Flags
 
-1. **Unattributed rebuilds with no logged trigger (3 total):**
-   - S21 `47ceef4c-6` at 00:04:38
-   - S21 `e134f364-10` at 00:09:38
-   - S23U `cd4cb8fe-10` at 01:05:25 (the plain-chat "Tell me a fun fact about kiwi birds" turn)
+1. **Unattributed rebuilds with no logged trigger (3 total).** Each is a single rebuild, with `proactive_reset=false` and no overflow marker.
+   - S21 `47ceef4c-6` at 00:04:38. Most likely the title-generation flag set at 00:00:25 (`Generating title for a6d3c40a`). That flag stayed pending across classified turn `3c14487d-5` (get_weather, no model call) and was consumed by this first model turn. Not directly logged.
+   - S21 `e134f364-10` at 00:09:38. Cause not established. No title generation or overflow marker precedes it.
+   - S23U `cd4cb8fe-10` at 01:05:25. Cause not established. The turn text is redacted in the log (`input=redacted`), so no prompt is attributed to it.
 
-   Each is a single rebuild, not repeated every turn. Each has `proactive_reset=false`, no title generation, and no tool or overflow marker. The candidate `needsHistoryReplay` sites with no log line are the hallucination retry, the load-skill abort, `forceHistoryReplayAfterTurn`, and the slot-fill path. The logs cannot tell them apart. Reproducing and attributing these needs a reason tag on each set site. That change is outside this PR's scope and is not made here.
-2. **Overflow recovery not exercised on device.** Proactive reset held the native context at or below 7001 tokens (threshold 5250). No `context_overflow` marker appeared on either phone, so the overflow path is covered by unit tests only.
-3. **Two planned S21 turns were never sent.** "Continue with 300 more words on student life" and "Continue with 300 more words on the city climate" failed with `SEND BUTTON NOT FOUND` while a previous generation was still running. They were not resent on S21. S21 counts above reflect what was sent.
-4. **S23U soak had a guard defect.** The thermal guard was rewritten while a turn batch was reading it. Two turns ("Dunedin" and "earthquake rebuild") were skipped, then resent. S23U's guard for part of the run paused at 42 °C and resumed at 38 °C. The owner's rule (pause at 44 °C, resume below 41 °C) was applied to the guard after the rewrite. Peak temperatures stayed below 44 °C on both phones, so no thermal pause was required by the owner's rule.
-5. **Harness crash, not app:** two `UiAutomationService already registered` fatal exceptions on S21 came from `uiautomator dump` colliding with itself (`com.android.uiautomator`), not from Jandal.
-6. S21 had its `stay_on_while_plugged_in` set to `usb` during the soak and restored to 0 afterward. S23U's setting was not changed; it reads 15.
+   The candidate `needsHistoryReplay` sites with no log line at `dae1b88cb4` are the hallucination retry, the load-skill abort, `forceHistoryReplayAfterTurn`/`restoreFullPromptAfterTurn`, the slot-fill path, the recall replay and the safe-run intent test. The soak build did not say which one fired. The PR head adds `replay_reason=<site>` to `CONV_REBUILD_TRIGGER` (L3). The soak was not rerun on that build, so these three stay unattributed in this evidence.
+2. **Native count above window on one turn, no overflow marker.** S21 turn `9330df93-4` reached 7001 native tokens on a 7000 window. Its reply was 7390 characters (log line 100 of `kai-turn-excerpt-s21.txt`). The logs show no `context_overflow` marker and no stop reason, so whether the reply was cut is not established. The proactive reset (threshold 5250) did not fire on that turn. On `dae1b88cb4` a completion at or above the window was not treated as overflow. The PR head treats it as overflow (M3). That path was not exercised on device.
+3. **Overflow recovery not exercised on device.** No `context_overflow` marker appeared on either phone, so the overflow path is covered by unit tests only.
+4. **Two planned S21 turns were never sent.** "Continue with 300 more words on student life" and "Continue with 300 more words on the city climate" failed with `SEND BUTTON NOT FOUND` while a previous generation was still running. They were not resent on S21. S21 counts above reflect what was sent.
+5. **S23U soak had a guard defect.** The thermal guard was rewritten while a turn batch was reading it. Two turns ("Dunedin" and "earthquake rebuild") were skipped, then resent. S23U's guard for part of the run paused at 42 °C and resumed at 38 °C. The owner's rule (pause at 44 °C, resume below 41 °C) was applied to the guard after the rewrite. Peak temperatures stayed below 44 °C on both phones, so no thermal pause was required by the owner's rule.
+6. **Harness crash, not app:** two `UiAutomationService already registered` fatal exceptions on S21 came from `uiautomator dump` colliding with itself (`com.android.uiautomator`), not from Jandal.
+7. **Soak build differs from PR head.** The soak ran `dae1b88cb4`. The PR head adds: epoch-based history replay after engine re-init or foreign generation (H1), MINIMAL-replay restore of the full persona (H2), tool-prompt projection in the proactive-reset budget (M2), completion at or above the window treated as overflow (M3), GPU status-13 retry before the first token and an honest failure reply (M4), and replay-reason logging (L3). None of these ran in the soak.
+8. S21 had its `stay_on_while_plugged_in` set to `usb` during the soak and restored to 0 afterward. S23U's setting was not changed; it reads 15.
 
-## Checks run on the commit
+## Checks run on the soak build (`dae1b88cb4`)
 
 - `./gradlew :feature:chat:testDebugUnitTest :core:inference:testDebugUnitTest`: exit 0. feature/chat 1318 tests, core/inference 348 tests, 0 failures.
 - `./gradlew assembleDebug -PversionCode=5581`: exit 0.
+
+Checks for the PR head are in the PR body, not here.
 
 ## Waivers
 
 | Waived item | Rationale |
 |---|---|
 | Release build, signed | Debug build stands in for release; production signing needs approval. |
-| Overflow recovery on device | Not reached; pressure reset held the context. Covered by `ContextWindowManagerReplayBudgetTest` unit tests. |
-| Cause of 3 unattributed rebuilds | Needs a per-site reason tag; left for follow-up, flagged above. |
-| CI run | Not requested for this evidence pass; run on the PR. |
+| Overflow recovery on device | Not reached; the 7001 turn (flag 2) had no overflow marker. Covered by `ContextWindowManagerReplayBudgetTest` and ChatViewModel unit tests. |
+| Attribution of the 3 unattributed rebuilds | The soak build logged no per-site reason (flag 1). The PR head adds the tag; the soak was not rerun. |
+| Soak on the PR head | Not rerun for the final head. See the PR body for the device run on that head. |
+| CI run | Run on the PR. |
 
 ## Known limitations
 
 - Two devices, one debug build, one soak pass each. No longer-session soak (hours) and no release build.
-- Rebuild attribution is inferred from the logs and the `KernelOOM` line, not from a per-site trace.
+- Rebuild attribution is inferred from the logs and the `KernelOOM` line, not from a per-site trace, for the soak build.
+- No logged tool turn in the soak, so tool-turn coverage is unverified.

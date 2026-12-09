@@ -55,7 +55,7 @@ Completed from the previous sequence: #1555, #1548, #1582 and #1581.
 4. [#1586](https://github.com/NickMonrad/kernel-ai-assistant/issues/1586) — Lists: use the full item details surface when creating top-level and child items, via PR #1628 — `launch:pre`
 5. [#1613](https://github.com/NickMonrad/kernel-ai-assistant/issues/1613) — enable speculative decoding (MTP) by default, via PR #1614 — `launch:pre`
 6. [#31](https://github.com/NickMonrad/kernel-ai-assistant/issues/31) — upgrade LiteRT-LM to 0.18.0 and validate, via PR #1608
-7. [#1618](https://github.com/NickMonrad/kernel-ai-assistant/issues/1618) — app-visible time to first token far exceeds engine TTFT; per-turn GPU conversation reset to be re-evaluated after #31 — `launch:pre`
+7. [#1618](https://github.com/NickMonrad/kernel-ai-assistant/issues/1618) — app-visible time to first token far exceeds engine TTFT; per-turn GPU conversation reset removed in #1703 (PR #2422), TTFT re-check after #31 — `launch:pre`
 8. Return to the remaining #1014 release-evidence / Play-readiness work: [#1329](https://github.com/NickMonrad/kernel-ai-assistant/issues/1329) golden-journey validation, then legal and Play items (#1521, #1474, #1263, #1262).
 
 `launch:pre` items are attempted before v0.1 but are not release gates. Any that do not land are recorded under Known Issues for the v0.1 release notes.
