@@ -1,7 +1,7 @@
 # #2392 memory levers: S23U A-vs-B measurements
 
 Index for the #2392 evidence on the Samsung S23U (`<s23u-serial>`, SM-S918B, QTI FLAGSHIP, 10.8 GiB MemTotal).
-Running log: `PROGRESS-2392-AB.md`. Quality scores: `quality/SCORES.md`. Window sweep: `quality/s23u-window-table.md`.
+Running log: `quality/PROGRESS-2392-AB.md`. Quality scores: `quality/SCORES.md`. Window sweep: `quality/s23u-window-table.md`.
 Paired comparison: `quality/paired_table.py` writes `quality/paired_summary.json`.
 
 ## Decision
@@ -16,7 +16,7 @@ Basis:
 - Window. #2407 (merged) sets the FLAGSHIP defaults: E-4B 7000, E-2B 8000. `quality/s23u-window-table.md` shows
   `Status Code 8` (over window) at 8000 on E-4B (C run, recall-1). `Status Code 8` also occurs at 4000 on E-4B (A tool
   runs, 4 files) and at 8000 on E-2B (B tool run, 1 file), and B has one `Status Code 9`. So the 7000 choice rests on
-  the C7000 run (7 typed turns, no engine error), a small sample and not a margin.
+  the C7000 run (6 typed turns, no engine error), a small sample and not a margin.
 - Memory. MemAvailable low 1.51 GB at 7000 (1,510,068 kB, about 1.44 GiB). No stop line is defined in the committed
   files; earlier "1.5 GB stop line" wording is withdrawn.
 - Quality. Config A (E-4B FP32 4000) scored above config B (E-2B FP32 8000) on the paired set: 23 of 33 pass versus
@@ -36,13 +36,13 @@ config). "Valid" means the committed run has a config check that applies to the 
 | 2 | Tool-call routing, early set (27 entries, 30 turns) | Measured. Routes LLM 22 / FAST 4 / NONE 4; `t04` not stopped (`quality/s23u-A-e4b-fp32-4000/early/tool_results.json`). Intent scoring not committed. | Measured. Routes LLM 22 / FAST 4 / NONE 4; `c03` not stopped (`quality/s23u-B-e2b-fp32-8000/early/tool_results.json`). Intent scoring not committed. | Not measured. |
 | 3 | Quality, scored (45 entries each) | Measured. Summary: 33 scored, 12 excluded; of the 33, pass 23 / fail 10. Five further rows have status `none` (no scoring rule, `quality_score.py:57`), so 33 + 12 + 5 = 50 rows (`quality/s23u-A-e4b-fp32-4000-quality/scores.json`). | Measured. Summary: 35 scored, 10 excluded; of the 35, pass 16 / fail 18 / args_unverified 1; five `none` rows as in A (`quality/s23u-B-e2b-fp32-8000-quality/scores.json`). | Not measured. |
 | 4 | Quality, paired (33 pairs scored in both) | Measured. Pass 23 / 33 scored, fail 10 (`quality/s23u-A-e4b-fp32-4000-quality/scores.json`). | Measured. Pass 15 / 33, args_unverified 1. 13 differing pairs: 12 pass/fail discordant (A pass, B fail on 10; A fail, B pass on 2) and 1 fail versus args_unverified. Produced by `quality/paired_table.py` from both `scores.json` files by id and turn; output `quality/paired_summary.json`. | Not measured. |
-| 5 | Digit copy (S23U) | Not measured. | Not measured. | Measured in #2395: base FP32 9/9 exact; default precision 0/9; FP32 rework 9/9 (`docs/evidence/2395/SCORES.md`). |
-| 6 | Recall probes | Invalid: slot collision (`quality/s23u-window-table.md`, `PROGRESS-2392-AB.md`). | Invalid: same cause. | Not run. |
+| 5 | Digit copy (S23U) | Not measured. | Not measured. | Measured in #2395: base 9/9 exact (precision not captured); default precision 0/9; FP32 rework 9/9 (`docs/evidence/2395/SCORES.md`). |
+| 6 | Recall probes | Invalid: slot collision (`quality/s23u-window-table.md`, `quality/PROGRESS-2392-AB.md`). | Invalid: same cause. | Not run. |
 | 7 | Memory after Gemma load (`memory/cfgA/summary.json`, `memory/cfgB/summary.json`) | Measured. PSS 5,771,338 kB; GL mtrack 4,099,992 kB; MemAvailable 2,965,440 kB. Not valid by the config rule: the memory sample has no READY, budget or maps lines. | Measured. PSS 4,204,516 kB; GL mtrack 2,574,896 kB; MemAvailable 4,353,836 kB. Not valid by the config rule (same reason). | Measured in window sweep: PSS 7.34–7.49 GB; MemAvailable low 1.51 GB at 7000 (`quality/s23u-window-table.md`). Not valid by the config rule: the budget line is from a later process, after the force-stop wipe, not the process that was sampled. |
 | 8 | Kill survival, screen-off (5 trials each) | Measured. 5/5 survived; `killed: false`, `reply_completed: true` (`kill/trials/cfgA-trial-1..5.json`). Not valid by the config rule: no READY, budget or maps in `kill/`. | Measured. 5/5 survived (`kill/trials/cfgB-trial-1..5.json`). Not valid by the config rule (same reason). | Not run (window table: kill not run at 7000). |
 | 9 | Speed, quality set | Measured. Scored rows only: TTFT median 7.29 s; wall median 50.6 s; prefill median 2645 tokens. Summary field, all 50 rows (incl. excluded and `none`): 7.32 s; 47.8 s; 2645. | Measured. Scored rows only: TTFT median 3.67 s; wall median 47.4 s; prefill median 2558 tokens. Summary field, all rows: 3.67 s; 43.95 s; 2585.5. No thermal check recorded for A or B. | Not measured. |
 | 10 | Blind pairs | 33 pairs prepared (`quality/blind_pairs.json`). No judgement recorded. | Same as A. | Not measured. |
-| 11 | Window sweep: engine errors | Status Code 8 in 4 tool-run files at window 4000 (`quality/s23u-A-e4b-fp32-4000/deep-typed/deep-s02-t2.json:25`, `deep-typed/deep-u02-t1.json:25`, `multi-typed/s01-t2.json:26`, `multi-typed/s02-t2.json:25`). | Status Code 8 in 1 tool-run file at window 8000 (`quality/s23u-B-e2b-fp32-8000/deep-typed/deep-s02-t2.json:25`); Status Code 9 in 1 (`deep-typed/deep-t04-t1.json:25`, prefill work-group size). | 7000: no engine error in 7 typed turns (C7000). Small sample; see Decision. |
+| 11 | Window sweep: engine errors | Status Code 8 in 4 tool-run files at window 4000 (`quality/s23u-A-e4b-fp32-4000/deep-typed/deep-s02-t2.json:25`, `deep-typed/deep-u02-t1.json:25`, `multi-typed/s01-t2.json:26`, `multi-typed/s02-t2.json:25`). | Status Code 8 in 1 tool-run file at window 8000 (`quality/s23u-B-e2b-fp32-8000/deep-typed/deep-s02-t2.json:25`); Status Code 9 in 1 (`deep-typed/deep-t04-t1.json:25`, prefill work-group size). | 7000: no engine error in 6 typed turns (C7000). Small sample; see Decision. |
 
 The E-4B 8000 runs (`quality/s23u-C-e4b-fp32-8000/`) show `Status Code 8` at recall-1 (`deep-typed/recall-1.json:27`) and
 `Status Code 13 / Task failed with state 7` at recall-4 and recall-8. They are the basis for the 8000 cap in #2407. Their
@@ -101,8 +101,7 @@ The per-run `"build"` key in the summaries is a run label (for example `s23u-A-e
 - **Kept, not used for the counts above.** `s23u/c1-e4b-4000-attempt2-no-device.json` (all nulls; device not connected;
   kept as the record of the failed attempt). `kill/trials/cfgA-trial-1.prepatch.json` (trial run before the `kill_trial.py`
   change; the A survival count uses `cfgA-trial-1..5.json`).
-- **Scripts.** `kill/kill_trial.py` takes `/tmp/jandal-s23u.lock` with `flock` (exits if held). `run_turns.py` checks the
-  snapshot files exist before touching the device and fails on `adb push` errors. The `logcat -c` calls were not changed.
+- **Scripts.** `kill/kill_trial.py <serial> <lock-dir> <cfgA|cfgB> <probe|trial> <trial-no> <out-dir>` takes the device lock as the directory `<lock-dir>` (`/tmp/jandal-s23u.lock` for the S23U, `/tmp/jandal-s21.lock` for the S21): `mkdir`, then writes `owner` (`AGENT_ID`, pid, time). It exits with `device lock held` if the directory exists. On exit it removes the directory only if `owner` still holds its token. `run_turns.py` checks the snapshot files exist before touching the device and fails on `adb push` errors. The `logcat -c` calls were not changed.
 - **Debug logging.** The verbose tool-call line (`verbose_tool_call: name=… request=…`) is gated on the debug build and a
   harness token. When enabled, it prints raw request arguments, including calendar fields. Check any new capture before
   committing. `tool_run.py` parses this line.
@@ -111,7 +110,7 @@ The per-run `"build"` key in the summaries is a run label (for example `s23u-A-e
 
 See `git log origin/main..HEAD` on `docs/2392-memory-levers`. Evidence commits: `40e98997a` (kill survival),
 `79ed735c8` (memory), `8c80b5288` (quality and blind pairs), `57c3b8bca` (window sweep). App-code commits `46689022a` and
-`f812195f5` (tool-call log in `KernelAIToolSet.kt`) are reverted in this branch's working tree; the PR diff contains no
-app-code change under `core/`. Their commit messages still contain the device serial and address.
+`f812195f5` (tool-call log in `KernelAIToolSet.kt`) are reverted by `1d992cae8`; the PR diff contains no app-code change under `core/`.
+Commit messages of `7aea8f29a` (subject) and `754b5c41d` (body) contain device addresses. History was not rewritten; merge by squash with a replaced message.
 
 Do not merge — wait for review.
