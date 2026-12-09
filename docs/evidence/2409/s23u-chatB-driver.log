@@ -1,0 +1,14 @@
+=== chatB start 2026-12-09T22:56:21+10:00 ===
+22:57:07 sent turn=1
+22:58:17 done turn=1 on_done=9
+22:59:00 sent turn=2
+22:59:45 done turn=2 on_done=10
+ABORT: no node with content-desc 'Send'
+23:00:23 sent turn=3
+23:04:24 done turn=3 on_done=10
+23:05:08 sent turn=4
+23:05:43 done turn=4 on_done=11
+23:06:25 sent turn=5
+23:07:00 done turn=5 on_done=12
+23:07:10 sent final
+driver_done B 23:07:10

@@ -33,6 +33,53 @@ class ContextWindowManager {
             fixedPromptTokens: Int = SYSTEM_OVERHEAD,
         ): Int = (contextWindowSize - RESPONSE_RESERVE - fixedPromptTokens.coerceAtLeast(0)).coerceAtLeast(0)
 
+        /** Fraction of the context window at which the chat resets the native conversation proactively. */
+        const val RESET_TRIGGER_FRACTION = 0.75
+
+        /** Native context tokens that trigger a proactive reset for [contextWindowSize]. */
+        fun resetTriggerTokens(contextWindowSize: Int): Int = (contextWindowSize * RESET_TRIGGER_FRACTION).toInt()
+
+        /**
+         * History budget for a replay after a reset. Sized to the reset trigger, not the full window:
+         * a replay that lands above [resetTriggerTokens] would reset again on the next turn.
+         * [fixedPromptTokens] is the estimated system prompt plus native tool declaration cost.
+         * When the fixed prompt alone fills the trigger, the floor [MIN_REPLAY_HISTORY_TOKENS] keeps the
+         * most recent turns; every turn then resets anyway, so dropping all history would add nothing.
+         */
+        fun replayHistoryBudget(
+            contextWindowSize: Int,
+            fixedPromptTokens: Int = SYSTEM_OVERHEAD,
+        ): Int = (resetTriggerTokens(contextWindowSize) - RESPONSE_RESERVE - fixedPromptTokens.coerceAtLeast(0))
+            .coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
+
+        /**
+         * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
+         * sent after the replay, so it is reserved too (#2409). [perTurnReset] is true when every turn rebuilds
+         * a fresh conversation (GPU workaround): the replay then only has to fit the window, not the reset
+         * trigger. [overflowRecovery] always uses the trigger-sized budget halved, because an overflow means the
+         * estimate was wrong.
+         *
+         * Not yet reserved: the per-turn instruction prefix that ChatViewModel sends after the replay (tool-use
+         * prompt, turn and greeting instructions). #2410 owns it.
+         */
+        fun turnReplayBudget(
+            contextWindowSize: Int,
+            fixedPromptTokens: Int = SYSTEM_OVERHEAD,
+            currentPromptTokens: Int = 0,
+            perTurnReset: Boolean,
+            overflowRecovery: Boolean,
+        ): Int {
+            val reserved = fixedPromptTokens.coerceAtLeast(0) + currentPromptTokens.coerceAtLeast(0)
+            return when {
+                overflowRecovery -> replayHistoryBudget(contextWindowSize, reserved) / 2
+                perTurnReset -> historyBudget(contextWindowSize, reserved)
+                else -> replayHistoryBudget(contextWindowSize, reserved)
+            }
+        }
+
+        /** Smallest replay history budget, in tokens. */
+        const val MIN_REPLAY_HISTORY_TOKENS = 512
+
         /**
          * Maximum conversation turns to retain given [contextWindowSize].
          * Derived from the history token budget assuming [avgTokensPerTurn] per turn.
@@ -57,8 +104,15 @@ class ContextWindowManager {
     fun estimateTokens(text: String): Int = (text.length / CHARS_PER_TOKEN).coerceAtLeast(1)
 
     /**
+     * Token count for budgeting native context: [estimateTokens] scaled by 1.75. LiteRT counted
+     * 1.4–1.7× more tokens than [estimateTokens] on device (#2409), so this covers the measured under-count.
+     */
+    fun conservativeTokenEstimate(text: String): Int = (text.length * 4 / 7).coerceAtLeast(1)
+
+    /**
      * Returns the most recent (user, assistant) pairs from [turns] that fit
-     * within [budget] tokens, in chronological order.
+     * within [budget] tokens, in chronological order. [conservative] costs turns with
+     * [conservativeTokenEstimate] instead of [estimateTokens].
      *
      * When the most recent turn alone exceeds [budget] (e.g. a very long tool
      * result), it is included truncated rather than dropping all history. This
@@ -68,19 +122,22 @@ class ContextWindowManager {
     fun selectHistory(
         turns: List<Pair<String, String>>,
         budget: Int,
+        conservative: Boolean = false,
     ): List<Pair<String, String>> {
         if (turns.isEmpty() || budget <= 0) return emptyList()
+        val costOf: (String) -> Int = if (conservative) this::conservativeTokenEstimate else this::estimateTokens
+        val charsPerToken = if (conservative) 1.75 else CHARS_PER_TOKEN.toDouble()
         var remaining = budget
         val result = ArrayDeque<Pair<String, String>>()
         for (turn in turns.reversed()) {
-            val cost = estimateTokens(turn.first) + estimateTokens(turn.second)
+            val cost = costOf(turn.first) + costOf(turn.second)
             if (remaining < cost) {
                 // If we haven't collected any turns yet, the most recent turn alone exceeds
                 // the budget. Include it truncated so at least one turn of context survives.
                 // Guard requires remaining >= 2: estimateTokens() has coerceAtLeast(1) so each
                 // half costs minimum 1 token — a budget of 1 would produce 2 tokens (overflow).
                 if (result.isEmpty() && remaining >= 2) {
-                    val maxCharsEach = (remaining * CHARS_PER_TOKEN) / 2
+                    val maxCharsEach = (remaining * charsPerToken / 2).toInt()
                     result.addFirst(turn.first.take(maxCharsEach) to turn.second.take(maxCharsEach))
                 }
                 break

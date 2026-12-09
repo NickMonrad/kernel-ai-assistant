@@ -1,0 +1,42 @@
+=== chatA start 2026-12-09T21:14:14+10:00 ===
+21:15:27 sent len=2050
+=== chatA continue 2026-12-09T21:16:57+10:00 (d1 completed earlier in this chat) ===
+21:18:12 sent len=2050
+21:21:14 done ends=2 turn_context=2
+21:23:53 sent len=4000
+21:24:33 done ends=4 turn_context=2
+21:27:13 sent long message file=d5.txt len=4300
+21:27:26 overflow retry scheduled
+21:31:47 retry send_start seen
+21:31:52 before stop: on_error=4 turn_context=1
+ABORT: no node with content-desc 'Cancel response'
+21:32:03 STOP tapped
+overflow_stop rc=0
+21:32:20 sent len=35
+21:32:55 done ends=6 turn_context=2
+21:33:27 sent len=21
+21:33:48 done ends=7 turn_context=3
+21:34:16 sent len=18
+21:34:26 done ends=8 turn_context=4
+=== chatA end 2026-12-09T21:34:37+10:00 cancelled_in_log=0 ===
+driver_done A2
+=== chatC start 2026-12-09T21:34:54+10:00 ===
+21:36:11 sent len=2050
+=== chatC continue 2026-12-09T21:45:02+10:00 (d1 completed 21:38:29) ===
+21:46:10 sent len=2050
+22:01:15 done ends=6 turn_context=4
+22:03:22 sent long message file=d3950.txt len=3950
+22:03:27 overflow retry scheduled
+22:03:29 retry send_start seen
+22:03:32 before stop: on_error=4 turn_context=4
+ABORT: no node with content-desc 'Cancel response'
+22:03:34 STOP tapped
+overflow_stop rc=0
+22:03:44 sent len=35
+22:04:19 done ends=9 turn_context=5
+22:04:36 sent len=21
+22:05:01 done ends=10 turn_context=6
+22:05:14 sent len=18
+22:05:24 done ends=11 turn_context=7
+=== chatC end 2026-12-09T22:05:27+10:00 cancelled_in_log=0 ===
+driver_done C2

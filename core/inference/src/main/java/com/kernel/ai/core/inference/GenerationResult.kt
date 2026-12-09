@@ -14,6 +14,8 @@ sealed class GenerationResult {
         val durationMs: Long,
         /** Token count from the last LiteRT prefill event, not necessarily the full prompt. */
         val prefillTokenCount: Int? = null,
+        /** Whole-context token count of the native conversation after this turn; null when unavailable. */
+        val contextTokenCount: Int? = null,
     ) : GenerationResult()
 
     /** Generation failed with an error. */

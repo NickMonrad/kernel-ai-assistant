@@ -1,0 +1,115 @@
+12-09 21:14:16.103 I/ImeTracker(12350): ai.jandal.assistant.debug:8c332e: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:15:45.833 I/ImeTracker(12350): com.samsung.android.honeyboard:5c7c5256: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:15:45.862 I/ImeTracker(12350): ai.jandal.assistant.debug:467cee0a: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:17:00.474 I/ImeTracker(12350): ai.jandal.assistant.debug:5fe086e6: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:18:08.180 I/ImeTracker(12350): com.samsung.android.honeyboard:7071571c: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:18:08.237 I/ImeTracker(12350): system_server:5db3f715: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:21:37.639 I/ImeTracker(12350): ai.jandal.assistant.debug:92cec14a: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:23:46.679 I/ImeTracker(12350): com.samsung.android.honeyboard:db3f65ed: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:23:46.717 I/ImeTracker(12350): system_server:a54078c1: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:24:58.514 I/ImeTracker(12350): ai.jandal.assistant.debug:a19f3a6e: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:27:10.211 I/ImeTracker(12350): com.samsung.android.honeyboard:faeacbac: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:27:10.278 I/ImeTracker(12350): system_server:4f9fb748: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:27:18.303 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 21:27:18.339 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=7 reason=updateSystemPrompt backend=GPU
+12-09 21:27:19.906 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=d5018f9e-4-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:27:19.918 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=d5018f9e-4-g1 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+12-09 21:27:19.936 W/KernelAI(12350): context_overflow_retry_scheduled
+12-09 21:27:19.952 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 21:27:19.989 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=8 reason=updateSystemPrompt backend=GPU
+12-09 21:27:21.604 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=d5018f9e-4-g2 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:27:21.615 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=d5018f9e-4-g2 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+12-09 21:27:21.626 E/KernelAI(12350): com.kernel.ai.core.inference.ContextOverflowException: Generation failed: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7356 >= 7000
+12-09 21:32:09.984 I/ImeTracker(12350): ai.jandal.assistant.debug:670c8dec: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:32:17.080 I/ImeTracker(12350): com.samsung.android.honeyboard:2d223943: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:32:17.141 I/ImeTracker(12350): system_server:e948268c: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:32:23.496 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 21:32:23.606 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=9 reason=updateSystemPrompt backend=GPU
+12-09 21:32:25.287 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=5e416fe5-5-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:32:41.563 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=5e416fe5-5-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 21:32:41.564 I/LiteRtInferenceEngine(12350): Generation complete: total=16278ms, TTFT=16145ms, visibleChunks=2 [backend=GPU]
+12-09 21:32:42.911 D/KernelOOM(12350): turn_context native_tokens=3163 app_estimate=3194 window=7000
+12-09 21:33:01.742 D/WM-GreedyScheduler(12350): Cancelling work ID 05f7603e-9678-4956-bcc1-71c810896c4a
+12-09 21:33:16.511 I/ImeTracker(12350): ai.jandal.assistant.debug:11dcc3f7: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:33:22.992 I/ImeTracker(12350): com.samsung.android.honeyboard:e0b7f64c: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:33:23.027 I/ImeTracker(12350): system_server:680545a7: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:33:28.136 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=638647db-6-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:33:40.308 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=638647db-6-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 21:33:40.309 I/LiteRtInferenceEngine(12350): Generation complete: total=12174ms, TTFT=11638ms, visibleChunks=5 [backend=GPU]
+12-09 21:33:41.569 D/KernelOOM(12350): turn_context native_tokens=3499 app_estimate=3686 window=7000
+12-09 21:34:05.919 I/ImeTracker(12350): ai.jandal.assistant.debug:e49d4460: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:34:12.214 I/ImeTracker(12350): com.samsung.android.honeyboard:e45ef3dc: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:34:12.245 I/ImeTracker(12350): system_server:af9c60bc: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:34:16.713 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=4bc8a613-7-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:34:21.747 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=4bc8a613-7-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 21:34:21.748 I/LiteRtInferenceEngine(12350): Generation complete: total=5036ms, TTFT=4904ms, visibleChunks=2 [backend=GPU]
+12-09 21:34:22.851 D/KernelOOM(12350): turn_context native_tokens=3724 app_estimate=3729 window=7000
+12-09 21:34:54.483 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=10 reason=updateSystemPrompt backend=GPU
+12-09 21:34:54.827 I/ImeTracker(12350): ai.jandal.assistant.debug:4db61682: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:35:02.692 I/ImeTracker(12350): ai.jandal.assistant.debug:cea5ed7: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:36:06.983 I/ImeTracker(12350): com.samsung.android.honeyboard:a45122f5: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:36:07.038 I/ImeTracker(12350): system_server:47289b89: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:36:12.431 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=3acefad2-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:38:29.670 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=3acefad2-1-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 21:38:29.673 I/LiteRtInferenceEngine(12350): Generation complete: total=137240ms, TTFT=133095ms, visibleChunks=17 [backend=GPU]
+12-09 21:38:30.836 D/KernelOOM(12350): turn_context native_tokens=6809 app_estimate=6391 window=7000
+12-09 21:45:02.399 I/ImeTracker(12350): ai.jandal.assistant.debug:61e98a60: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 21:46:06.243 I/ImeTracker(12350): com.samsung.android.honeyboard:9e0086d: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 21:46:06.306 I/ImeTracker(12350): system_server:189ba694: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 21:46:11.754 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 21:46:11.878 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=11 reason=updateSystemPrompt backend=GPU
+12-09 21:46:13.547 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=a9affc70-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:47:45.302 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=a9affc70-2-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 21:47:45.305 I/LiteRtInferenceEngine(12350): Generation complete: total=91757ms, TTFT=-1ms, visibleChunks=0 [backend=GPU]
+12-09 21:47:45.319 W/KernelAI(12350): blank_response_guard: 0 tokens — retrying without RAG context
+12-09 21:47:45.407 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=12 reason=resetConversation backend=GPU
+12-09 21:47:47.300 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=a9affc70-2-g2 send_attempt=1 stage=initial_prompt event=send_start
+12-09 21:48:03.381 D/WM-GreedyScheduler(12350): Cancelling work ID 05f7603e-9678-4956-bcc1-71c810896c4a
+12-09 21:50:24.246 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=a9affc70-2-g2 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 21:50:24.250 I/LiteRtInferenceEngine(12350): Generation complete: total=156949ms, TTFT=-1ms, visibleChunks=0 [backend=GPU]
+12-09 21:50:24.272 W/KernelAI(12350): blank_response_guard: retry also produced 0 tokens — showing fallback
+12-09 22:01:19.217 I/ImeTracker(12350): ai.jandal.assistant.debug:d1b7adb9: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 22:03:02.924 D/WM-GreedyScheduler(12350): Cancelling work ID 05f7603e-9678-4956-bcc1-71c810896c4a
+12-09 22:03:17.987 I/ImeTracker(12350): com.samsung.android.honeyboard:1663c043: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 22:03:18.017 I/ImeTracker(12350): system_server:ab52c5ea: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 22:03:25.285 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:03:25.408 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=13 reason=updateSystemPrompt backend=GPU
+12-09 22:03:27.173 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e6a6a0a6-3-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:03:27.196 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e6a6a0a6-3-g1 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+12-09 22:03:27.199 W/KernelAI(12350): context_overflow_retry_scheduled
+12-09 22:03:27.217 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:03:27.255 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=14 reason=updateSystemPrompt backend=GPU
+12-09 22:03:28.872 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e6a6a0a6-3-g2 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:03:28.882 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=e6a6a0a6-3-g2 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+12-09 22:03:28.899 E/KernelAI(12350): com.kernel.ai.core.inference.ContextOverflowException: Generation failed: Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7000 >= 7000
+12-09 22:03:34.757 I/ImeTracker(12350): ai.jandal.assistant.debug:f653660e: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 22:03:41.063 I/ImeTracker(12350): com.samsung.android.honeyboard:1697a081: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 22:03:41.094 I/ImeTracker(12350): system_server:a3245d58: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 22:03:46.778 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:03:46.809 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=15 reason=updateSystemPrompt backend=GPU
+12-09 22:03:48.340 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=ad4afe71-4-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:04:03.481 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=ad4afe71-4-g1 send_attempt=1 stage=initial_prompt event=tool_call_received tool_names=query_wikipedia count=1
+12-09 22:04:05.823 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=ad4afe71-4-g1 send_attempt=1 stage=initial_prompt event=tool_dispatch_result tool=query_wikipedia returned=true serialized_result_tokens_estimate=194
+12-09 22:04:05.828 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=ad4afe71-4-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=true
+12-09 22:04:05.828 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=ad4afe71-4-g1 send_attempt=2 stage=tool_response event=send_start
+12-09 22:04:16.847 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=ad4afe71-4-g1 send_attempt=2 stage=tool_response event=on_done tool_response_pending=false
+12-09 22:04:16.848 I/LiteRtInferenceEngine(12350): Generation complete: total=28508ms, TTFT=28374ms, visibleChunks=2 [backend=GPU]
+12-09 22:04:17.694 D/KernelOOM(12350): turn_context native_tokens=3371 app_estimate=4319 window=7000
+12-09 22:04:18.307 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=16 reason=generateOnceSwap backend=GPU
+12-09 22:04:23.311 I/ImeTracker(12350): ai.jandal.assistant.debug:1674bdd2: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 22:04:28.575 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=17 reason=generateOnceRestore backend=GPU
+12-09 22:04:31.644 I/ImeTracker(12350): com.samsung.android.honeyboard:e1b60917: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 22:04:31.684 I/ImeTracker(12350): system_server:7be65267: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 22:04:36.790 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:04:36.826 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=18 reason=updateSystemPrompt backend=GPU
+12-09 22:04:38.430 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f539f351-5-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:04:56.531 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f539f351-5-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:04:56.532 I/LiteRtInferenceEngine(12350): Generation complete: total=18103ms, TTFT=16070ms, visibleChunks=6 [backend=GPU]
+12-09 22:04:57.933 D/KernelOOM(12350): turn_context native_tokens=2762 app_estimate=2940 window=7000
+12-09 22:05:04.584 I/ImeTracker(12350): ai.jandal.assistant.debug:8dc1ece9: onCancelled at PHASE_CLIENT_REPORT_REQUESTED_VISIBLE_TYPES
+12-09 22:05:10.764 I/ImeTracker(12350): com.samsung.android.honeyboard:70f3ec88: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-09 22:05:10.838 I/ImeTracker(12350): system_server:22b2b5f5: onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED
+12-09 22:05:14.878 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=efe88622-6-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:05:20.247 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=efe88622-6-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:05:20.248 I/LiteRtInferenceEngine(12350): Generation complete: total=5370ms, TTFT=5240ms, visibleChunks=2 [backend=GPU]
+12-09 22:05:21.402 D/KernelOOM(12350): turn_context native_tokens=3005 app_estimate=3036 window=7000
