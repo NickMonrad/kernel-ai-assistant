@@ -1,0 +1,4 @@
+{"id": "d1-r1", "error": null, "generation_stopped": true, "wall_s": 50.9}
+{"id": "d1-r2", "error": null, "generation_stopped": false, "wall_s": 425.8, "note": "superseded: timed out at 420 s, see superseded-d1r2-timeout/"}
+{"id": "d1-r2", "error": null, "generation_stopped": true, "wall_s": 51.3}
+{"id": "d1-r3", "error": null, "generation_stopped": true, "wall_s": 54.6}
