@@ -1196,9 +1196,9 @@ class ChatViewModel @Inject constructor(
             if (identityTier == IdentityTier.FULL) {
                 // Prefer structured YAML injection (compact, ~200 tokens) over raw text (~750 tokens).
                 val structured = userProfileRepository.getStructured()
-                val contextWindowSize = activeModel?.let { model ->
-                    modelSettingsRepository.getSettings(model.modelId).contextWindowSize
-                } ?: 4096
+                // Budget against the window the engine actually allocated, not the saved row (which
+                // may sit above this phone's cap). Before the first init resolves it, use the active window.
+                val contextWindowSize = inferenceEngine.resolvedMaxTokens.value.takeIf { it > 0 } ?: activeContextWindowSize
                 val maxProfileChars = modelSettingsRepository.getMaxUserProfileChars(contextWindowSize)
                 if (structured != null && !structured.isEmpty()) {
                     append("\n\n[User Profile]\n${structured.toYaml().take(maxProfileChars)}")

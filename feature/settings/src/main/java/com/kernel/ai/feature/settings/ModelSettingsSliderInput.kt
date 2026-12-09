@@ -57,6 +57,6 @@ internal fun contextWindowDisplay(saved: Int, capTokens: Int): ContextWindowDisp
     val tokens = effectiveContextTokens(saved, capTokens, BackendType.AUTO)
     return ContextWindowDisplay(
         tokens = tokens,
-        cappedNote = if (saved > capTokens) "Saved $saved, capped to $tokens on this phone." else null,
+        cappedNote = if (saved > capTokens) "Set to $saved, capped to $tokens on this phone." else null,
     )
 }

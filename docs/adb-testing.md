@@ -97,7 +97,7 @@ adb logcat -v time | grep -E "com\.kernel\.ai|LiteRt|Hilt"
 
 ```
 I HardwareProfileDetector: Hardware profile: tier=FLAGSHIP, ram=12 GB,
-    soc=Qualcomm SM8550, npu=true, backend=NPU, maxTokens=8192
+    soc=Qualcomm SM8550, backend=NPU
 
 I ModelDownloadManager: Auto-queuing Gemma 4 E-4B for tier FLAGSHIP
 I ModelDownloadManager: Enqueuing download for Gemma 4 E-4B
@@ -105,10 +105,10 @@ I ModelDownloadManager: Enqueuing download for Gemma 4 E-4B
 # After E-4B + E-2B downloads complete (~5 GB total):
 
 I LiteRtInferenceEngine: Initializing engine — model: .../gemma-4-E4B-it.litertlm,
-    backend: NPU, tier: FLAGSHIP
+    backend: NPU, tier: FLAGSHIP, maxTokens: 7000 (requested: 7000)
 I QuantizationVerifier: Model size check OK for gemma-4-E4B-it.litertlm: 3486 MB
 I LiteRtInferenceEngine: Backend NPU initialized successfully
-I LiteRtInferenceEngine: Engine ready — backend: NPU, maxTokens: 8192
+I LiteRtInferenceEngine: Engine ready — backend: NPU, maxTokens: 7000
 ```
 
 ### NPU fallback (expected on first run):
@@ -116,7 +116,7 @@ I LiteRtInferenceEngine: Engine ready — backend: NPU, maxTokens: 8192
 ```
 W LiteRtInferenceEngine: Backend NPU failed: <Hexagon delegate error>
 I LiteRtInferenceEngine: Backend GPU initialized successfully
-I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8192
+I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000
 ```
 
 > The NPU delegate may require a warm cache on the first run. Subsequent launches
@@ -126,12 +126,12 @@ I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8192
 
 ```
 I HardwareProfileDetector: Hardware profile: tier=FLAGSHIP, ram=12 GB,
-    soc=Google Tensor G5, npu=false, backend=GPU, maxTokens=8192
+    soc=Google Tensor G5, backend=GPU
 
 I LiteRtInferenceEngine: Initializing engine — model: .../gemma-4-E4B-it.litertlm,
-    backend: GPU, tier: FLAGSHIP
+    backend: GPU, tier: FLAGSHIP, maxTokens: 7000 (requested: 7000)
 I LiteRtInferenceEngine: Backend GPU initialized successfully
-I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8192
+I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000
 ```
 
 ### GPU shader warm-up (Pixel 10, first run only):

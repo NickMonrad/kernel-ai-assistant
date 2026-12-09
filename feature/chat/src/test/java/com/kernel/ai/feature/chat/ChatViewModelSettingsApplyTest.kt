@@ -443,6 +443,36 @@ class ChatViewModelSettingsApplyTest {
         clearViewModel(viewModel)
     }
 
+    @Test
+    fun `user profile budget uses the engine's effective window, not the saved value`() = runTest(dispatcher) {
+        // Saved row is 32000 (above this phone's cap); the engine allocated 7000 and must win.
+        setupInitPrerequisites()
+        coEvery { modelSettingsRepository.getSettings(any()) } returns ModelSettingsEntity(
+            modelId = "gemma_4_e4b",
+            contextWindowSize = 32_000,
+            temperature = 0.5f,
+            topP = 0.85f,
+            topK = 32,
+            updatedAt = 2L,
+        )
+        resolvedMaxTokensFlow.value = 7000
+        coEvery { userProfileRepository.getStructured() } returns null
+        coEvery { userProfileRepository.get() } returns "x".repeat(5000)
+        every { modelSettingsRepository.getMaxUserProfileChars(7000) } returns 700
+        every { modelSettingsRepository.getMaxUserProfileChars(32000) } returns 3000
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } just runs
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        assertTrue(systemPrompts.isNotEmpty(), "Expected a system prompt install")
+        val prompt = systemPrompts.last()
+        assertTrue(prompt.contains("x".repeat(700)))
+        assertFalse(prompt.contains("x".repeat(701)), "Profile must be capped at the effective 7000 window, not the saved 32000")
+        clearViewModel(viewModel)
+    }
+
     private fun createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): ChatViewModel = ChatViewModel(
