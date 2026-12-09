@@ -159,7 +159,7 @@ class EngineAttemptPlanTest {
     }
 
     @Test
-    fun `S23U MemTotal plans FLOAT32 GPU first, below 10 GiB plans default precision GPU`() {
+    fun `S23U MemTotal plans FLOAT32 GPU first, a 7_2 GiB MID_RANGE phone plans default precision GPU`() {
         val s23uAttempts = planEngineAttempts(
             BackendType.GPU,
             enoughForFloat32,
@@ -168,7 +168,7 @@ class EngineAttemptPlanTest {
         val belowGate = planEngineAttempts(
             BackendType.GPU,
             enoughForFloat32,
-            BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, FLOAT32_MIN_TOTAL_RAM_BYTES - 1),
+            BackendType.GPU.activationDataType("qualcomm", HardwareTier.MID_RANGE, (7.2 * 1024 * 1024 * 1024).toLong()),
         )
 
         assertEquals(

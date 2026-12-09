@@ -10,9 +10,9 @@ internal const val MIN_AVAIL_MEM_FOR_GPU_BYTES = 2L * 1024 * 1024 * 1024
 
 /**
  * Extra MemAvailable required on top of [MIN_AVAIL_MEM_FOR_GPU_BYTES] before a FLOAT32 GPU init is
- * attempted (#2137, follow-up of #2130). It gates init only, not steady state: during chat, with the
- * model loaded, FLOAT32 leaves 1.1-1.4 GB of MemAvailable on the S23U, so FLOAT32 is gated by total
- * RAM (see [FLOAT32_MIN_TOTAL_RAM_BYTES]).
+ * attempted (#2137, follow-up of #2130). It gates init only, not steady state. The S23U READY events
+ * at the 7000 window show 1,350-1,736 MB MemAvailable after init (`mem_after_mb`). Precision is gated
+ * by total RAM (see [FLOAT32_MIN_TOTAL_RAM_BYTES]), not by this margin.
  */
 internal const val FLOAT32_EXTRA_AVAIL_MEM_BYTES = 1_600L * 1024 * 1024
 

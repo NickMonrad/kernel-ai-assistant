@@ -41,12 +41,14 @@ private val GPU_ACTIVATION_DATA_TYPE: ActivationDataType = ActivationDataType.FL
 private val FLOAT32_SOC_MANUFACTURERS = setOf("qualcomm", "qti")
 
 /**
- * Total RAM needed for FLOAT32 activations (#2392). 10 GiB is the FLAGSHIP tier floor, so the S23U
- * (MemTotal 11_309_736 kB, 10.8 GiB) keeps FLOAT32. Why: the 9 Dec S23U A/B showed E-4B at a 7000-token
- * window on FLOAT32 uses about 5.83 GB GPU and leaves 1.5-1.65 GB free, while the default precision
- * corrupts digit and word output on the same device. Phones under 10 GiB are not FLAGSHIP and keep the
- * default precision. 16 GB phones (Honor) stay on FLOAT32. Total RAM rather than MemAvailable keeps the
- * precision fixed for each phone across launches. Revert: set this to 0.
+ * Total RAM needed for FLOAT32 activations (#2392). It equals the FLAGSHIP tier floor, and
+ * [HardwareTier.fromRamBytes] reads the same MemTotal, so this gate passes exactly when the tier is
+ * FLAGSHIP. The precision plan therefore matches main (#2130). The S23U (MemTotal 11,309,736 kB,
+ * 10.8 GiB) and 16 GB Honor-class phones keep FLOAT32.
+ * Revert (10-14 GiB phones back to default precision): set this to `14L * 1024 * 1024 * 1024`. Setting
+ * it to 0 or 10 GiB changes nothing, because the tier floor already applies.
+ * The 14 GiB gate (6 Dec) was for memory headroom, not quality. The 6 Dec S23U digit runs at the 8000
+ * window gave FLOAT32 9/9 exact and default precision 0/9 exact (8 corrupt).
  */
 internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 10L * 1024 * 1024 * 1024
 

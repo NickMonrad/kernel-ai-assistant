@@ -50,20 +50,8 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `GPU on Qualcomm FLAGSHIP one byte under 10 GiB keeps the LiteRT default`() {
-        assertNull(
-            BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, FLOAT32_MIN_TOTAL_RAM_BYTES - 1),
-        )
-    }
-
-    @Test
-    fun `GPU on Qualcomm FLAGSHIP with 7_2 GiB (S21 class) keeps the LiteRT default`() {
-        assertNull(BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, gib(7.2)))
-    }
-
-    @Test
-    fun `GPU on Qualcomm MID_RANGE keeps the LiteRT default`() {
-        assertNull(BackendType.GPU.activationDataType("QTI", HardwareTier.MID_RANGE, gib(8.0)))
+    fun `GPU on Qualcomm MID_RANGE with 7_2 GiB (S21 class) keeps the LiteRT default`() {
+        assertNull(BackendType.GPU.activationDataType("QTI", HardwareTier.MID_RANGE, gib(7.2)))
     }
 
     @Test

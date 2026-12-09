@@ -112,6 +112,8 @@ def main():
     sets = [
         ("S21 base", "s21/base"), ("S21 head", "s21/head"),
         ("S23U base", "s23u/base"), ("S23U head", "s23u/head"),
+        ("S23U rework d2-d3 (5580 @3e24d2c0e)", "s23u/rework-7000"),
+        ("S23U rework d1 (5581 @head)", "s23u/rework-head"),
     ]
     all_rows = {}
     for name, sub in sets:
@@ -123,7 +125,7 @@ def main():
            f"Generated {datetime.now().isoformat(timespec='seconds')} by scripts/score.py. "
            "Quality prompts are author-written (see README), not the #2130 originals.", "",
            "## Summary", "",
-           "| Build | Turns | Quality exact | Digit exact | Digit categories | Digit exact (of 9 d-turns) | Prefill min/max | activation/reason | init median ms |",
+           "| Build | Turns | Quality exact | Digit exact | Digit categories | Digit exact (of d-turns) | Prefill min/max | activation/reason | init median ms |",
            "|---|---|---|---|---|---|---|---|---|"]
     for name, rows in all_rows.items():
         q = [x for x in rows if x["quality"] is not None]
@@ -136,7 +138,7 @@ def main():
         out.append(f"| {name} | {len(rows)} | {sum(x['quality'] for x in q)}/{len(q)} | "
                    f"{sum(x['digit'] == 'exact' for x in d)}/{len(d)} | "
                    f"{', '.join(f'{k}={v}' for k, v in sorted(cats.items())) or '-'} | "
-                   f"{sum(x['digit'] == 'exact' for x in d)}/9 | "
+                   f"{sum(x['digit'] == 'exact' for x in d)}/{len(d)} | "
                    f"{min(pf) if pf else '-'}/{max(pf) if pf else '-'} | {', '.join(ar) or '-'} | "
                    f"{median([x['init_ms'] for x in rows])} |")
 

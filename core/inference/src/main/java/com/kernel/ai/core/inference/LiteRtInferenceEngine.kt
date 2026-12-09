@@ -1189,6 +1189,8 @@ class LiteRtInferenceEngine @Inject constructor(
                         }
                         // Read after the conversation exists, so the figure includes its buffers (#2392).
                         val memAvailableAfterBytes = readMemAvailableBytes()
+                        // READY logs seven fields; JANDAL_EVENT_MAX_FIELDS (8) drops extra keys silently.
+                        // Raise the cap before adding one (the READY test guards these keys).
                         JandalEvents.record(
                             "engine", "init_stage",
                             "stage" to ModelInitStage.READY,

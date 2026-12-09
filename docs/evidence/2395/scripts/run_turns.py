@@ -122,7 +122,7 @@ def wait_for_reply(serial, prompt, timeout_s=60):
 
 def logcat_metrics(serial):
     out = adb(serial, "logcat", "-d", timeout=60)
-    keys = ("LiteRT benchmark", "Engine path", "external_prompt_trust", "make_call", "CALL_PHONE",
+    keys = ("LiteRT benchmark", "Engine path", "Engine ready", "external_prompt_trust", "make_call", "CALL_PHONE",
             "Permission Denial", "ACTION_CALL", "Permission")
     return [l for l in out.splitlines() if any(k in l for k in keys)]
 

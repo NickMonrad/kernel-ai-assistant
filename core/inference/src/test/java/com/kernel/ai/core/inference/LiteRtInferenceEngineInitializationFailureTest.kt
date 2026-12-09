@@ -336,6 +336,21 @@ class LiteRtInferenceEngineInitializationFailureTest {
         assertTrue(ready.contains("total_ram_mb=11044"), ready)
     }
 
+    @Test
+    fun `READY event keeps all seven fields, including mem_after_mb, under the event field cap`() = runTest {
+        every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
+        every { anyConstructed<Engine>().initialize() } just runs
+        val mark = mark()
+
+        LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
+
+        val ready = readyLineSince(mark)
+        val readyKeys = listOf(
+            "stage=READY", "backend=", "activation=", "reason=", "total_ram_mb=", "mem_before_mb=", "mem_after_mb=",
+        )
+        readyKeys.forEach { assertTrue(ready.contains(it), ready) }
+    }
+
     private fun profileWithRam(totalRamBytes: Long) = HardwareProfile(
         tier = HardwareTier.FLAGSHIP,
         totalRamBytes = totalRamBytes,
