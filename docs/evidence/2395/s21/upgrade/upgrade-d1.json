@@ -1,0 +1,38 @@
+{
+  "id": "upgrade-d1",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "get_system_info\nDate/time: Sun, 6 Dec 2026 at 4:57 pm\nHardware tier: MID_RANGE\nSoC: Samsung Exynos 2100\nTotal RAM: 7 GB\nRAM available: 1407MB\nRecommended backend: GPU\nDevice: samsung SM-G991B\nBattery: 84%",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "get_system_info",
+    "Date/time: Sun, 6 Dec 2026 at 4:57 pm\nHardware tier: MID_RANGE\nSoC: Samsung Exynos 2100\nTotal RAM: 7 GB\nRAM available: 1407MB\nRecommended backend: GPU\nDevice: samsung SM-G991B\nBattery: 84%",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 50.0,
+  "logcat": [
+    "12-06 16:56:48.676 30132 30132 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:56:49.643 30132 30132 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405') — below threshold: best=open_app score=0.228 threshold=0.5 top5=[open_app=0.228 | next_track=0.214 | set_volume=0.204 | send_sms=0.204 | make_call=0.200]",
+    "12-06 16:56:54.403  1457  3409 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:56:54.403  1457  3409 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:57:00.706 30132 30450 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 16:57:35.014 30132 30676 I LiteRtInferenceEngine: LiteRT benchmark: init=28.631094747000002s, TTFT=12.3591283595s, prefill=95 tokens @ 123.78287491392334 tokens/s, decode=0 tokens @ 0.0 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540209457|engine|init_stage|stage=START",
+    "1796540209497|chat|turn_accepted|held=true",
+    "1796540209576|service|generation_fg|outcome=STARTED",
+    "1796540229721|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=3482|mem_after_mb=1280",
+    "1796540237879|generation|stage|stage=START",
+    "1796540253814|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796540255450|generation|stage|stage=END|outcome=COMPLETE",
+    "1796540255488|service|generation_fg|outcome=STOPPED"
+  ]
+}

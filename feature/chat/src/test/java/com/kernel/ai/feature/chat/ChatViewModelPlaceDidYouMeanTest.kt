@@ -333,6 +333,31 @@ class ChatViewModelPlaceDidYouMeanTest {
     }
 
     @Test
+    fun `typed no thanks on a place question runs the heard place`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "navigate to Porirwa")
+        awaitConversation(vm, "Did you mean Porirua?")
+        send(vm, "no thanks")
+
+        assertEquals(listOf<Any?>("Porirwa"), destinations())
+    }
+
+    @Test
+    fun `typed stop on a place question cancels it and runs nothing`() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "navigate to Porirwa")
+        awaitConversation(vm, "Did you mean Porirua?")
+        send(vm, "stop")
+
+        assertEquals(emptyList<Any?>(), destinations())
+        assertTrue(vm.getConversationAsText().contains("OK, cancelled."))
+    }
+
+    @Test
     fun `setting off never asks and runs the heard place`() = runTest(dispatcher) {
         placeDidYouMeanOn.value = false
         val vm = createViewModel()

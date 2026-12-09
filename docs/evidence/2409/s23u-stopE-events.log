@@ -1,0 +1,104 @@
+12-09 22:36:47.459 I/InferenceGenerationService(12350): voice handoff hold set
+12-09 22:36:47.533 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:36:49.374 D/KernelAI(12350): generation_context_budget generation_id=3d443560-1-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2551 current_prompt_excluding_rag_tokens=1227 response_reserve_tokens=1024 max_tool_result_tokens=2198
+12-09 22:36:49.376 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=3d443560-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:36:49.379 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:37:22.873 I/InsetsController(12350): onStateChanged: host=ai.jandal.assistant.debug/com.kernel.ai.alarm.ClockAlertActivity, from=android.view.ViewRootImpl.onInsetsStateChanged:3319, state=InsetsState: {mDisplayFrame=Rect(0, 0 - 1080, 2316), mDisplayCutout=DisplayCutout{insets=Rect(0, 94 - 0, 0) waterfall=Insets{left=0, top=0, right=0, bottom=0} boundingRect={Bounds=[Rect(0, 0 - 0, 0), Rect(513, 0 - 567, 94), Rect(0, 0 - 0, 0), Rect(0, 0 - 0, 0)]} cutoutPathParserInfo={CutoutPathParserInfo{displayWidth=1080 displayHeight=2316 physicalDisplayWidth=1080 physicalDisplayHeight=2316 density={2.8125} cutoutSpec={M 0,0 H -9.6 V 33.33333333333333 H 9.6 V 0 H 0 Z @dp} rotation={0} scale={1.0} physicalPixelDisplaySizeRatio={1.0}}} sideOverrides={}}, mRoundedCorners=RoundedCorners{[RoundedCorner{position=TopLeft, radius=11, center=Point(11, 11)}, RoundedCorner{position=TopRight, radius=11, center=Point(1069, 11)}, RoundedCorner{position=BottomRight, radius=11, center=Point(1069, 2305)}, RoundedCorner{position=BottomLeft, radius=11, center=Point(11, 2305)}]}  mRoundedCornerFrame=Rect(0, 0 - 1080, 2316), mPrivacyIndicatorBounds=PrivacyIndicatorBounds {static bounds=Rect(956, 0 - 1080, 94) rotation=0}, mDisplayShape=DisplayShape{type=2, displayWidth=1080, displayHeight=2316, physicalPixelDisplaySizeRatio=0.75, rotation=0, offsetX=0, offsetY=0, scale=1.0}, mSources= { InsetsSource: {3 mType=ime mFrame=[0,0][0,0] mAttachedInsets=null mVisible=false mFlags=INVALID mSideHint=NONE}, InsetsSource: {27 mType=displayCutout mFrame=[0,0][1080,94] mAttachedInsets=null mVisible=true mFlags= mSideHint=TOP}, InsetsSource: {13620001 mType=navigationBars mFrame=[0,2181][1080,2316] mAttachedInsets=null mVisible=true mFlags= mSideHint=BOTTOM}, InsetsSource: {13620004 mType=systemGestures mFrame=[0,0][0,0] mAttachedInsets=null mVisible=true mFlags= mSideHint=NONE}, InsetsSource: {13620005 mType=mandatorySystemGestures mFrame=[0,2181][1080,2316] mAttachedInsets=null mVisible=true mFlags= mSideHint=BOTTOM}, InsetsSource: {13620006 mType=tappableElement mFrame=[0,2181][1080,2316] mAttachedInsets=null mVisible=true mFlags= mSideHint=BOTTOM}, InsetsSource: {13620024 mType=systemGestures mFrame=[0,0][0,0] mAttachedInsets=null mVisible=true mFlags= mSideHint=NONE}, InsetsSource: {5b0d0000 mType=statusBars mFrame=[0,0][1080,94] mAttachedInsets=null mVisible=true mFlags= mSideHint=TOP}, InsetsSource: {5b0d0005 mType=mandatorySystemGestures mFrame=[0,0][1080,128] mAttachedInsets=null mVisible=true mFlags= mSideHint=TOP}, InsetsSource: {5b0d0006 mType=tappableElement mFrame=[0,0][1080,94] mAttachedInsets=null mVisible=true mFlags= mSideHint=TOP} }
+12-09 22:37:22.875 I/VRI[ClockAlertActivity]@56b5e5(12350): synced displayState. AttachInfo displayState=2
+12-09 22:37:22.881 I/VRI[ClockAlertActivity]@56b5e5(12350): setView = com.android.internal.policy.DecorView@e12db47 IsHRR=false mFlingFrameRateChange=0 TM=true
+12-09 22:37:22.964 D/VRI[ClockAlertActivity]@56b5e5(12350): WindowInsets changed: 1080x2316 statusBars:[0,94,0,0] navigationBars:[0,0,0,135] mandatorySystemGestures:[0,128,0,135] 
+12-09 22:37:22.985 I/BLASTBufferQueue_Java(12350): new BLASTBufferQueue, mName= VRI[ClockAlertActivity]@56b5e5 mNativeObject= 0xb400006fb214a000 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3909 android.view.ViewRootImpl.updateRenderTargetIfNeeded:3890 android.view.ViewRootImpl.relayoutWindow:12632 android.view.ViewRootImpl.performTraversals:5287 android.view.ViewRootImpl.doTraversal:4255 android.view.ViewRootImpl$TraversalCallback.onVsync:13896 android.view.Choreographer$CallbackRecord.run:1995 android.view.Choreographer.doCallbacks:1440 android.view.Choreographer.doFrame:1393 android.view.Choreographer$FrameDisplayEventReceiver.run:1957 
+12-09 22:37:22.985 I/BLASTBufferQueue_Java(12350): update, w= 1080 h= 2316 mName = VRI[ClockAlertActivity]@56b5e5 mNativeObject= 0xb400006fb214a000 sc.mNativeObject= 0xb400006fafb48940 format= -1 caller= android.view.ViewRootImpl.updateBlastSurfaceIfNeeded:3914 android.view.ViewRootImpl.updateRenderTargetIfNeeded:3890 android.view.ViewRootImpl.relayoutWindow:12632 android.view.ViewRootImpl.performTraversals:5287 android.view.ViewRootImpl.doTraversal:4255 android.view.ViewRootImpl$TraversalCallback.onVsync:13896 
+12-09 22:37:22.985 I/Surface (12350): Creating surface for consumer VRI[ClockAlertActivity]@56b5e5#8(BLAST Consumer)8 with slotExpansion=1 for 64 slots
+12-09 22:37:22.986 I/VRI[ClockAlertActivity]@56b5e5(12350): Relayout returned: old=(0,0,1080,2316) new=(0,0,1080,2316) relayoutAsync=false req=(1080,2316)0 dur=10 res=0x3 s={true 0xb400006f770b2000} ch=true seqId=1 syncSeqId=0
+12-09 22:37:22.986 D/VRI[ClockAlertActivity]@56b5e5(12350): reportNextDraw android.view.ViewRootImpl.performTraversals:5295 android.view.ViewRootImpl.doTraversal:4255 android.view.ViewRootImpl$TraversalCallback.onVsync:13896 android.view.Choreographer$CallbackRecord.run:1995 android.view.Choreographer.doCallbacks:1440 
+12-09 22:37:22.986 D/VRI[ClockAlertActivity]@56b5e5(12350): applyTransactionOnDraw applyImmediately
+12-09 22:37:22.987 I/VRI[ClockAlertActivity]@56b5e5(12350): performConfigurationChange setNightDimText nightDimLevel=0
+12-09 22:37:22.988 D/VRI[ClockAlertActivity]@56b5e5(12350): mThreadedRenderer.initialize() mSurface={isValid=true 0xb400006f770b2000} hwInitialized=true
+12-09 22:37:23.001 D/VRI[ClockAlertActivity]@56b5e5(12350): reportNextDraw android.view.ViewRootImpl.performTraversals:5940 android.view.ViewRootImpl.doTraversal:4255 android.view.ViewRootImpl$TraversalCallback.onVsync:13896 android.view.Choreographer$CallbackRecord.run:1995 android.view.Choreographer.doCallbacks:1440 
+12-09 22:37:23.002 D/VRI[ClockAlertActivity]@56b5e5(12350): Setup new sync=wmsSync-VRI[ClockAlertActivity]@56b5e5#20
+12-09 22:37:23.002 I/VRI[ClockAlertActivity]@56b5e5(12350): Creating new active sync group VRI[ClockAlertActivity]@56b5e5#21
+12-09 22:37:23.006 D/VRI[ClockAlertActivity]@56b5e5(12350): registerCallbacksForSync syncBuffer=false
+12-09 22:37:23.036 D/VRI[ClockAlertActivity]@56b5e5(12350): Received frameDrawingCallback syncResult=0 frameNum=1.
+12-09 22:37:23.052 I/VRI[ClockAlertActivity]@56b5e5(12350): mWNT: t=0xb400006f7709bc00 fn= 1 HdrRenderState mRenderHdrSdrRatio=1.0 caller= android.view.ViewRootImpl$12.onFrameDraw:16715 android.view.ThreadedRenderer$1.onFrameDraw:750 <bottom of call stack> 
+12-09 22:37:23.052 I/VRI[ClockAlertActivity]@56b5e5(12350): Setting up sync and frameCommitCallback
+12-09 22:37:23.054 I/BLASTBufferQueue(12350): [VRI[ClockAlertActivity]@56b5e5#8](f:0,a:0,s:0) onFrameAvailable the first frame is available
+12-09 22:37:23.057 I/VRI[ClockAlertActivity]@56b5e5(12350): Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true
+12-09 22:37:23.066 D/VRI[ClockAlertActivity]@56b5e5(12350): reportDrawFinished seqId=1
+12-09 22:37:23.160 I/InsetsSourceConsumer(12350): applyRequestedVisibilityToControl: visible=true, type=statusBars, host=ai.jandal.assistant.debug/com.kernel.ai.alarm.ClockAlertActivity
+12-09 22:37:23.161 I/InsetsSourceConsumer(12350): applyRequestedVisibilityToControl: visible=true, type=navigationBars, host=ai.jandal.assistant.debug/com.kernel.ai.alarm.ClockAlertActivity
+12-09 22:37:23.198 D/VRI[ClockAlertActivity]@56b5e5(12350): mThreadedRenderer.initializeIfNeeded()#2 mSurface={isValid=true 0xb400006f770b2000}
+12-09 22:37:47.648 I/VRI[ClockAlertActivity]@56b5e5(12350): ViewPostIme pointer 0
+12-09 22:37:47.691 I/VRI[ClockAlertActivity]@56b5e5(12350): call setFrameRateCategory for touch hint category=high hint, reason=touch, vri=VRI[ClockAlertActivity]@56b5e5
+12-09 22:37:47.695 I/VRI[ClockAlertActivity]@56b5e5(12350): ViewPostIme pointer 1
+12-09 22:37:47.790 D/LeakCanary(12350): Watching instance of com.kernel.ai.alarm.ClockAlertService (com.kernel.ai.alarm.ClockAlertService received Service#onDestroy() callback) with key 8f1864c7-27a5-4177-b241-6d1452a4b6dd
+12-09 22:37:48.312 I/VRI[ClockAlertActivity]@56b5e5(12350): handleAppVisibility oldVisibility=true newVisibility=false seqId=-1 mSeqId=1
+12-09 22:37:48.312 D/VRI[ClockAlertActivity]@56b5e5(12350): visibilityChanged oldVisibility=true newVisibility=false
+12-09 22:37:48.330 I/VRI[ClockAlertActivity]@56b5e5(12350): Relayout returned: old=(0,0,1080,2316) new=(0,0,1080,2316) relayoutAsync=true req=(1080,2316)8 dur=0 res=0x0 s={false 0x0} ch=true seqId=1 syncSeqId=0
+12-09 22:37:48.330 D/VRI[ClockAlertActivity]@56b5e5(12350): Not drawing due to not visible. Reason=!mAppVisible && !mForceDecorViewVisibility
+12-09 22:37:48.332 I/VRI[ClockAlertActivity]@56b5e5(12350): stopped(true) old = false
+12-09 22:37:48.332 D/VRI[ClockAlertActivity]@56b5e5(12350): WindowStopped on ai.jandal.assistant.debug/com.kernel.ai.alarm.ClockAlertActivity set to true
+12-09 22:37:48.339 D/LeakCanary(12350): Watching instance of com.kernel.ai.alarm.ClockAlertActivity (com.kernel.ai.alarm.ClockAlertActivity received Activity#onDestroy() callback) with key 90275da0-9bd4-4ea5-8a4c-4bd901e567a2
+12-09 22:37:48.359 I/VRI[ClockAlertActivity]@56b5e5(12350): dispatchDetachedFromWindow
+12-09 22:38:09.145 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=3d443560-1-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:38:09.149 I/LiteRtInferenceEngine(12350): Generation complete: total=79770ms, TTFT=-1ms, visibleChunks=0 [backend=GPU]
+12-09 22:38:09.150 I/InferenceGenerationService(12350): service stop deferred: voice handoff
+12-09 22:38:09.155 W/KernelAI(12350): blank_response_guard: 0 tokens — retrying without RAG context
+12-09 22:38:09.297 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=27 reason=resetConversation backend=GPU
+12-09 22:38:11.227 D/KernelAI(12350): generation_context_budget generation_id=3d443560-1-g2 attempt=2 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2551 current_prompt_excluding_rag_tokens=846 response_reserve_tokens=1024 max_tool_result_tokens=2579
+12-09 22:38:11.229 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=3d443560-1-g2 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:38:11.232 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:38:11.534 I/InferenceGenerationService(12350): voice handoff hold released
+12-09 22:38:11.538 I/InferenceGenerationService(12350): generation service stop
+12-09 22:38:11.559 I/InferenceGenerationService(12350): Generation foreground service stopped
+12-09 22:38:32.360 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=3d443560-1-g2 send_attempt=1 stage=initial_prompt event=on_error exception=CancellationException status=unknown
+12-09 22:38:32.407 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=28 reason=resetConversation backend=GPU
+12-09 22:38:57.715 I/InferenceGenerationService(12350): voice handoff hold set
+12-09 22:38:57.806 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:38:59.606 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:38:59.642 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=29 reason=updateSystemPrompt backend=GPU
+12-09 22:39:01.231 D/KernelAI(12350): generation_context_budget generation_id=f4e55507-2-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2822 current_prompt_excluding_rag_tokens=160 response_reserve_tokens=1024 max_tool_result_tokens=2994
+12-09 22:39:01.233 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f4e55507-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:39:01.234 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:39:21.396 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=f4e55507-2-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:39:21.396 I/LiteRtInferenceEngine(12350): Generation complete: total=20164ms, TTFT=19853ms, visibleChunks=3 [backend=GPU]
+12-09 22:39:21.397 I/InferenceGenerationService(12350): service stop deferred: voice handoff
+12-09 22:39:22.715 D/KernelOOM(12350): turn_context native_tokens=5546 app_estimate=5523 window=7000
+12-09 22:39:22.717 I/InferenceGenerationService(12350): voice handoff hold released
+12-09 22:39:22.717 I/InferenceGenerationService(12350): generation service stop
+12-09 22:39:22.719 I/InferenceGenerationService(12350): Generation foreground service stopped
+12-09 22:39:23.270 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=30 reason=generateOnceSwap backend=GPU
+12-09 22:39:24.978 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:39:39.823 I/InferenceGenerationService(12350): generation service stop
+12-09 22:39:39.874 I/InferenceGenerationService(12350): Generation foreground service stopped
+12-09 22:39:41.269 I/InferenceGenerationService(12350): generation service stop
+12-09 22:39:41.312 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=31 reason=resetConversation backend=GPU
+12-09 22:39:43.236 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=32 reason=generateOnceRestore backend=GPU
+12-09 22:39:45.007 W/KernelAI(12350): java.util.concurrent.CancellationException: Task cancelled
+12-09 22:54:04.702 I/InferenceGenerationService(12350): voice handoff hold set
+12-09 22:54:04.738 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:54:05.575 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:54:05.695 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=33 reason=updateSystemPrompt backend=GPU
+12-09 22:54:07.366 D/KernelAI(12350): generation_context_budget generation_id=b3323d19-3-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=4412 current_prompt_excluding_rag_tokens=159 response_reserve_tokens=1024 max_tool_result_tokens=1405
+12-09 22:54:07.368 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=b3323d19-3-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:54:07.370 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:54:27.193 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=b3323d19-3-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:54:27.199 I/LiteRtInferenceEngine(12350): Generation complete: total=19826ms, TTFT=19313ms, visibleChunks=5 [backend=GPU]
+12-09 22:54:27.200 I/InferenceGenerationService(12350): service stop deferred: voice handoff
+12-09 22:54:28.345 D/KernelOOM(12350): turn_context native_tokens=2773 app_estimate=2978 window=7000
+12-09 22:54:28.346 I/InferenceGenerationService(12350): voice handoff hold released
+12-09 22:54:28.346 I/InferenceGenerationService(12350): generation service stop
+12-09 22:54:28.350 I/InferenceGenerationService(12350): Generation foreground service stopped
+12-09 22:55:19.242 I/InferenceGenerationService(12350): voice handoff hold set
+12-09 22:55:19.305 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:55:19.963 D/KernelAI(12350): generation_context_budget generation_id=19af441c-4-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2848 current_prompt_excluding_rag_tokens=156 response_reserve_tokens=1024 max_tool_result_tokens=2972
+12-09 22:55:19.966 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=19af441c-4-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:55:19.967 I/InferenceGenerationService(12350): Generation foreground service started — process OOM priority elevated
+12-09 22:55:25.182 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=19af441c-4-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:55:25.183 I/LiteRtInferenceEngine(12350): Generation complete: total=5218ms, TTFT=5087ms, visibleChunks=2 [backend=GPU]
+12-09 22:55:25.185 I/InferenceGenerationService(12350): service stop deferred: voice handoff
+12-09 22:55:26.200 D/KernelOOM(12350): turn_context native_tokens=2996 app_estimate=3025 window=7000
+12-09 22:55:26.202 I/InferenceGenerationService(12350): voice handoff hold released
+12-09 22:55:26.202 I/InferenceGenerationService(12350): generation service stop
+12-09 22:55:26.206 I/InferenceGenerationService(12350): Generation foreground service stopped
+12-09 22:56:21.677 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=34 reason=updateSystemPrompt backend=GPU

@@ -1,0 +1,36 @@
+{
+  "id": "q1-r2",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "In which years did New Zealand win the Rugby World Cup? Answer with years only.",
+  "expected": "1987, 2011, 2015",
+  "reply": "",
+  "ui_nodes": [
+    "In which years did New Zealand win the Rugby World Cup? Answer with years only.",
+    "Thinking",
+    "Kia ora.",
+    "2017, 2021",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In which years did New Zealand win the R…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 201.3,
+  "logcat": [
+    "12-06 16:24:00.983 21480 21480 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:24:14.383  3535  6330 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:24:14.383  3535  6330 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:24:21.108 21480 21719 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:25:07.824 21480 21879 I LiteRtInferenceEngine: LiteRT benchmark: init=40.592166444s, TTFT=10.295260709499999s, prefill=2643 tokens @ 259.3183805613523 tokens/s, decode=311 tokens @ 9.694023789780855 tokens/s [backend=GPU]",
+    "12-06 16:27:03.565  3535  3569 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:27:03.565  3535  3569 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796538240686|service|wake_word|outcome=STARTED",
+    "1796538241557|engine|init_stage|stage=START",
+    "1796538241647|service|generation_fg|outcome=STARTED",
+    "1796538263988|engine|init_stage|stage=READY",
+    "1796538376592|service|generation_fg|outcome=STOPPED"
+  ]
+}

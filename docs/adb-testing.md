@@ -5,7 +5,7 @@
 | Samsung Galaxy S23 Ultra | Snapdragon 8 Gen 2 (SM8550) | 12 GB | NPU | FLAGSHIP | Standard/default physical Android test device |
 | Google Pixel 10 | Tensor G5 | 12 GB | GPU | FLAGSHIP | Reference device — GPU-only |
 | Samsung Galaxy S21 (Exynos) | Exynos 2100 | 8 GB | GPU | FLAGSHIP | Household member's phone — used only for the named S21-bound gates (release-gate `regression`, wake-word harness S21 role, `permission_flows`, S21 model-readiness) and targeted extra-capacity runs, at low volume and never in quiet hours 21:00–06:00 `Australia/Brisbane`; tracked reliability signal — see #1089 / #684 |
-| Honor Magic8 Pro | Snapdragon 8 Elite Gen 5 | 12 GB | NPU | FLAGSHIP | Owner's personal phone — not for agent testing |
+| Honor Magic8 Pro | Snapdragon 8 Elite Gen 5 | 16 GB | NPU | FLAGSHIP | Owner's personal phone — not for agent testing |
 
 **Test-device roles:** The S23 Ultra (`RFCW11265XH`) is the primary test device for everything else, and the default for PR evidence and for any unnamed "test on device" task. The S21 (`R5CR605B71K`) is used only for the named S21-bound gates above and for targeted extra-capacity runs (parallel runs, second-SoC comparison for device-sensitive changes, lower-memory/degraded-device checks), at low volume and never between 21:00 and 06:00 `Australia/Brisbane`. It belongs to another household member, so keep runs targeted. The owner's personal Honor Magic8 Pro is not for agent testing. Canonical rules: `.docs/agents/risk-based-evidence-policy.md`. Explicit issue/acceptance device or tier requirements override. These testing roles do not change runtime `HardwareTier` or model-selection policy.
 
@@ -97,7 +97,7 @@ adb logcat -v time | grep -E "com\.kernel\.ai|LiteRt|Hilt"
 
 ```
 I HardwareProfileDetector: Hardware profile: tier=FLAGSHIP, ram=12 GB,
-    soc=Qualcomm SM8550, npu=true, backend=NPU, maxTokens=8192
+    soc=Qualcomm SM8550, backend=NPU
 
 I ModelDownloadManager: Auto-queuing Gemma 4 E-4B for tier FLAGSHIP
 I ModelDownloadManager: Enqueuing download for Gemma 4 E-4B
@@ -105,10 +105,10 @@ I ModelDownloadManager: Enqueuing download for Gemma 4 E-4B
 # After E-4B + E-2B downloads complete (~5 GB total):
 
 I LiteRtInferenceEngine: Initializing engine — model: .../gemma-4-E4B-it.litertlm,
-    backend: NPU, tier: FLAGSHIP
+    backend: NPU, tier: FLAGSHIP, maxTokens: 7000 (requested: 7000)
 I QuantizationVerifier: Model size check OK for gemma-4-E4B-it.litertlm: 3486 MB
 I LiteRtInferenceEngine: Backend NPU initialized successfully
-I LiteRtInferenceEngine: Engine ready — backend: NPU, maxTokens: 8192
+I LiteRtInferenceEngine: Engine ready — backend: NPU, maxTokens: 7000
 ```
 
 ### NPU fallback (expected on first run):
@@ -116,7 +116,7 @@ I LiteRtInferenceEngine: Engine ready — backend: NPU, maxTokens: 8192
 ```
 W LiteRtInferenceEngine: Backend NPU failed: <Hexagon delegate error>
 I LiteRtInferenceEngine: Backend GPU initialized successfully
-I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8192
+I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000
 ```
 
 > The NPU delegate may require a warm cache on the first run. Subsequent launches
@@ -126,12 +126,12 @@ I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8192
 
 ```
 I HardwareProfileDetector: Hardware profile: tier=FLAGSHIP, ram=12 GB,
-    soc=Google Tensor G5, npu=false, backend=GPU, maxTokens=8192
+    soc=Google Tensor G5, backend=GPU
 
 I LiteRtInferenceEngine: Initializing engine — model: .../gemma-4-E4B-it.litertlm,
-    backend: GPU, tier: FLAGSHIP
+    backend: GPU, tier: FLAGSHIP, maxTokens: 7000 (requested: 7000)
 I LiteRtInferenceEngine: Backend GPU initialized successfully
-I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 8192
+I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000
 ```
 
 ### GPU shader warm-up (Pixel 10, first run only):
@@ -189,12 +189,12 @@ Add results to this table as you benchmark:
 adb shell dumpsys meminfo ai.jandal.assistant.debug | grep -E "TOTAL|Native|Java"
 ```
 
-**Expected on S23 Ultra (E-4B + 8192 tokens):**
+**Expected on S23 Ultra (E-4B + 7000 tokens):**
 - Native heap: ~4–5 GB (model weights + KV-cache)
 - Java heap: < 100 MB
 - Total PSS: < 5.5 GB (comfortable on 12 GB)
 
-**Expected on Pixel 10 (E-4B + 8192 tokens, GPU):**
+**Expected on Pixel 10 (E-4B + 7000 tokens, GPU):**
 - Native heap: ~4–5 GB (similar to S23 Ultra — GPU driver manages VRAM separately)
 - Java heap: < 100 MB
 - Total PSS: < 5.5 GB

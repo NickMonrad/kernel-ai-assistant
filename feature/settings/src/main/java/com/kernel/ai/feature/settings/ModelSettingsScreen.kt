@@ -33,6 +33,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +90,7 @@ fun ModelSettingsScreen(
                     settings = settings,
                     capabilities = KernelModel.GEMMA_4_E2B.capabilities,
                     state = uiState.e2bAvailability,
+                    contextCapTokens = uiState.e2bContextCapTokens,
                     onSettingsChanged = viewModel::updateE2bSettings,
                     onReset = viewModel::resetE2bToDefaults,
                 )
@@ -102,6 +104,7 @@ fun ModelSettingsScreen(
                     settings = settings,
                     capabilities = KernelModel.GEMMA_4_E4B.capabilities,
                     state = uiState.e4bAvailability,
+                    contextCapTokens = uiState.e4bContextCapTokens,
                     onSettingsChanged = viewModel::updateE4bSettings,
                     onReset = viewModel::resetE4bToDefaults,
                 )
@@ -146,9 +149,11 @@ private fun ModelSettingsCard(
     settings: ModelSettingsEntity,
     capabilities: ModelCapabilities,
     state: com.kernel.ai.core.model.availability.ModelAvailabilityState? = null,
+    contextCapTokens: Int,
     onSettingsChanged: (ModelSettingsEntity) -> Unit,
     onReset: () -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -171,17 +176,17 @@ private fun ModelSettingsCard(
         // Context window — steps of 500. Minimum 4000 to ensure non-negative history budget
         // (fixed overhead is RESPONSE_RESERVE=1024 + SYSTEM_OVERHEAD=2048 = 3072 tokens).
         // Avoids exact powers-of-2 (4096, 8192) which trigger a GPU reshape alignment bug.
+        val contextWindow = contextWindowDisplay(settings.contextWindowSize, contextCapTokens)
         SliderRow(
             label = "Context window",
-            valueLabel = "${settings.contextWindowSize} tokens",
+            valueLabel = "${contextWindow.tokens} tokens",
+            note = contextWindow.cappedNote,
             value = settings.contextWindowSize.toFloat(),
             valueRange = 4000f..32000f,
             steps = ((32000 - 4000) / 500) - 1,
             isInteger = true,
-            onValueChangeFinished = { newVal ->
-                val snapped = (newVal / 500).roundToInt() * 500
-                onSettingsChanged(settings.copy(contextWindowSize = snapped))
-            },
+            snap = ::snapContextWindow,
+            onDraftChange = { onSettingsChanged(settings.copy(contextWindowSize = it.roundToInt())) },
         )
 
         // Temperature
@@ -192,9 +197,8 @@ private fun ModelSettingsCard(
             valueRange = 0.1f..2.0f,
             steps = 18,
             isInteger = false,
-            onValueChangeFinished = { newVal ->
-                onSettingsChanged(settings.copy(temperature = (newVal * 10).roundToInt() / 10f))
-            },
+            snap = { (it * 10).roundToInt() / 10f },
+            onDraftChange = { onSettingsChanged(settings.copy(temperature = it)) },
         )
 
         // Top-P
@@ -205,9 +209,8 @@ private fun ModelSettingsCard(
             valueRange = 0.0f..1.0f,
             steps = 19,
             isInteger = false,
-            onValueChangeFinished = { newVal ->
-                onSettingsChanged(settings.copy(topP = (newVal * 20).roundToInt() / 20f))
-            },
+            snap = { (it * 20).roundToInt() / 20f },
+            onDraftChange = { onSettingsChanged(settings.copy(topP = it)) },
         )
 
         // Top-K
@@ -218,9 +221,8 @@ private fun ModelSettingsCard(
             valueRange = 1f..100f,
             steps = 98,
             isInteger = true,
-            onValueChangeFinished = { newVal ->
-                onSettingsChanged(settings.copy(topK = newVal.roundToInt()))
-            },
+            snap = { it.roundToInt().toFloat() },
+            onDraftChange = { onSettingsChanged(settings.copy(topK = it.roundToInt())) },
         )
 
         // Thinking toggle — shown for models that support thinking tokens (Gemma 4 E-2B and E-4B)
@@ -276,7 +278,10 @@ private fun ModelSettingsCard(
         Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedButton(
-            onClick = onReset,
+            onClick = {
+                focusManager.clearFocus()
+                onReset()
+            },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Reset to defaults")
@@ -288,29 +293,41 @@ private fun ModelSettingsCard(
 private fun SliderRow(
     label: String,
     valueLabel: String,
+    note: String? = null,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
     isInteger: Boolean = false,
-    onValueChangeFinished: (Float) -> Unit,
+    snap: (Float) -> Float,
+    onDraftChange: (Float) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     var sliderValue by remember(value) { mutableFloatStateOf(value) }
-    // Text field tracks what the user types; synced when slider moves or on commit
-    var textValue by remember(value) {
-        mutableStateOf(if (isInteger) value.roundToInt().toString() else "%.2f".format(value))
+    var textValue by remember { mutableStateOf(formatSliderText(value, isInteger)) }
+    var isFocused by remember { mutableStateOf(false) }
+    // Draft when the current edit began; blank, partial or below-range text reverts the draft to it.
+    var editStartValue by remember { mutableFloatStateOf(value) }
+
+    // Keyed on focus too: losing focus resyncs to the draft even when the draft's value is unchanged since the
+    // last composition (e.g. a focus-loss commit immediately replaced by Reset).
+    LaunchedEffect(value, isFocused) {
+        // While focused the text is the user's input; a draft echo that arrives during typing must not overwrite it.
+        if (!isFocused) {
+            sliderValue = value
+            textValue = formatSliderText(value, isInteger)
+            editStartValue = value
+        }
     }
 
     fun commitText(raw: String) {
-        val parsed = if (isInteger) raw.trim().toIntOrNull()?.toFloat() else raw.trim().toFloatOrNull()
-        if (parsed != null) {
-            val clamped = parsed.coerceIn(valueRange.start, valueRange.endInclusive)
-            sliderValue = clamped
-            textValue = if (isInteger) clamped.roundToInt().toString() else "%.2f".format(clamped)
-            onValueChangeFinished(clamped)
+        val committed = committedSliderValue(raw, isInteger, valueRange, snap)
+        if (committed != null) {
+            sliderValue = committed
+            textValue = formatSliderText(committed, isInteger)
+            onDraftChange(committed)
         } else {
-            // Revert to current slider value on invalid input
-            textValue = if (isInteger) sliderValue.roundToInt().toString() else "%.2f".format(sliderValue)
+            // Revert to the current draft on invalid input
+            textValue = formatSliderText(sliderValue, isInteger)
         }
     }
 
@@ -347,9 +364,13 @@ private fun SliderRow(
                 value = sliderValue,
                 onValueChange = { newVal ->
                     sliderValue = newVal
-                    textValue = if (isInteger) newVal.roundToInt().toString() else "%.2f".format(newVal)
+                    textValue = formatSliderText(newVal, isInteger)
                 },
-                onValueChangeFinished = { onValueChangeFinished(sliderValue) },
+                onValueChangeFinished = {
+                    val snapped = snap(sliderValue)
+                    textValue = formatSliderText(snapped, isInteger)
+                    onDraftChange(snapped)
+                },
                 valueRange = valueRange,
                 steps = steps,
                 modifier = Modifier.weight(1f),
@@ -362,11 +383,20 @@ private fun SliderRow(
             Spacer(modifier = Modifier.width(8.dp))
             OutlinedTextField(
                 value = textValue,
-                onValueChange = { textValue = it },
+                onValueChange = { raw ->
+                    textValue = raw
+                    val typed = liveSliderValue(raw, isInteger, valueRange, snap, editStartValue)
+                    onDraftChange(typed)
+                },
                 modifier = Modifier
                     .width(76.dp)
                     .onFocusChanged { focusState ->
-                        if (!focusState.isFocused) commitText(textValue)
+                        isFocused = focusState.isFocused
+                        if (focusState.isFocused) {
+                            editStartValue = value
+                        } else {
+                            commitText(textValue)
+                        }
                     },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodySmall,
@@ -380,6 +410,14 @@ private fun SliderRow(
                         focusManager.clearFocus()
                     },
                 ),
+            )
+        }
+        if (note != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -400,6 +438,7 @@ private fun ModelSettingsScreenPreview() {
             modelName = "Gemma 4 E-2B",
             settings = sampleSettings,
             capabilities = KernelModel.GEMMA_4_E2B.capabilities,
+            contextCapTokens = 8000,
             onSettingsChanged = {},
             onReset = {},
         )

@@ -1,0 +1,35 @@
+{
+  "id": "q1-r1",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "In which years did New Zealand win the Rugby World Cup? Answer with years only.",
+  "expected": "1987, 2011, 2015",
+  "reply": "Kia ora.\nNew Zealand has won the Rugby World Cup in 195, 2068, and 2023.",
+  "ui_nodes": [
+    "In which years did New Zealand win the Rugby World Cup? Answer with years only.",
+    "Kia ora.",
+    "New Zealand has won the Rugby World Cup in 195, 2068, and 2023.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In which years did New Zealand win the R…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 62.2,
+  "logcat": [
+    "12-06 16:57:51.579 30871 30871 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:58:01.959 30871 30983 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 16:58:39.538 30871 31130 I LiteRtInferenceEngine: LiteRT benchmark: init=26.512123328s, TTFT=10.912240597750001s, prefill=2603 tokens @ 242.77819893494478 tokens/s, decode=31 tokens @ 5.248790936266988 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540272155|chat|turn_accepted|held=true",
+    "1796540272208|engine|init_stage|stage=START",
+    "1796540272228|service|generation_fg|outcome=STARTED",
+    "1796540290794|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=3855|mem_after_mb=1446",
+    "1796540302817|generation|stage|stage=START",
+    "1796540316440|generation|stage|stage=FIRST_TOKEN",
+    "1796540328141|generation|stage|stage=END|outcome=COMPLETE",
+    "1796540328167|service|generation_fg|outcome=STOPPED"
+  ]
+}

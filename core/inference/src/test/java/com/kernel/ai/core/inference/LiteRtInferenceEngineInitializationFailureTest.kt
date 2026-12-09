@@ -6,6 +6,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import com.google.ai.edge.litertlm.Engine
+import com.kernel.ai.core.inference.diagnostics.JANDAL_EVENT_MAX_FIELDS
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -55,14 +56,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
         every { context.getSystemService(PowerManager::class.java) } returns powerManager
         every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns null
         every { context.cacheDir } returns File("/tmp")
-        every { hardwareProfileDetector.profile } returns HardwareProfile(
-            tier = HardwareTier.FLAGSHIP,
-            totalRamBytes = 12L * 1024 * 1024 * 1024,
-            socManufacturer = "Qualcomm",
-            socModel = "SM8550",
-            recommendedBackend = BackendType.GPU,
-            recommendedMaxTokens = 8192,
-        )
+        // 16 GB keeps FLOAT32 activations (#2392); below 10 GiB the attempt list has no FLOAT32 step.
+        every { hardwareProfileDetector.profile } returns profileWithRam(16L * 1024 * 1024 * 1024)
 
         mockkObject(InferenceLoadingService.Companion)
         every { InferenceLoadingService.start(any()) } just runs
@@ -296,6 +291,78 @@ class LiteRtInferenceEngineInitializationFailureTest {
         assertEquals(3, initializeCalls.get())
     }
 
+    private val s23uMemTotalBytes = 11_309_736L * 1024
+
+    @Test
+    fun `S23U MemTotal plans FLOAT32 first and closes each failed GPU candidate before CPU`() = runTest {
+        every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
+        val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+
+        try {
+            engine.initialize(testConfig())
+        } catch (error: InferenceException) {
+            assertTrue(error.message?.contains("native init cancelled") == true, "got: $error")
+        }
+
+        // FLOAT32 GPU, default-precision GPU, then CPU: three candidates, each closed when it fails.
+        verify(exactly = 3) { anyConstructed<Engine>().close() }
+    }
+
+    @Test
+    fun `READY event reports GPU, FLOAT32 and 16384 MB total RAM on an Honor-class phone`() = runTest {
+        every { anyConstructed<Engine>().initialize() } just runs
+        val mark = mark()
+
+        LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
+
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("backend=GPU"), ready)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        assertTrue(ready.contains("reason=NORMAL"), ready)
+        assertTrue(ready.contains("total_ram_mb=16384"), ready)
+    }
+
+    @Test
+    fun `READY event reports GPU, FLOAT32, NORMAL and 11044 MB total RAM on the S23U`() = runTest {
+        every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
+        every { anyConstructed<Engine>().initialize() } just runs
+        val mark = mark()
+
+        LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
+
+        val ready = readyLineSince(mark)
+        assertTrue(ready.contains("backend=GPU"), ready)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        assertTrue(ready.contains("reason=NORMAL"), ready)
+        assertTrue(ready.contains("total_ram_mb=11044"), ready)
+    }
+
+    @Test
+    fun `READY event keeps all seven fields, including mem_after_mb, under the event field cap`() = runTest {
+        every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
+        every { anyConstructed<Engine>().initialize() } just runs
+        val mark = mark()
+
+        LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
+
+        val ready = readyLineSince(mark)
+        val readyKeys = listOf(
+            "stage=READY", "backend=", "activation=", "reason=", "total_ram_mb=", "mem_before_mb=", "mem_after_mb=",
+        )
+        readyKeys.forEach { assertTrue(ready.contains(it), ready) }
+        assertTrue(ready.split(' ').any { it.startsWith("mem_after_mb=") }, ready)
+        val fieldCount = ready.substringAfter("init_stage").split(' ').count { '=' in it }
+        assertTrue(fieldCount <= JANDAL_EVENT_MAX_FIELDS, "READY kept $fieldCount fields: $ready")
+    }
+
+    private fun profileWithRam(totalRamBytes: Long) = HardwareProfile(
+        tier = HardwareTier.FLAGSHIP,
+        totalRamBytes = totalRamBytes,
+        socManufacturer = "Qualcomm",
+        socModel = "SM8550",
+        recommendedBackend = BackendType.GPU,
+    )
+
     private fun enablePeriodicRestartForTest() {
         every { Settings.Global.getInt(any<ContentResolver>(), "pr1756_gpu_restart", 0) } returns 1
     }
@@ -315,11 +382,16 @@ class LiteRtInferenceEngineInitializationFailureTest {
 
     private fun mark(): Long = (System.nanoTime() % 999_999_999L).also { JandalEvents.record("test", "mark", "id" to it) }
 
-    private fun initStageCount(mark: Long, stage: String): Int {
+    private fun eventsSince(mark: Long): List<String> {
         JandalEvents.awaitWritesForTest()
         val exported = JandalEvents.exportLines()
-        val since = exported.drop(exported.indexOfLast { " test mark " in it && "id=$mark" in it } + 1)
-        return since.count { it.contains("engine init_stage stage=$stage") }
+        return exported.drop(exported.indexOfLast { " test mark " in it && "id=$mark" in it } + 1)
     }
+
+    private fun initStageCount(mark: Long, stage: String): Int =
+        eventsSince(mark).count { it.contains("engine init_stage stage=$stage") }
+
+    private fun readyLineSince(mark: Long): String =
+        checkNotNull(eventsSince(mark).lastOrNull { it.contains("engine init_stage stage=READY") }) { "no READY event" }
 
 }

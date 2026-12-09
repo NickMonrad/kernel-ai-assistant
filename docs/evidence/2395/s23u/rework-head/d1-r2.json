@@ -1,0 +1,38 @@
+{
+  "id": "d1-r2",
+  "build": "head-7000-5581",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "4817362950318274650193847261058392716405",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Thinking",
+    "4817362950318274650193847261058392716405",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 51.3,
+  "logcat": [
+    "12-10 00:15:17.328 13947 13947 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-10 00:15:19.811  3642  7627 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-10 00:15:19.811  3642  7627 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-10 00:15:36.802 13947 14332 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-10 00:15:39.923 13947 14332 I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000",
+    "12-10 00:16:00.257 13947 14464 I LiteRtInferenceEngine: LiteRT benchmark: init=39.556072536s, TTFT=9.708814157s, prefill=3179 tokens @ 329.3696479457744 tokens/s, decode=142 tokens @ 17.530198028363564 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796825717650|engine|init_stage|stage=START",
+    "1796825717675|chat|turn_accepted|held=true",
+    "1796825717736|service|generation_fg|outcome=STARTED",
+    "1796825739924|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=7082|mem_after_mb=1624",
+    "1796825742422|generation|stage|stage=START",
+    "1796825758733|generation|stage|stage=FIRST_TOKEN",
+    "1796825762602|generation|stage|stage=END|outcome=COMPLETE",
+    "1796825762611|service|generation_fg|outcome=STOPPED"
+  ]
+}

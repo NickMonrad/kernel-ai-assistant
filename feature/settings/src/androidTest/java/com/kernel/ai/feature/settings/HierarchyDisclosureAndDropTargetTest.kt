@@ -1,16 +1,22 @@
 package com.kernel.ai.feature.settings
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -31,8 +37,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import sh.calvin.reorderable.ReorderableItem
-import sh.calvin.reorderable.rememberReorderableLazyListState
 
 class HierarchyDisclosureAndDropTargetTest {
     @get:Rule
@@ -56,40 +60,6 @@ class HierarchyDisclosureAndDropTargetTest {
     }
 
     @Test
-    fun activeChildInsertionTargetNamesItsHierarchyOutcome() {
-        composeTestRule.setContent {
-            MaterialTheme {
-                Column {
-                    HierarchyDropIndicator(
-                        target = HierarchyDropTarget.ChildInsertion(parentRowId = 10L, beforeChildRowId = 11L),
-                        isChild = true,
-                        isActive = true,
-                    )
-                }
-            }
-        }
-
-        composeTestRule.onNodeWithText("Insert as sub-item").assertIsDisplayed()
-    }
-
-    @Test
-    fun directParentRowTargetNamesTheLastChildOutcome() {
-        composeTestRule.setContent {
-            MaterialTheme {
-                Column {
-                    HierarchyDropIndicator(
-                        target = HierarchyDropTarget.ParentRow(parentRowId = 10L),
-                        isChild = true,
-                        isActive = true,
-                    )
-                }
-            }
-        }
-
-        composeTestRule.onNodeWithText("Append as last sub-item").assertIsDisplayed()
-    }
-
-    @Test
     fun inactiveInsertionTargetKeepsHitboxWithoutPaintingAnIdleSeparator() {
         val target = HierarchyDropTarget.TopLevelInsertion(beforeParentRowId = 42L)
         composeTestRule.setContent {
@@ -101,7 +71,7 @@ class HierarchyDisclosureAndDropTargetTest {
                         .background(Color.Magenta)
                         .testTag("indicator_canvas"),
                 ) {
-                    HierarchyDropIndicator(target = target, isChild = false, isActive = false)
+                    HierarchyDropIndicator(target = target, isChild = false)
                 }
             }
         }
@@ -125,33 +95,36 @@ class HierarchyDisclosureAndDropTargetTest {
 
         composeTestRule.setContent {
             val listState = rememberLazyListState()
-            val reorderState = rememberReorderableLazyListState(listState) { _, _ -> }
             MaterialTheme {
                 LazyColumn(state = listState) {
                     items(listOf(item), key = { it.id }) { row ->
-                        ReorderableItem(reorderState, key = row.id) {
-                            val handlePressed = remember(row.id) { mutableStateOf(false) }
-                            SwipeToChangeDepthRow(
-                                handleGesturesEnabled = true,
-                                canMakeSubItem = true,
-                                canMoveToTopLevel = false,
-                                onHandlePointerChanged = { handlePressed.value = it },
-                                onMakeSubItem = {},
-                                onMoveToTopLevel = {},
-                            ) { handleGestureModifier ->
-                                ListItemRow(
-                                    item = row,
-                                    dragHandleModifier = handleGestureModifier.draggableHandle(
-                                        onDragStarted = { dragStarts.value += 1 },
-                                    ),
-                                    showDragHandle = true,
-                                    isDragHandlePressed = handlePressed.value,
-                                    onToggle = {},
-                                    onEdit = {},
-                                    onToggleFavourite = {},
-                                    onLongClick = { rowLongClicks.value += 1 },
-                                )
-                            }
+                        val handlePressed = remember(row.id) { mutableStateOf(false) }
+                        SwipeToChangeDepthRow(
+                            handleGesturesEnabled = true,
+                            canMakeSubItem = true,
+                            canMoveToTopLevel = false,
+                            onHandlePointerChanged = { handlePressed.value = it },
+                            onMakeSubItem = {},
+                            onMoveToTopLevel = {},
+                        ) { handleGestureModifier ->
+                            ListItemRow(
+                                item = row,
+                                dragHandleModifier = handleGestureModifier.hierarchyDragHandle(
+                                    rowKey = row.id,
+                                    onStart = {
+                                        dragStarts.value += 1
+                                        true
+                                    },
+                                    onMove = {},
+                                    onEnd = {},
+                                ),
+                                showDragHandle = true,
+                                isDragHandlePressed = handlePressed.value,
+                                onToggle = {},
+                                onEdit = {},
+                                onToggleFavourite = {},
+                                onLongClick = { rowLongClicks.value += 1 },
+                            )
                         }
                     }
                 }
@@ -178,5 +151,116 @@ class HierarchyDisclosureAndDropTargetTest {
                 up()
             }
         assertEquals(1, rowLongClicks.value)
+    }
+
+    /**
+     * Lifts the first row of a [rowCount]-row list the way the screen does: the top zone is decided once, on the first
+     * frame after the lift, from the layout (H6, M17). The first row must keep its bounds at lift.
+     */
+    private fun assertLiftKeepsFirstRowInPlace(rowCount: Int) {
+        val dragging = mutableStateOf(false)
+        val topZone = mutableStateOf(false)
+        val listState = LazyListState()
+        composeTestRule.setContent {
+            LaunchedEffect(dragging.value) {
+                if (dragging.value) {
+                    withFrameMillis {}
+                    topZone.value = listState.canScrollForward || listState.canScrollBackward
+                }
+            }
+            MaterialTheme {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.height(400.dp),
+                    contentPadding = PaddingValues(bottom = 144.dp),
+                ) {
+                    if (topZone.value) {
+                        item(key = DROP_TOP_ZONE_KEY) {
+                            Box(modifier = Modifier.fillMaxWidth().height(48.dp))
+                        }
+                    }
+                    items((1..rowCount).toList(), key = { it }) { id ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(72.dp)
+                                .testTag("row_$id"),
+                        )
+                    }
+                }
+            }
+        }
+        val before = composeTestRule.onNodeWithTag("row_1").fetchSemanticsNode().boundsInRoot
+        dragging.value = true
+        composeTestRule.waitForIdle()
+        val after = composeTestRule.onNodeWithTag("row_1").fetchSemanticsNode().boundsInRoot
+
+        assertEquals("The top zone must not move the first row at lift", before, after)
+    }
+
+    @Test
+    fun liftingTheFirstRowOfAListThatCannotScrollKeepsItInPlace() = assertLiftKeepsFirstRowInPlace(rowCount = 3)
+
+    @Test
+    fun liftingTheFirstRowOfAScrollableListKeepsItInPlace() = assertLiftKeepsFirstRowInPlace(rowCount = 8)
+
+    /**
+     * S5 (M17): R1, R2, a parent P3 with 12 children, R4 and R5 at the start. Lifting P3 collapses its children, which
+     * leaves a list that cannot scroll, so no top zone is shown and R1 must stay at 16, 100 and 300 ms after lift.
+     */
+    @Test
+    fun liftingAGroupThatCollapsesToAShortListKeepsTheRowsAboveInPlace() {
+        val dragging = mutableStateOf(false)
+        val expanded = mutableStateOf(true)
+        val topZone = mutableStateOf(false)
+        val listState = LazyListState()
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            LaunchedEffect(dragging.value) {
+                if (dragging.value) {
+                    expanded.value = false
+                    withFrameMillis {}
+                    topZone.value = listState.canScrollForward || listState.canScrollBackward
+                }
+            }
+            MaterialTheme {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.height(800.dp),
+                    contentPadding = PaddingValues(bottom = 144.dp),
+                ) {
+                    if (topZone.value) {
+                        item(key = DROP_TOP_ZONE_KEY) {
+                            Box(modifier = Modifier.fillMaxWidth().height(48.dp))
+                        }
+                    }
+                    val rows = buildList {
+                        addAll(listOf(1L, 2L, 3L))
+                        if (expanded.value) addAll((101L..112L).toList())
+                        addAll(listOf(4L, 5L))
+                    }
+                    items(rows, key = { it }) { id ->
+                        Box(
+                            modifier = Modifier
+                                .animateItem(placementSpec = tween(250))
+                                .fillMaxWidth()
+                                .height(72.dp)
+                                .testTag("row_$id"),
+                        )
+                    }
+                    item { Spacer(Modifier.height(88.dp)) }
+                }
+            }
+        }
+        val before = composeTestRule.onNodeWithTag("row_1").fetchSemanticsNode().boundsInRoot
+        dragging.value = true
+        var elapsedMillis = 0L
+        for (atMillis in listOf(16L, 100L, 300L)) {
+            composeTestRule.mainClock.advanceTimeBy(atMillis - elapsedMillis)
+            elapsedMillis = atMillis
+            composeTestRule.waitForIdle()
+            val after = composeTestRule.onNodeWithTag("row_1").fetchSemanticsNode().boundsInRoot
+            assertEquals("R1 must not move at $atMillis ms after lift", before, after)
+        }
     }
 }

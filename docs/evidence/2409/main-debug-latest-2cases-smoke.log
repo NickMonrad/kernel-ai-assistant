@@ -1,0 +1,78 @@
+# safe_smoke, 2 cases (dont_forget_to_add_milk, whats_the_weather_like_in_game_of_thrones)
+# Build: origin/main debug-latest APK (release published 2026-12-09T01:40Z, versionCode 5571), S21, serial redacted.
+# Command: python3 scripts/adb_skill_test.py --case dont_forget_to_add_milk,whats_the_weather_like_in_game_of_thrones --serial <redacted>
+# Caveat: fixture seeding warned (contacts Mum, John, Sarah not seeded). Neither case uses a contact.
+
+======================================================================
+  ADB SKILL REGRESSION TEST
+======================================================================
+
+  [init] Warming up model (this takes ~30s on first run) ...   [reset] suite preflight warmup — returning HOME, dismissing overlays, force-stopping app
+ready
+
+  [init] Cleaning up timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock  ✓
+done
+  [init] Setting up contact alias fixture ... done
+  [init] Setting up family contact fixture ...   [fixture] WARNING: failed to seed contact 'Mum'
+  [fixture] WARNING: failed to seed contact 'John'
+  [fixture] WARNING: failed to seed contact 'Sarah'
+WARNING — contact seeding failed, fixture_missing may apply
+  [init] Checking email account/contact fixture ... WARNING — no account/contact evidence; email fixture_missing may apply
+  [init] Warming up MiniLM classifier (up to 120s) ...   [oracle] probe="what's the current time"  expect='NativeIntentHandler.handle: intent=get_time'  timeout=30s
+  [oracle] ✅  marker found — observability pipeline healthy
+  [stream] Verifying host-side logcat stream ... healthy
+timeout (proceeding anyway)
+
+  Filters: case_ids=dont_forget_to_add_milk,whats_the_weather_like_in_game_of_thrones
+
+  [  1/3] "Don't forget to add milk" ... ✗ (got save_memory) [field_mismatch]
+  → lists: 0 pass  1 fail  0 xfail  (46.5s)
+
+  [phase-reset] Preparing clean boundary before phase 'false_positives' ...
+  [reset] between phases → false_positives — returning HOME, dismissing overlays, force-stopping app
+  [  2/3] "Don't forget to add milk" ... ✗ (got save_memory) [forbidden_intent_fired]
+  [  3/3] "What's the weather like in Game of Thrones" ... ✗ (got get_weather) [forbidden_intent_fired]
+  → false_positives: 0 pass  2 fail  0 xfail  (126.5s)
+
+
+----------------------------------------------------------------------
+    #  RESULT  EXPECTED                  ACTUAL                  
+----------------------------------------------------------------------
+    1       ✗  add_to_list               save_memory               "Don't forget to add milk"
+    2       ✗  N/A                       save_memory               "Don't forget to add milk"
+    3       ✗  N/A                       get_weather               "What's the weather like in Game of Thrones"
+----------------------------------------------------------------------
+  PASSED: 0/3  FAILED: 3/3
+======================================================================
+======================================================================
+
+  FAILURE ANALYSIS
+  --------------------------------------------------------------------
+  Failure buckets (3):
+    forbidden_intent_fired: 2
+    field_mismatch: 1
+
+  Intent routing failures (3):
+    → routed as 'save_memory' instead of ['', 'add_to_list']:
+       [  1] "Don't forget to add milk" [field_mismatch]
+       [  2] "Don't forget to add milk" [forbidden_intent_fired]
+    → routed as 'get_weather' instead of ['']:
+       [  3] "What's the weather like in Game of Thrones" [forbidden_intent_fired]
+
+  ⚠️  High-failure-rate intents (≥50% of cases failing):
+    : 2/2 failing
+
+  Report saved → <worktree>/scripts/test-reports/2026-12-09T09-49-26Z_skills.json
+
+
+  [cleanup] Cancelling timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [cleanup] Removing contact alias fixture ... done
+  [cleanup] Removing family contact fixture ... done
+  [cleanup] Restoring screen-timeout behaviour ... done

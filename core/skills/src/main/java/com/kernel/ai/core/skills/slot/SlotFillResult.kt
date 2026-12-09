@@ -1,6 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
-/** Result returned by [SlotFillerManager.onUserReply]. */
+/** Result returned by [SlotFillerManager.onUserReply] and [SlotFillerManager.onMissedReply]. */
 sealed class SlotFillResult {
     /** All required slots have been filled — ready to execute the intent. */
     data class Completed(
@@ -24,6 +24,15 @@ sealed class SlotFillResult {
         val request: PendingSlotRequest,
     ) : SlotFillResult()
 
-    /** User sent a blank reply or explicitly cancelled. */
-    data object Cancelled : SlotFillResult()
+    /**
+     * The question ended with nothing created: a blank reply, a cancel word, or silence past the retry cap.
+     * [reply] is the one-line confirmation to show or say.
+     */
+    data class Cancelled(val reply: String) : SlotFillResult()
+
+    /**
+     * The retry cap ended the question on a reply that was not an answer, and nothing was stored. The caller
+     * handles that message as a normal turn (router, then model) (#2413).
+     */
+    data object Abandoned : SlotFillResult()
 }

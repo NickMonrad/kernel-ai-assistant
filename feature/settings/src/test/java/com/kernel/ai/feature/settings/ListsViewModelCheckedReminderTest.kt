@@ -280,13 +280,13 @@ class ListsViewModelCheckedReminderTest {
 
         val completeGroups = completeEffectiveGroups(rows)
         val placement = requireNotNull(
-            pendingHierarchyPlacement(
+            (hierarchyPlacementResult(
                 completeGroups = completeGroups,
                 visibleGroups = completeGroups,
                 collapsedParentItemIds = emptySet(),
                 draggedRowId = dragged.id,
                 target = HierarchyDropTarget.ParentRow(newParent.id),
-            ),
+            ) as? HierarchyPlacementResult.Placed)?.placement,
         )
         viewModel.moveItemFromDrag(1L, placement)
 

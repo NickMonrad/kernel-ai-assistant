@@ -307,7 +307,7 @@ class ChatViewModelToolUsePromptTest {
             toolTurnInstruction(isFirstReply = true).orEmpty()
         val required = ContextWindowManager().estimateTokens(fixedToolPath + nativeToolDeclarations()) +
             ContextWindowManager.RESPONSE_RESERVE
-        val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE)
+        val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE, KernelModel.GEMMA_4_E2B)
         assertTrue(required <= window,
             "Tool-path prompt + declarations + reserve needs $required tokens, MID_RANGE window is $window\n")
     }
@@ -327,7 +327,7 @@ class ChatViewModelToolUsePromptTest {
         val required = estimator.estimateTokens(fixedToolPath + nativeToolDeclarations()) +
             ContextWindowManager.RESPONSE_RESERVE +
             estimator.estimateTokens(loadSkillEnvelope)
-        val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE)
+        val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE, KernelModel.GEMMA_4_E2B)
         assertTrue(required <= window,
             "Tool-path prompt + declarations + reserve + compact run_intent envelope needs $required tokens, " +
                 "MID_RANGE window is $window\n")

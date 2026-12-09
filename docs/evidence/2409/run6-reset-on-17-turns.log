@@ -1,0 +1,97 @@
+13:29:13.576  D KernelOOM: native_tokens=none app_estimate=0 next_turn_tokens=293 projected=293 threshold=5250 proactive_reset=false
+13:29:13.601  D LiteRtInferenceEngine: generation_diagnostic generation_id=32258eed-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:32:08.399  D LiteRtInferenceEngine: generation_diagnostic generation_id=32258eed-1-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:32:08.409  I LiteRtInferenceEngine: Generation complete: total=174806ms, TTFT=13355ms, visibleChunks=578 [backend=GPU]
+13:32:12.429  D KernelOOM: turn_context native_tokens=3596 app_estimate=5613 window=7000
+13:32:24.500  D KernelOOM: native_tokens=3596 app_estimate=3596 next_turn_tokens=239 projected=3835 threshold=5250 proactive_reset=false
+13:32:24.512  D LiteRtInferenceEngine: generation_diagnostic generation_id=68df21b6-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:33:35.933  D LiteRtInferenceEngine: generation_diagnostic generation_id=68df21b6-2-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:33:35.934  I LiteRtInferenceEngine: Generation complete: total=71430ms, TTFT=2008ms, visibleChunks=237 [backend=GPU]
+13:33:39.762  D KernelOOM: turn_context native_tokens=4230 app_estimate=4958 window=7000
+13:33:50.549  D KernelOOM: native_tokens=4230 app_estimate=4230 next_turn_tokens=634 projected=4864 threshold=5250 proactive_reset=false
+13:33:50.566  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+13:33:51.030  I LiteRtInferenceEngine: CONV_REBUILD count=1 reason=updateSystemPrompt backend=GPU
+13:33:55.382  D LiteRtInferenceEngine: generation_diagnostic generation_id=43ecc174-3-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:34:41.141  D LiteRtInferenceEngine: generation_diagnostic generation_id=43ecc174-3-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:34:41.145  I LiteRtInferenceEngine: Generation complete: total=45762ms, TTFT=10997ms, visibleChunks=123 [backend=GPU]
+13:34:44.838  D KernelOOM: turn_context native_tokens=3226 app_estimate=3556 window=7000
+13:34:52.857  D KernelOOM: native_tokens=3226 app_estimate=3226 next_turn_tokens=246 projected=3472 threshold=5250 proactive_reset=false
+13:34:52.863  D LiteRtInferenceEngine: generation_diagnostic generation_id=0cb4ad4b-4-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:35:29.096  D LiteRtInferenceEngine: generation_diagnostic generation_id=0cb4ad4b-4-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:35:29.098  I LiteRtInferenceEngine: Generation complete: total=36236ms, TTFT=1872ms, visibleChunks=119 [backend=GPU]
+13:35:32.650  D KernelOOM: turn_context native_tokens=3702 app_estimate=4141 window=7000
+13:35:44.254  D KernelOOM: native_tokens=3702 app_estimate=3702 next_turn_tokens=476 projected=4178 threshold=5250 proactive_reset=false
+13:35:44.258  D LiteRtInferenceEngine: generation_diagnostic generation_id=209d7b9b-5-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:40:05.054  D LiteRtInferenceEngine: generation_diagnostic generation_id=209d7b9b-5-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:40:05.056  I LiteRtInferenceEngine: Generation complete: total=260799ms, TTFT=1876ms, visibleChunks=850 [backend=GPU]
+13:40:09.175  D KernelOOM: turn_context native_tokens=5285 app_estimate=7715 window=7000
+13:40:19.161  D KernelOOM: native_tokens=5285 app_estimate=5285 next_turn_tokens=1583 projected=6868 threshold=5250 proactive_reset=true
+13:40:19.170  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+13:40:19.627  I LiteRtInferenceEngine: CONV_REBUILD count=2 reason=updateSystemPrompt backend=GPU
+13:40:24.137  D LiteRtInferenceEngine: generation_diagnostic generation_id=bec0f693-6-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:41:21.901  D LiteRtInferenceEngine: generation_diagnostic generation_id=bec0f693-6-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:41:21.905  I LiteRtInferenceEngine: Generation complete: total=57769ms, TTFT=11109ms, visibleChunks=160 [backend=GPU]
+13:41:25.636  D KernelOOM: turn_context native_tokens=3210 app_estimate=3484 window=7000
+13:41:33.795  D KernelOOM: native_tokens=3210 app_estimate=3210 next_turn_tokens=240 projected=3450 threshold=5250 proactive_reset=false
+13:41:33.799  D LiteRtInferenceEngine: generation_diagnostic generation_id=5febf34f-7-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:43:49.581  D LiteRtInferenceEngine: generation_diagnostic generation_id=5febf34f-7-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:43:49.584  I LiteRtInferenceEngine: Generation complete: total=135784ms, TTFT=1904ms, visibleChunks=450 [backend=GPU]
+13:43:53.709  D KernelOOM: turn_context native_tokens=4215 app_estimate=5366 window=7000
+13:44:07.930  D KernelOOM: native_tokens=4215 app_estimate=4215 next_turn_tokens=1005 projected=5220 threshold=5250 proactive_reset=false
+13:44:07.933  D LiteRtInferenceEngine: generation_diagnostic generation_id=76bee394-8-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:44:17.381  D LiteRtInferenceEngine: generation_diagnostic generation_id=76bee394-8-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:44:17.381  I LiteRtInferenceEngine: Generation complete: total=9449ms, TTFT=1979ms, visibleChunks=24 [backend=GPU]
+13:44:20.827  D KernelOOM: turn_context native_tokens=4452 app_estimate=4494 window=7000
+13:44:31.115  D KernelOOM: native_tokens=4452 app_estimate=4452 next_turn_tokens=237 projected=4689 threshold=5250 proactive_reset=false
+13:44:31.120  D LiteRtInferenceEngine: generation_diagnostic generation_id=def889e6-9-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:44:40.944  D LiteRtInferenceEngine: generation_diagnostic generation_id=def889e6-9-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:44:40.945  I LiteRtInferenceEngine: Generation complete: total=9827ms, TTFT=1910ms, visibleChunks=26 [backend=GPU]
+13:44:44.415  D KernelOOM: turn_context native_tokens=4721 app_estimate=4788 window=7000
+13:44:54.559  D KernelOOM: native_tokens=4721 app_estimate=4721 next_turn_tokens=273 projected=4994 threshold=5250 proactive_reset=false
+13:44:54.563  D LiteRtInferenceEngine: generation_diagnostic generation_id=85c9f964-10-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:45:06.268  D LiteRtInferenceEngine: generation_diagnostic generation_id=85c9f964-10-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:45:06.268  I LiteRtInferenceEngine: Generation complete: total=11707ms, TTFT=2687ms, visibleChunks=29 [backend=GPU]
+13:45:09.701  D KernelOOM: turn_context native_tokens=5040 app_estimate=5117 window=7000
+13:45:19.160  D KernelOOM: native_tokens=5040 app_estimate=5040 next_turn_tokens=319 projected=5359 threshold=5250 proactive_reset=true
+13:45:19.171  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+13:45:19.629  I LiteRtInferenceEngine: CONV_REBUILD count=3 reason=updateSystemPrompt backend=GPU
+13:45:24.165  D LiteRtInferenceEngine: generation_diagnostic generation_id=baaeead7-11-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:45:47.188  D LiteRtInferenceEngine: generation_diagnostic generation_id=baaeead7-11-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:45:47.190  I LiteRtInferenceEngine: Generation complete: total=23027ms, TTFT=10978ms, visibleChunks=42 [backend=GPU]
+13:45:51.158  D KernelOOM: turn_context native_tokens=2835 app_estimate=2825 window=7000
+13:46:03.401  D KernelOOM: native_tokens=2835 app_estimate=2835 next_turn_tokens=200 projected=3035 threshold=5250 proactive_reset=false
+13:46:03.406  D LiteRtInferenceEngine: generation_diagnostic generation_id=3069932c-12-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:47:16.430  D LiteRtInferenceEngine: generation_diagnostic generation_id=3069932c-12-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:47:16.436  I LiteRtInferenceEngine: Generation complete: total=73028ms, TTFT=1724ms, visibleChunks=246 [backend=GPU]
+13:47:20.234  D KernelOOM: turn_context native_tokens=3466 app_estimate=4464 window=7000
+13:47:33.878  D KernelOOM: native_tokens=3466 app_estimate=3466 next_turn_tokens=631 projected=4097 threshold=5250 proactive_reset=false
+13:47:33.884  D LiteRtInferenceEngine: generation_diagnostic generation_id=049be798-13-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:47:46.883  D LiteRtInferenceEngine: generation_diagnostic generation_id=049be798-13-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:47:46.884  I LiteRtInferenceEngine: Generation complete: total=13004ms, TTFT=1957ms, visibleChunks=36 [backend=GPU]
+13:47:50.395  D KernelOOM: turn_context native_tokens=3776 app_estimate=3883 window=7000
+13:48:05.758  D KernelOOM: native_tokens=3776 app_estimate=3776 next_turn_tokens=310 projected=4086 threshold=5250 proactive_reset=false
+13:48:05.762  D LiteRtInferenceEngine: generation_diagnostic generation_id=768eb45a-14-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:50:31.757  D LiteRtInferenceEngine: generation_diagnostic generation_id=768eb45a-14-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:50:31.759  I LiteRtInferenceEngine: Generation complete: total=145998ms, TTFT=1807ms, visibleChunks=474 [backend=GPU]
+13:50:35.502  D KernelOOM: turn_context native_tokens=4785 app_estimate=6215 window=7000
+13:50:48.003  D KernelOOM: native_tokens=4785 app_estimate=4785 next_turn_tokens=1009 projected=5794 threshold=5250 proactive_reset=true
+13:50:48.019  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+13:50:48.481  I LiteRtInferenceEngine: CONV_REBUILD count=4 reason=updateSystemPrompt backend=GPU
+13:50:52.931  D LiteRtInferenceEngine: generation_diagnostic generation_id=1756305a-15-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:51:13.627  D LiteRtInferenceEngine: generation_diagnostic generation_id=1756305a-15-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:51:13.630  I LiteRtInferenceEngine: Generation complete: total=20702ms, TTFT=11399ms, visibleChunks=32 [backend=GPU]
+13:51:17.325  D KernelOOM: turn_context native_tokens=2961 app_estimate=2949 window=7000
+13:51:28.692  D KernelOOM: native_tokens=2961 app_estimate=2961 next_turn_tokens=246 projected=3207 threshold=5250 proactive_reset=false
+13:51:28.700  D LiteRtInferenceEngine: generation_diagnostic generation_id=b012d43b-16-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:51:43.196  D LiteRtInferenceEngine: generation_diagnostic generation_id=b012d43b-16-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+13:51:43.202  I LiteRtInferenceEngine: Generation complete: total=14501ms, TTFT=1854ms, visibleChunks=42 [backend=GPU]
+13:51:46.740  D KernelOOM: turn_context native_tokens=3270 app_estimate=3385 window=7000
+13:52:03.815  D KernelOOM: native_tokens=3270 app_estimate=3270 next_turn_tokens=309 projected=3579 threshold=5250 proactive_reset=false
+13:52:03.823  D LiteRtInferenceEngine: generation_diagnostic generation_id=3554594f-17-g1 send_attempt=1 stage=initial_prompt event=send_start
+13:52:06.790  D LiteRtInferenceEngine: generation_diagnostic generation_id=3554594f-17-g1 send_attempt=1 stage=initial_prompt event=tool_call_received tool_names=query_wikipedia count=1
+13:52:11.336  D LiteRtInferenceEngine: generation_diagnostic generation_id=3554594f-17-g1 send_attempt=1 stage=initial_prompt event=tool_dispatch_result tool=query_wikipedia returned=true serialized_r
+13:52:11.342  D LiteRtInferenceEngine: generation_diagnostic generation_id=3554594f-17-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=true
+13:52:11.342  D LiteRtInferenceEngine: generation_diagnostic generation_id=3554594f-17-g1 send_attempt=2 stage=tool_response event=send_start
+13:53:03.186  D LiteRtInferenceEngine: generation_diagnostic generation_id=3554594f-17-g1 send_attempt=2 stage=tool_response event=on_done tool_response_pending=false
+13:53:03.189  I LiteRtInferenceEngine: Generation complete: total=59370ms, TTFT=12950ms, visibleChunks=154 [backend=GPU]
+13:53:05.309  D KernelOOM: turn_context native_tokens=3921 app_estimate=3778 window=7000

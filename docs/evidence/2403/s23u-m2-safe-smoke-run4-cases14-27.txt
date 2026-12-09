@@ -1,0 +1,74 @@
+# S23U safe_smoke, cases 14-27 (run 4). Device SM-S918B serial RFCW11265XH on 192.168.31.198:5555, versionCode 5461, 80% battery cap. Heat rule: pause >=44 C, resume <41 C. Cases 1-13 from earlier runs (13 passed).
+# Result: 7 PASSED, 5 INDETERMINATE (no fallthrough evidence), 2 FAILED (known routing: 'Don't forget to add milk' -> save_memory; 'What's the weather like in Game of Thrones' -> get_weather). Pauses: 0.
+== what_time_should_i_leave
+  [  1/1] "What time should I leave" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (62.7s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T08-46-43Z_skills.json
+== whats_the_best_time_of_year_to_visit_japan
+  [  1/1] "What's the best time of year to visit Japan" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 0 pass  0 fail  0 xfail  1 indeterminate  (64.7s)
+  PASSED: 0/1  INDETERMINATE: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T08-50-39Z_skills.json
+== send_a_calendar_invite_to_john
+  [  1/1] "Send a calendar invite to John" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 0 pass  0 fail  0 xfail  1 indeterminate  (62.9s)
+  PASSED: 0/1  INDETERMINATE: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T08-54-33Z_skills.json
+== set_a_5_minute_egg_timer
+  [  1/1] "Set a 5 minute egg timer" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (65.4s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T08-58-30Z_skills.json
+== list_all_the_capitals_of_europe
+  [  1/1] "List all the capitals of Europe" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 0 pass  0 fail  0 xfail  1 indeterminate  (64.0s)
+  PASSED: 0/1  INDETERMINATE: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-02-25Z_skills.json
+== create_a_plan_for_my_week
+  [  1/1] "Create a plan for my week" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (62.3s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-06-19Z_skills.json
+== add_some_detail_to_your_explanation
+  [  1/1] "Add some detail to your explanation" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (63.9s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-10-15Z_skills.json
+== i_remember_when_we_talked_about_this
+  [  1/1] "I remember when we talked about this" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 0 pass  0 fail  0 xfail  1 indeterminate  (63.9s)
+  PASSED: 0/1  INDETERMINATE: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-14-10Z_skills.json
+== dont_forget_to_add_milk
+  [  1/1] "Don't forget to add milk" ... ✗ (got save_memory) [forbidden_intent_fired]
+  → false_positives: 0 pass  1 fail  0 xfail  (63.2s)
+  PASSED: 0/1  FAILED: 1/1
+    → routed as 'save_memory' instead of ['']:
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-18-05Z_skills.json
+== how_hot_was_the_summer_of_69
+  [  1/1] "How hot was the summer of '69" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (61.7s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-21-57Z_skills.json
+== is_it_going_to_be_a_long_winter
+  [  1/1] "Is it going to be a long winter" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 0 pass  0 fail  0 xfail  1 indeterminate  (65.3s)
+  PASSED: 0/1  INDETERMINATE: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-25-54Z_skills.json
+== whats_the_weather_like_in_game_of_thrones
+  [  1/1] "What's the weather like in Game of Thrones" ... ✗ (got get_weather) [forbidden_intent_fired]
+  → false_positives: 0 pass  1 fail  0 xfail  (62.9s)
+  PASSED: 0/1  FAILED: 1/1
+    → routed as 'get_weather' instead of ['']:
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-29-49Z_skills.json
+== how_hot_will_it_be_this_afternoon
+  [  1/1] "How hot will it be this afternoon" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (61.6s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-33-42Z_skills.json
+== how_cold_will_it_be_this_evening
+  [  1/1] "How cold will it be this evening" ... ✓
+  → false_positives: 1 pass  0 fail  0 xfail  (61.7s)
+  PASSED: 1/1
+  Report saved → /home/lokhor/.paseo/worktrees/2qmexue6/fix-2403-raise-flagship-context-cap-1/scripts/test-reports/2026-12-09T09-37-35Z_skills.json

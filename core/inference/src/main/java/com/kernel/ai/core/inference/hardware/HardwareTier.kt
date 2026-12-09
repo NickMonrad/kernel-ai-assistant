@@ -4,8 +4,8 @@ package com.kernel.ai.core.inference.hardware
  * Device capability tier used to select appropriate model sizes and backends.
  *
  * Thresholds are based on total RAM:
- * - [FLAGSHIP] ≥10 GB  → Full RAG + E-4B + GPU (OpenCL / Adreno 740), maxTokens=8000
- * - [MID_RANGE] ≥6 GB  → E-2B + GPU, maxTokens=recommendedMaxTokensFor(MID_RANGE) = 7000 (#1961)
+ * - [FLAGSHIP] ≥10 GB  → Full RAG + E-4B + GPU (OpenCL / Adreno 740), maxTokens 7000 (E-4B) / 8000 (E-2B), #2403
+ * - [MID_RANGE] ≥6 GB  → E-2B + GPU, maxTokens=7000 (#1961)
  * - [LOW_POWER] <6 GB  → Intent routing only + CPU, maxTokens=1000
  */
 enum class HardwareTier {

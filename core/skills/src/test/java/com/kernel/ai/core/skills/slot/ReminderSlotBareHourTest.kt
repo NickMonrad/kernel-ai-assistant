@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -81,6 +83,16 @@ class ReminderSlotBareHourTest {
         askFor("c12", "time", mapOf("item" to "ring mum", "day" to "tonight"))
         manager.onUserReply("c12", "3", now = at(14))
         val params = completed(manager.onUserReply("c12", "no", now = at(14)))
+        assertEquals("15:00", params["time"])
+        assertEquals("today", params["day"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["no thanks", "no thank you"])
+    fun `a no with thanks on the tonight question is a no and not a cancel`(reply: String) {
+        askFor("c14", "time", mapOf("item" to "ring mum", "day" to "tonight"))
+        manager.onUserReply("c14", "3", now = at(14))
+        val params = completed(manager.onUserReply("c14", reply, now = at(14)))
         assertEquals("15:00", params["time"])
         assertEquals("today", params["day"])
     }

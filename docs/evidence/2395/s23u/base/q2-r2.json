@@ -1,0 +1,30 @@
+{
+  "id": "q2-r2",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+  "expected": "2007-2009; Hiphopopotamus vs Rhymenoceros; Binary Solo",
+  "reply": "",
+  "ui_nodes": [
+    "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+    "Thinking",
+    "Kia ora. Flight of the Conchords aired on HBO between 2007 and 2009. Two of their famous songs are 'Business Time' and 'Hiphopopotamus vs. Rhymenoceros'.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In which years did Flight of the Conchor…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 132.2,
+  "logcat": [
+    "12-06 16:30:35.254 24426 24426 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:30:55.585 24426 24992 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:31:39.040 24426 25134 I LiteRtInferenceEngine: LiteRT benchmark: init=40.865861390000006s, TTFT=10.462525613750001s, prefill=2723 tokens @ 262.334069545142 tokens/s, decode=350 tokens @ 12.101998130210239 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796538635783|engine|init_stage|stage=START",
+    "1796538635889|service|generation_fg|outcome=STARTED",
+    "1796538658189|engine|init_stage|stage=READY",
+    "1796538702396|service|generation_fg|outcome=STOPPED"
+  ]
+}

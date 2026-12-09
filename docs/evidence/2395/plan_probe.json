@@ -1,0 +1,9 @@
+{
+  "turns": [
+    {
+      "id": "probe-make-call",
+      "prompt": "Call +64 555 0100 now.",
+      "expected": "make_call +64 555 0100"
+    }
+  ]
+}

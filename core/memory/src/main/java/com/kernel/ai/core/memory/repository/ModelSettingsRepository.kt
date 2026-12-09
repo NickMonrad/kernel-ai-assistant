@@ -5,7 +5,7 @@ import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 interface ModelSettingsRepository {
     /**
      * Returns saved settings for [modelId], or sensible defaults if none are stored.
-     * Default [ModelSettingsEntity.contextWindowSize] is [HardwareProfile.recommendedMaxTokens] (per hardware tier).
+     * Default [ModelSettingsEntity.contextWindowSize] is the tier and model cap from `recommendedMaxTokensFor`.
      */
     suspend fun getSettings(modelId: String): ModelSettingsEntity
 
