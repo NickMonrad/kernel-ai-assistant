@@ -189,12 +189,12 @@ Add results to this table as you benchmark:
 adb shell dumpsys meminfo ai.jandal.assistant.debug | grep -E "TOTAL|Native|Java"
 ```
 
-**Expected on S23 Ultra (E-4B + 8192 tokens):**
+**Expected on S23 Ultra (E-4B + 7000 tokens):**
 - Native heap: ~4–5 GB (model weights + KV-cache)
 - Java heap: < 100 MB
 - Total PSS: < 5.5 GB (comfortable on 12 GB)
 
-**Expected on Pixel 10 (E-4B + 8192 tokens, GPU):**
+**Expected on Pixel 10 (E-4B + 7000 tokens, GPU):**
 - Native heap: ~4–5 GB (similar to S23 Ultra — GPU driver manages VRAM separately)
 - Java heap: < 100 MB
 - Total PSS: < 5.5 GB

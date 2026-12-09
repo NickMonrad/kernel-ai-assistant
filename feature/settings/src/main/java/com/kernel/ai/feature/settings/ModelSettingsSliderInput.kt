@@ -52,11 +52,11 @@ internal fun snapContextWindow(value: Float): Float = (value / 500).roundToInt()
 /** What the context row shows: the size the engine runs at, and a note when the saved value is above this model's cap. */
 internal data class ContextWindowDisplay(val tokens: Int, val cappedNote: String?)
 
-/** Display for a saved context size on the AUTO backend. Does not change the saved value. */
-internal fun contextWindowDisplay(saved: Int, capTokens: Int): ContextWindowDisplay {
-    val tokens = effectiveContextTokens(saved, capTokens, BackendType.AUTO)
+/** Display for a context size [value] on the AUTO backend. Does not change the stored value. */
+internal fun contextWindowDisplay(value: Int, capTokens: Int): ContextWindowDisplay {
+    val tokens = effectiveContextTokens(value, capTokens, BackendType.AUTO)
     return ContextWindowDisplay(
         tokens = tokens,
-        cappedNote = if (saved > capTokens) "Set to $saved, capped to $tokens on this phone." else null,
+        cappedNote = if (value > capTokens) "Set to $value, capped to $tokens on this phone." else null,
     )
 }
