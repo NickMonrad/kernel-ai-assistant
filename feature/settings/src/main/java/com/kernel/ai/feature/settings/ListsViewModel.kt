@@ -783,11 +783,18 @@ class ListsViewModel @Inject constructor(
     /**
      * Commits the exact placement previewed by [pendingPlacement]. Automatic sorts materialise the
      * complete result hierarchy in one repository transaction; Manual order writes just its slot.
+     * [onUnwritten] runs when the commit ends without a write, so the preview clears at once and drags are not
+     * refused meanwhile (L18).
      */
-    internal fun moveItemFromDrag(listId: Long, pendingPlacement: PendingHierarchyPlacement) {
+    internal fun moveItemFromDrag(
+        listId: Long,
+        pendingPlacement: PendingHierarchyPlacement,
+        onUnwritten: () -> Unit = {},
+    ) {
         if (!pendingPlacement.changed) return
         viewModelScope.launch {
             isHierarchyTransitionPending = true
+            var written = false
             try {
                 val dragged = withContext(ioDispatcher) {
                     dao.getById(pendingPlacement.draggedRowId)
@@ -815,6 +822,7 @@ class ListsViewModel @Inject constructor(
                     val mutation = contentMutationOrMessage {
                         listMutations.applyVisibleHierarchyOrder(listId, baselineRows)
                     } ?: return@launch
+                    written = true
                     applyCheckedStateReminderTransitions(mutation)
                     selectItemSort(ItemSort.MANUAL)
                     return@launch
@@ -829,9 +837,11 @@ class ListsViewModel @Inject constructor(
                         ),
                     )
                 } ?: return@launch
+                written = true
                 applyCheckedStateReminderTransitions(mutation)
             } finally {
                 isHierarchyTransitionPending = false
+                if (!written) onUnwritten()
             }
         }
     }

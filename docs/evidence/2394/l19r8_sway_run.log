@@ -1,0 +1,6 @@
+post-lift Pasta (408, 1778, 539, 1850) Orange juice (336, 2030, 626, 2102) junction y 1940 chip []
+chip at junction ['Into Pantry, after Pasta']
+chip after sway ['Into Pantry, after Pasta']
+per-side ms (mev+65 ms): [211, 174, 198, 231, 156, 165, 169, 159, 165, 177, 183, 162, 164, 149, 166, 175, 168, 169, 211, 165] median 169
+order ['Top02', 'Top04', 'Pantry', 'Rice', 'Pasta', 'Top03', 'Orange juice']
+EXIT 0

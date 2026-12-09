@@ -1,0 +1,29 @@
+
+com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest:
+Error in handsFreeCalling_revokedShowsContextualSurface(com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest):
+java.lang.AssertionError: Expected text not visible: Allow hands-free calling?
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertNotNull(Assert.java:713)
+	at com.kernel.ai.feature.settings.PermissionFlowHarness.waitForText(PermissionFlowHarness.kt:124)
+	at com.kernel.ai.feature.settings.PermissionFlowHarness.assertTextVisible(PermissionFlowHarness.kt:135)
+	at com.kernel.ai.feature.settings.PermissionFlowHarness.assertTextVisible$default(PermissionFlowHarness.kt:134)
+	at com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest.handsFreeCalling_revokedShowsContextualSurface(PermissionFlowContextualSmokeTest.kt:64)
+
+
+Time: 11.07
+There was 1 failure:
+1) handsFreeCalling_revokedShowsContextualSurface(com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest)
+java.lang.AssertionError: Expected text not visible: Allow hands-free calling?
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at org.junit.Assert.assertNotNull(Assert.java:713)
+	at com.kernel.ai.feature.settings.PermissionFlowHarness.waitForText(PermissionFlowHarness.kt:124)
+	at com.kernel.ai.feature.settings.PermissionFlowHarness.assertTextVisible(PermissionFlowHarness.kt:135)
+	at com.kernel.ai.feature.settings.PermissionFlowHarness.assertTextVisible$default(PermissionFlowHarness.kt:134)
+	at com.kernel.ai.feature.settings.PermissionFlowContextualSmokeTest.handsFreeCalling_revokedShowsContextualSurface(PermissionFlowContextualSmokeTest.kt:64)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+

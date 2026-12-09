@@ -1,0 +1,12 @@
+row20 in view: (336, 1669, 508, 1741) after 21.7 s
+chip 1705 ['Into Row22.']
+chip 1697 ['Into Row22.']
+chip 1713 ['Into Row22.']
+chip 1689 ['Into Row22.']
+chip 1721 ['Into Row22.']
+chip 1681 ['Into Row22.']
+chip 1729 ['Into Row22.']
+NO MATCH: returned to origin and released
+order ['Row17.', 'Row18.', 'Row19.', 'Top01', 'Row20.', 'Row22.']
+EXIT 0
+M15_DONE
