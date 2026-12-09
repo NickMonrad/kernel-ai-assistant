@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Kill-survival trial for #2392 (debug package, S23U). Not part of the quality set.
 
-usage: kill_trial.py <cfgA|cfgB> <probe|trial> <trial-no> <out-dir>
+usage: kill_trial.py <serial> <cfgA|cfgB> <probe|trial> <trial-no> <out-dir>
 
 probe: screen stays on for the whole turn; records generation time (must run well past 2 s).
 trial: the screen is put to sleep within 2 s of Send; waits up to 120 s, then wakes the device.
 Both: force-stop, restore the config snapshot, open the chat, type the prompt (kill_prompt.json),
 check the composer text and Send, tap Send. Records process liveness, lmkd/am_kill lines,
 exit-info, generation events, the reply from the Room DB, battery and temperature.
-Requires the lock at /tmp/jandal-s23u.lock (held by the caller).
+Takes /tmp/jandal-s23u.lock with flock (non-blocking) for the whole run; exits if another run holds it.
 """
+import fcntl
 import json
 import os
 import re
@@ -21,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "scripts"))
 import run_turns as rt  # noqa: E402
 
-SERIAL = "192.168.31.248:5555"
+LOCK_PATH = "/tmp/jandal-s23u.lock"
 PROMPT = json.load(open(os.path.join(HERE, "kill_prompt.json"), encoding="utf-8"))["prompt"]
 
 
@@ -37,8 +38,12 @@ def pid_of(serial):
 
 
 def main():
-    cfg, mode, trial_no, out_dir = sys.argv[1:5]
-    serial = SERIAL
+    serial, cfg, mode, trial_no, out_dir = sys.argv[1:6]
+    lock = open(LOCK_PATH, "a+")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit(f"device lock held: {LOCK_PATH}")
     os.environ["JANDAL_CONFIG"] = cfg
     level, temp = battery(serial)
     if level < 25:

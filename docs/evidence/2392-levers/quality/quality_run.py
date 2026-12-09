@@ -5,7 +5,7 @@ usage: quality_run.py <serial> <label> [--only id,id,...]
 Writes docs/evidence/2392-levers/quality/<label>/<entry>-t<n>.json (+ .ui.xml) and
 docs/evidence/2392-levers/quality/<label>/results.json.
 
-Each entry is one fresh conversation (app data wiped before turn 1). Turns 2..n of a
+Each entry is one fresh conversation: app data restored from the config snapshot before turn 1 (run_turn wipe=True: force-stop + restore_config). Turns 2..n of a
 multi-turn entry run without wiping, in the same conversation.
 Captured per turn: reply, generation-stopped flag, wall time, JandalEvents lines, logcat
 (engine path, LiteRT benchmark: prefill tokens, TTFT, decode), route, tool calls.

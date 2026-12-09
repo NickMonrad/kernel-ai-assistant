@@ -31,6 +31,8 @@ CONFIG_SNAPSHOTS = {
     "cfg6000": ("cfg6000-e4b.db", "cfg6000-prefs.pb"),
 }
 SNAPSHOT_DIR = os.environ.get("JANDAL_SNAPSHOT_DIR", "/tmp/cfg")
+STAGE_DB = "/data/local/tmp/jandal_stage_db.bin"
+STAGE_PREFS = "/data/local/tmp/jandal_stage_prefs.bin"
 FOOTER = {"PTT", "Loop", "Message Jandal…", "Updating knowledge base…"}
 LOADING = re.compile(r"Still loading|…$")
 THINKING = "Thinking"
@@ -45,20 +47,33 @@ def adb(serial, *args, timeout=120):
 def shell(serial, cmd, timeout=120):
     return adb(serial, "shell", cmd, timeout=timeout)
 
+def adb_push(serial, local, remote):
+    r = subprocess.run(["adb", "-s", serial, "push", local, remote], capture_output=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"adb push {local} failed (rc {r.returncode}): {r.stderr.decode('utf-8', errors='replace').strip()}")
+
+
 def restore_config(serial, config):
-    """Restore the per-config Room DB and DataStore snapshot; fail closed on any mismatch."""
+    """Restore the per-config Room DB and DataStore snapshot; fail closed on any mismatch.
+
+    Both snapshots are checked present and pushed before the live DB or WAL is touched; a failed push stops here.
+    """
     if config not in CONFIG_SNAPSHOTS:
         raise SystemExit(f"JANDAL_CONFIG must be one of {sorted(CONFIG_SNAPSHOTS)}, got {config!r}")
     db_name, prefs_name = CONFIG_SNAPSHOTS[config]
-    pairs = [(os.path.join(SNAPSHOT_DIR, db_name), "databases/kernel_db"),
-             (os.path.join(SNAPSHOT_DIR, prefs_name), "files/datastore/model_preferences.preferences_pb")]
+    pairs = [(os.path.join(SNAPSHOT_DIR, db_name), "databases/kernel_db", STAGE_DB),
+             (os.path.join(SNAPSHOT_DIR, prefs_name), "files/datastore/model_preferences.preferences_pb", STAGE_PREFS)]
+    for local, _, _ in pairs:
+        if not os.path.isfile(local):
+            raise SystemExit(f"snapshot missing: {local} (snapshots are not committed; see README)")
+    for local, _, stage in pairs:
+        adb_push(serial, local, stage)
     run_as(serial, "rm -f databases/kernel_db-wal databases/kernel_db-shm")
-    for local, remote in pairs:
-        adb(serial, "push", local, "/data/local/tmp/stage.bin")
-        run_as(serial, f"cat /data/local/tmp/stage.bin > {remote}")
-        shell(serial, "rm -f /data/local/tmp/stage.bin")
+    for _, remote, stage in pairs:
+        run_as(serial, f"cat {stage} > {remote}")
+    shell(serial, f"rm -f {STAGE_DB} {STAGE_PREFS}")
     got = run_as(serial, "md5sum databases/kernel_db files/datastore/model_preferences.preferences_pb")
-    for local, _ in pairs:
+    for local, _, _ in pairs:
         if md5(local) not in got:
             raise SystemExit(f"{config} snapshot hash mismatch on device:\n{got}")
 
@@ -97,7 +112,7 @@ def ui_dump_xml(serial):
     # The phone's own screen timeout can doze the display mid-turn; wake it (no timeout change) before reading.
     shell(serial, "input keyevent KEYCODE_WAKEUP")
     ensure_focus(serial)
-    # Wi-Fi serials contain colons (e.g. 192.168.31.198:5555); keep the device path colon-free or the read-back fails.
+    # Wi-Fi serials contain colons (e.g. <adb-tcp>); keep the device path colon-free or the read-back fails.
     dump_path = "/sdcard/ui-" + re.sub(r"[^A-Za-z0-9._-]", "_", serial) + ".xml"
     shell(serial, f"uiautomator dump {dump_path}")
     return adb(serial, "exec-out", f"cat {dump_path}")
