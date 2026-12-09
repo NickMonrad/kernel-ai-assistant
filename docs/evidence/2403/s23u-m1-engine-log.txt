@@ -1,0 +1,6 @@
+12-09 12:33:07.644 I/HardwareProfileDetector(27018): Hardware profile: tier=FLAGSHIP, ram=11 GB, soc=QTI SM8550, backend=GPU
+12-09 12:34:13.654 I/LiteRtInferenceEngine(27018): Initializing engine — model: /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E4B-it.litertlm, backend: GPU, tier: FLAGSHIP, maxTokens: 7000 (requested: 8000)
+12-09 12:34:31.363 I/LiteRtInferenceEngine(27018): Engine ready — backend: GPU, maxTokens: 7000
+12-09 12:36:10.574 I/HardwareProfileDetector(28333): Hardware profile: tier=FLAGSHIP, ram=11 GB, soc=QTI SM8550, backend=GPU
+12-09 12:36:20.106 I/LiteRtInferenceEngine(28333): Initializing engine — model: /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm, backend: GPU, tier: FLAGSHIP, maxTokens: 8000 (requested: 8000)
+12-09 12:36:30.067 I/LiteRtInferenceEngine(28333): Engine ready — backend: GPU, maxTokens: 8000

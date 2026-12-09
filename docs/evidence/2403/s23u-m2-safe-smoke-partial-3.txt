@@ -1,0 +1,25 @@
+# PARTIAL run 3: S23U (SM-S918B, serial RFCW11265XH, Wi-Fi 192.168.31.198:5555). Cases 13 of 27 passed (case 13 only), 0 failed. Case 14 interrupted at 42.4 °C pause. Cases 14-27 not run. Lock released.
+======================================================================
+  ADB SKILL REGRESSION TEST
+======================================================================
+
+  [init] Warming up model (this takes ~30s on first run) ...   [reset] suite preflight warmup — returning HOME, dismissing overlays, force-stopping app
+ready
+
+  [init] Cleaning up timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+done
+  [init] Setting up contact alias fixture ... done
+  [init] Setting up family contact fixture ...   [fixture] WARNING: failed to seed contact 'Mum'
+  [fixture] WARNING: failed to seed contact 'John'
+  [fixture] WARNING: failed to seed contact 'Sarah'
+WARNING — contact seeding failed, fixture_missing may apply
+  [init] Checking email account/contact fixture ... WARNING — no account/contact evidence; email fixture_missing may apply
+  [init] Warming up MiniLM classifier (up to 120s) ...   [oracle] probe="what's the current time"  expect='NativeIntentHandler.handle: intent=get_time'  timeout=30s
+  [oracle] ✅  marker found — observability pipeline healthy
+  [stream] Verifying host-side logcat stream ... healthy
+timeout (proceeding anyway)
+
+  Filters: tags=safe_smoke | case_ids=is_it_fridays_episode_tonight,what_time_should_i_leave,whats_the_best_time_of_year_to_visit_japan,send_a_calendar_invite_to_john,set_a_5_minute_egg_timer,list_all_the_capitals_of_europe,create_a_plan_for_my_week,add_some_detail_to_your_explanation,i_remember_when_we_talked_about_this,dont_forget_to_add_milk,how_hot_was_the_summer_of_69,is_it_going_to_be_a_long_winter,whats_the_weather_like_in_game_of_thrones,how_hot_will_it_be_this_afternoon,how_cold_will_it_be_this_evening
+
+  [  1/15] "Is it Friday's episode tonight" ... ✓
+  [  2/15] "What time should I leave" ... 

@@ -40,6 +40,8 @@ import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ToolPresentation
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
+import com.kernel.ai.core.skills.slot.SlotFillResult
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SlotSpec
@@ -2580,11 +2582,22 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `silence while a slot is pending re-asks the slot question twice then ends`() = runTest(dispatcher) {
+    fun `silence while a slot is pending re-asks the slot question twice then ends the question`() = runTest(dispatcher) {
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
             intentName = "set_timer",
             existingParams = emptyMap(),
             missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        val question = PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.onMissedReply("conv-existing") } returnsMany listOf(
+            SlotFillResult.NeedsMore(question),
+            SlotFillResult.NeedsMore(question),
+            SlotFillResult.Cancelled(SLOT_LEFT_REPLY),
         )
         // A pending slot makes the chat mic start a Command capture (slot replies stay Command).
         coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
@@ -2610,24 +2623,19 @@ class ChatViewModelVoiceTest {
         }
         coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
 
-        // Second silence: the slot budget allows a second re-ask (#2070, same as Actions).
+        // Second silence: the second re-ask (#2413: one cap per question, typed and voice alike).
         voiceInputEvents.emit(silence)
         advanceUntilIdle()
         coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         coVerify(exactly = 2) { voiceOutputController.speak(match { it.text == reask }) }
 
-        val errorState = async {
-            viewModel.uiState.first { state ->
-                state is ChatUiState.Ready && state.error?.startsWith("No speech heard. Try again.") == true
-            }
-        }
-        // Third silence: the budget is spent, so the error surfaces and the mic stays closed.
+        // Third silence: the shared cap ends the question quietly (#2413). The mic stays closed and no error surfaces.
         voiceInputEvents.emit(silence)
         advanceUntilIdle()
-        errorState.await()
 
         coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.Command) }
         coVerify(exactly = 2) { voiceOutputController.speak(match { it.text == reask }) }
+        coVerify(exactly = 1) { voiceOutputController.speak(match { it.text == SLOT_LEFT_REPLY }) }
         assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
     }
 
