@@ -1,0 +1,196 @@
+
+  ── Model readiness preflight ──
+  [readiness] Force-stopping app for clean startup …
+  [readiness] Granting dangerous permissions before launch …
+  [readiness] Launching app …
+  [readiness] Handling permission dialogs …
+  [readiness] ✅ Permissions granted
+  [readiness] Sending trigger message to activate model readiness check …
+  [readiness] Detecting initial model state …
+  [readiness] Initial state: Downloaded
+  [readiness] Model already on disk — checking engine readiness
+  [readiness] Waiting for download + engine (download timeout: 360s, engine: 120s)…
+  [readiness] ✅ Inference engine ready  (t=37s)
+  [readiness] ✅ Model readiness preflight passed
+  [readiness] Elapsed: 37s
+  [preflight] ✅ Model ready (37s)
+  [preflight]    Initial state: Downloaded
+  [preflight]    Download triggered: False
+  [preflight]    HF sign-in shown: False
+
+======================================================================
+  ADB SKILL REGRESSION TEST
+======================================================================
+
+  [init] Warming up model (this takes ~30s on first run) ...   [reset] suite preflight warmup — returning HOME, dismissing overlays, force-stopping app
+ready
+
+  [init] Cleaning up timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock  ✓
+done
+  [init] Setting up contact alias fixture ... done
+  [init] Setting up family contact fixture ...   [fixture] WARNING: failed to seed contact 'Mum'
+  [fixture] WARNING: failed to seed contact 'John'
+  [fixture] WARNING: failed to seed contact 'Sarah'
+WARNING — contact seeding failed, fixture_missing may apply
+  [init] Checking email account/contact fixture ... WARNING — no account/contact evidence; email fixture_missing may apply
+  [init] Warming up MiniLM classifier (up to 120s) ...   [oracle] probe="what's the current time"  expect='NativeIntentHandler.handle: intent=get_time'  timeout=30s
+  [oracle] ✅  marker found — observability pipeline healthy
+  [stream] Verifying host-side logcat stream ... healthy
+timeout (proceeding anyway)
+
+  Filters: tags=safe_smoke
+
+  [  1/27] "set an alarm for 11pm" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  2/27] "set a timer for 2 hours" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  → alarm_timer: 2 pass  0 fail  0 xfail  (70.4s)
+
+  [phase-reset] Preparing clean boundary before phase 'memory' ...
+  [reset] between phases → memory — returning HOME, dismissing overlays, force-stopping app
+  [  3/27] "remember that I prefer dark mode" ... ✓
+  → memory: 1 pass  0 fail  0 xfail  (37.8s)
+
+  [phase-reset] Preparing clean boundary before phase 'system' ...
+  [reset] between phases → system — returning HOME, dismissing overlays, force-stopping app
+  [  4/27] "what time is it" ... ✓
+  [  5/27] "what's my battery level" ... ✓
+  → system: 2 pass  0 fail  0 xfail  (71.1s)
+
+  [phase-reset] Preparing clean boundary before phase 'misc' ...
+  [reset] between phases → misc — returning HOME, dismissing overlays, force-stopping app
+  [  6/27] "how many weeks until 31 October" ... ✓
+  [  7/27] "how many weeks until the 31 October" ... ✓
+  → misc: 2 pass  0 fail  0 xfail  (69.2s)
+  ⚠ WARNING: all 2 tests in misc returned 'get_date_diff' — possible OOM/model reset
+
+  [phase-reset] Preparing clean boundary before phase 'slot_fill' ...
+  [reset] between phases → slot_fill — returning HOME, dismissing overlays, force-stopping app
+  [  8/27] "set an alarm" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  9/27] "set a timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  → slot_fill: 2 pass  0 fail  0 xfail  (17.3s)
+
+  [phase-reset] Preparing clean boundary before phase 'false_positives' ...
+  [reset] between phases → false_positives — returning HOME, dismissing overlays, force-stopping app
+  [ 10/27] "What year is this movie set in" ... ✓
+  [ 11/27] "What month is this charge for" ... ✓
+  [ 12/27] "What is the week's schedule" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [ 13/27] "Is it Friday's episode tonight" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [ 14/27] "What time should I leave" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [ 15/27] "What's the best time of year to visit Japan" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [ 16/27] "Send a calendar invite to John" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [ 17/27] "Set a 5 minute egg timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 18/27] "List all the capitals of Europe" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [ 19/27] "Create a plan for my week" ... ✓
+  [ 20/27] "Add some detail to your explanation" ... ✓
+  [ 21/27] "I remember when we talked about this" ... ✓
+  [ 22/27] "Don't forget to add milk" ... ✗ (got save_memory) [forbidden_intent_fired]
+  [ 23/27] "How hot was the summer of '69" ... ✓
+  [ 24/27] "Is it going to be a long winter" ... ✓
+  [ 25/27] "What's the weather like in Game of Thrones" ... ✗ (got get_weather) [forbidden_intent_fired]
+  [ 26/27] "How hot will it be this afternoon" ... ✓
+  [ 27/27] "How cold will it be this evening" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 9 pass  2 fail  0 xfail  7 indeterminate  (1432.1s)
+
+
+----------------------------------------------------------------------
+    #  RESULT  EXPECTED                  ACTUAL                  
+----------------------------------------------------------------------
+    1       ✓  set_alarm                 set_alarm                 "set an alarm for 11pm"
+    2       ✓  set_timer                 set_timer                 "set a timer for 2 hours"
+    3       ✓  save_memory               save_memory               "remember that I prefer dark mode"
+    4       ✓  get_time                  get_time                  "what time is it"
+    5       ✓  get_battery               get_battery               "what's my battery level"
+    6       ✓  get_date_diff             get_date_diff             "how many weeks until 31 October"
+    7       ✓  get_date_diff             get_date_diff             "how many weeks until the 31 October"
+    8       ✓  set_alarm                 set_alarm                 "set an alarm"
+    9       ✓  set_timer                 set_timer                 "set a timer"
+   10       ✓  N/A                       NO_MATCH                  "What year is this movie set in"
+   11       ✓  N/A                       NO_MATCH                  "What month is this charge for"
+   12       ?  N/A                       read_calendar_events      "What is the week's schedule" (indeterminate)
+   13       ?  N/A                       NO_MATCH                  "Is it Friday's episode tonight" (indeterminate)
+   14       ?  N/A                       NO_MATCH                  "What time should I leave" (indeterminate)
+   15       ?  N/A                       NO_MATCH                  "What's the best time of year to visit Japan" (indeterminate)
+   16       ?  N/A                       NO_MATCH                  "Send a calendar invite to John" (indeterminate)
+   17       ✓  N/A                       set_timer                 "Set a 5 minute egg timer"
+   18       ?  N/A                       NO_MATCH                  "List all the capitals of Europe" (indeterminate)
+   19       ✓  N/A                       NO_MATCH                  "Create a plan for my week"
+   20       ✓  N/A                       NO_MATCH                  "Add some detail to your explanation"
+   21       ✓  N/A                       NO_MATCH                  "I remember when we talked about this"
+   22       ✗  N/A                       save_memory               "Don't forget to add milk"
+   23       ✓  N/A                       NO_MATCH                  "How hot was the summer of '69"
+   24       ✓  N/A                       NO_MATCH                  "Is it going to be a long winter"
+   25       ✗  N/A                       get_weather               "What's the weather like in Game of Thrones"
+   26       ✓  N/A                       NO_MATCH                  "How hot will it be this afternoon"
+   27       ?  N/A                       NO_MATCH                  "How cold will it be this evening" (indeterminate)
+----------------------------------------------------------------------
+  PASSED: 18/27  INDETERMINATE: 7/27  FAILED: 2/27
+======================================================================
+======================================================================
+
+  FAILURE ANALYSIS
+  --------------------------------------------------------------------
+
+  ⚠️  Oracle/observability gaps — indeterminate results (7):
+    [?  12] "What is the week's schedule" [false_positive_no_fallthrough]
+          forbidden=['get_time']  fallthrough=False
+    [?  13] "Is it Friday's episode tonight" [false_positive_no_fallthrough]
+          forbidden=['get_time']  fallthrough=False
+    [?  14] "What time should I leave" [false_positive_no_fallthrough]
+          forbidden=['get_time']  fallthrough=False
+    [?  15] "What's the best time of year to visit Japan" [false_positive_no_fallthrough]
+          forbidden=['get_time']  fallthrough=False
+    [?  16] "Send a calendar invite to John" [false_positive_no_fallthrough]
+          forbidden=['create_calendar_event']  fallthrough=False
+    [?  18] "List all the capitals of Europe" [false_positive_no_fallthrough]
+          forbidden=['create_list', 'get_list_items']  fallthrough=False
+    [?  27] "How cold will it be this evening" [false_positive_no_fallthrough]
+          forbidden=['get_weather']  fallthrough=False
+
+  Failure buckets (2):
+    forbidden_intent_fired: 2
+
+  Intent routing failures (2):
+    → routed as 'save_memory' instead of ['']:
+       [ 22] "Don't forget to add milk" [forbidden_intent_fired]
+    → routed as 'get_weather' instead of ['']:
+       [ 25] "What's the weather like in Game of Thrones" [forbidden_intent_fired]
+
+  Report saved → <home>/.paseo/worktrees/2qmexue6/hopeful-mule/scripts/test-reports/2026-12-09T11-05-01Z_skills.json
+
+
+  [cleanup] Cancelling timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [cleanup] Removing contact alias fixture ... done
+  [cleanup] Removing family contact fixture ... done
+  [cleanup] Restoring screen-timeout behaviour ... done
+harness_exit=1

@@ -20,3 +20,20 @@ Device: Samsung S21 (serial redacted), app `ai.jandal.assistant.debug`. Message 
 - `generateOnce` (smart title, episodic distillation, profile extraction, meal planner) runs on the chat's shared conversation and calls `cancelProcess()` when it times out or after its first JSON object. The engine kept that conversation. In the earlier run4 trace, distillation's `generateOnce` timed out at 11:39:19 and cancelled the shared conversation. The next chat's first send (11:40:40) went out with no rebuild, and that send and every later one ended `CANCELLED` in 15–40 ms. The earlier stop during the retry prefill had been followed by a `resetConversation` rebuild and a completed turn (11:37), so the retry path was not the cause.
 - `origin/main` (1e560830c) has the same `generateOnce` cancel paths on the shared conversation, so it can wedge the same way whenever a one-shot cancel is not followed by a rebuild.
 - Fix: the engine marks the shared conversation as cancelled whenever it cancels native work in it, and replaces it before the next `generate`/`generateOnce` send (`CONV_REBUILD reason=cancelledConversation`).
+
+## S23U run (SM-S918B, versionCode 5573, merge `dc2a5fadc`)
+
+Device: Samsung S23 Ultra (serial and IP redacted). Shipped config (proactive reset on). Screensaver and stay-on were changed for the run and restored afterwards.
+
+- `s23u-safe-smoke.log` and `s23u-safe-smoke-report.json`: `safe_smoke` (27 cases, `--tags safe_smoke --model-readiness`). 18 passed, 7 indeterminate (`false_positive_no_fallthrough`), 2 failed. The two failures are the pre-existing `main` routing misses: "Don't forget to add milk" → `save_memory`, "What's the weather like in Game of Thrones" → `get_weather` (`forbidden_intent_fired`). The S21 run at versionCode 8 was 24 passed / 1 indeterminate / 2 failed. The indeterminate count differs on the S23U; not diagnosed.
+- `s23u-chat-driver.log`, `s23u-chat-attempt1-aborted.log`: driver log for chat A (d1, d2, d4 4000 digits, d5 4300 digits with stop, three sends) and chat C (d1, d2, d3950 with stop, three sends). The first attempt aborted on a notification-shade focus loss and a missing Send node; not counted.
+- `s23u-chatAC-events.log`: filtered app events 21:14–22:06 (`generation_diagnostic`, `Generation complete`, `turn_context`, `context_overflow_retry_scheduled`, `ContextOverflowException`, `blank_response_guard`, `CONV_REBUILD`, `KernelOOM` native tokens).
+- `s23u-chatC-overflow-bubble.png`: "That chat got too long for me to finish. Please try again, or start a new chat." after the 3,950-digit message. `s23u-chatA-generating.png`: generation in progress with the stop control.
+
+Results:
+
+- Overflow to message: **shown on S23U**. Chat A d4 (4,000 digits, 21:23:57–21:23:59): proactive reset, first prefill `7066 >= 7000`, retry scheduled, retry `7066 >= 7000` (21:23:59) → `ContextOverflowException`. Chat A d5 (4,300 digits, 21:27:19–21:27:21): first prefill overflow, retry `7356 >= 7000`, message. Chat C d3950 (22:03:27–22:03:28): first overflow, retry scheduled, retry overflow, message.
+- Stop during a live retry prefill: **not achieved**. In every overflow, the retry was rejected at prefill within about 2 s of being scheduled, so no generation was running when the driver tapped Stop. Those taps landed on an idle screen (`STOP tapped` 21:32:03, 22:03:34). The retry-accepted path was not observed on the S23U in this build.
+- After each overflow, the next three sends completed. Chat A: 21:32:20, 21:33:27, 21:34:16. Chat C: 22:03:44, 22:04:36, 22:05:14. Each finished with `Generation complete` and `turn_context`.
+- `generation was cancelled`: 0 occurrences in the app log for both chats.
+- Observed, not caused by #2409: chat C d2 (2,050 digits, 21:46:10) produced thinking only (1,793 then 2,581 chars) with no visible text. The `blank_response_guard` retried once, produced nothing again, and showed the fallback. This path does not emit `turn_context`.

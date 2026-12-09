@@ -1,0 +1,8 @@
+=== chatA start 2026-12-09T21:09:15+10:00 ===
+ABORT: no node with content-desc 'Send'
+ABORT: no node with content-desc 'Send'
+ABORT: no node with content-desc 'Send'
+overflow_stop rc=1
+ABORT: no node with content-desc 'Send'
+=== chatA end 2026-12-09T21:12:50+10:00 cancelled_in_log=0 ===
+driver_done A
