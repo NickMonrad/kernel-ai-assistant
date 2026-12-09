@@ -1,0 +1,35 @@
+{
+  "id": "d1-r2",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "Kia ora",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Kia ora",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 55.9,
+  "logcat": [
+    "12-06 17:05:11.925  3619  3619 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:05:12.838  3619  3619 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405') — below threshold: best=open_app score=0.228 threshold=0.5 top5=[open_app=0.228 | next_track=0.214 | set_volume=0.204 | send_sms=0.204 | make_call=0.200]",
+    "12-06 17:05:23.604  3619  3788 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 17:05:55.150  3619  4014 I LiteRtInferenceEngine: LiteRT benchmark: init=28.902284712s, TTFT=12.6118547785s, prefill=3143 tokens @ 278.62288809445664 tokens/s, decode=2 tokens @ 0.7511034764430453 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796540712620|engine|init_stage|stage=START",
+    "1796540712657|chat|turn_accepted|held=true",
+    "1796540712782|service|generation_fg|outcome=STARTED",
+    "1796540732306|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=4016|mem_after_mb=1604",
+    "1796540741101|generation|stage|stage=START",
+    "1796540755139|generation|stage|stage=FIRST_TOKEN",
+    "1796540763892|generation|stage|stage=END|outcome=COMPLETE",
+    "1796540763916|service|generation_fg|outcome=STOPPED"
+  ]
+}

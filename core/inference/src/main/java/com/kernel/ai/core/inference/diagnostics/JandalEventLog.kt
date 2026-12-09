@@ -97,6 +97,12 @@ enum class TtsEngineKind { GOOGLE, OTHER }
  */
 enum class ModelInitStage { START, READY, FAILED, TIMED_OUT, CANCELLED, SCREEN_WAIT_EXPIRED }
 
+/** GPU activation precision of the engine that initialised (#2392). Fixed enum values only. */
+enum class EngineActivation { DEFAULT, FLOAT32, OTHER }
+
+/** Why the init attempt that produced the engine was chosen (#2392). Fixed enum values only. */
+enum class EngineInitReason { NORMAL, RAM_GATE, MEMORY_SHORT, RETRY_AFTER_FLOAT32_FAILURE, CPU_FALLBACK, OTHER }
+
 /** Enum constant names, e.g. `NATIVE`, `DOWNLOADING`. */
 private val ENUM_TOKEN = Regex("[A-Z][A-Z0-9_]{0,47}")
 

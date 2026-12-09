@@ -1,0 +1,5 @@
+{"id": "screenoff-1", "pid_before": "8804", "pid_after_screen_off": "8804", "pid_end": "8804", "process_survived": true, "generation_stopped": true}
+{"id": "screenoff-2", "pid_before": "9346", "pid_after_screen_off": "9346", "pid_end": "9346", "process_survived": true, "generation_stopped": true}
+{"id": "screenoff-3", "pid_before": "9926", "pid_after_screen_off": "9926", "pid_end": "9926", "process_survived": true, "generation_stopped": true}
+{"id": "screenoff-4", "pid_before": "10467", "pid_after_screen_off": "10467", "pid_end": "10467", "process_survived": true, "generation_stopped": true}
+{"id": "screenoff-5", "pid_before": "10963", "pid_after_screen_off": "10963", "pid_end": "10963", "process_survived": true, "generation_stopped": true}

@@ -1,0 +1,15 @@
+{"id": "q1-r1", "error": null, "generation_stopped": true, "wall_s": 142.5}
+{"id": "q1-r2", "error": null, "generation_stopped": true, "wall_s": 201.3}
+{"id": "q2-r1", "error": null, "generation_stopped": true, "wall_s": 185.2}
+{"id": "q2-r2", "error": null, "generation_stopped": true, "wall_s": 132.2}
+{"id": "q3-r1", "error": null, "generation_stopped": true, "wall_s": 148.1}
+{"id": "q3-r2", "error": null, "generation_stopped": true, "wall_s": 154.7}
+{"id": "d1-r1", "error": null, "generation_stopped": true, "wall_s": 142.1}
+{"id": "d1-r2", "error": null, "generation_stopped": true, "wall_s": 157.1}
+{"id": "d1-r3", "error": null, "generation_stopped": true, "wall_s": 142.4}
+{"id": "d2-r1", "error": null, "generation_stopped": true, "wall_s": 148.4}
+{"id": "d2-r2", "error": null, "generation_stopped": true, "wall_s": 154.3}
+{"id": "d2-r3", "error": null, "generation_stopped": true, "wall_s": 157.7}
+{"id": "d3-r1", "error": null, "generation_stopped": true, "wall_s": 144.5}
+{"id": "d3-r2", "error": null, "generation_stopped": true, "wall_s": 155.1}
+{"id": "d3-r3", "error": null, "generation_stopped": true, "wall_s": 160.8}

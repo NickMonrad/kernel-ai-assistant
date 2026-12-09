@@ -1,0 +1,36 @@
+{
+  "id": "d3-r3",
+  "build": "head-7000",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+  "expected": "1586402937718462093514708263911548207316",
+  "reply": "1586402937718462093514708263911548207316",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+    "Thinking",
+    "1586402937718462093514708263911548207316",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 93.0,
+  "logcat": [
+    "12-09 23:19:19.653 12598 12598 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 23:19:55.538 12598 12860 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 23:20:44.679 12598 13424 I LiteRtInferenceEngine: LiteRT benchmark: init=72.779507211s, TTFT=15.1130494965s, prefill=3178 tokens @ 211.89407832998356 tokens/s, decode=225 tokens @ 8.696410610148527 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796822359500|service|wake_word|outcome=STARTED",
+    "1796822360346|engine|init_stage|stage=START",
+    "1796822360392|chat|turn_accepted|held=true",
+    "1796822360468|service|generation_fg|outcome=STARTED",
+    "1796822399747|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=7563|mem_after_mb=1549",
+    "1796822403740|generation|stage|stage=START",
+    "1796822441111|generation|stage|stage=FIRST_TOKEN",
+    "1796822448066|generation|stage|stage=END|outcome=COMPLETE",
+    "1796822448071|service|generation_fg|outcome=STOPPED"
+  ]
+}

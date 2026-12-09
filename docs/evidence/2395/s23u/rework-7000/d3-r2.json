@@ -1,0 +1,37 @@
+{
+  "id": "d3-r2",
+  "build": "head-7000",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+  "expected": "1586402937718462093514708263911548207316",
+  "reply": "1586402937718462093514708263911548207316",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+    "Thinking",
+    "1586402937718462093514708263911548207316",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 79.6,
+  "logcat": [
+    "12-09 23:17:55.226 11742 11742 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 23:17:56.011 11742 11742 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316') — below threshold: best=open_app score=0.248 threshold=0.5 top5=[open_app=0.248 | next_track=0.212 | send_sms=0.212 | set_volume=0.209 | make_call=0.205]",
+    "12-09 23:18:27.700 11742 12030 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 23:19:06.012 11742 12189 I LiteRtInferenceEngine: LiteRT benchmark: init=66.307920754s, TTFT=13.4982175755s, prefill=3178 tokens @ 236.9467919342482 tokens/s, decode=202 tokens @ 11.638228934849385 tokens/s [backend=GPU]",
+    "12-09 23:19:12.839  2744  2914 I CameraService: CameraService::validateClientPermissionsLocked is ok : calling pid 12260, calling uid 1000, client com.samsung.android.smartface , cameraservice pid=2744, device user 0, currently allowed device users: 0, 10"
+  ],
+  "events": [
+    "1796822275683|engine|init_stage|stage=START",
+    "1796822275869|chat|turn_accepted|held=true",
+    "1796822275966|service|generation_fg|outcome=STARTED",
+    "1796822311705|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=7486|mem_after_mb=1540",
+    "1796822315182|generation|stage|stage=START",
+    "1796822342916|generation|stage|stage=FIRST_TOKEN",
+    "1796822349139|generation|stage|stage=END|outcome=COMPLETE",
+    "1796822349149|service|generation_fg|outcome=STOPPED"
+  ]
+}
