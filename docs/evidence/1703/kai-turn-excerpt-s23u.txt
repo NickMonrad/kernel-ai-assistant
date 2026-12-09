@@ -1,0 +1,158 @@
+00:32:39.442 ADB_INTENT_TRACE commandId=cb9a123f-1  submitMode=Text
+00:32:39.657 ADB_ROUTE_DECISION commandId=cb9a123f-1 result=fallthrough best_guess=null confidence=0.0
+00:33:05.894 llm_tools_assistant_reply: len=661
+00:33:21.697 ADB_INTENT_TRACE commandId=e2d16be9-2  submitMode=Text
+00:33:21.785 ADB_ROUTE_DECISION commandId=e2d16be9-2 result=fallthrough best_guess=null confidence=0.0
+00:33:35.627 llm_tools_assistant_reply: len=583
+00:33:37.528 Generating title for f73c15f5-c5ab-4331-b00c-4b57183db806 with prompt: Reply with ONLY a short conversation title, 4-6 words, no quotes, no markdown, n...
+00:33:56.605 ADB_INTENT_TRACE commandId=0502b135-3  submitMode=Text
+00:33:56.707 ADB_ROUTE_DECISION commandId=0502b135-3 result=fallthrough best_guess=null confidence=0.0
+00:33:57.337 CONV_REBUILD_TRIGGER reason=historyReplay
+00:34:19.590 llm_tools_assistant_reply: len=106
+00:34:33.605 ADB_INTENT_TRACE commandId=6124f1e6-4  submitMode=Text
+00:34:33.676 ADB_ROUTE_DECISION commandId=6124f1e6-4 result=fallthrough best_guess=null confidence=0.0
+00:34:40.321 llm_tools_assistant_reply: len=179
+00:34:55.529 ADB_INTENT_TRACE commandId=ed67de86-5  submitMode=Text
+00:34:55.593 ADB_ROUTE_DECISION commandId=ed67de86-5 result=fallthrough best_guess=get_weather confidence=0.6105009
+00:35:09.832 llm_tools_assistant_reply: len=677
+00:35:22.528 ADB_INTENT_TRACE commandId=275ff66d-6  submitMode=Text
+00:35:22.547 ADB_ROUTE_DECISION commandId=275ff66d-6 result=fallthrough best_guess=null confidence=0.0
+00:35:23.030 CONV_REBUILD_TRIGGER reason=historyReplay
+00:36:14.752 llm_tools_assistant_reply: len=79
+00:36:29.973 ADB_INTENT_TRACE commandId=e642b953-7  submitMode=Text
+00:36:30.057 ADB_ROUTE_DECISION commandId=e642b953-7 result=fallthrough best_guess=null confidence=0.0
+00:37:10.261 llm_tools_assistant_reply: len=272
+00:37:27.003 ADB_INTENT_TRACE commandId=5fa9d3c9-8  submitMode=Text
+00:37:27.075 ADB_ROUTE_DECISION commandId=5fa9d3c9-8 result=fallthrough best_guess=null confidence=0.0
+00:37:27.113 CONV_REBUILD_TRIGGER reason=historyReplay
+00:37:57.187 llm_tools_assistant_reply: len=35
+00:38:14.693 ADB_INTENT_TRACE commandId=ac0cb53d-9  submitMode=Text
+00:38:14.770 ADB_ROUTE_DECISION commandId=ac0cb53d-9 result=fallthrough best_guess=null confidence=0.0
+00:38:29.137 llm_tools_assistant_reply: len=90
+00:38:41.749 ADB_INTENT_TRACE commandId=9c3bffb5-10  submitMode=Text
+00:38:41.813 ADB_ROUTE_DECISION commandId=9c3bffb5-10 result=fallthrough best_guess=null confidence=0.0
+00:38:47.157 llm_tools_assistant_reply: len=31
+00:39:03.519 ADB_INTENT_TRACE commandId=95cf6830-11  submitMode=Text
+00:39:03.601 ADB_ROUTE_DECISION commandId=95cf6830-11 result=fallthrough best_guess=null confidence=0.0
+00:39:20.374 llm_tools_assistant_reply: len=552
+00:39:35.447 ADB_INTENT_TRACE commandId=c14e56d6-12  submitMode=Text
+00:39:35.518 ADB_ROUTE_DECISION commandId=c14e56d6-12 result=fallthrough best_guess=null confidence=0.0
+00:39:36.137 CONV_REBUILD_TRIGGER reason=historyReplay
+00:40:28.358 llm_tools_assistant_reply: len=592
+00:40:43.543 ADB_INTENT_TRACE commandId=81ac3840-13  submitMode=Text
+00:40:43.639 ADB_ROUTE_DECISION commandId=81ac3840-13 result=fallthrough best_guess=null confidence=0.0
+00:40:57.909 llm_tools_assistant_reply: len=93
+00:41:10.732 ADB_INTENT_TRACE commandId=1b869381-14  submitMode=Text
+00:41:10.800 ADB_ROUTE_DECISION commandId=1b869381-14 result=fallthrough best_guess=null confidence=0.0
+00:41:16.952 llm_tools_assistant_reply: len=21
+00:41:46.957 ADB_INTENT_TRACE commandId=53b61352-1  submitMode=Text
+00:41:47.023 ADB_ROUTE_DECISION commandId=53b61352-1 result=classified intent=get_time
+00:45:59.989 ADB_INTENT_TRACE commandId=cc1ba110-2  submitMode=Text
+00:46:00.090 ADB_ROUTE_DECISION commandId=cc1ba110-2 result=classified intent=get_time
+00:50:12.663 ADB_INTENT_TRACE commandId=8f4b016c-3  submitMode=Text
+00:50:12.717 ADB_ROUTE_DECISION commandId=8f4b016c-3 result=classified intent=calculate_arithmetic
+00:54:26.077 ADB_INTENT_TRACE commandId=02edac01-4  submitMode=Text
+00:54:26.181 ADB_ROUTE_DECISION commandId=02edac01-4 result=fallthrough best_guess=null confidence=0.0
+00:54:53.844 llm_tools_assistant_reply: len=59
+00:54:54.411 Generating title for 58b32d10-a8f3-4bbf-8f7e-49667a30455f with prompt: Reply with ONLY a short conversation title, 4-6 words, no quotes, no markdown, n...
+00:55:16.497 ADB_INTENT_TRACE commandId=f2fd5dc7-5  submitMode=Text
+00:55:16.600 ADB_ROUTE_DECISION commandId=f2fd5dc7-5 result=classified intent=get_weather
+00:59:29.817 ADB_INTENT_TRACE commandId=f9dda7d3-6  submitMode=Text
+00:59:29.985 ADB_ROUTE_DECISION commandId=f9dda7d3-6 result=fallthrough best_guess=null confidence=0.0
+00:59:30.869 CONV_REBUILD_TRIGGER reason=historyReplay
+01:00:02.603 llm_tools_assistant_reply: len=237
+01:00:17.867 ADB_INTENT_TRACE commandId=a7dbf2de-7  submitMode=Text
+01:00:17.938 ADB_ROUTE_DECISION commandId=a7dbf2de-7 result=classified intent=calculate_arithmetic
+01:04:31.109 ADB_INTENT_TRACE commandId=994aa9b1-8  submitMode=Text
+01:04:31.330 ADB_ROUTE_DECISION commandId=994aa9b1-8 result=fallthrough best_guess=null confidence=0.0
+01:04:42.514 llm_tools_assistant_reply: len=15
+01:04:58.449 ADB_INTENT_TRACE commandId=dfa19d75-9  submitMode=Text
+01:04:58.519 ADB_ROUTE_DECISION commandId=dfa19d75-9 result=fallthrough best_guess=null confidence=0.0
+01:05:11.569 llm_tools_assistant_reply: len=66
+01:05:25.404 ADB_INTENT_TRACE commandId=cd4cb8fe-10  submitMode=Text
+01:05:25.467 ADB_ROUTE_DECISION commandId=cd4cb8fe-10 result=fallthrough best_guess=null confidence=0.0
+01:05:25.942 CONV_REBUILD_TRIGGER reason=historyReplay
+01:06:17.007 llm_tools_assistant_reply: len=222
+01:06:32.601 ADB_INTENT_TRACE commandId=ebe7ec05-11  submitMode=Text
+01:06:32.686 ADB_ROUTE_DECISION commandId=ebe7ec05-11 result=fallthrough best_guess=null confidence=0.0
+01:06:52.793 llm_tools_assistant_reply: len=263
+01:07:09.905 ADB_INTENT_TRACE commandId=ca7ff36a-12  submitMode=Text
+01:07:10.004 ADB_ROUTE_DECISION commandId=ca7ff36a-12 result=fallthrough best_guess=null confidence=0.0
+01:07:21.608 llm_tools_assistant_reply: len=273
+06:36:07.103 ADB_INTENT_TRACE commandId=ab036f37-1  submitMode=Text
+06:36:07.409 ADB_ROUTE_DECISION commandId=ab036f37-1 result=fallthrough best_guess=null confidence=0.0
+06:37:22.187 llm_tools_assistant_reply: len=2271
+06:37:40.261 ADB_INTENT_TRACE commandId=60f685f8-2  submitMode=Text
+06:37:40.417 ADB_ROUTE_DECISION commandId=60f685f8-2 result=fallthrough best_guess=null confidence=0.0
+06:38:32.056 llm_tools_assistant_reply: len=2000
+06:38:34.010 Generating title for 9fe1a637-67b1-4a63-88c4-ef65dcdfef0a with prompt: Reply with ONLY a short conversation title, 4-6 words, no quotes, no markdown, n...
+06:39:03.272 ADB_INTENT_TRACE commandId=8c4564f2-3  submitMode=Text
+06:39:03.379 ADB_ROUTE_DECISION commandId=8c4564f2-3 result=fallthrough best_guess=null confidence=0.0
+06:39:04.016 CONV_REBUILD_TRIGGER reason=historyReplay
+06:40:06.871 llm_tools_assistant_reply: len=2187
+06:40:21.390 ADB_INTENT_TRACE commandId=67373ffc-4  submitMode=Text
+06:40:21.458 ADB_ROUTE_DECISION commandId=67373ffc-4 result=fallthrough best_guess=null confidence=0.0
+06:41:22.041 llm_tools_assistant_reply: len=2031
+06:41:38.844 ADB_INTENT_TRACE commandId=d7aa5aa6-5  submitMode=Text
+06:41:38.920 ADB_ROUTE_DECISION commandId=d7aa5aa6-5 result=fallthrough best_guess=null confidence=0.0
+06:41:39.413 CONV_REBUILD_TRIGGER reason=historyReplay
+06:43:18.003 llm_tools_assistant_reply: len=1870
+06:43:32.347 ADB_INTENT_TRACE commandId=b6de20e6-6  submitMode=Text
+06:43:32.479 ADB_ROUTE_DECISION commandId=b6de20e6-6 result=fallthrough best_guess=null confidence=0.0
+06:44:31.399 llm_tools_assistant_reply: len=1895
+06:44:45.092 ADB_INTENT_TRACE commandId=27c3888f-7  submitMode=Text
+06:44:45.170 ADB_ROUTE_DECISION commandId=27c3888f-7 result=fallthrough best_guess=null confidence=0.0
+06:44:45.744 CONV_REBUILD_TRIGGER reason=historyReplay
+06:46:00.112 llm_tools_assistant_reply: len=2114
+06:47:13.884 ADB_INTENT_TRACE commandId=156fae51-8  submitMode=Text
+06:47:14.033 ADB_ROUTE_DECISION commandId=156fae51-8 result=fallthrough best_guess=null confidence=0.0
+06:48:39.225 llm_tools_assistant_reply: len=2075
+06:49:56.837 ADB_INTENT_TRACE commandId=b095239a-9  submitMode=Text
+06:49:56.944 ADB_ROUTE_DECISION commandId=b095239a-9 result=fallthrough best_guess=null confidence=0.0
+06:49:57.525 CONV_REBUILD_TRIGGER reason=historyReplay
+06:51:29.502 llm_tools_assistant_reply: len=2093
+06:52:45.114 ADB_INTENT_TRACE commandId=67f1bf7e-10  submitMode=Text
+06:52:45.253 ADB_ROUTE_DECISION commandId=67f1bf7e-10 result=fallthrough best_guess=null confidence=0.0
+06:54:07.125 llm_tools_assistant_reply: len=1884
+06:55:23.598 ADB_INTENT_TRACE commandId=5b787872-11  submitMode=Text
+06:55:23.758 ADB_ROUTE_DECISION commandId=5b787872-11 result=fallthrough best_guess=null confidence=0.0
+06:55:24.366 CONV_REBUILD_TRIGGER reason=historyReplay
+06:56:39.957 llm_tools_assistant_reply: len=1989
+06:57:56.958 ADB_INTENT_TRACE commandId=29248f27-12  submitMode=Text
+06:57:57.063 ADB_ROUTE_DECISION commandId=29248f27-12 result=fallthrough best_guess=null confidence=0.0
+06:58:45.262 llm_tools_assistant_reply: len=1742
+06:58:59.567 ADB_INTENT_TRACE commandId=8c3fb0e6-13  submitMode=Text
+06:58:59.631 ADB_ROUTE_DECISION commandId=8c3fb0e6-13 result=fallthrough best_guess=null confidence=0.0
+06:59:00.111 CONV_REBUILD_TRIGGER reason=historyReplay
+07:00:24.338 llm_tools_assistant_reply: len=1886
+07:01:37.931 ADB_INTENT_TRACE commandId=ed2f2077-14  submitMode=Text
+07:01:38.097 ADB_ROUTE_DECISION commandId=ed2f2077-14 result=fallthrough best_guess=null confidence=0.0
+07:02:30.001 llm_tools_assistant_reply: len=1821
+07:03:46.241 ADB_INTENT_TRACE commandId=1b195bb7-15  submitMode=Text
+07:03:46.414 ADB_ROUTE_DECISION commandId=1b195bb7-15 result=fallthrough best_guess=null confidence=0.0
+07:03:47.031 CONV_REBUILD_TRIGGER reason=historyReplay
+07:05:27.459 llm_tools_assistant_reply: len=1746
+07:06:46.737 ADB_INTENT_TRACE commandId=2991c389-16  submitMode=Text
+07:06:46.870 ADB_ROUTE_DECISION commandId=2991c389-16 result=fallthrough best_guess=null confidence=0.0
+07:07:44.181 llm_tools_assistant_reply: len=2063
+07:22:03.623 ADB_INTENT_TRACE commandId=08cbdfe5-17  submitMode=Text
+07:22:03.810 ADB_ROUTE_DECISION commandId=08cbdfe5-17 result=fallthrough best_guess=null confidence=0.0
+07:22:04.556 CONV_REBUILD_TRIGGER reason=historyReplay
+07:23:17.512 llm_tools_assistant_reply: len=2299
+07:23:31.701 ADB_INTENT_TRACE commandId=9628101f-18  submitMode=Text
+07:23:31.793 ADB_ROUTE_DECISION commandId=9628101f-18 result=fallthrough best_guess=null confidence=0.0
+07:24:29.538 llm_tools_assistant_reply: len=2050
+07:24:44.253 ADB_INTENT_TRACE commandId=ffdba3d5-19  submitMode=Text
+07:24:44.320 ADB_ROUTE_DECISION commandId=ffdba3d5-19 result=fallthrough best_guess=null confidence=0.0
+07:24:44.798 CONV_REBUILD_TRIGGER reason=historyReplay
+07:26:25.489 llm_tools_assistant_reply: len=1955
+07:33:47.441 ADB_INTENT_TRACE commandId=c582a9cb-20  submitMode=Text
+07:33:47.678 ADB_ROUTE_DECISION commandId=c582a9cb-20 result=fallthrough best_guess=null confidence=0.0
+07:34:36.193 llm_tools_assistant_reply: len=415
+07:35:04.364 ADB_INTENT_TRACE commandId=543e17b5-21  submitMode=Text
+07:35:04.452 ADB_ROUTE_DECISION commandId=543e17b5-21 result=fallthrough best_guess=null confidence=0.0
+07:35:04.959 CONV_REBUILD_TRIGGER reason=historyReplay
+07:36:07.325 llm_tools_assistant_reply: len=1676
+07:36:21.828 ADB_INTENT_TRACE commandId=f17bca03-22  submitMode=Text
+07:36:21.920 ADB_ROUTE_DECISION commandId=f17bca03-22 result=fallthrough best_guess=null confidence=0.0
+07:37:20.794 llm_tools_assistant_reply: len=1780
