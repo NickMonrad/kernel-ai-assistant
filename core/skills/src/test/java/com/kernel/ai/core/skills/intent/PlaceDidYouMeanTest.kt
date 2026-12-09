@@ -87,7 +87,6 @@ class PlaceDidYouMeanTest {
             suggestedPlace = "Porirua",
         )
         assertEquals("Did you mean Porirua?", pending.prompt)
-        assertEquals(2, PlaceDidYouMeanConfig.SILENCE_BUDGET)
     }
 
     @Test

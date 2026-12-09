@@ -64,8 +64,9 @@ class SlotFillerManager @Inject constructor(
      *
      * @return [SlotFillResult.Completed] with all params merged when the slot contract is
      *         satisfied, [SlotFillResult.NeedsMore] when another required slot remains,
-     *         [SlotFillResult.InvalidSlot] when the value is present but invalid, or
-     *         [SlotFillResult.Cancelled] if [message] is blank.
+     *         [SlotFillResult.InvalidSlot] when the value is present but invalid,
+     *         [SlotFillResult.Cancelled] for a blank reply or a cancel word, or [SlotFillResult.Abandoned] when the
+     *         retry cap ends the question on a non-answer.
      */
     fun onUserReply(
         conversationId: String,
@@ -73,7 +74,7 @@ class SlotFillerManager @Inject constructor(
         validationRegistry: SlotValidationRegistry = this.slotValidationRegistry,
         now: LocalDateTime = LocalDateTime.now(),
     ): SlotFillResult {
-        val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled
+        val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         val reminderReply = scheduleSlotReply(
             pending.intentName,
             pending.missingSlot.name,
@@ -81,10 +82,22 @@ class SlotFillerManager @Inject constructor(
             pending.existingParams,
             now,
         )
+        // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
+        // Explicit replies ("5pm") keep the existing path and their raw value.
+        val alarmSchedule = bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)
+        // H1: a cancel word ends the question only when the slot's own parsing reads nothing as an answer. "No thanks"
+        // answers the tonight yes/no question; a reply that the am/pm question does not take ("stop") still cancels.
+        if (reminderReply?.schedule.isNullOrEmpty() && alarmSchedule == null && isSlotCancelReply(message)) {
+            dropPending(conversationId)
+            return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
+        }
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
         if (reminderReply?.unanswered == true) {
-            val reask = pending.copy(missingSlot = apologisedTimeOfDayQuestion(pending.missingSlot, pending.existingParams))
-            pendingRequests[conversationId] = reask
+            val reask = countMiss(
+                conversationId,
+                pending,
+                apologisedTimeOfDayQuestion(pending.missingSlot, pending.existingParams),
+            ) ?: return SlotFillResult.Abandoned
             return SlotFillResult.NeedsMore(reask)
         }
         val reminderSchedule = reminderReply?.schedule.orEmpty()
@@ -94,17 +107,12 @@ class SlotFillerManager @Inject constructor(
         ) {
             return answerWithSchedule(conversationId, pending, reminderSchedule)
         }
-        // A bare-hour time reply reads as set_alarm reads it: morning or evening is asked (#2229).
-        // Explicit replies ("5pm") keep the existing path and their raw value.
-        bareAlarmTimeSchedule(pending.intentName, pending.missingSlot.name, message, now)?.let { alarmSchedule ->
-            return answerWithSchedule(conversationId, pending, alarmSchedule)
-        }
+        alarmSchedule?.let { return answerWithSchedule(conversationId, pending, it) }
         val normalizedMessage = reminderSchedule[pending.missingSlot.name]
             ?: normalizeSlotReply(reminderReply?.value ?: message, pending.missingSlot.name)
         if (normalizedMessage.isBlank()) {
-            pendingRequests.remove(conversationId)
-            recoveryConversations.remove(conversationId)
-            return SlotFillResult.Cancelled
+            dropPending(conversationId)
+            return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
 
         // Validate the normalized value before accepting it
@@ -114,21 +122,14 @@ class SlotFillerManager @Inject constructor(
             value = normalizedMessage,
         )
         if (!validationResult.isValid) {
-            // Invalid value — re-prompt with targeted clarification.
-            // Keep the slot fill pending so the user's next reply retries this slot.
+            // Invalid value — re-prompt with targeted clarification. The slot stays pending for the next reply,
+            // and the miss counts against its retry cap (#2413).
             val retrySpec = SlotSpec(
                 name = pending.missingSlot.name,
                 promptTemplate = validationResult.errorMessage
                     ?: "Please try again.",
             )
-            val retryRequest = PendingSlotRequest(
-                intentName = pending.intentName,
-                existingParams = pending.existingParams,
-                missingSlot = retrySpec,
-                isRecovery = pending.isRecovery,
-            )
-            // Store the retry request so the next user message retries the same slot
-            pendingRequests[conversationId] = retryRequest
+            val retryRequest = countMiss(conversationId, pending, retrySpec) ?: return SlotFillResult.Abandoned
             return SlotFillResult.InvalidSlot(retryRequest)
         }
 
@@ -158,6 +159,41 @@ class SlotFillerManager @Inject constructor(
                 params = completedSlotParams(mergedParams),
             )
         }
+    }
+
+    /**
+     * A voice turn heard nothing (silence or a capture error) while [conversationId]'s question is pending. It counts
+     * against the same cap as a non-answer (#2413): the re-ask carries the count, and the miss past the cap drops the
+     * question quietly.
+     */
+    fun onMissedReply(conversationId: String): SlotFillResult {
+        val pending = pendingRequests[conversationId] ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+        val reask = countMiss(conversationId, pending, pending.missingSlot)
+            ?: return SlotFillResult.Cancelled(SLOT_LEFT_REPLY)
+        return SlotFillResult.NeedsMore(reask)
+    }
+
+    /**
+     * One more miss on [pending] (#2413). Stores the re-ask with [missingSlot] and the new count. Once the cap is
+     * spent, drops the question and returns null.
+     */
+    private fun countMiss(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        missingSlot: SlotSpec,
+    ): PendingSlotRequest? {
+        val next = pending.withMiss(missingSlot)
+        if (next == null) {
+            dropPending(conversationId)
+            return null
+        }
+        pendingRequests[conversationId] = next
+        return next
+    }
+
+    private fun dropPending(conversationId: String) {
+        pendingRequests.remove(conversationId)
+        recoveryConversations.remove(conversationId)
     }
 
     /** Stores the schedule that answers [pending], then asks the next missing slot or completes the intent. */
