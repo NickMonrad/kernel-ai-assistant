@@ -55,7 +55,7 @@ class LiteRtInferenceEngineInitializationFailureTest {
         every { context.getSystemService(PowerManager::class.java) } returns powerManager
         every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns null
         every { context.cacheDir } returns File("/tmp")
-        // 16 GB keeps FLOAT32 activations (#2392); below 14 GiB the attempt list has no FLOAT32 step.
+        // 16 GB keeps FLOAT32 activations (#2392); below 10 GiB the attempt list has no FLOAT32 step.
         every { hardwareProfileDetector.profile } returns profileWithRam(16L * 1024 * 1024 * 1024)
 
         mockkObject(InferenceLoadingService.Companion)
@@ -293,7 +293,7 @@ class LiteRtInferenceEngineInitializationFailureTest {
     private val s23uMemTotalBytes = 11_309_736L * 1024
 
     @Test
-    fun `S23U MemTotal keeps the default precision and closes two candidates before CPU`() = runTest {
+    fun `S23U MemTotal plans FLOAT32 first and closes each failed GPU candidate before CPU`() = runTest {
         every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
         val engine = LiteRtInferenceEngine(context, hardwareProfileDetector)
 
@@ -303,8 +303,8 @@ class LiteRtInferenceEngineInitializationFailureTest {
             assertTrue(error.message?.contains("native init cancelled") == true, "got: $error")
         }
 
-        // Default-precision GPU, then CPU. FLOAT32 is not planned below 14 GiB, so there is no third candidate.
-        verify(exactly = 2) { anyConstructed<Engine>().close() }
+        // FLOAT32 GPU, default-precision GPU, then CPU: three candidates, each closed when it fails.
+        verify(exactly = 3) { anyConstructed<Engine>().close() }
     }
 
     @Test
@@ -322,7 +322,7 @@ class LiteRtInferenceEngineInitializationFailureTest {
     }
 
     @Test
-    fun `READY event reports DEFAULT activation, RAM_GATE and 11044 MB total RAM on the S23U`() = runTest {
+    fun `READY event reports GPU, FLOAT32, NORMAL and 11044 MB total RAM on the S23U`() = runTest {
         every { hardwareProfileDetector.profile } returns profileWithRam(s23uMemTotalBytes)
         every { anyConstructed<Engine>().initialize() } just runs
         val mark = mark()
@@ -330,8 +330,9 @@ class LiteRtInferenceEngineInitializationFailureTest {
         LiteRtInferenceEngine(context, hardwareProfileDetector).initialize(testConfig())
 
         val ready = readyLineSince(mark)
-        assertTrue(ready.contains("activation=DEFAULT"), ready)
-        assertTrue(ready.contains("reason=RAM_GATE"), ready)
+        assertTrue(ready.contains("backend=GPU"), ready)
+        assertTrue(ready.contains("activation=FLOAT32"), ready)
+        assertTrue(ready.contains("reason=NORMAL"), ready)
         assertTrue(ready.contains("total_ram_mb=11044"), ready)
     }
 

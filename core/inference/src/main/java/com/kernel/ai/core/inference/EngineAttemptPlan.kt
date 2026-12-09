@@ -11,8 +11,8 @@ internal const val MIN_AVAIL_MEM_FOR_GPU_BYTES = 2L * 1024 * 1024 * 1024
 /**
  * Extra MemAvailable required on top of [MIN_AVAIL_MEM_FOR_GPU_BYTES] before a FLOAT32 GPU init is
  * attempted (#2137, follow-up of #2130). It gates init only, not steady state: during chat, with the
- * model loaded, FLOAT32 leaves 1.1-1.4 GB of MemAvailable on the S23U, which is why #2392 limits
- * FLOAT32 to 14 GiB+ total RAM.
+ * model loaded, FLOAT32 leaves 1.1-1.4 GB of MemAvailable on the S23U, so FLOAT32 is gated by total
+ * RAM (see [FLOAT32_MIN_TOTAL_RAM_BYTES]).
  */
 internal const val FLOAT32_EXTRA_AVAIL_MEM_BYTES = 1_600L * 1024 * 1024
 
@@ -28,7 +28,7 @@ internal data class EngineAttempt(
 
 /**
  * Fixed [EngineInitReason] for the attempt that produced the engine (#2392). [ramGated] means the
- * default precision comes from the 14 GiB RAM gate, not from an SoC or tier choice.
+ * default precision comes from the total-RAM gate ([FLOAT32_MIN_TOTAL_RAM_BYTES]), not from an SoC or tier choice.
  */
 internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = when (reason) {
     "requested", "float32" -> EngineInitReason.NORMAL

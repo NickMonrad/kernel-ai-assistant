@@ -41,17 +41,19 @@ private val GPU_ACTIVATION_DATA_TYPE: ActivationDataType = ActivationDataType.FL
 private val FLOAT32_SOC_MANUFACTURERS = setOf("qualcomm", "qti")
 
 /**
- * Total RAM needed for FLOAT32 activations (#2392). The S23U reports MemTotal 11_309_736 kB (10.8 GiB)
- * and takes the default precision, which keeps about 1.4 GB more MemAvailable with Gemma loaded. 16 GB
- * phones (Honor) stay on FLOAT32. Total RAM rather than MemAvailable keeps the precision fixed for each
- * phone across launches. Revert: set this to 0.
+ * Total RAM needed for FLOAT32 activations (#2392). 10 GiB is the FLAGSHIP tier floor, so the S23U
+ * (MemTotal 11_309_736 kB, 10.8 GiB) keeps FLOAT32. Why: the 9 Dec S23U A/B showed E-4B at a 7000-token
+ * window on FLOAT32 uses about 5.83 GB GPU and leaves 1.5-1.65 GB free, while the default precision
+ * corrupts digit and word output on the same device. Phones under 10 GiB are not FLAGSHIP and keep the
+ * default precision. 16 GB phones (Honor) stay on FLOAT32. Total RAM rather than MemAvailable keeps the
+ * precision fixed for each phone across launches. Revert: set this to 0.
  */
-internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 14L * 1024 * 1024 * 1024
+internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 10L * 1024 * 1024 * 1024
 
 /**
  * Activation precision for an engine on this backend. GPU on a Qualcomm FLAGSHIP SoC with at least
  * [FLOAT32_MIN_TOTAL_RAM_BYTES] gets FLOAT32. Other GPUs (e.g. Exynos/Mali, MID_RANGE Qualcomm,
- * unknown manufacturer, below 14 GiB) and CPU/NPU return null, the LiteRT default.
+ * unknown manufacturer, below 10 GiB) and CPU/NPU return null, the LiteRT default.
  */
 fun BackendType.activationDataType(
     socManufacturer: String,

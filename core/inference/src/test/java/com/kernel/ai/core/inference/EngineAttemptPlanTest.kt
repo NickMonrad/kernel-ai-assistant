@@ -2,6 +2,7 @@ package com.kernel.ai.core.inference
 
 import com.google.ai.edge.litertlm.ActivationDataType
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
+import com.kernel.ai.core.inference.hardware.HardwareTier
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
@@ -155,5 +156,28 @@ class EngineAttemptPlanTest {
         val gpuDefault = planGpuAttempts(enoughForFloat32, null).single()
         assertEquals(EngineInitReason.RAM_GATE, gpuDefault.initReason(ramGated = true))
         assertEquals(EngineInitReason.NORMAL, gpuDefault.initReason(ramGated = false))
+    }
+
+    @Test
+    fun `S23U MemTotal plans FLOAT32 GPU first, below 10 GiB plans default precision GPU`() {
+        val s23uAttempts = planEngineAttempts(
+            BackendType.GPU,
+            enoughForFloat32,
+            BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, 11_309_736L * 1024),
+        )
+        val belowGate = planEngineAttempts(
+            BackendType.GPU,
+            enoughForFloat32,
+            BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, FLOAT32_MIN_TOTAL_RAM_BYTES - 1),
+        )
+
+        assertEquals(
+            listOf(BackendType.GPU to ActivationDataType.FLOAT32, BackendType.GPU to null, BackendType.CPU to null),
+            s23uAttempts.map { it.backend to it.activation },
+        )
+        assertEquals(
+            listOf(BackendType.GPU to null, BackendType.CPU to null),
+            belowGate.map { it.backend to it.activation },
+        )
     }
 }

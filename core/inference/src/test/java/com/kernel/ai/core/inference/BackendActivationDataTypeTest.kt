@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 /**
  * #1765, #2392: only GPU on a Qualcomm FLAGSHIP SoC with at least [FLOAT32_MIN_TOTAL_RAM_BYTES]
  * requests FLOAT32 activations. Everything else (other GPUs, MID_RANGE Qualcomm, unknown
- * manufacturer, phones below 14 GiB, CPU, NPU, AUTO) keeps the LiteRT default.
+ * manufacturer, phones below 10 GiB, CPU, NPU, AUTO) keeps the LiteRT default.
  */
 class BackendActivationDataTypeTest {
 
@@ -26,8 +26,11 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `GPU on Qualcomm FLAGSHIP with S23U MemTotal of 10_8 GiB keeps the LiteRT default`() {
-        assertNull(BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, s23uMemTotalBytes))
+    fun `GPU on Qualcomm FLAGSHIP with S23U MemTotal of 10_8 GiB requests FLOAT32 activations`() {
+        assertEquals(
+            ActivationDataType.FLOAT32,
+            BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, s23uMemTotalBytes),
+        )
     }
 
     @Test
@@ -39,7 +42,7 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `GPU on Qualcomm FLAGSHIP at exactly 14 GiB requests FLOAT32 activations`() {
+    fun `GPU on Qualcomm FLAGSHIP at exactly 10 GiB requests FLOAT32 activations`() {
         assertEquals(
             ActivationDataType.FLOAT32,
             BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, FLOAT32_MIN_TOTAL_RAM_BYTES),
@@ -47,10 +50,15 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
-    fun `GPU on Qualcomm FLAGSHIP one byte under 14 GiB keeps the LiteRT default`() {
+    fun `GPU on Qualcomm FLAGSHIP one byte under 10 GiB keeps the LiteRT default`() {
         assertNull(
             BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, FLOAT32_MIN_TOTAL_RAM_BYTES - 1),
         )
+    }
+
+    @Test
+    fun `GPU on Qualcomm FLAGSHIP with 7_2 GiB (S21 class) keeps the LiteRT default`() {
+        assertNull(BackendType.GPU.activationDataType("qualcomm", HardwareTier.FLAGSHIP, gib(7.2)))
     }
 
     @Test
