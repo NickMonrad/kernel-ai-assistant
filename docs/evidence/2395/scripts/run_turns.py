@@ -63,11 +63,18 @@ def events_text(serial):
 
 
 def ui_dump_xml(serial):
-    # The phone's own screen timeout can doze the display mid-turn; wake it (no timeout change) before reading.
-    shell(serial, "input keyevent KEYCODE_WAKEUP")
-    ensure_focus(serial)
-    shell(serial, f"uiautomator dump /sdcard/ui-{serial}.xml")
-    return adb(serial, "exec-out", f"cat /sdcard/ui-{serial}.xml")
+    # Device-side path must not contain ':' (the serial "host:port"); a failed dump leaves no file, so retry once.
+    remote = "/sdcard/ui-" + re.sub(r"[^A-Za-z0-9._-]", "_", serial) + ".xml"
+    for _ in range(2):
+        # Wake the display (no timeout change) and keep focus on the debug app before dumping.
+        shell(serial, "input keyevent KEYCODE_WAKEUP")
+        ensure_focus(serial)
+        if "dumped to" in shell(serial, f"uiautomator dump {remote}"):
+            xml = adb(serial, "exec-out", f"cat {remote}")
+            if xml.lstrip().startswith("<?xml"):
+                return xml
+        time.sleep(2)
+    raise RuntimeError(f"uiautomator dump failed twice for {serial}")
 
 
 def nodes_of(xml):
