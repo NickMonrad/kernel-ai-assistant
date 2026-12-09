@@ -485,6 +485,13 @@ class ChatViewModel @Inject constructor(
     /** Native token growth of the last completed turn; projects the next turn's prompt. Null when unknown. */
     private var lastNativeTurnGrowth: Int? = null
 
+    /** Clears the app and native context estimates when the native conversation is discarded or rebuilt (#2409). */
+    private fun clearContextEstimates() {
+        estimatedTokensUsed = 0
+        nativeContextTokens = null
+        lastNativeTurnGrowth = null
+    }
+
     /** Complete (user, assistant) turn pairs accumulated since the last KV cache reset.
      *  Triggers a proactive reset when it reaches the dynamic turn limit derived from
      *  [activeContextWindowSize] to cap KV cache memory growth (#543). */
@@ -1340,7 +1347,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun resetInferenceForFreshConversation(): Boolean {
         // A brand-new chat route must not inherit the singleton inference session's KV cache
         // or a stripped-down temporary prompt from the previous conversation.
-        estimatedTokensUsed = 0
+        clearContextEstimates()
         turnsSinceReset = 0
         needsHistoryReplay = false
         pendingConfirmationIntent = null
@@ -1561,7 +1568,7 @@ class ChatViewModel @Inject constructor(
                     inferenceEngine.resolvedMaxTokens.value.takeIf { it > 0 }?.let {
                         activeContextWindowSize = it
                     }
-                    estimatedTokensUsed = 0
+                    clearContextEstimates()
                     turnsSinceReset = 0
                     installFullSystemPrompt()
                 } catch (e: CancellationException) {
@@ -1632,7 +1639,7 @@ class ChatViewModel @Inject constructor(
                     inferenceEngine.resolvedMaxTokens.value.takeIf { it > 0 }?.let {
                         activeContextWindowSize = it
                     }
-                    estimatedTokensUsed = 0
+                    clearContextEstimates()
                     turnsSinceReset = 0
                     // Rebuild system prompt now that activeBackend is resolved (backend field
                     // was null during initialize()).
@@ -2588,7 +2595,7 @@ class ChatViewModel @Inject constructor(
                     debugForceReset = _debugForceGpuConversationReset.value,
                 )
                 needsHistoryReplay = safeRunIntentTest || gpuReplayThisTurn
-                estimatedTokensUsed = 0
+                clearContextEstimates()
                 turnsSinceReset = 0
                 // A replay this turn rebuilds the conversation, so it is the reset. Otherwise a fresh
                 // chat's deferred FULL prompt install is the reset: one rebuild either way (#1920).
@@ -2748,8 +2755,8 @@ class ChatViewModel @Inject constructor(
 
             // Slot-fill shortcut: if the previous QIR match was paused awaiting a required
             // param for this conversation, route the user's reply here before touching QIR or the LLM.
-            if (!safeRunIntentTest && slotFillerManager.hasPendingFor(convId)) {
-                when (val fillResult = slotFillerManager.onUserReply(convId, text)) {
+            suspend fun handleSlotFillReply(fillResult: SlotFillResult) {
+                when (fillResult) {
                     is SlotFillResult.Completed -> {
                         // P0 gate: recovered slot-fill for medium/high risk intents requires confirmation
                         val recoveredRisk = if (slotFillerManager.isRecovery(convId)) {
@@ -2764,7 +2771,7 @@ class ChatViewModel @Inject constructor(
                             slotFillerManager.clearRecovery(convId)
                             val message = "All set. Shall I go ahead?"
                             appendAssistantMessage(convId, message, shouldIndex = false)
-                            return@launch
+                            return
                         }
                         // Low-risk or non-recovery → clear recovery tracking and execute directly
                         slotFillerManager.clearRecovery(convId)
@@ -2804,7 +2811,7 @@ class ChatViewModel @Inject constructor(
                                 else -> appendAssistantMessage(convId, "Something went wrong.", shouldIndex = false)
                             }
                         }
-                        return@launch
+                        return
                     }
                     is SlotFillResult.NeedsMore -> {
                         appendAssistantMessage(
@@ -2812,7 +2819,7 @@ class ChatViewModel @Inject constructor(
                             fillResult.request.promptMessage,
                             shouldIndex = false,
                         )
-                        return@launch
+                        return
                     }
                     is SlotFillResult.InvalidSlot -> {
                         appendAssistantMessage(
@@ -2820,13 +2827,17 @@ class ChatViewModel @Inject constructor(
                             fillResult.request.promptMessage,
                             shouldIndex = false,
                         )
-                        return@launch
+                        return
                     }
                     is SlotFillResult.Cancelled -> {
                         appendAssistantMessage(convId, "Okay, cancelled.", shouldIndex = false)
-                        return@launch
+                        return
                     }
                 }
+            }
+            if (!safeRunIntentTest && slotFillerManager.hasPendingFor(convId)) {
+                handleSlotFillReply(slotFillerManager.onUserReply(convId, text))
+                return@launch
             }
 
             // Confirmation shortcut (#621): if the user affirms a classifier match that
@@ -3083,7 +3094,7 @@ class ChatViewModel @Inject constructor(
                         // before the next normal turn without resetting the native engine.
                         needsHistoryReplay = true
                         restoreFullPromptAfterTurn = true
-                        estimatedTokensUsed = 0
+                        clearContextEstimates()
                         turnsSinceReset = 0
                     }
                     is SkillResult.Failure -> {
@@ -3716,16 +3727,21 @@ class ChatViewModel @Inject constructor(
                 }.trimEnd()
             } else ""
 
+            // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
+            val currentPromptTokens = contextWindowManager.conservativeTokenEstimate(text) +
+                contextWindowManager.conservativeTokenEstimate(anaphoraContext) +
+                contextWindowManager.conservativeTokenEstimate(effectiveRagContext)
+
             // GPU backends (e.g. Mali Exynos 2100) can corrupt tensor buffers between
             // turns, causing Status Code 13 on subsequent generations (#684, #1089).
             // Release keeps the per-turn fresh Conversation workaround. Debug builds expose
             // a default-off switch for testing shared conversation/KV-cache stability.
-            if (safeRunIntentTest || shouldForceGpuConversationResetEachTurn(
-                    backend = inferenceEngine.activeBackend.value,
-                    isDebugBuild = BuildConfig.DEBUG,
-                    debugForceReset = _debugForceGpuConversationReset.value,
-                )
-            ) {
+            val perTurnGpuReset = shouldForceGpuConversationResetEachTurn(
+                backend = inferenceEngine.activeBackend.value,
+                isDebugBuild = BuildConfig.DEBUG,
+                debugForceReset = _debugForceGpuConversationReset.value,
+            )
+            if (safeRunIntentTest || perTurnGpuReset) {
                 needsHistoryReplay = true
             }
 
@@ -3761,11 +3777,13 @@ class ChatViewModel @Inject constructor(
                     includeProfile = !safeRunIntentTest,
                 )
                 val fixedPromptTokens = estimateSystemAndToolPromptTokens(baseSystemPrompt)
-                val replayBudget = if (overflowRecovery) {
-                    ContextWindowManager.overflowRecoveryHistoryBudget(activeContextWindowSize, fixedPromptTokens)
-                } else {
-                    ContextWindowManager.replayHistoryBudget(activeContextWindowSize, fixedPromptTokens)
-                }
+                val replayBudget = ContextWindowManager.turnReplayBudget(
+                    contextWindowSize = activeContextWindowSize,
+                    fixedPromptTokens = fixedPromptTokens,
+                    currentPromptTokens = currentPromptTokens,
+                    perTurnReset = perTurnGpuReset,
+                    overflowRecovery = overflowRecovery,
+                )
                 val selected = contextWindowManager.selectHistory(turns, replayBudget, conservative = true)
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
@@ -4631,6 +4649,12 @@ class ChatViewModel @Inject constructor(
                     persistHonestActionFailure(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
                     )
+                } else if (e is ContextOverflowException && !turnCancellationRequest.get()) {
+                    // A native overflow is not a user cancel: tell the user what happened and persist it (#2409).
+                    persistHonestActionFailure(
+                        accumulatedThinking.toString().takeIf { it.isNotBlank() },
+                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else CONTEXT_OVERFLOW_REPLY,
+                    )
                 } else {
                     _voiceMode.value = null
                     pendingVoiceReply = false
@@ -4660,7 +4684,7 @@ class ChatViewModel @Inject constructor(
                     // for it to settle before releasing the generation mutex. Replay the saved
                     // chat history on the next turn without cancelling this honest failure.
                     needsHistoryReplay = true
-                    estimatedTokensUsed = 0
+                    clearContextEstimates()
                     turnsSinceReset = 0
                 }
                 if (loadSkillAbortProbe && loadSkillAbortProbeFailurePersisted) {
@@ -4748,7 +4772,7 @@ class ChatViewModel @Inject constructor(
         // Reset LiteRT conversation — cancelProcess() leaves it in a partial state.
         // Mark needsHistoryReplay so the next message re-injects prior context.
         needsHistoryReplay = true
-        estimatedTokensUsed = 0
+        clearContextEstimates()
         turnsSinceReset = 0
         viewModelScope.launch {
             resetInferenceConversation("cancelGeneration")
@@ -5463,7 +5487,7 @@ class ChatViewModel @Inject constructor(
                 titleIsPlaceholder = false
 
                 // 8. Reset token/context counters and replay flags
-                estimatedTokensUsed = 0
+                clearContextEstimates()
                 turnsSinceReset = 0
                 needsHistoryReplay = false
                 pendingConfirmationIntent = null
@@ -5705,6 +5729,13 @@ private const val INCOMPLETE_CHAIN_CORRECTION =
  */
 private const val HONEST_ACTION_FAILURE =
     "I wasn't able to complete that action — please try again, or try phrasing it differently."
+
+/** Wording when a native context overflow ends a reply that no tool ran in (#2409). */
+private const val CONTEXT_OVERFLOW_REPLY =
+    "That chat got too long for me to finish. Please try again, or start a new chat."
+
+/** Wording when a native context overflow ends a reply after a tool already ran (#2409). */
+private const val TOOL_RAN_REPLY_UNFINISHED = "The action ran, but I couldn't finish the reply."
 
 /** Wording when the OS refuses the reply's background start: no model output exists (#2000, #2293). */
 private const val BACKGROUND_START_REFUSED_REPLY =

@@ -14,8 +14,8 @@ private const val TAG = "HardwareProfileDetector"
 /**
  * Default LiteRT `maxNumTokens` per tier, used by [HardwareProfileDetector.profile].
  *
- * MID_RANGE = 7000 (#1961). Budget (the app's 3 chars/token estimator overestimates LiteRT's
- * count by ~1.3x):
+ * MID_RANGE = 7000 (#1961). Budget (the app's 3 chars/token estimator under-counts LiteRT's real tokens by
+ * ~1.4x on S21 and ~1.7x on S23U; see ContextWindowManager.conservativeTokenEstimate):
  * - fixed prompt floor 2400 (FixedPromptTokenBudget), or 2612 measured on S21
  *   (minimal system 876 + native tool declarations 1736)
  * - current prompt incl. tool-use rules 1631 (measured on S21)

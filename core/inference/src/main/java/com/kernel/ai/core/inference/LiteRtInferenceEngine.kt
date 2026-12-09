@@ -914,17 +914,18 @@ class LiteRtInferenceEngine @Inject constructor(
     override val evictionEvents: Flow<Unit> = _evictionEvents
 
     private var engine: Engine? = null
+    @Volatile
     private var conversation: com.google.ai.edge.litertlm.Conversation? = null
     private var currentConfig: ModelConfig? = null
     /** True once a message has been sent into [conversation]; cleared when it is rebuilt (#1920). */
     private var conversationDirty = false
     /**
-     * True once the engine has cancelled native work in [conversation]. LiteRT-LM does not support reusing a
-     * cancelled session: every later task depends on the cancelled one and ends CANCELLED at once, so the
+     * True once a native task on [conversation] was cancelled or failed. LiteRT-LM does not support reusing a
+     * poisoned session: every later task depends on the broken one and ends CANCELLED at once, so the
      * conversation is replaced before its next send (#2409). Cleared when [conversation] is replaced.
      */
     @Volatile
-    private var conversationCancelled = false
+    private var conversationPoisoned = false
     /** Native conversation rebuilds since engine init, logged with a reason (#1920). */
     private var conversationRebuildCount = 0
 
@@ -1046,6 +1047,9 @@ class LiteRtInferenceEngine @Inject constructor(
      *  Exposed as internal for test observation. */
     internal var gpuResetCount = 0
 
+    /** Overrides the one-shot generation timeout so tests can exercise the timeout path. */
+    internal var generateOnceTimeoutOverrideMs: Long? = null
+
     /** Serializes initialization; duplicate callers wait and reuse a successful initialization. */
     private val initializationMutex = Mutex()
 
@@ -1157,7 +1161,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         engine = eng
                         conversation = createdConversation
                         conversationDirty = false
-                        conversationCancelled = false
+                        conversationPoisoned = false
                         currentConfig = resolvedConfig
                         _activeBackend.value = backendType
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
@@ -1494,7 +1498,7 @@ class LiteRtInferenceEngine @Inject constructor(
         }
 
         val conv = try {
-            if (conversationCancelled) replaceCancelledConversation()
+            if (conversationPoisoned) replaceCancelledConversation()
             conversation
         } catch (e: Exception) {
             close(InferenceException("Failed to replace cancelled conversation: ${e.message}", e))
@@ -1740,6 +1744,7 @@ class LiteRtInferenceEngine @Inject constructor(
 
                             override fun onError(throwable: Throwable) {
                                 if (continuationScheduled) return
+                                markConversationPoisoned(conv)
                                 if (BuildConfig.DEBUG) {
                                     Log.d(
                                         TAG,
@@ -1907,7 +1912,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 thinkingEnabled = requestedThinkingEnabled,
             )
             val shouldSwapConfig = requestedConfig != config
-            val timeoutMs = if (requestedSystemPrompt != null) 60_000L else 30_000L
+            val timeoutMs = generateOnceTimeoutOverrideMs ?: if (requestedSystemPrompt != null) 60_000L else 30_000L
             try {
                 if (shouldSwapConfig) {
                     resetConversationForConfig(requestedConfig, "generateOnceSwap")
@@ -1929,7 +1934,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 _isGenerating.value = true
                 var serviceStarted = false
                 try {
-                    if (conversationCancelled) replaceCancelledConversation()
+                    if (conversationPoisoned) replaceCancelledConversation()
                     val conv = conversation ?: return@withContext ""
                     val response = StringBuilder()
                     val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
@@ -2021,6 +2026,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                 }
 
                                 override fun onError(throwable: Throwable) {
+                                    markConversationPoisoned(conv)
                                     if (!continuationScheduled && finished.compareAndSet(false, true)) {
                                         latch.completeExceptionally(throwable)
                                     }
@@ -2518,12 +2524,17 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /**
-     * Cancels native work in [conv]. Cancelling the shared [conversation] poisons its LiteRT-LM session, so it is
-     * marked for replacement before its next send (#2409).
+     * Cancels native work in [conv]. Cancelling or failing the shared [conversation] poisons its LiteRT-LM session,
+     * so it is marked for replacement before its next send (#2409).
      */
     private fun cancelConversation(conv: Conversation) {
-        if (conv === conversation) conversationCancelled = true
+        markConversationPoisoned(conv)
         conv.cancelProcess()
+    }
+
+    /** Marks the shared [conversation] for replacement after any non-success completion of [conv] (#2409). */
+    private fun markConversationPoisoned(conv: Conversation) {
+        if (conv === conversation) conversationPoisoned = true
     }
 
     /**
@@ -2542,6 +2553,9 @@ class LiteRtInferenceEngine @Inject constructor(
                 config,
                 "cancelledConversation",
             )
+        } catch (e: Exception) {
+            _isReady.value = false
+            throw e
         } finally {
             resetExperimentalFlags()
         }
@@ -2562,7 +2576,7 @@ class LiteRtInferenceEngine @Inject constructor(
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
         val created = eng.createConversation(buildConversationConfig(backend, config))
         conversationDirty = false
-        conversationCancelled = false
+        conversationPoisoned = false
         return created
     }
 
@@ -2582,12 +2596,12 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /**
-     * Whole-context token count of [conversation] after a completed turn, routed through [safeTokenCount].
+     * Whole-context token count of [conversation] after a completed turn.
      * Null when the native count is unavailable (conversation no longer alive, or the call threw).
      */
     private fun readContextTokenCount(conversation: Conversation): Int? =
         try {
-            conversation.getTokenCount().takeIf { it > 0 }?.let { safeTokenCount(it) }
+            conversation.getTokenCount().takeIf { it > 0 }
         } catch (e: Exception) {
             Log.w(TAG, "LiteRT context token count unavailable: ${e.message}")
             null

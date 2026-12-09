@@ -1007,6 +1007,9 @@ class ChatViewModelRetryStateMachineTest {
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
         val readyState = viewModel.uiState.value as ChatUiState.Ready
         assertFalse(readyState.isGenerating)
+        val bubble = readyState.messages.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertEquals("That chat got too long for me to finish. Please try again, or start a new chat.", bubble.content)
+        assertEquals(bubble.content, savedContents.last())
     }
 
     @Test

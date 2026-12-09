@@ -52,11 +52,27 @@ class ContextWindowManager {
         ): Int = (resetTriggerTokens(contextWindowSize) - RESPONSE_RESERVE - fixedPromptTokens.coerceAtLeast(0))
             .coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
 
-        /** Half of [replayHistoryBudget]: the retry after a native context overflow needs headroom for prompt and response. */
-        fun overflowRecoveryHistoryBudget(
+        /**
+         * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
+         * sent after the replay, so it is reserved too (#2409). [perTurnReset] is true when every turn rebuilds
+         * a fresh conversation (GPU workaround): the replay then only has to fit the window, not the reset
+         * trigger. [overflowRecovery] always uses the trigger-sized budget halved, because an overflow means the
+         * estimate was wrong.
+         */
+        fun turnReplayBudget(
             contextWindowSize: Int,
             fixedPromptTokens: Int = SYSTEM_OVERHEAD,
-        ): Int = replayHistoryBudget(contextWindowSize, fixedPromptTokens) / 2
+            currentPromptTokens: Int = 0,
+            perTurnReset: Boolean,
+            overflowRecovery: Boolean,
+        ): Int {
+            val reserved = fixedPromptTokens.coerceAtLeast(0) + currentPromptTokens.coerceAtLeast(0)
+            return when {
+                overflowRecovery -> replayHistoryBudget(contextWindowSize, reserved) / 2
+                perTurnReset -> historyBudget(contextWindowSize, reserved)
+                else -> replayHistoryBudget(contextWindowSize, reserved)
+            }
+        }
 
         /** Smallest replay history budget, in tokens. */
         const val MIN_REPLAY_HISTORY_TOKENS = 512
