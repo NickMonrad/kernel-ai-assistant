@@ -50,6 +50,16 @@ class BackendActivationDataTypeTest {
     }
 
     @Test
+    fun `FLOAT32 gate passes at the tier floor and fails one byte below, tier derived from RAM`() {
+        listOf<Pair<Long, ActivationDataType?>>(
+            FLOAT32_MIN_TOTAL_RAM_BYTES to ActivationDataType.FLOAT32,
+            FLOAT32_MIN_TOTAL_RAM_BYTES - 1 to null,
+        ).forEach { (ram, want) ->
+            assertEquals(want, BackendType.GPU.activationDataType("qualcomm", HardwareTier.fromRamBytes(ram), ram))
+        }
+    }
+
+    @Test
     fun `GPU on Qualcomm MID_RANGE with 7_2 GiB (S21 class) keeps the LiteRT default`() {
         assertNull(BackendType.GPU.activationDataType("QTI", HardwareTier.MID_RANGE, gib(7.2)))
     }

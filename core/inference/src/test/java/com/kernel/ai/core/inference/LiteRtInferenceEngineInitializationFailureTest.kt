@@ -6,6 +6,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import com.google.ai.edge.litertlm.Engine
+import com.kernel.ai.core.inference.diagnostics.JANDAL_EVENT_MAX_FIELDS
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -349,6 +350,9 @@ class LiteRtInferenceEngineInitializationFailureTest {
             "stage=READY", "backend=", "activation=", "reason=", "total_ram_mb=", "mem_before_mb=", "mem_after_mb=",
         )
         readyKeys.forEach { assertTrue(ready.contains(it), ready) }
+        assertTrue(ready.split(' ').any { it.startsWith("mem_after_mb=") }, ready)
+        val fieldCount = ready.substringAfter("init_stage").split(' ').count { '=' in it }
+        assertTrue(fieldCount <= JANDAL_EVENT_MAX_FIELDS, "READY kept $fieldCount fields: $ready")
     }
 
     private fun profileWithRam(totalRamBytes: Long) = HardwareProfile(
