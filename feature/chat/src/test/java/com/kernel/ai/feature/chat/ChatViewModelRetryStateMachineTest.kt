@@ -1038,6 +1038,64 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `M5 context overflow after a non-load_skill tool call reports that the action ran`() = runTest(dispatcher) {
+        setupRunIntent()
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "set an alarm for 7 AM",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returns flow {
+            realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+            throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries")
+        }
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("set an alarm for 7 AM")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        val readyState = viewModel.uiState.value as ChatUiState.Ready
+        assertFalse(readyState.isGenerating)
+        val bubble = readyState.messages.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertEquals("The action ran, but I couldn't finish the reply.", bubble.content)
+        assertEquals(bubble.content, savedContents.last())
+    }
+
+    @Test
+    fun `M6 context overflow after the first token gives the no-tool reply without a retry`() = runTest(dispatcher) {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "hello there",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Hi"))
+            throw ContextOverflowException("Status 8: Prefill input length exceeds available state entries")
+        }
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("hello there")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        val readyState = viewModel.uiState.value as ChatUiState.Ready
+        assertFalse(readyState.isGenerating)
+        val bubble = readyState.messages.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertEquals("That chat got too long for me to finish. Please try again, or start a new chat.", bubble.content)
+        assertEquals(bubble.content, savedContents.last())
+    }
+
+    @Test
     fun `M4 stop during the overflow recovery rebuild sends no retry`() = runTest(dispatcher) {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(

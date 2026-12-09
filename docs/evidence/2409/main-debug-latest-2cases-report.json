@@ -1,0 +1,130 @@
+{
+  "suite": "skills",
+  "status": "complete",
+  "timestamp": "2026-12-09T09-49-26Z",
+  "elapsed_seconds": 173.1,
+  "summary": {
+    "total": 3,
+    "passed": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "failed": 3,
+    "indeterminate": 0
+  },
+  "model_readiness_evidence": null,
+  "results": [
+    {
+      "index": 1,
+      "case_id": "dont_forget_to_add_milk",
+      "message": "Don't forget to add milk",
+      "category": "deterministic",
+      "tags": [
+        "deterministic_core"
+      ],
+      "fixture": null,
+      "expect_intent": "add_to_list",
+      "actual_intent": "save_memory",
+      "expect_params": {
+        "item": "milk"
+      },
+      "actual_params": {
+        "content": "to add milk"
+      },
+      "intent_passed": false,
+      "params_passed": false,
+      "param_failures": [
+        "Missing param item"
+      ],
+      "xfail": false,
+      "xfail_reason": null,
+      "reply_warn": null,
+      "log_check_warn": null,
+      "first_turn_warn": null,
+      "phase": "lists",
+      "status": "fail",
+      "failure_bucket": "field_mismatch",
+      "forbidden_intents": [],
+      "forbidden_intent_triggered": false,
+      "forbidden_intent_observed": [],
+      "fallthrough_observed": false,
+      "allowed_intent_observed": null,
+      "expect_llm_fallthrough": false
+    },
+    {
+      "index": 2,
+      "case_id": "dont_forget_to_add_milk",
+      "message": "Don't forget to add milk",
+      "category": "false_positive",
+      "tags": [
+        "false_positive",
+        "safe_smoke",
+        "s21_usb_safe",
+        "s23u_tcp_safe"
+      ],
+      "fixture": null,
+      "expect_intent": "",
+      "actual_intent": "save_memory",
+      "expect_params": null,
+      "actual_params": {},
+      "intent_passed": false,
+      "params_passed": true,
+      "param_failures": [],
+      "xfail": false,
+      "xfail_reason": null,
+      "reply_warn": null,
+      "log_check_warn": null,
+      "first_turn_warn": null,
+      "phase": "false_positives",
+      "status": "fail",
+      "failure_bucket": "forbidden_intent_fired",
+      "forbidden_intents": [
+        "save_memory"
+      ],
+      "forbidden_intent_triggered": true,
+      "forbidden_intent_observed": [
+        "save_memory"
+      ],
+      "fallthrough_observed": false,
+      "allowed_intent_observed": null,
+      "expect_llm_fallthrough": true
+    },
+    {
+      "index": 3,
+      "case_id": "whats_the_weather_like_in_game_of_thrones",
+      "message": "What's the weather like in Game of Thrones",
+      "category": "false_positive",
+      "tags": [
+        "false_positive",
+        "safe_smoke",
+        "s21_usb_safe",
+        "s23u_tcp_safe"
+      ],
+      "fixture": null,
+      "expect_intent": "",
+      "actual_intent": "get_weather",
+      "expect_params": null,
+      "actual_params": {},
+      "intent_passed": false,
+      "params_passed": true,
+      "param_failures": [],
+      "xfail": false,
+      "xfail_reason": null,
+      "reply_warn": null,
+      "log_check_warn": null,
+      "first_turn_warn": null,
+      "phase": "false_positives",
+      "status": "fail",
+      "failure_bucket": "forbidden_intent_fired",
+      "forbidden_intents": [
+        "get_weather"
+      ],
+      "forbidden_intent_triggered": true,
+      "forbidden_intent_observed": [
+        "get_weather"
+      ],
+      "fallthrough_observed": false,
+      "allowed_intent_observed": null,
+      "expect_llm_fallthrough": true
+    }
+  ]
+}

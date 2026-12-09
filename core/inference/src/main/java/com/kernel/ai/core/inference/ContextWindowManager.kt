@@ -58,6 +58,9 @@ class ContextWindowManager {
          * a fresh conversation (GPU workaround): the replay then only has to fit the window, not the reset
          * trigger. [overflowRecovery] always uses the trigger-sized budget halved, because an overflow means the
          * estimate was wrong.
+         *
+         * Not yet reserved: the per-turn instruction prefix that ChatViewModel sends after the replay (tool-use
+         * prompt, turn and greeting instructions). #2410 owns it.
          */
         fun turnReplayBudget(
             contextWindowSize: Int,
