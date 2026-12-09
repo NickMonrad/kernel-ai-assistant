@@ -3799,6 +3799,8 @@ class ActionsViewModelVoiceTest {
         viewModel.executeAction("send a message to Bob", InputMode.Voice)
         advanceTimeBy(200)
 
+        val question = viewModel.pendingSlot.value!!.questionId
+        val firstPrime = viewModel.pendingSlot.value!!.primeId
         // Put ViewModel into SlotReply capture state so it owns the mode.
         viewModel.startVoiceSlotReply()
         voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
@@ -3817,6 +3819,9 @@ class ActionsViewModelVoiceTest {
 
         assertEquals(ActionsViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         assertNotNull(viewModel.pendingSlot.value)
+        // A silent re-ask keeps the question and takes a new prime, so the sheet's draft survives it (L5).
+        assertEquals(question, viewModel.pendingSlot.value!!.questionId)
+        assertTrue(firstPrime != viewModel.pendingSlot.value!!.primeId)
         coVerify(atLeast = 1) {
             voiceOutputController.speak(
                 match<VoiceSpeakRequest> {
@@ -3848,6 +3853,7 @@ class ActionsViewModelVoiceTest {
         advanceTimeBy(200)
 
         assertNotNull(viewModel.pendingSlot.value)
+        assertEquals(question, viewModel.pendingSlot.value!!.questionId)
         coVerify(atLeast = 2) {
             voiceOutputController.speak(
                 match<VoiceSpeakRequest> {

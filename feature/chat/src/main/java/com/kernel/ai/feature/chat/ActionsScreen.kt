@@ -69,6 +69,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1283,6 +1284,9 @@ internal fun PendingSlotBottomSheet(
     externalDraft: String? = null,
     onExternalDraftConsumed: () -> Unit = {},
 ) {
+    // Keyed on the question: a silent re-ask keeps the half-typed draft (L5). A new question starts empty.
+    val inputText = rememberSaveable(slot.questionId) { mutableStateOf("") }
+    val showExternalDraftHint = rememberSaveable(slot.questionId) { mutableStateOf(false) }
     // Keyed on the prime, not the prompt: a re-ask that repeats the prompt is still a new question. The field, the
     // submit guard and the sheet state start clean, so the sheet shows and Enter or Send works again (#2413).
     key(slot.primeId) {
@@ -1295,6 +1299,8 @@ internal fun PendingSlotBottomSheet(
             onSubmit = onSubmit,
             onVoiceReply = onVoiceReply,
             onStopVoiceReply = onStopVoiceReply,
+            inputTextState = inputText,
+            showExternalDraftHintState = showExternalDraftHint,
             externalDraft = externalDraft,
             onExternalDraftConsumed = onExternalDraftConsumed,
         )
@@ -1314,12 +1320,14 @@ private fun SlotFillBottomSheet(
     onStopVoiceReply: () -> Unit,
     externalDraft: String? = null,
     onExternalDraftConsumed: () -> Unit = {},
+    inputTextState: MutableState<String>,
+    showExternalDraftHintState: MutableState<Boolean>,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var inputText by rememberSaveable { mutableStateOf("") }
+    var inputText by inputTextState
     // #1604: true once text from another app has been placed in the field for review.
-    var showExternalDraftHint by rememberSaveable { mutableStateOf(false) }
+    var showExternalDraftHint by showExternalDraftHintState
     LaunchedEffect(externalDraft) {
         if (!externalDraft.isNullOrBlank()) {
             inputText = externalDraft

@@ -77,6 +77,23 @@ class ActionsSlotFillBottomSheetTest {
         composeTestRule.onNodeWithTag(SLOT_INPUT).assertDoesNotExist()
     }
 
+    // L5: a silent re-ask is the same question with a new prime. The half-typed draft must survive it.
+    @Test
+    fun `a silence re-ask keeps the half-typed draft of the same question`() {
+        val pendingSlot: MutableState<ActionsViewModel.PendingSlotState?> =
+            mutableStateOf(timeSlot(misses = 0, primeId = 1L, prompt = TIME_PROMPT))
+        setTimeContent(pendingSlot, mutableStateOf<String?>(null))
+
+        composeTestRule.onNodeWithTag(SLOT_INPUT).performTextInput("half")
+        pendingSlot.value = timeSlot(misses = 1, primeId = 2L, prompt = REASK_PROMPT).copy(questionId = 1L)
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { pendingSlot.value?.primeId == 2L }
+        composeTestRule.onNodeWithText(REASK_PROMPT).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SLOT_INPUT).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("half")),
+        )
+    }
+
     private fun assertFieldEmpty() {
         composeTestRule.onNodeWithTag(SLOT_INPUT).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
@@ -154,6 +171,7 @@ class ActionsSlotFillBottomSheetTest {
         originalQuery = "email my wife",
         inputMode = InputMode.Text,
         primeId = 1L,
+        questionId = 1L,
     )
 
     private fun subjectSlot(contact: String, primeId: Long) = ActionsViewModel.PendingSlotState(
@@ -168,6 +186,7 @@ class ActionsSlotFillBottomSheetTest {
         originalQuery = "email my wife",
         inputMode = InputMode.Text,
         primeId = primeId,
+        questionId = primeId,
     )
 
     private fun bodySlot(params: Map<String, String>, primeId: Long) = ActionsViewModel.PendingSlotState(
@@ -182,6 +201,7 @@ class ActionsSlotFillBottomSheetTest {
         originalQuery = "email my wife",
         inputMode = InputMode.Text,
         primeId = primeId,
+        questionId = primeId,
     )
 
     private fun timeSlot(misses: Int, primeId: Long, prompt: String) = ActionsViewModel.PendingSlotState(
@@ -197,6 +217,7 @@ class ActionsSlotFillBottomSheetTest {
         originalQuery = "Remind me to call the plumber tomorrow",
         inputMode = InputMode.Text,
         primeId = primeId,
+        questionId = primeId,
     )
 
     private companion object {

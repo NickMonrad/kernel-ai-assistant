@@ -270,6 +270,8 @@ class ActionsViewModel @Inject constructor(
         val request: PendingSlotRequest,
         val originalQuery: String,
         val inputMode: InputMode,
+        // Identifies the question. A silent re-ask keeps it, so the sheet's half-typed draft survives (L5).
+        val questionId: Long,
         // New for every prime, even when the prompt repeats. The sheet keys its field and submit state on it (#2413).
         val primeId: Long,
     )
@@ -2285,6 +2287,7 @@ class ActionsViewModel @Inject constructor(
             "ADB_SLOT_STATE action=create intent=$intentName missingSlot=${missingSlot.name}" +
                 " existingSlots=${existingParams.keys}",
         )
+        val questionId = ++slotPrimeSeq
         _pendingSlot.value = PendingSlotState(
             request = PendingSlotRequest(
                 intentName = intentName,
@@ -2294,7 +2297,8 @@ class ActionsViewModel @Inject constructor(
             ),
             originalQuery = originalQuery,
             inputMode = inputMode,
-            primeId = ++slotPrimeSeq,
+            questionId = questionId,
+            primeId = questionId,
         )
         setSlotReplyAutoRearmArmed(
             inputMode == InputMode.Voice && spokenResponsesEnabled,
