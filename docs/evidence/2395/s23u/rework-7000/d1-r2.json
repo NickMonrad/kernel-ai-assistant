@@ -1,0 +1,36 @@
+{
+  "id": "d1-r2",
+  "build": "head-7000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 110.9,
+  "logcat": [
+    "12-09 11:49:55.331  9194  9194 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 11:50:08.015  3642  4594 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:08.016  3642  4594 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:14.248  9194  9549 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 11:50:33.396  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:33.396  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:33.403  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:33.403  3642  7333 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:38.552  9194  9941 I LiteRtInferenceEngine: LiteRT benchmark: init=39.021502954999995s, TTFT=9.780837746249999s, prefill=3178 tokens @ 327.23200770413456 tokens/s, decode=124 tokens @ 14.477259916139518 tokens/s [backend=GPU]",
+    "12-09 11:50:53.684  3642  4758 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:50:53.684  3642  4758 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:51:44.476  3642  7820 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 11:51:44.476  3642  7820 W PermissionService: getPermissionFlags: Unknown user -1"
+  ],
+  "events": [
+    "1796780995630|engine|init_stage|stage=START",
+    "1796780995666|chat|turn_accepted|held=true",
+    "1796780995727|service|generation_fg|outcome=STARTED",
+    "1796781017369|engine|init_stage|stage=READY",
+    "1796781020219|generation|stage|stage=START",
+    "1796781037053|generation|stage|stage=FIRST_TOKEN",
+    "1796781040825|generation|stage|stage=END|outcome=COMPLETE",
+    "1796781040834|service|generation_fg|outcome=STOPPED"
+  ]
+}
