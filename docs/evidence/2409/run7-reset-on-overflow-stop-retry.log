@@ -1,0 +1,44 @@
+17:19:43.043  I LiteRtInferenceEngine: CONV_REBUILD count=3 reason=updateSystemPrompt backend=GPU
+17:19:45.311  D LiteRtInferenceEngine: resetConversationForConfig reason=updateSystemPrompt: conversation clean, config unchanged; no rebuild
+17:19:45.311  D LiteRtInferenceEngine: resetConversationForConfig reason=updateSystemPrompt: conversation clean, config unchanged; no rebuild
+17:19:45.311  D LiteRtInferenceEngine: resetConversationForConfig reason=updateSystemPrompt: conversation clean, config unchanged; no rebuild
+17:20:34.648  D KernelOOM: native_tokens=none app_estimate=0 next_turn_tokens=1388 projected=1388 threshold=5250 proactive_reset=false
+17:20:34.658  D LiteRtInferenceEngine: generation_diagnostic generation_id=f55a3001-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+17:20:48.312  I LiteRtInferenceEngine: Generation complete: total=13644ms, TTFT=12683ms, visibleChunks=7 [backend=GPU]
+17:20:50.507  D KernelOOM: turn_context native_tokens=4692 app_estimate=4961 window=7000
+17:21:38.892  D KernelOOM: native_tokens=4692 app_estimate=4692 next_turn_tokens=1388 projected=6080 threshold=5250 proactive_reset=true
+17:21:38.899  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+17:21:39.138  I LiteRtInferenceEngine: CONV_REBUILD count=4 reason=updateSystemPrompt backend=GPU
+17:21:41.459  D LiteRtInferenceEngine: generation_diagnostic generation_id=6f99e7c9-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+17:21:53.418  I LiteRtInferenceEngine: Generation complete: total=11959ms, TTFT=10907ms, visibleChunks=7 [backend=GPU]
+17:21:55.659  D KernelOOM: turn_context native_tokens=5220 app_estimate=5579 window=7000
+17:22:26.226  W LiteRtInferenceEngine: generateOnce: timed out after 30s waiting for generation — returning empty
+17:22:26.271  W native  : litertlm.cc:1560] Receive callback OnError: CANCELLED: Task cancelled
+17:22:26.283  W KernelAI: Title generation produced blank result from raw: ""
+17:24:39.051  D KernelOOM: native_tokens=5220 app_estimate=5220 next_turn_tokens=2502 projected=7722 threshold=5250 proactive_reset=true
+17:24:39.059  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+17:24:39.362  I LiteRtInferenceEngine: CONV_REBUILD count=5 reason=updateSystemPrompt backend=GPU
+17:24:41.891  D LiteRtInferenceEngine: generation_diagnostic generation_id=ec32212b-3-g1 send_attempt=1 stage=initial_prompt event=send_start
+17:24:41.927  W native  : litertlm.cc:1560] Receive callback OnError: INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7014 >= 7000
+17:24:41.929  D LiteRtInferenceEngine: generation_diagnostic generation_id=ec32212b-3-g1 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+17:24:41.933  W KernelAI: context_overflow_retry_scheduled
+17:24:41.939  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+17:24:42.048  I LiteRtInferenceEngine: CONV_REBUILD count=6 reason=updateSystemPrompt backend=GPU
+17:24:44.523  D LiteRtInferenceEngine: generation_diagnostic generation_id=ec32212b-3-g2 send_attempt=1 stage=initial_prompt event=send_start
+17:25:01.438  W native  : litertlm.cc:1560] Receive callback OnError: CANCELLED: Task cancelled
+17:25:01.439  D LiteRtInferenceEngine: generation_diagnostic generation_id=ec32212b-3-g2 send_attempt=1 stage=initial_prompt event=on_error exception=CancellationException status=unknown
+17:25:01.551  I LiteRtInferenceEngine: CONV_REBUILD count=7 reason=resetConversation backend=GPU
+17:25:24.286  D KernelOOM: native_tokens=none app_estimate=0 next_turn_tokens=148 projected=148 threshold=5250 proactive_reset=false
+17:25:24.289  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+17:25:24.396  I LiteRtInferenceEngine: CONV_REBUILD count=8 reason=updateSystemPrompt backend=GPU
+17:25:26.843  D LiteRtInferenceEngine: generation_diagnostic generation_id=e11f0f6d-4-g1 send_attempt=1 stage=initial_prompt event=send_start
+17:25:33.452  I LiteRtInferenceEngine: Generation complete: total=6611ms, TTFT=6314ms, visibleChunks=3 [backend=GPU]
+17:25:35.754  D KernelOOM: turn_context native_tokens=2975 app_estimate=2847 window=7000
+17:25:53.612  D KernelOOM: native_tokens=2975 app_estimate=2975 next_turn_tokens=198 projected=3173 threshold=5250 proactive_reset=false
+17:25:53.615  D LiteRtInferenceEngine: generation_diagnostic generation_id=48648195-5-g1 send_attempt=1 stage=initial_prompt event=send_start
+17:25:55.857  I LiteRtInferenceEngine: Generation complete: total=2244ms, TTFT=1032ms, visibleChunks=9 [backend=GPU]
+17:25:57.937  D KernelOOM: turn_context native_tokens=3224 app_estimate=3210 window=7000
+17:26:12.688  D KernelOOM: native_tokens=3224 app_estimate=3224 next_turn_tokens=249 projected=3473 threshold=5250 proactive_reset=false
+17:26:12.691  D LiteRtInferenceEngine: generation_diagnostic generation_id=dc322876-6-g1 send_attempt=1 stage=initial_prompt event=send_start
+17:26:13.989  I LiteRtInferenceEngine: Generation complete: total=1299ms, TTFT=1002ms, visibleChunks=3 [backend=GPU]
+17:26:16.088  D KernelOOM: turn_context native_tokens=3479 app_estimate=3458 window=7000

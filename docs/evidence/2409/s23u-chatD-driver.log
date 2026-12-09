@@ -1,0 +1,6 @@
+=== chatD start 2026-12-09T22:07:58+10:00 ===
+22:09:09 sent len=2050
+22:11:15 done ends=6 turn_context=4
+22:12:23 sent len=2050
+22:27:31 done ends=6 turn_context=4
+22:29:08 sent long message file=d3000.txt len=3000
