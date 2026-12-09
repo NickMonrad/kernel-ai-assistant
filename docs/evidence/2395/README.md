@@ -24,3 +24,29 @@ Devices: S23U `RFCW11265XH` (SM-S918B, MemTotal 10.8 GiB, QTI FLAGSHIP) and S21 
   tool-routed (`get_system_info`), empty, or a greeting only, so the S21 digit set does not measure copy quality.
 - The S23U head `d3-r1` did not reach generation STOPPED within 420 s (`generation_stopped: false`).
 - S23U screen-off ×5 was not run (owner-run).
+
+## Rework series (S23U, 7000 window, FLOAT32 gate)
+
+Device: S23U `192.168.31.198:5555` (serial `RFCW11265XH`, SM-S918B, Android 17, MemTotal 10.8 GiB,
+QTI FLAGSHIP). Window: 7000 tokens, confirmed per run by logcat `Engine ready — backend: GPU, maxTokens: 7000`.
+
+| Set | Build label | Code commit | versionCode | Turns | Directory |
+|---|---|---|---|---|---|
+| d2, d3 | `head-7000` | `3e24d2c0e` (merge of main #2407) | 5580 | 6 | `s23u/rework-7000/` |
+| d1 | `head-7000-5581` | `002ccbb53b` (head code; later commits touch docs/evidence only) | 5581 | 3 | `s23u/rework-head/` |
+
+- d1 (5581) and d2/d3 (5580) differ in production code: #2417 (context-overflow recovery) changed
+  `LiteRtInferenceEngine`, `ContextWindowManager`, `ChatViewModel`, `GenerationResult`,
+  `InferenceException`. The precision files (`BackendType`, `EngineAttemptPlan`,
+  `HardwareProfileDetector`) differ only in comments. d2/d3 were not re-run on 5581.
+- Results: d1 3/3 exact, d2/d3 6/6 exact. All runs `activation=FLOAT32 reason=float32`, READY
+  `total_ram_mb=11044`, `mem_after_mb` 1,350–1,736 MB across all nine runs.
+- Temperature and battery (d1 run only): 34.3–38.0 °C, no pause at 44 °C; battery 79% to 78%.
+  d2/d3 temperature and battery were not recorded in this series.
+- `superseded-d1/`: earlier d1 from an unidentified build on `192.168.31.248` (no `total_ram_mb`,
+  no `maxTokens` in logcat). Not scored.
+- `superseded-d1r2-timeout/`: first run of d1-r2 on 5581. Reply matched the expected string, but the
+  harness saw no event lines and waited the full 420 s (`generation_stopped: false`). Logcat shows the
+  decode completed. Re-run as `d1-r2.json` (`generation_stopped: true`, 51.3 s).
+- `scripts/run_turns.py` now captures `Engine ready` lines (`maxTokens`). `scripts/score.py` scores
+  the rework sets and divides digit counts by the number of digit turns in each set.

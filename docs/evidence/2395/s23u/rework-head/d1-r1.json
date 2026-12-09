@@ -1,0 +1,46 @@
+{
+  "id": "d1-r1",
+  "build": "head-7000-5581",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "4817362950318274650193847261058392716405",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Thinking",
+    "4817362950318274650193847261058392716405",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 50.9,
+  "logcat": [
+    "12-10 00:06:07.336  8061  8061 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-10 00:06:07.746  8061  8061 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405') — below threshold: best=open_app score=0.228 threshold=0.5 top5=[open_app=0.228 | next_track=0.214 | set_volume=0.204 | send_sms=0.204 | make_call=0.200]",
+    "12-10 00:06:19.127  8335  8335 I NotificationPermission_8335_8335: registerListener true true",
+    "12-10 00:06:19.218  8335  8370 I NotificationPermission_8335_8370: registerListener true true",
+    "12-10 00:06:19.279  8335  8335 I NotificationPermission_8335_8335: registerListener true true",
+    "12-10 00:06:19.436  3642  7773 E DatabaseUtils: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-10 00:06:19.436  3642  7773 E DatabaseUtils: \tat com.android.providers.settings.SettingsProvider.enforceHasAtLeastOnePermission(SettingsProvider.java:3707)",
+    "12-10 00:06:19.437  8335  8447 E SettingsPropertiesUtil_8335_8447: setString, error Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "12-10 00:06:19.437  8335  8447 E SettingsPropertiesUtil_8335_8447: java.lang.SecurityException: Permission denial, must have one of: [android.permission.WRITE_SECURE_SETTINGS]",
+    "血压#registerAlarmPermission(10)",
+    "12-10 00:06:26.565  8061  8271 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-10 00:06:29.045  8061  8271 I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000",
+    "12-10 00:06:52.243  8061  9013 I LiteRtInferenceEngine: LiteRT benchmark: init=38.884420297999995s, TTFT=9.382162305s, prefill=3179 tokens @ 341.2402807931685 tokens/s, decode=173 tokens @ 15.11805884095819 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796825167004|service|wake_word|outcome=STARTED",
+    "1796825167635|engine|init_stage|stage=START",
+    "1796825167653|chat|turn_accepted|held=true",
+    "1796825167708|service|generation_fg|outcome=STARTED",
+    "1796825189050|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=6618|mem_after_mb=1354",
+    "1796825191406|generation|stage|stage=START",
+    "1796825210778|generation|stage|stage=FIRST_TOKEN",
+    "1796825214566|generation|stage|stage=END|outcome=COMPLETE",
+    "1796825214575|service|generation_fg|outcome=STOPPED"
+  ]
+}

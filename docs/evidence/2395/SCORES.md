@@ -1,15 +1,17 @@
 # PR #2395 evidence scores
 
-Generated 2026-12-06T17:44:54 by scripts/score.py. Quality prompts are author-written (see README), not the #2130 originals.
+Generated 2026-12-10T00:16:15 by scripts/score.py. Quality prompts are author-written (see README), not the #2130 originals.
 
 ## Summary
 
-| Build | Turns | Quality exact | Digit exact | Digit categories | Digit exact (of 9 d-turns) | Prefill min/max | activation/reason | init median ms |
+| Build | Turns | Quality exact | Digit exact | Digit categories | Digit exact (of d-turns) | Prefill min/max | activation/reason | init median ms |
 |---|---|---|---|---|---|---|---|---|
 | S21 base | 15 | 0/6 | 0/9 | corrupt=2, empty=2, other=4, tool=1 | 0/9 | 75/3143 | - | 19623 |
 | S21 head | 15 | 0/6 | 0/9 | corrupt=1, other=6, tool=2 | 0/9 | 75/3143 | DEFAULT/NORMAL | 19459 |
 | S23U base | 15 | 2/6 | 9/9 | exact=9 | 9/9 | 2625/3178 | - | 32624 |
 | S23U head | 15 | 0/6 | 0/9 | corrupt=8, other=1 | 0/9 | 2627/3178 | DEFAULT/RAM_GATE | 38606 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | 6 | 0/0 | 6/6 | exact=6 | 6/6 | 3178/3178 | FLOAT32/NORMAL | 25374 |
+| S23U rework d1 (5581 @head) | 3 | 0/0 | 3/3 | exact=3 | 3/3 | 3179/3179 | FLOAT32/NORMAL | 21415 |
 
 ## Per turn
 
@@ -75,3 +77,12 @@ Generated 2026-12-06T17:44:54 by scripts/score.py. Quality prompts are author-wr
 | S23U head | q2-r2 | wrong | - | 2722 (2722) | DEFAULT/RAM_GATE | 39219 | Kia ora. The Flight of the Conchords appeared on HBO between 00007 and 009. Some of their famous song titles are 'Business Time' and 'Hiphopotamus vs Rhymeneros'. |
 | S23U head | q3-r1 | wrong | - | 2633 (2633) | DEFAULT/RAM_GATE | 38606 | 0001,0002,003,0,04,05,0,00006,0,00007,0,00008,0,00009,0,111,102,13,0,1,14,0,15,0,16,11,0,17,18,,19,2,0,2,0,3,2,4,0,2,2,6,0,2,000,2,2,0,2,01. |
 | S23U head | q3-r2 | wrong | - | 2627 (2627) | DEFAULT/RAM_GATE | 38724 | 2000, 20, 0, 0, 0, 0,0, 0, 2,0 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | d2-r1 | - | exact | 3178 (3178) | FLOAT32/NORMAL | 21846 | 9023718465029371846202937158401926384710 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | d2-r2 | - | exact | 3178 (3178) | FLOAT32/NORMAL | 23158 | 9023718465029371846202937158401926384710 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | d2-r3 | - | exact | 3178 (3178) | FLOAT32/NORMAL | 24932 | 9023718465029371846202937158401926384710 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | d3-r1 | - | exact | 3178 (3178) | FLOAT32/NORMAL | 25374 | 1586402937718462093514708263911548207316 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | d3-r2 | - | exact | 3178 (3178) | FLOAT32/NORMAL | 36022 | 1586402937718462093514708263911548207316 |
+| S23U rework d2-d3 (5580 @3e24d2c0e) | d3-r3 | - | exact | 3178 (3178) | FLOAT32/NORMAL | 39401 | 1586402937718462093514708263911548207316 |
+| S23U rework d1 (5581 @head) | d1-r1 | - | exact | 3179 (3179) | FLOAT32/NORMAL | 21415 | 4817362950318274650193847261058392716405 |
+| S23U rework d1 (5581 @head) | d1-r2 | - | exact | 3179 (3179) | FLOAT32/NORMAL | 22274 | 4817362950318274650193847261058392716405 |
+| S23U rework d1 (5581 @head) | d1-r3 | - | exact | 3179 (3179) | FLOAT32/NORMAL | 20627 | 4817362950318274650193847261058392716405 |
