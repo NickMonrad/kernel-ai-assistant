@@ -39,10 +39,12 @@ three-tier risk classification and the minimum evidence expected for each tier.
   5. Never remove another agent's lock. Never `pkill` by broad pattern; stop only processes you started, by PID.
 - **Battery.** Long GPU runs (Gemma soaks, eval sets, memory measurements) can drain a phone faster than USB charges it. The S23U ran flat on 6 Dec 2026. A flat S23U blocks every agent until it is charged.
   - Check `adb -s <serial> shell dumpsys battery | grep -E "level|status|AC powered|USB powered|temperature"` before a device run, and every 15 minutes during any run longer than 15 minutes. Record it in the run log. At each check, also refresh your lock timestamp so pauses don't make the lock look stale: `printf '%s\n%s\n' '<agent-id>' "$(date +%s)" > /tmp/jandal-<phone>.lock/owner`.
-  - Don't start a long run below 40%. Below 25%, stop at the next turn boundary, release the lock, and report. Resume at 50% or more.
+  - A run on the S23U may start at 25% or above. Below 25% on either phone, stop at the next turn boundary, release the lock, and report.
   - If `level` drops between two checks while `USB powered` or `AC powered` is `true`, the charger can't keep up. Samsung phones often still report `status: 2` (charging) then. Add a 10-minute idle pause after every 20 minutes of generation and say so in the report.
+  - The S23U charges on a wireless pad with Battery protection set to Maximum 80%. A `status: 3` (not charging) near 80% is normal, not a fault.
   - Pauses never let the S23U screen time out: keep it awake as described under **Instrumented runs**.
-  - Above 42 °C (`temperature: 420`), pause until it is below 38 °C. Heat throttles the GPU and skews timing results.
+  - Heat, non-speed tests: pause at 44 °C (`temperature: 440`) or above, and resume below 41 °C (`temperature: 410`).
+  - Heat, speed and TTFT tests: pause at 42 °C (`temperature: 420`) or above, and resume below 39 °C (`temperature: 390`). Heat throttles the GPU and skews timing results.
   - Run long GPU work on one phone at a time per agent, and never on the same phone in back-to-back agents without a charge check.
 - **Wake, lock and unlock over adb** (both phones; screen-off tests may run on the S23U, which has no screen-lock PIN; the examples use the S21 serial, so for the S23U substitute `192.168.31.248:5555` (or `RFCW11265XH` over USB)):
   ```
