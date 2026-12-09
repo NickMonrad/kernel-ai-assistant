@@ -1,0 +1,34 @@
+12-09 22:56:21.677 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=34 reason=updateSystemPrompt backend=GPU
+12-09 22:57:08.232 D/KernelAI(12350): generation_context_budget generation_id=0176c3e7-1-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2551 current_prompt_excluding_rag_tokens=627 response_reserve_tokens=1024 max_tool_result_tokens=2798
+12-09 22:57:08.234 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=0176c3e7-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:58:15.967 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=0176c3e7-1-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:58:15.975 I/LiteRtInferenceEngine(12350): Generation complete: total=67734ms, TTFT=66642ms, visibleChunks=7 [backend=GPU]
+12-09 22:58:17.667 D/KernelOOM(12350): turn_context native_tokens=5191 app_estimate=5065 window=7000
+12-09 22:59:01.223 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 22:59:01.343 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=35 reason=updateSystemPrompt backend=GPU
+12-09 22:59:03.056 D/KernelAI(12350): generation_context_budget generation_id=6379fa88-2-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=3499 current_prompt_excluding_rag_tokens=550 response_reserve_tokens=1024 max_tool_result_tokens=1927
+12-09 22:59:03.059 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=6379fa88-2-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 22:59:42.806 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=6379fa88-2-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 22:59:42.807 I/LiteRtInferenceEngine(12350): Generation complete: total=39748ms, TTFT=39229ms, visibleChunks=4 [backend=GPU]
+12-09 22:59:44.084 D/KernelOOM(12350): turn_context native_tokens=4861 app_estimate=5594 window=7000
+12-09 22:59:44.643 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=36 reason=generateOnceSwap backend=GPU
+12-09 22:59:56.497 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=37 reason=generateOnceRestore backend=GPU
+12-09 23:05:09.470 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 23:05:09.609 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=38 reason=updateSystemPrompt backend=GPU
+12-09 23:05:11.361 D/KernelAI(12350): generation_context_budget generation_id=7af1baaf-3-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=3922 current_prompt_excluding_rag_tokens=550 response_reserve_tokens=1024 max_tool_result_tokens=1504
+12-09 23:05:11.365 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=7af1baaf-3-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 23:05:40.367 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=7af1baaf-3-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 23:05:40.369 I/LiteRtInferenceEngine(12350): Generation complete: total=29005ms, TTFT=27596ms, visibleChunks=11 [backend=GPU]
+12-09 23:05:41.846 D/KernelOOM(12350): turn_context native_tokens=4713 app_estimate=5266 window=7000
+12-09 23:06:26.660 I/KernelAI(12350): CONV_REBUILD_TRIGGER reason=historyReplay
+12-09 23:06:26.727 I/LiteRtInferenceEngine(12350): CONV_REBUILD count=39 reason=updateSystemPrompt backend=GPU
+12-09 23:06:28.276 D/KernelAI(12350): generation_context_budget generation_id=dd5dc097-4-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=3934 current_prompt_excluding_rag_tokens=550 response_reserve_tokens=1024 max_tool_result_tokens=1492
+12-09 23:06:28.278 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=dd5dc097-4-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 23:06:56.137 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=dd5dc097-4-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 23:06:56.139 I/LiteRtInferenceEngine(12350): Generation complete: total=27860ms, TTFT=26384ms, visibleChunks=10 [backend=GPU]
+12-09 23:06:57.576 D/KernelOOM(12350): turn_context native_tokens=4717 app_estimate=5222 window=7000
+12-09 23:07:10.983 D/KernelAI(12350): generation_context_budget generation_id=103e614d-5-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=4792 current_prompt_excluding_rag_tokens=156 response_reserve_tokens=1024 max_tool_result_tokens=1028
+12-09 23:07:10.985 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=103e614d-5-g1 send_attempt=1 stage=initial_prompt event=send_start
+12-09 23:07:19.986 D/LiteRtInferenceEngine(12350): generation_diagnostic generation_id=103e614d-5-g1 send_attempt=1 stage=initial_prompt event=on_done tool_response_pending=false
+12-09 23:07:19.987 I/LiteRtInferenceEngine(12350): Generation complete: total=9003ms, TTFT=8862ms, visibleChunks=2 [backend=GPU]
+12-09 23:07:21.250 D/KernelOOM(12350): turn_context native_tokens=5008 app_estimate=5099 window=7000
