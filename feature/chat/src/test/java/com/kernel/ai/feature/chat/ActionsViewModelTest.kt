@@ -9,6 +9,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.SkillSchema
+import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
@@ -19,7 +20,9 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.spyk
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,8 +38,10 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -45,7 +50,7 @@ class ActionsViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
 
-    private val quickIntentRouter = QuickIntentRouter()
+    private val quickIntentRouter = spyk(QuickIntentRouter())
     private val skillRegistry: SkillRegistry = mockk()
     private val quickActionDao: QuickActionDao = mockk()
     private val voiceInputController: VoiceInputController = mockk()
@@ -82,6 +87,7 @@ class ActionsViewModelTest {
         }
         viewModel = ActionsViewModel(
             quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
             skillRegistry = skillRegistry,
             quickActionDao = quickActionDao,
             speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
@@ -456,6 +462,72 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `typed cancel word ends the open time question with a one-line reply and no action`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+        viewModel.executeAction("Remind me to buy milk")
+        advanceUntilIdle()
+        assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("stop")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals(listOf("OK, cancelled."), insertedActions.map { it.resultText })
+        verify(exactly = 0) { quickIntentRouter.route("stop") }
+        assertEquals(emptyList<SkillCall>(), runIntentSkill.calls)
+    }
+
+    @Test
+    fun `third typed non-answer to the am or pm question ends the slot and the reply runs as a normal turn`() =
+        runTest(dispatcher) {
+            viewModel.executeAction("Remind me to buy milk tomorrow")
+            advanceUntilIdle()
+            viewModel.onSlotReply("6")
+            advanceUntilIdle()
+            assertEquals("time_of_day", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+            viewModel.onSlotReply("hmm")
+            viewModel.onSlotReply("banana")
+            advanceUntilIdle()
+            assertNotNull(viewModel.pendingSlot.value)
+
+            viewModel.onSlotReply("what's the weather")
+            advanceUntilIdle()
+            assertNull(viewModel.pendingSlot.value)
+            assertEquals("what's the weather", insertedActions.last().userQuery)
+        }
+
+    @Test
+    fun `typed replies the reminder time cannot read count as misses and the third runs as a normal turn`() =
+        runTest(dispatcher) {
+            val runIntentSkill = CapturingRunIntentSkill()
+            stubRunIntent(runIntentSkill)
+            viewModel.executeAction("Remind me to buy milk")
+            advanceUntilIdle()
+            val openQuestion = requireNotNull(viewModel.pendingSlot.value).questionId
+            viewModel.onSlotReply("Tell me a joke")
+            advanceUntilIdle()
+            assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+            val firstMissQuestion = requireNotNull(viewModel.pendingSlot.value).questionId
+            assertNotEquals(openQuestion, firstMissQuestion)
+
+            viewModel.onSlotReply("banana")
+            advanceUntilIdle()
+            assertEquals("time", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+            assertNotEquals(firstMissQuestion, requireNotNull(viewModel.pendingSlot.value).questionId)
+            assertTrue(insertedActions.isEmpty())
+
+            viewModel.onSlotReply("what is the capital of France")
+            advanceUntilIdle()
+            assertNull(viewModel.pendingSlot.value)
+            assertEquals("what is the capital of France", insertedActions.last().userQuery)
+            assertEquals("llm_fallthrough", insertedActions.last().skillName)
+            verify(exactly = 1) { quickIntentRouter.route("what is the capital of France") }
+            assertEquals(emptyList<SkillCall>(), runIntentSkill.calls)
+        }
+
+    @Test
     fun `executeAction is ignored while slot fill is pending`() = runTest(dispatcher) {
         viewModel.executeAction("send a message")
         advanceUntilIdle()
@@ -575,6 +647,7 @@ class ActionsViewModelTest {
     fun `reminder item reply with a count keeps the count in the item and asks for the time`() = runTest(dispatcher) {
         viewModel.executeAction("Set a reminder")
         advanceUntilIdle()
+        val itemQuestion = requireNotNull(viewModel.pendingSlot.value).questionId
 
         viewModel.onSlotReply("call 3 people")
         advanceUntilIdle()
@@ -582,6 +655,7 @@ class ActionsViewModelTest {
         val pending = requireNotNull(viewModel.pendingSlot.value).request
         assertEquals("time", pending.missingSlot.name)
         assertEquals(mapOf("item" to "call 3 people"), pending.existingParams)
+        assertNotEquals(itemQuestion, requireNotNull(viewModel.pendingSlot.value).questionId)
     }
 
     @Test
@@ -756,6 +830,24 @@ class ActionsViewModelTest {
         val arguments = runIntentSkill.calls.single().arguments
         assertEquals("today", arguments["day"])
         assertEquals("17:00", arguments["time"])
+    }
+
+    @Test
+    fun `reminder tonight then a bare hour and a no thanks runs at the pm hour and does not cancel`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        stubRunIntent(runIntentSkill)
+
+        viewModel.executeAction("Remind me to buy milk tonight")
+        advanceUntilIdle()
+        viewModel.onSlotReply("3")
+        advanceUntilIdle()
+        viewModel.onSlotReply("No thanks")
+        advanceUntilIdle()
+
+        val arguments = runIntentSkill.calls.single().arguments
+        assertEquals("today", arguments["day"])
+        assertEquals("15:00", arguments["time"])
+        assertTrue(insertedActions.none { it.resultText == "OK, cancelled." })
     }
 
     @Test

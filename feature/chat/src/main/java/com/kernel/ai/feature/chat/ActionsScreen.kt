@@ -69,10 +69,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
@@ -1270,6 +1273,23 @@ fun ActionsScreen(
     }
 }
 
+/**
+ * A slot reply's typed text and the #1604 external-draft hint flag.
+ */
+private data class SlotDraft(
+    val text: String = "",
+    val externalHint: Boolean = false,
+)
+
+/**
+ * Saves a [SlotDraft] across process death. [PendingSlotBottomSheet] keys the saved state on the question, so a
+ * restored draft is claimed only by that same question.
+ */
+private val SlotDraftSaver: Saver<SlotDraft, Any> = listSaver(
+    save = { listOf(it.text, it.externalHint) },
+    restore = { SlotDraft(text = it[0] as String, externalHint = it[1] as Boolean) },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PendingSlotBottomSheet(
@@ -1283,25 +1303,27 @@ internal fun PendingSlotBottomSheet(
     externalDraft: String? = null,
     onExternalDraftConsumed: () -> Unit = {},
 ) {
-    key(
-        slot.request.intentName,
-        slot.request.missingSlot.name,
-        slot.request.promptMessage,
-        slot.request.existingParams.toList(),
-        slot.inputMode,
-    ) {
-        SlotFillBottomSheet(
-            promptMessage = slot.request.promptMessage,
-            inputMode = slot.inputMode,
-            uiState = uiState,
-            voiceCaptureState = voiceCaptureState,
-            onDismiss = onDismiss,
-            onSubmit = onSubmit,
-            onVoiceReply = onVoiceReply,
-            onStopVoiceReply = onStopVoiceReply,
-            externalDraft = externalDraft,
-            onExternalDraftConsumed = onExternalDraftConsumed,
-        )
+    // Keyed on the question: a silent re-ask keeps the half-typed draft (L5). A new question starts empty.
+    // The draft is saved under this group, so a draft restored after process death reaches only its own question.
+    key(slot.questionId) {
+        val draft = rememberSaveable(stateSaver = SlotDraftSaver) { mutableStateOf(SlotDraft()) }
+        // Keyed on the prime, not the prompt: a re-ask that repeats the prompt is still a new question. The field, the
+        // submit guard and the sheet state start clean, so the sheet shows and Enter or Send works again (#2413).
+        key(slot.primeId) {
+            SlotFillBottomSheet(
+                promptMessage = slot.request.promptMessage,
+                inputMode = slot.inputMode,
+                uiState = uiState,
+                voiceCaptureState = voiceCaptureState,
+                onDismiss = onDismiss,
+                onSubmit = onSubmit,
+                onVoiceReply = onVoiceReply,
+                onStopVoiceReply = onStopVoiceReply,
+                draftState = draft,
+                externalDraft = externalDraft,
+                onExternalDraftConsumed = onExternalDraftConsumed,
+            )
+        }
     }
 }
 
@@ -1318,16 +1340,14 @@ private fun SlotFillBottomSheet(
     onStopVoiceReply: () -> Unit,
     externalDraft: String? = null,
     onExternalDraftConsumed: () -> Unit = {},
+    draftState: MutableState<SlotDraft>,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    var inputText by rememberSaveable { mutableStateOf("") }
-    // #1604: true once text from another app has been placed in the field for review.
-    var showExternalDraftHint by rememberSaveable { mutableStateOf(false) }
+    var draft by draftState
     LaunchedEffect(externalDraft) {
         if (!externalDraft.isNullOrBlank()) {
-            inputText = externalDraft
-            showExternalDraftHint = true
+            draft = draft.copy(text = externalDraft, externalHint = true)
             onExternalDraftConsumed()
         }
     }
@@ -1345,7 +1365,7 @@ private fun SlotFillBottomSheet(
 
 
     fun submit() {
-        val text = inputText.trim()
+        val text = draft.text.trim()
         if (text.isNotBlank() && !isSubmitting) {
             isSubmitting = true
             scope.launch { sheetState.hide() }.invokeOnCompletion { cause ->
@@ -1378,7 +1398,7 @@ private fun SlotFillBottomSheet(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
             }
-            if (showExternalDraftHint) {
+            if (draft.externalHint) {
                 Text(
                     text = EXTERNAL_DRAFT_HINT,
                     style = MaterialTheme.typography.bodySmall,
@@ -1389,8 +1409,8 @@ private fun SlotFillBottomSheet(
             }
 
             OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
+                value = draft.text,
+                onValueChange = { draft = draft.copy(text = it) },
                 placeholder = { Text("Your answer…") },
                 singleLine = true,
                 modifier = Modifier
@@ -1421,7 +1441,7 @@ private fun SlotFillBottomSheet(
                             }
                             IconButton(
                                 onClick = { submit() },
-                                enabled = inputText.isNotBlank(),
+                                enabled = draft.text.isNotBlank(),
                                 modifier = Modifier.testTag("slot_reply_submit_button"),
                             ) {
                                 Icon(Icons.Default.Send, contentDescription = "Submit")
