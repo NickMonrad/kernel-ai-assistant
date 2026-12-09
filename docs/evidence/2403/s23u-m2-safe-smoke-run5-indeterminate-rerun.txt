@@ -1,0 +1,17 @@
+# S23U safe_smoke rerun of the 5 indeterminate cases from run 4. Serial RFCW11265XH on 192.168.31.198:5555, ADB_WAIT_SECONDS=60 (fallthrough window, was 15). One case per invocation. Heat rule pause >=44 C, resume <41 C; pauses: 0. Battery 78-80%.
+# Result: 4 PASSED (Japan, capitals of Europe, 'I remember when we talked about this', 'long winter'); 1 INDETERMINATE (Send a calendar invite to John: no fallthrough evidence even with 60 s).
+== whats_the_best_time_of_year_to_visit_japan
+  [  1/1] "What's the best time of year to visit Japan" ... ✓
+  PASSED: 1/1
+== send_a_calendar_invite_to_john
+  [  1/1] "Send a calendar invite to John" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  PASSED: 0/1  INDETERMINATE: 1/1
+== list_all_the_capitals_of_europe
+  [  1/1] "List all the capitals of Europe" ... ✓
+  PASSED: 1/1
+== i_remember_when_we_talked_about_this
+  [  1/1] "I remember when we talked about this" ... ✓
+  PASSED: 1/1
+== is_it_going_to_be_a_long_winter
+  [  1/1] "Is it going to be a long winter" ... ✓
+  PASSED: 1/1

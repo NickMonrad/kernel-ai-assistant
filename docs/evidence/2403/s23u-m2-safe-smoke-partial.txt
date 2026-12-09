@@ -1,0 +1,58 @@
+# PARTIAL: killed at case 10/27 (EXIT=143) when S23U battery fell to 24%. Cases 1-9 passed, 0 failed.
+======================================================================
+  ADB SKILL REGRESSION TEST
+======================================================================
+
+  [init] Warming up model (this takes ~30s on first run) ...   [reset] suite preflight warmup — returning HOME, dismissing overlays, force-stopping app
+ready
+
+  [init] Cleaning up timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+done
+  [init] Setting up contact alias fixture ... done
+  [init] Setting up family contact fixture ...   [fixture] WARNING: failed to seed contact 'Mum'
+  [fixture] WARNING: failed to seed contact 'John'
+  [fixture] WARNING: failed to seed contact 'Sarah'
+WARNING — contact seeding failed, fixture_missing may apply
+  [init] Checking email account/contact fixture ... WARNING — no account/contact evidence; email fixture_missing may apply
+  [init] Warming up MiniLM classifier (up to 120s) ...   [oracle] probe="what's the current time"  expect='NativeIntentHandler.handle: intent=get_time'  timeout=30s
+  [oracle] ✅  marker found — observability pipeline healthy
+  [stream] Verifying host-side logcat stream ... healthy
+timeout (proceeding anyway)
+
+  Filters: tags=safe_smoke
+
+  [  1/27] "set an alarm for 11pm" ... ✓
+done
+  [  2/27] "set a timer for 2 hours" ... ✓
+done
+  → alarm_timer: 2 pass  0 fail  0 xfail  (72.0s)
+
+  [phase-reset] Preparing clean boundary before phase 'memory' ...
+  [reset] between phases → memory — returning HOME, dismissing overlays, force-stopping app
+  [  3/27] "remember that I prefer dark mode" ... ✓
+  → memory: 1 pass  0 fail  0 xfail  (35.5s)
+
+  [phase-reset] Preparing clean boundary before phase 'system' ...
+  [reset] between phases → system — returning HOME, dismissing overlays, force-stopping app
+  [  4/27] "what time is it" ... ✓
+  [  5/27] "what's my battery level" ... ✓
+  → system: 2 pass  0 fail  0 xfail  (70.4s)
+
+  [phase-reset] Preparing clean boundary before phase 'misc' ...
+  [reset] between phases → misc — returning HOME, dismissing overlays, force-stopping app
+  [  6/27] "how many weeks until 31 October" ... ✓
+  [  7/27] "how many weeks until the 31 October" ... ✓
+  → misc: 2 pass  0 fail  0 xfail  (71.3s)
+  ⚠ WARNING: all 2 tests in misc returned 'get_date_diff' — possible OOM/model reset
+
+  [phase-reset] Preparing clean boundary before phase 'slot_fill' ...
+  [reset] between phases → slot_fill — returning HOME, dismissing overlays, force-stopping app
+  [  8/27] "set an alarm" ... ✓
+done
+  [  9/27] "set a timer" ... ✓
+done
+  → slot_fill: 2 pass  0 fail  0 xfail  (17.0s)
+
+  [phase-reset] Preparing clean boundary before phase 'false_positives' ...
+  [reset] between phases → false_positives — returning HOME, dismissing overlays, force-stopping app
+  [ 10/27] "What year is this movie set in" ... EXIT=143

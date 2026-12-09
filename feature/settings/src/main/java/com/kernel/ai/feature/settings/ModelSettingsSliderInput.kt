@@ -1,5 +1,7 @@
 package com.kernel.ai.feature.settings
 
+import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.hardware.effectiveContextTokens
 import kotlin.math.roundToInt
 
 /** Parses slider-box text. Null for blank, non-numeric or non-finite input, or a decimal in an integer box. */
@@ -46,3 +48,15 @@ internal fun committedSliderValue(
 
 /** Context window snaps to steps of 500 tokens. */
 internal fun snapContextWindow(value: Float): Float = (value / 500).roundToInt() * 500f
+
+/** What the context row shows: the size the engine runs at, and a note when the saved value is above this model's cap. */
+internal data class ContextWindowDisplay(val tokens: Int, val cappedNote: String?)
+
+/** Display for a context size [value] on the AUTO backend. Does not change the stored value. */
+internal fun contextWindowDisplay(value: Int, capTokens: Int): ContextWindowDisplay {
+    val tokens = effectiveContextTokens(value, capTokens, BackendType.AUTO)
+    return ContextWindowDisplay(
+        tokens = tokens,
+        cappedNote = if (value > capTokens) "Set to $value, capped to $tokens on this phone." else null,
+    )
+}
