@@ -1,7 +1,9 @@
 package com.kernel.ai.core.memory.repository
 
+import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import com.kernel.ai.core.memory.dao.ModelSettingsDao
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import javax.inject.Inject
@@ -31,14 +33,15 @@ class ModelSettingsRepositoryImpl @Inject constructor(
         (contextWindowSize * 0.1).toInt().coerceIn(500, 3000)
 
     override fun defaultSettings(modelId: String): ModelSettingsEntity {
-        val defaultContextWindow = hardwareProfileDetector.profile.recommendedMaxTokens
+        val profile = hardwareProfileDetector.profile
+        val model = KernelModel.entries.firstOrNull { it.modelId == modelId }
         return ModelSettingsEntity(
             modelId = modelId,
-            contextWindowSize = defaultContextWindow,
+            contextWindowSize = recommendedMaxTokensFor(profile.tier, model),
             temperature = 1.0f,
             topP = 0.95f,
             topK = 64,
-            showThinkingProcess = hardwareProfileDetector.profile.tier != HardwareTier.MID_RANGE,
+            showThinkingProcess = profile.tier != HardwareTier.MID_RANGE,
             speculativeDecodingEnabled = true,
             updatedAt = System.currentTimeMillis(),
         )

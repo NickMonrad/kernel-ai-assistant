@@ -13,6 +13,7 @@ import com.kernel.ai.core.inference.diagnostics.ModelInitStage
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.QuantizationVerifier
 import com.kernel.ai.core.inference.hardware.effectiveContextTokens
+import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import java.io.File
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
@@ -1104,6 +1105,8 @@ class LiteRtInferenceEngine @Inject constructor(
 
                         // Apply hardware-aware defaults when AUTO is specified.
                         val profile = hardwareProfileDetector.profile
+                        val kernelModel = com.kernel.ai.core.inference.download.KernelModel.entries
+                            .firstOrNull { it.fileName == File(config.modelPath).name }
                         val resolvedConfig = config.copy(
                             backendType = if (config.backendType == BackendType.AUTO) {
                                 profile.recommendedBackend
@@ -1112,7 +1115,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             },
                             maxTokens = effectiveContextTokens(
                                 requested = config.maxTokens,
-                                tierCap = profile.recommendedMaxTokens,
+                                tierCap = recommendedMaxTokensFor(profile.tier, kernelModel),
                                 backend = config.backendType,
                             ),
                         )

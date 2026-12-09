@@ -8,7 +8,6 @@ import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.HardwareTier
-import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import io.mockk.coEvery
@@ -27,7 +26,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
-/** The Settings ViewModel exposes the tier cap and leaves saved values above it untouched (#2403). */
+/** The Settings ViewModel exposes each model's cap and leaves saved values above it untouched (#2403). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelSettingsTierCapViewModelTest {
 
@@ -47,7 +46,6 @@ class ModelSettingsTierCapViewModelTest {
             socManufacturer = "",
             socModel = "",
             recommendedBackend = BackendType.GPU,
-            recommendedMaxTokens = recommendedMaxTokensFor(HardwareTier.FLAGSHIP),
         )
     }
 
@@ -57,9 +55,9 @@ class ModelSettingsTierCapViewModelTest {
     }
 
     @Test
-    fun `uiState carries the tier cap and keeps a saved value above it`() = runTest(testDispatcher) {
-        val saved = entity(ModelSettingsViewModel.MODEL_ID_E2B, contextWindowSize = 32_000)
-        coEvery { repository.getSettings(ModelSettingsViewModel.MODEL_ID_E2B) } returns saved
+    fun `uiState carries each model's cap and keeps saved values above it`() = runTest(testDispatcher) {
+        coEvery { repository.getSettings(ModelSettingsViewModel.MODEL_ID_E2B) } returns
+            entity(ModelSettingsViewModel.MODEL_ID_E2B, contextWindowSize = 32_000)
         coEvery { repository.getSettings(ModelSettingsViewModel.MODEL_ID_E4B) } returns
             entity(ModelSettingsViewModel.MODEL_ID_E4B, contextWindowSize = 8_000)
 
@@ -67,9 +65,11 @@ class ModelSettingsTierCapViewModelTest {
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals(recommendedMaxTokensFor(HardwareTier.FLAGSHIP), state.tierContextCapTokens)
+        assertEquals(8_000, state.e2bContextCapTokens)
+        assertEquals(7_000, state.e4bContextCapTokens)
         assertEquals(32_000, state.e2bSettings?.contextWindowSize)
         assertEquals(32_000, state.persistedE2b?.contextWindowSize)
+        assertEquals(8_000, state.e4bSettings?.contextWindowSize)
     }
 
     private fun entity(modelId: String, contextWindowSize: Int) = ModelSettingsEntity(

@@ -6,7 +6,7 @@ import com.kernel.ai.core.inference.BackendType
 /**
  * Context size in tokens that the engine passes to LiteRT for a [requested] size.
  *
- * AUTO backend: capped to [tierCap] ([HardwareProfile.recommendedMaxTokens]). An explicit backend is
+ * AUTO backend: capped to [tierCap], the model's [recommendedMaxTokensFor] value. An explicit backend is
  * not capped; that is the behaviour before #2403, and no production path sets one (ModelConfig defaults
  * to AUTO). Both paths go through [safeTokenCount].
  *

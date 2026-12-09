@@ -8,7 +8,6 @@ import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareProfile
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import com.kernel.ai.core.inference.hardware.HardwareTier
-import com.kernel.ai.core.inference.hardware.recommendedMaxTokensFor
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import io.mockk.coEvery
@@ -44,7 +43,6 @@ class ModelSettingsViewModelDraftTest {
             socManufacturer = "",
             socModel = "",
             recommendedBackend = BackendType.GPU,
-            recommendedMaxTokens = recommendedMaxTokensFor(HardwareTier.FLAGSHIP),
         )
     }
 

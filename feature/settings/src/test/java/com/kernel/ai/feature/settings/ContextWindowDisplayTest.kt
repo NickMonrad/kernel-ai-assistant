@@ -2,45 +2,57 @@ package com.kernel.ai.feature.settings
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** Context row display for a saved size against this phone's tier cap (#2403). */
+/** Context row display for a saved size against one model's cap on this phone (#2403). */
 class ContextWindowDisplayTest {
 
     @Test
-    fun `saved value within the cap shows as saved with no note`() {
-        val display = contextWindowDisplay(saved = 8_000, tierCapTokens = 16_000)
-        assertEquals(8_000, display.tokens)
+    fun `saved value below the cap shows as saved with no note`() {
+        val display = contextWindowDisplay(saved = 4_000, capTokens = 8_000)
+        assertEquals(4_000, display.tokens)
         assertNull(display.cappedNote)
     }
 
     @Test
     fun `saved value equal to the cap is not reported as capped`() {
-        val display = contextWindowDisplay(saved = 16_000, tierCapTokens = 16_000)
-        assertEquals(16_000, display.tokens)
-        assertNull(display.cappedNote)
+        assertEquals(7_000, contextWindowDisplay(saved = 7_000, capTokens = 7_000).tokens)
+        assertNull(contextWindowDisplay(saved = 7_000, capTokens = 7_000).cappedNote)
+        assertNull(contextWindowDisplay(saved = 8_000, capTokens = 8_000).cappedNote)
     }
 
     @Test
-    fun `saved value above the cap shows the effective size and names the cap`() {
-        val display = contextWindowDisplay(saved = 32_000, tierCapTokens = 16_000)
-        assertEquals(16_000, display.tokens)
-        val note = display.cappedNote
-        assertTrue(note != null && note.contains("32000") && note.contains("16000"), "note was: $note")
+    fun `E-4B on FLAGSHIP shows 7000 and names the cap when saved 32000`() {
+        val display = contextWindowDisplay(saved = 32_000, capTokens = 7_000)
+        assertEquals(7_000, display.tokens)
+        assertEquals("Saved 32000, capped to 7000 on this phone.", display.cappedNote)
     }
 
     @Test
-    fun `MID_RANGE and LOW_POWER phones see their own caps`() {
-        assertEquals(7_000, contextWindowDisplay(saved = 32_000, tierCapTokens = 7_000).tokens)
-        assertEquals(1_000, contextWindowDisplay(saved = 4_000, tierCapTokens = 1_000).tokens)
-        assertTrue(contextWindowDisplay(saved = 4_000, tierCapTokens = 1_000).cappedNote != null)
+    fun `E-4B saved 8000 from before the per-model cap shows as capped to 7000`() {
+        val display = contextWindowDisplay(saved = 8_000, capTokens = 7_000)
+        assertEquals(7_000, display.tokens)
+        assertEquals("Saved 8000, capped to 7000 on this phone.", display.cappedNote)
+    }
+
+    @Test
+    fun `E-2B on FLAGSHIP shows 8000 and names the cap when saved 32000`() {
+        val display = contextWindowDisplay(saved = 32_000, capTokens = 8_000)
+        assertEquals(8_000, display.tokens)
+        assertEquals("Saved 32000, capped to 8000 on this phone.", display.cappedNote)
+    }
+
+    @Test
+    fun `MID_RANGE and LOW_POWER show their own caps`() {
+        assertEquals(7_000, contextWindowDisplay(saved = 32_000, capTokens = 7_000).tokens)
+        assertEquals(1_000, contextWindowDisplay(saved = 4_000, capTokens = 1_000).tokens)
+        assertEquals("Saved 4000, capped to 1000 on this phone.", contextWindowDisplay(saved = 4_000, capTokens = 1_000).cappedNote)
     }
 
     @Test
     fun `capped note names the size the engine runs at when the cap is a power of 2`() {
-        val display = contextWindowDisplay(saved = 32_000, tierCapTokens = 16_384)
-        assertEquals(16_000, display.tokens)
-        assertEquals("Saved 32000, capped to 16000 on this phone.", display.cappedNote)
+        val display = contextWindowDisplay(saved = 32_000, capTokens = 4_096)
+        assertEquals(4_000, display.tokens)
+        assertEquals("Saved 32000, capped to 4000 on this phone.", display.cappedNote)
     }
 }

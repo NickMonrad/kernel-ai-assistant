@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.download.KernelModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -12,15 +13,16 @@ import javax.inject.Singleton
 private const val TAG = "HardwareProfileDetector"
 
 /**
- * FLAGSHIP context cap in tokens. PENDING the #2403 S23U measurement (E-2B FP32 GPU at 8,000 /
- * 12,000 / 16,000: PSS, kill survival, resets per 24-turn chat). 16000 is the top of that test range
- * so the test build can reach every size. The final value is set from the measurement, not here.
- * 8000 before #2403. 16000 is not a power of 2 (see safeTokenCount).
+ * FLAGSHIP context caps in tokens, per conversation model. Measured on the S23U, FP32 GPU (#2392
+ * evidence, 9 Dec). E-4B at 7000: 5.83 GB GPU, 1.5-1.65 GB free, clean. E-4B at 8000: 6.25 GB GPU,
+ * 1.2-1.3 GB free, overflow. E-2B at 8000: 2.57 GB GPU, 4.2-4.4 GB free. Nothing above 8000 is measured.
+ * 7000 and 8000 are not powers of 2 (see safeTokenCount).
  */
-internal const val FLAGSHIP_MAX_TOKENS = 16_000
+internal const val FLAGSHIP_E4B_MAX_TOKENS = 7_000
+internal const val FLAGSHIP_E2B_MAX_TOKENS = 8_000
 
 /**
- * Default LiteRT `maxNumTokens` per tier, used by [HardwareProfileDetector.profile].
+ * Default LiteRT `maxNumTokens` per tier and model (see [recommendedMaxTokensFor]).
  *
  * MID_RANGE = 7000 (#1961). Budget (the app's 3 chars/token estimator overestimates LiteRT's
  * count by ~1.3x):
@@ -41,8 +43,12 @@ internal const val FLAGSHIP_MAX_TOKENS = 16_000
  * after a camera launch moved it to the background. Not a foreground kill, but the same
  * mechanism as #684. The value was NOT changed; the decision is open.
  */
-fun recommendedMaxTokensFor(tier: HardwareTier): Int = when (tier) {
-    HardwareTier.FLAGSHIP -> FLAGSHIP_MAX_TOKENS
+fun recommendedMaxTokensFor(tier: HardwareTier, model: KernelModel?): Int = when (tier) {
+    HardwareTier.FLAGSHIP -> when (model) {
+        KernelModel.GEMMA_4_E2B -> FLAGSHIP_E2B_MAX_TOKENS
+        // E-4B is the lower measured cap. Any other model, or none, gets it too.
+        else -> FLAGSHIP_E4B_MAX_TOKENS
+    }
     HardwareTier.MID_RANGE -> 7000
     HardwareTier.LOW_POWER -> 1000
 }
@@ -87,22 +93,19 @@ class HardwareProfileDetector @Inject constructor(
             else -> BackendType.CPU
         }
 
-        val recommendedMaxTokens = recommendedMaxTokensFor(tier)
-
         val profile = HardwareProfile(
             tier = tier,
             totalRamBytes = totalRam,
             socManufacturer = socManufacturer,
             socModel = socModel,
             recommendedBackend = recommendedBackend,
-            recommendedMaxTokens = recommendedMaxTokens,
         )
 
         Log.i(
             TAG,
             "Hardware profile: tier=${tier.name}, ram=${profile.ramLabel}, " +
                 "soc=$socManufacturer $socModel, " +
-                "backend=$recommendedBackend, maxTokens=$recommendedMaxTokens",
+                "backend=$recommendedBackend",
         )
 
         return profile

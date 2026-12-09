@@ -90,7 +90,7 @@ fun ModelSettingsScreen(
                     settings = settings,
                     capabilities = KernelModel.GEMMA_4_E2B.capabilities,
                     state = uiState.e2bAvailability,
-                    tierCapTokens = uiState.tierContextCapTokens,
+                    contextCapTokens = uiState.e2bContextCapTokens,
                     onSettingsChanged = viewModel::updateE2bSettings,
                     onReset = viewModel::resetE2bToDefaults,
                 )
@@ -104,7 +104,7 @@ fun ModelSettingsScreen(
                     settings = settings,
                     capabilities = KernelModel.GEMMA_4_E4B.capabilities,
                     state = uiState.e4bAvailability,
-                    tierCapTokens = uiState.tierContextCapTokens,
+                    contextCapTokens = uiState.e4bContextCapTokens,
                     onSettingsChanged = viewModel::updateE4bSettings,
                     onReset = viewModel::resetE4bToDefaults,
                 )
@@ -149,7 +149,7 @@ private fun ModelSettingsCard(
     settings: ModelSettingsEntity,
     capabilities: ModelCapabilities,
     state: com.kernel.ai.core.model.availability.ModelAvailabilityState? = null,
-    tierCapTokens: Int,
+    contextCapTokens: Int,
     onSettingsChanged: (ModelSettingsEntity) -> Unit,
     onReset: () -> Unit,
 ) {
@@ -176,7 +176,7 @@ private fun ModelSettingsCard(
         // Context window — steps of 500. Minimum 4000 to ensure non-negative history budget
         // (fixed overhead is RESPONSE_RESERVE=1024 + SYSTEM_OVERHEAD=2048 = 3072 tokens).
         // Avoids exact powers-of-2 (4096, 8192) which trigger a GPU reshape alignment bug.
-        val contextWindow = contextWindowDisplay(settings.contextWindowSize, tierCapTokens)
+        val contextWindow = contextWindowDisplay(settings.contextWindowSize, contextCapTokens)
         SliderRow(
             label = "Context window",
             valueLabel = "${contextWindow.tokens} tokens",
@@ -438,7 +438,7 @@ private fun ModelSettingsScreenPreview() {
             modelName = "Gemma 4 E-2B",
             settings = sampleSettings,
             capabilities = KernelModel.GEMMA_4_E2B.capabilities,
-            tierCapTokens = 16000,
+            contextCapTokens = 8000,
             onSettingsChanged = {},
             onReset = {},
         )

@@ -2,6 +2,7 @@ package com.kernel.ai.core.inference.hardware
 
 import android.util.Log
 import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.download.KernelModel
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
@@ -11,7 +12,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
-/** Tier caps and the context size the engine hands to LiteRT (#2403). */
+/** Tier × model caps, and the context size the engine hands to LiteRT (#2403). */
 class ContextWindowCapTest {
 
     @BeforeEach
@@ -26,50 +27,70 @@ class ContextWindowCapTest {
         unmockkStatic(Log::class)
     }
 
+    private val e4b = KernelModel.GEMMA_4_E4B
+    private val e2b = KernelModel.GEMMA_4_E2B
+
+    /** Every tier × conversation model, with its cap. FLAGSHIP is measured per model (S23U, #2392). */
+    private val caps = listOf(
+        Triple(HardwareTier.FLAGSHIP, e4b, 7_000),
+        Triple(HardwareTier.FLAGSHIP, e2b, 8_000),
+        Triple(HardwareTier.MID_RANGE, e4b, 7_000),
+        Triple(HardwareTier.MID_RANGE, e2b, 7_000),
+        Triple(HardwareTier.LOW_POWER, e4b, 1_000),
+        Triple(HardwareTier.LOW_POWER, e2b, 1_000),
+    )
+
     @Test
-    fun `FLAGSHIP cap is the named constant and stays above MID_RANGE`() {
-        assertEquals(FLAGSHIP_MAX_TOKENS, recommendedMaxTokensFor(HardwareTier.FLAGSHIP))
-        assertTrue(recommendedMaxTokensFor(HardwareTier.FLAGSHIP) > recommendedMaxTokensFor(HardwareTier.MID_RANGE))
+    fun `every tier and model has its expected cap`() {
+        for ((tier, model, cap) in caps) {
+            assertEquals(cap, recommendedMaxTokensFor(tier, model), "$tier $model")
+        }
     }
 
     @Test
-    fun `MID_RANGE and LOW_POWER caps are unchanged`() {
-        assertEquals(7_000, recommendedMaxTokensFor(HardwareTier.MID_RANGE))
-        assertEquals(1_000, recommendedMaxTokensFor(HardwareTier.LOW_POWER))
+    fun `FLAGSHIP cap for a model with no measurement is the lower E-4B cap`() {
+        assertEquals(7_000, recommendedMaxTokensFor(HardwareTier.FLAGSHIP, null))
+        assertEquals(7_000, recommendedMaxTokensFor(HardwareTier.FLAGSHIP, KernelModel.ARCTIC_EMBED_M_V1_5))
     }
 
     @Test
-    fun `AUTO caps a 32000 request to the tier cap on every tier`() {
-        assertEquals(FLAGSHIP_MAX_TOKENS, effectiveContextTokens(32_000, recommendedMaxTokensFor(HardwareTier.FLAGSHIP), BackendType.AUTO))
-        assertEquals(7_000, effectiveContextTokens(32_000, recommendedMaxTokensFor(HardwareTier.MID_RANGE), BackendType.AUTO))
-        assertEquals(1_000, effectiveContextTokens(32_000, recommendedMaxTokensFor(HardwareTier.LOW_POWER), BackendType.AUTO))
+    fun `AUTO caps a 32000 request to the cap of every tier and model`() {
+        for ((tier, model, cap) in caps) {
+            assertEquals(cap, effectiveContextTokens(32_000, recommendedMaxTokensFor(tier, model), BackendType.AUTO), "$tier $model")
+        }
     }
 
     @Test
-    fun `AUTO keeps a request below the tier cap`() {
-        assertEquals(4_000, effectiveContextTokens(4_000, recommendedMaxTokensFor(HardwareTier.FLAGSHIP), BackendType.AUTO))
-        assertEquals(4_000, effectiveContextTokens(4_000, recommendedMaxTokensFor(HardwareTier.MID_RANGE), BackendType.AUTO))
+    fun `AUTO keeps a request below the cap of every tier and model`() {
+        for ((tier, model, cap) in caps) {
+            assertEquals(cap - 500, effectiveContextTokens(cap - 500, recommendedMaxTokensFor(tier, model), BackendType.AUTO), "$tier $model")
+        }
     }
 
     @Test
-    fun `explicit backend is not capped to the tier`() {
-        assertEquals(32_000, effectiveContextTokens(32_000, 7_000, BackendType.GPU))
-        assertEquals(32_000, effectiveContextTokens(32_000, 1_000, BackendType.CPU))
+    fun `explicit backend is not capped to the cap of any tier and model`() {
+        for ((_, _, cap) in caps) {
+            assertEquals(32_000, effectiveContextTokens(32_000, cap, BackendType.GPU))
+            assertEquals(32_000, effectiveContextTokens(32_000, cap, BackendType.CPU))
+        }
     }
 
     @Test
     fun `power-of-2 counts are nudged after capping on both paths`() {
-        assertEquals(8_000, effectiveContextTokens(8_192, FLAGSHIP_MAX_TOKENS, BackendType.AUTO))
-        assertEquals(4_000, effectiveContextTokens(4_096, 16_000, BackendType.GPU))
-        // AUTO caps 16384 to 8192 first, then the 8192 nudge applies.
-        assertEquals(8_000, effectiveContextTokens(16_384, 8_192, BackendType.AUTO))
+        // Explicit backend: the request itself is a power of 2.
+        assertEquals(8_000, effectiveContextTokens(8_192, 7_000, BackendType.GPU))
+        // AUTO: the cap is a power of 2, so the capped value is nudged.
+        assertEquals(4_000, effectiveContextTokens(32_000, 4_096, BackendType.AUTO))
+        // AUTO: a power-of-2 request above the cap is capped first; the capped value is not a power of 2.
+        assertEquals(7_000, effectiveContextTokens(8_192, 7_000, BackendType.AUTO))
+        assertEquals(8_000, effectiveContextTokens(16_384, 8_000, BackendType.AUTO))
     }
 
     @Test
-    fun `every tier cap is already GPU-safe so settings and LiteRT agree on the cap itself`() {
-        HardwareTier.entries.forEach { tier ->
-            val cap = recommendedMaxTokensFor(tier)
-            assertEquals(cap, safeTokenCount(cap), "tier $tier cap $cap is a power of 2")
+    fun `every tier and model cap is GPU-safe so settings and LiteRT agree on the cap itself`() {
+        for ((tier, model, _) in caps) {
+            val cap = recommendedMaxTokensFor(tier, model)
+            assertEquals(cap, safeTokenCount(cap), "$tier $model cap $cap is a power of 2")
         }
     }
 }
