@@ -3944,6 +3944,8 @@ class ChatViewModel @Inject constructor(
                 if (overflowRecoveryPending) {
                     overflowRecoveryPending = false
                     rebuildForOverflowRecovery?.invoke()
+                    // A Stop tapped while the rebuild ran ends the turn without the retry (#2409).
+                    if (turnCancellationRequest.get()) break
                 }
                 kernelAIToolSet.resetAttemptState()
                 var generationResultReceived = false
@@ -4537,7 +4539,7 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                 }
-                if (overflowRecoveryPending) {
+                if (overflowRecoveryPending && !turnCancellationRequest.get()) {
                     needsHallucinationRetry = true
                     continue
                 }

@@ -22,11 +22,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.toList
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -153,8 +155,17 @@ class LiteRtInferenceEngineCancellationTest {
     }
 
     @Test
-    fun `native context overflow statuses 8 and 9 fail with ContextOverflowException`() = runBlocking {
-        for (status in listOf("8", "9")) {
+    fun `native context overflows fail with ContextOverflowException and other invalid arguments do not`() = runBlocking {
+        val failures = listOf(
+            "Status Code: 8. Message: Not enough space left in the context window for the input" to true,
+            "Status Code: 9 Prefill input length exceeds available state entries" to true,
+            // A fresh conversation prefills the replayed preface with the message: seen on the S21 after a
+            // proactive reset (#2409).
+            "Status Code: 3. Message: Input token ids are too long. Exceeding the maximum number of tokens " +
+                "allowed: 7161 >= 7000" to true,
+            "Status Code: 3. Message: Invalid tool call arguments" to false,
+        )
+        for ((message, overflow) in failures) {
             val result = async {
                 try {
                     inferenceEngine.generate("overflow request").toList()
@@ -163,12 +174,11 @@ class LiteRtInferenceEngineCancellationTest {
                     throwable
                 }
             }
-            nextCallback().onError(
-                IllegalStateException("Status Code: $status Prefill input length exceeds available state entries"),
-            )
+            nextCallback().onError(IllegalStateException(message))
 
             val error = withTimeout(3_000) { result.await() }
-            assertInstanceOf(ContextOverflowException::class.java, error, "status $status")
+            assertInstanceOf(InferenceException::class.java, error, message)
+            assertEquals(overflow, error is ContextOverflowException, message)
         }
     }
 
@@ -211,6 +221,73 @@ class LiteRtInferenceEngineCancellationTest {
         }
         verify(exactly = 0) { InferenceGenerationService.stop(context) }
         verify(exactly = 0) { InferenceGenerationService.stopAfterReply(any()) }
+    }
+
+    @Test
+    fun `a one-shot generation that cancels the shared conversation does not wedge the next turn`() = runBlocking {
+        // LiteRT-LM poisons a session once cancelProcess() stops one of its tasks: every later task depends on the
+        // cancelled one and ends CANCELLED within milliseconds (SessionAdvanced::CancelProcess). #2409 saw this after
+        // episodic distillation's generateOnce timed out and cancelled the chat's conversation.
+        var activeCallback: MessageCallback? = null
+        var poisoned = false
+        every { conversation.cancelProcess() } answers {
+            activeCallback?.let { callback ->
+                poisoned = true
+                activeCallback = null
+                callback.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
+            }
+        }
+        every {
+            conversation.sendMessageAsync(
+                any<com.google.ai.edge.litertlm.Contents>(),
+                any<MessageCallback>(),
+                any<Map<String, Any>>(),
+            )
+        } answers {
+            val callback = secondArg<MessageCallback>()
+            if (poisoned) {
+                callback.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
+            } else {
+                activeCallback = callback
+                callbacks.trySend(callback).getOrThrow()
+            }
+        }
+        val replacementConversation = mockk<Conversation>(relaxed = true)
+        every {
+            replacementConversation.sendMessageAsync(
+                any<com.google.ai.edge.litertlm.Contents>(),
+                any<MessageCallback>(),
+                any<Map<String, Any>>(),
+            )
+        } answers {
+            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+        }
+        val runtime = mockk<Engine>(relaxed = true)
+        every { runtime.createConversation(any()) } returns replacementConversation
+        setPrivateField(inferenceEngine, "engine", runtime)
+        setPrivateField(
+            inferenceEngine,
+            "currentConfig",
+            ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
+        )
+        every { InferenceGenerationService.startInternal(any()) } just runs
+        every { InferenceGenerationService.stopInternal(any()) } just runs
+
+        // The one-shot runs on the chat's conversation and cancels its decode once the JSON object is complete.
+        val oneShot = async { inferenceEngine.generateOnce("extract", stopOnFirstJsonObject = true) }
+        val jsonChunk = mockk<com.google.ai.edge.litertlm.Message>(relaxed = true)
+        every { jsonChunk.toString() } returns """{"fact":"likes tea"}"""
+        nextCallback().onMessage(jsonChunk)
+        assertEquals("""{"fact":"likes tea"}""", withTimeout(3_000) { oneShot.await() })
+        assertTrue(poisoned)
+
+        val nextTurn = async { inferenceEngine.generate("next chat turn").toList() }
+        val nextTurnCallback = withTimeoutOrNull(3_000) { callbacks.receive() }
+        assertNotNull(nextTurnCallback, "the next turn was sent into the cancelled native conversation")
+        nextTurnCallback!!.onDone()
+        assertEquals(1, withTimeout(3_000) { nextTurn.await() }.count { it is GenerationResult.Complete })
+        verify(exactly = 1) { runtime.createConversation(any()) }
+        verify(exactly = 1) { conversation.close() }
     }
 
     private suspend fun nextCallback(): MessageCallback = withTimeout(3_000) { callbacks.receive() }

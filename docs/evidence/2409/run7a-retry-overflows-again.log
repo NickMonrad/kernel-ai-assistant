@@ -1,0 +1,14 @@
+15:16:46.654  I LiteRtInferenceEngine: Engine ready — backend: GPU, maxTokens: 7000
+15:16:47.218  D LiteRtInferenceEngine: resetConversationForConfig reason=updateSystemPrompt: conversation clean, config unchanged; no rebuild
+15:21:03.124  D KernelOOM: native_tokens=none app_estimate=0 next_turn_tokens=2558 projected=2558 threshold=5250 proactive_reset=false
+15:21:03.136  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+15:21:03.343  I LiteRtInferenceEngine: CONV_REBUILD count=1 reason=updateSystemPrompt backend=GPU
+15:21:07.744  D LiteRtInferenceEngine: generation_diagnostic generation_id=f5588228-1-g1 send_attempt=1 stage=initial_prompt event=send_start
+15:21:07.817  W native  : litertlm.cc:1560] Receive callback OnError: INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 8908 >= 7000
+15:21:07.820  D LiteRtInferenceEngine: generation_diagnostic generation_id=f5588228-1-g1 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3
+15:21:07.824  W KernelAI: context_overflow_retry_scheduled
+15:21:07.833  I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay
+15:21:07.993  I LiteRtInferenceEngine: CONV_REBUILD count=2 reason=updateSystemPrompt backend=GPU
+15:21:12.145  D LiteRtInferenceEngine: generation_diagnostic generation_id=f5588228-1-g2 send_attempt=1 stage=initial_prompt event=send_start
+15:21:12.175  W native  : litertlm.cc:1560] Receive callback OnError: INVALID_ARGUMENT: Input token ids are too long. Exceeding the maximum number of tokens allowed: 7463 >= 7000
+15:21:12.175  D LiteRtInferenceEngine: generation_diagnostic generation_id=f5588228-1-g2 send_attempt=1 stage=initial_prompt event=on_error exception=LiteRtLmJniException status=3

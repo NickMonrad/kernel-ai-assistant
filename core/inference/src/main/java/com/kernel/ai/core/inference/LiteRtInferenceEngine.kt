@@ -77,6 +77,8 @@ private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
 private const val DEBUG_INIT_PROBE_STALL_NEXT_MS = "stall_next_ms"
 private const val LITERT_STATUS_MARKER = "Status Code:"
 private val LITERT_CONTEXT_OVERFLOW_STATUSES = setOf("8", "9")
+/** Status 3 text for a fresh conversation's first prefill (replayed preface plus message) longer than the window. */
+private const val LITERT_INPUT_TOO_LONG_MESSAGE = "Input token ids are too long"
 private enum class DebugLoadSkillProbeMode {
     ABORT_BEFORE_NATIVE_CONTINUATION,
     SEND_NATIVE_CONTINUATION,
@@ -113,14 +115,15 @@ private fun liteRtStatusCode(throwable: Throwable): String =
 /**
  * Maps a native generation failure to [ContextOverflowException] when LiteRT reports a context overflow
  * (status 8: "Not enough space left in the context window"; status 9: "Prefill input length exceeds available
- * state entries", both seen on device at ~7000 tokens), else [InferenceException].
+ * state entries", both seen on device at ~7000 tokens; status 3 "Input token ids are too long", seen on the S21
+ * when the first prefill after a proactive reset overflowed), else [InferenceException].
  */
-private fun liteRtGenerationFailure(message: String, throwable: Throwable): InferenceException =
-    if (liteRtStatusCode(throwable) in LITERT_CONTEXT_OVERFLOW_STATUSES) {
-        ContextOverflowException(message, throwable)
-    } else {
-        InferenceException(message, throwable)
-    }
+private fun liteRtGenerationFailure(message: String, throwable: Throwable): InferenceException {
+    val status = liteRtStatusCode(throwable)
+    val overflow = status in LITERT_CONTEXT_OVERFLOW_STATUSES ||
+        (status == "3" && message.contains(LITERT_INPUT_TOO_LONG_MESSAGE))
+    return if (overflow) ContextOverflowException(message, throwable) else InferenceException(message, throwable)
+}
 
 /**
  * Decision result from [checkGpuRestartNeeded].
@@ -915,6 +918,13 @@ class LiteRtInferenceEngine @Inject constructor(
     private var currentConfig: ModelConfig? = null
     /** True once a message has been sent into [conversation]; cleared when it is rebuilt (#1920). */
     private var conversationDirty = false
+    /**
+     * True once the engine has cancelled native work in [conversation]. LiteRT-LM does not support reusing a
+     * cancelled session: every later task depends on the cancelled one and ends CANCELLED at once, so the
+     * conversation is replaced before its next send (#2409). Cleared when [conversation] is replaced.
+     */
+    @Volatile
+    private var conversationCancelled = false
     /** Native conversation rebuilds since engine init, logged with a reason (#1920). */
     private var conversationRebuildCount = 0
 
@@ -1021,7 +1031,7 @@ class LiteRtInferenceEngine @Inject constructor(
 
         private fun cancelNative() {
             try {
-                conv.cancelProcess()
+                cancelConversation(conv)
             } catch (e: Exception) {
                 Log.w(TAG, "cancelProcess failed while cancelling stream — ignoring", e)
             }
@@ -1147,6 +1157,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         engine = eng
                         conversation = createdConversation
                         conversationDirty = false
+                        conversationCancelled = false
                         currentConfig = resolvedConfig
                         _activeBackend.value = backendType
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
@@ -1482,7 +1493,14 @@ class LiteRtInferenceEngine @Inject constructor(
             }
         }
 
-        val conv = conversation
+        val conv = try {
+            if (conversationCancelled) replaceCancelledConversation()
+            conversation
+        } catch (e: Exception) {
+            close(InferenceException("Failed to replace cancelled conversation: ${e.message}", e))
+            releaseGenerationLock(null)
+            return@callbackFlow
+        }
         if (conv == null) {
             close(InferenceException("Engine not initialized — call initialize() first"))
             releaseGenerationLock(null)
@@ -1858,7 +1876,8 @@ class LiteRtInferenceEngine @Inject constructor(
             activeStream.cancelAndClose()
             return
         }
-        conversation?.cancelProcess()
+        // No chat stream: a one-shot generation may be running on the shared conversation.
+        conversation?.let { conv -> if (_isGenerating.value) cancelConversation(conv) }
         _isGenerating.value = false
         InferenceGenerationService.stop(context)
     }
@@ -1893,7 +1912,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 if (shouldSwapConfig) {
                     resetConversationForConfig(requestedConfig, "generateOnceSwap")
                 }
-                val conv = conversation ?: return@withContext ""
+                if (conversation == null) return@withContext ""
                 var acquired = false
                 for (attempt in 0 until 20) {
                     if (generationMutex.tryLock()) {
@@ -1910,6 +1929,8 @@ class LiteRtInferenceEngine @Inject constructor(
                 _isGenerating.value = true
                 var serviceStarted = false
                 try {
+                    if (conversationCancelled) replaceCancelledConversation()
+                    val conv = conversation ?: return@withContext ""
                     val response = StringBuilder()
                     val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
                     val latch = CompletableDeferred<String>()
@@ -1966,7 +1987,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                     if (completedJson != null && finished.compareAndSet(false, true)) {
                                         latch.complete(completedJson)
                                         try {
-                                            conv.cancelProcess()
+                                            cancelConversation(conv)
                                         } catch (cancelError: Exception) {
                                             Log.d(
                                                 TAG,
@@ -2023,7 +2044,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         withTimeout(timeoutMs) { latch.await() }
                     } catch (e: TimeoutCancellationException) {
                         try {
-                            conv.cancelProcess()
+                            cancelConversation(conv)
                         } catch (cancelError: Exception) {
                             Log.w(TAG, "generateOnce: cancelProcess failed after timeout — ignoring", cancelError)
                         }
@@ -2497,6 +2518,36 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /**
+     * Cancels native work in [conv]. Cancelling the shared [conversation] poisons its LiteRT-LM session, so it is
+     * marked for replacement before its next send (#2409).
+     */
+    private fun cancelConversation(conv: Conversation) {
+        if (conv === conversation) conversationCancelled = true
+        conv.cancelProcess()
+    }
+
+    /**
+     * Replaces a cancelled [conversation] with a fresh one on the current config. Callers hold [generationMutex].
+     * Closing the old conversation waits for its native tasks to settle.
+     */
+    private fun replaceCancelledConversation() {
+        val eng = engine ?: return
+        val config = currentConfig ?: return
+        safeClose(conversation, "cancelled conversation")
+        conversation = null
+        try {
+            conversation = createConversationRebuild(
+                eng,
+                _activeBackend.value ?: BackendType.CPU,
+                config,
+                "cancelledConversation",
+            )
+        } finally {
+            resetExperimentalFlags()
+        }
+    }
+
+    /**
      * Creates the replacement native conversation. Callers null [conversation] before calling, and
      * the clean flag is set only after creation succeeds, so a failed rebuild is retried by the next
      * reset instead of being skipped as clean (#1920).
@@ -2511,6 +2562,7 @@ class LiteRtInferenceEngine @Inject constructor(
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
         val created = eng.createConversation(buildConversationConfig(backend, config))
         conversationDirty = false
+        conversationCancelled = false
         return created
     }
 

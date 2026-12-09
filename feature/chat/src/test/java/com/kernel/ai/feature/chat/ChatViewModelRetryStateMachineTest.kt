@@ -1035,6 +1035,36 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `M4 stop during the overflow recovery rebuild sends no retry`() = runTest(dispatcher) {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "hello there",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        var overflowed = false
+        every { inferenceEngine.generate(any()) } returns flow {
+            overflowed = true
+            throw ContextOverflowException("Status 8: Not enough space left in the context window")
+        }
+        // The user taps Stop while the recovery rebuild is replaying history.
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            if (overflowed) viewModel.cancelGeneration()
+        }
+
+        viewModel.onInputChanged("hello there")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(overflowed)
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        assertFalse((viewModel.uiState.value as ChatUiState.Ready).isGenerating)
+    }
+
+    @Test
     fun `native context count above the reset trigger replays history before the next turn`() = runTest(dispatcher) {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
