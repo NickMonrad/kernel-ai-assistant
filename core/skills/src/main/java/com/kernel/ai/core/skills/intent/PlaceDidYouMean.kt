@@ -37,9 +37,6 @@ internal object PlaceDidYouMeanConfig {
     /** Required gap between the NZ top and the runner-up (any competitor). */
     const val MARGIN = 0.05
 
-    /** Silent re-asks before the question is dropped without acting. */
-    const val SILENCE_BUDGET = 2
-
     const val NZ_ASSET = "place_dym/nz_places.txt"
     const val COMPETITOR_ASSET = "place_dym/competitor_places.txt"
     const val LINZ_ASSET = "place_dym/linz_localities.txt"
@@ -67,14 +64,14 @@ object PlaceDidYouMeanReply {
 
 /**
  * Pending question state. [suggestedText] is the user's utterance with the heard place replaced by
- * [suggestedPlace]; [originalText] is what was heard. [silentRetries] counts voice silences since the
- * question was asked; once it reaches [PlaceDidYouMeanConfig.SILENCE_BUDGET] the question is dropped.
+ * [suggestedPlace]; [originalText] is what was heard. [misses] counts the silences and misses on the question; the
+ * miss past the shared cap (`SLOT_MAX_RETRIES`, #2413) drops it without acting.
  */
 data class PendingPlaceDidYouMean(
     val originalText: String,
     val suggestedText: String,
     val suggestedPlace: String,
-    val silentRetries: Int = 0,
+    val misses: Int = 0,
     val lookupMiss: Boolean = false,
     /** The place the geocoder missed, set only on a geocoder-miss offer; see [shapedAfter]. */
     val heardPlace: String? = null,

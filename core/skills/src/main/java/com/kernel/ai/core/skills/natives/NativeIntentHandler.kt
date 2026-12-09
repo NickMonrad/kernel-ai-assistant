@@ -3701,120 +3701,6 @@ class NativeIntentHandler @Inject constructor(
         return null
     }
 
-    /**
-     * Parses a time string from the model into a [LocalTime], trying multiple common formats so
-     * minor model hallucinations (extra zeros, missing padding, no-colon AM/PM) don't hard-fail.
-     *
-     * Pre-processing (applied in order):
-     *  1. Strip trailing extra digits after HH:mm prefix — "18:0000" → "18:00"
-     *  2. Pad a single-digit minute — "09:0" → "09:00", "9:5" → "9:05"
-     *  3. Insert ":00" into bare hour+meridiem — "10pm" → "10:00pm", "9am" → "9:00am"
-     *
-     * Tried in order:
-     *   HH:mm        — 18:00  (canonical)
-     *   H:mm         — 9:00   (no hour padding)
-     *   HH:mm:ss     — 18:00:00
-     *   h:mm a       — 6:00 PM
-     *   h:mma        — 6:00PM  (no space)
-     *   hh:mm a      — 06:00 PM
-     *   hh:mma       — 06:00PM
-     */
-    private fun resolveTime(timeStr: String): LocalTime? {
-        val raw = timeStr.trim()
-
-        // 0. Expand compact formats before any other normalisation.
-        //    "630am" → "6:30am", "630" → "6:30", "0630" → "06:30", "1245pm" → "12:45pm"
-        val expanded = Regex("""^(\d{1,2})(\d{2})\s*(am|pm|AM|PM)?$""").replace(raw) { m ->
-            val meridiem = m.groupValues[3]
-            "${m.groupValues[1]}:${m.groupValues[2]}${meridiem}"
-        }
-
-        // 0b. Recover malformed time strings produced by upstream number flattening.
-        //     "36:00" -> "6:30", "37:00" -> "7:30", "80:00" -> "8:00"
-        val recovered = recoverMalformedTime(expanded)
-
-        // 1. Strip extra trailing digits after a valid HH:mm prefix (e.g. "18:0000" → "18:00").
-        val stripped = Regex("""^(\d{1,2}:\d{2})\d+(.*)$""").replace(recovered) { m ->
-            m.groupValues[1] + m.groupValues[2]
-        }
-
-        // 2. Pad a single-digit minute value (e.g. "09:0" → "09:00", "9:5" → "9:05").
-        val padded = Regex("""^(\d{1,2}):(\d)(?!\d)(.*)$""").replace(stripped) { m ->
-            "${m.groupValues[1]}:0${m.groupValues[2]}${m.groupValues[3]}"
-        }
-
-        // 3. Normalize dotted meridiem and insert ":00" for bare hour+meridiem — only for valid 12h range (1-12).
-        //    Reject "13pm" / "0am" here so we don't produce a string that silently fails later.
-        val input = padded
-            .replace(Regex("""a\.m\.|p\.m\.""", RegexOption.IGNORE_CASE)) {
-                it.value.replace(".", "")
-            }
-            .let { normalized ->
-                Regex("""\b(am|pm)\b""", RegexOption.IGNORE_CASE).replace(normalized) {
-                    it.value.uppercase()
-                }
-            }
-            .let { normalized ->
-                Regex("""^(\d{1,2})\s*(AM|PM)$""", RegexOption.IGNORE_CASE).replace(normalized) { m ->
-                    val h = m.groupValues[1].toIntOrNull() ?: 0
-                    if (h in 1..12) "${m.groupValues[1]}:00${m.groupValues[2].uppercase()}" else m.value
-                }
-            }
-            .trim()
-
-        val formatters = listOf(
-            DateTimeFormatter.ofPattern("HH:mm"),
-            DateTimeFormatter.ofPattern("H:mm"),
-            DateTimeFormatter.ofPattern("HH:mm:ss"),
-            DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("h:mma", java.util.Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("hh:mm a", java.util.Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("hh:mma", java.util.Locale.ENGLISH),
-        )
-        for (fmt in formatters) {
-            try {
-                return LocalTime.parse(input, fmt)
-            } catch (_: DateTimeParseException) { /* try next */ }
-        }
-        Log.w(TAG, "resolveTime: could not parse '$raw' (expanded='$expanded', recovered='$recovered', normalized='$input')")
-        return null
-    }
-
-    private fun recoverMalformedTime(input: String): String {
-        val splitMinute = Regex("""^(\d{1,2}):(\d):(\d{2})(\s*(?:am|pm|AM|PM|a\.m\.|p\.m\.))?$""")
-        splitMinute.matchEntire(input)?.let { match ->
-            val hour = match.groupValues[1].toIntOrNull() ?: return@let
-            val minutePrefix = match.groupValues[2].toIntOrNull() ?: return@let
-            val trailingTens = match.groupValues[3].toIntOrNull() ?: return@let
-            val minute = minutePrefix + trailingTens
-            val meridiem = match.groupValues[4]
-            if (hour in 1..12 && trailingTens % 10 == 0 && minute in 0..59) {
-                return "$hour:${minute.toString().padStart(2, '0')}$meridiem"
-            }
-        }
-
-        val flattenedThirty = Regex("""^(3[1-9]|4[0-2]):00(\s*(?:am|pm|AM|PM))?$""")
-        flattenedThirty.matchEntire(input)?.let { match ->
-            val rawHour = match.groupValues[1].toIntOrNull() ?: return@let
-            val meridiem = match.groupValues[2]
-            val hour = rawHour - 30
-            if (hour in 1..12) {
-                return "$hour:30$meridiem"
-            }
-        }
-
-        val flattenedOclock = Regex("""^((?:[3-9]|1[0-2])0):00(\s*(?:am|pm|AM|PM))?$""")
-        flattenedOclock.matchEntire(input)?.let { match ->
-            val flattenedHour = match.groupValues[1].toIntOrNull() ?: return@let
-            val hour = flattenedHour / 10
-            val meridiem = match.groupValues[2]
-            return "$hour:00$meridiem"
-        }
-
-        return input
-    }
-
-
     private suspend fun createNote(params: Map<String, String>): SkillResult {
         val rawContent = params["content"]?.trim() ?: params["note"]?.trim() ?: ""
         val title = params["title"]?.trim()?.takeIf { it.isNotBlank() }
@@ -3876,3 +3762,117 @@ class NativeIntentHandler @Inject constructor(
  */
 internal fun defaultReminderDate(time: LocalTime, now: LocalDateTime): LocalDate =
     if (now.toLocalDate().atTime(time).isAfter(now)) now.toLocalDate() else now.toLocalDate().plusDays(1)
+
+/**
+ * Parses a time string from the model into a [LocalTime], trying multiple common formats so
+ * minor model hallucinations (extra zeros, missing padding, no-colon AM/PM) don't hard-fail.
+ *
+ * Pre-processing (applied in order):
+ *  1. Strip trailing extra digits after HH:mm prefix — "18:0000" → "18:00"
+ *  2. Pad a single-digit minute — "09:0" → "09:00", "9:5" → "9:05"
+ *  3. Insert ":00" into bare hour+meridiem — "10pm" → "10:00pm", "9am" → "9:00am"
+ *
+ * Tried in order:
+ *   HH:mm        — 18:00  (canonical)
+ *   H:mm         — 9:00   (no hour padding)
+ *   HH:mm:ss     — 18:00:00
+ *   h:mm a       — 6:00 PM
+ *   h:mma        — 6:00PM  (no space)
+ *   hh:mm a      — 06:00 PM
+ *   hh:mma       — 06:00PM
+ */
+internal fun resolveTime(timeStr: String): LocalTime? {
+    val raw = timeStr.trim()
+
+    // 0. Expand compact and dotted formats before any other normalisation.
+    //    "630am" → "6:30am", "930am" → "9:30am", "9.30 pm" → "9:30pm", "630" → "6:30", "0630" → "06:30"
+    val expanded = Regex("""^(\d{1,2})[:.]?(\d{2})\s*(am|pm|AM|PM)?$""").replace(raw) { m ->
+        val meridiem = m.groupValues[3]
+        "${m.groupValues[1]}:${m.groupValues[2]}${meridiem}"
+    }
+
+    // 0b. Recover malformed time strings produced by upstream number flattening.
+    //     "36:00" -> "6:30", "37:00" -> "7:30", "80:00" -> "8:00"
+    val recovered = recoverMalformedTime(expanded)
+
+    // 1. Strip extra trailing digits after a valid HH:mm prefix (e.g. "18:0000" → "18:00").
+    val stripped = Regex("""^(\d{1,2}:\d{2})\d+(.*)$""").replace(recovered) { m ->
+        m.groupValues[1] + m.groupValues[2]
+    }
+
+    // 2. Pad a single-digit minute value (e.g. "09:0" → "09:00", "9:5" → "9:05").
+    val padded = Regex("""^(\d{1,2}):(\d)(?!\d)(.*)$""").replace(stripped) { m ->
+        "${m.groupValues[1]}:0${m.groupValues[2]}${m.groupValues[3]}"
+    }
+
+    // 3. Normalize dotted meridiem and insert ":00" for bare hour+meridiem — only for valid 12h range (1-12).
+    //    Reject "13pm" / "0am" here so we don't produce a string that silently fails later.
+    val input = padded
+        .replace(Regex("""a\.m\.|p\.m\.""", RegexOption.IGNORE_CASE)) {
+            it.value.replace(".", "")
+        }
+        .let { normalized ->
+            // \b does not match between a digit and a letter ("9:30am"); text parsing below is case-sensitive.
+            Regex("""(?<![A-Za-z])(am|pm)(?![A-Za-z])""", RegexOption.IGNORE_CASE).replace(normalized) {
+                it.value.uppercase()
+            }
+        }
+        .let { normalized ->
+            Regex("""^(\d{1,2})\s*(AM|PM)$""", RegexOption.IGNORE_CASE).replace(normalized) { m ->
+                val h = m.groupValues[1].toIntOrNull() ?: 0
+                if (h in 1..12) "${m.groupValues[1]}:00${m.groupValues[2].uppercase()}" else m.value
+            }
+        }
+        .trim()
+
+    val formatters = listOf(
+        DateTimeFormatter.ofPattern("HH:mm"),
+        DateTimeFormatter.ofPattern("H:mm"),
+        DateTimeFormatter.ofPattern("HH:mm:ss"),
+        DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("h:mma", java.util.Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("hh:mm a", java.util.Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("hh:mma", java.util.Locale.ENGLISH),
+    )
+    for (fmt in formatters) {
+        try {
+            return LocalTime.parse(input, fmt)
+        } catch (_: DateTimeParseException) { /* try next */ }
+    }
+    Log.w(TAG, "resolveTime: could not parse '$raw' (expanded='$expanded', recovered='$recovered', normalized='$input')")
+    return null
+}
+
+private fun recoverMalformedTime(input: String): String {
+    val splitMinute = Regex("""^(\d{1,2}):(\d):(\d{2})(\s*(?:am|pm|AM|PM|a\.m\.|p\.m\.))?$""")
+    splitMinute.matchEntire(input)?.let { match ->
+        val hour = match.groupValues[1].toIntOrNull() ?: return@let
+        val minutePrefix = match.groupValues[2].toIntOrNull() ?: return@let
+        val trailingTens = match.groupValues[3].toIntOrNull() ?: return@let
+        val minute = minutePrefix + trailingTens
+        val meridiem = match.groupValues[4]
+        if (hour in 1..12 && trailingTens % 10 == 0 && minute in 0..59) {
+            return "$hour:${minute.toString().padStart(2, '0')}$meridiem"
+        }
+    }
+
+    val flattenedThirty = Regex("""^(3[1-9]|4[0-2]):00(\s*(?:am|pm|AM|PM))?$""")
+    flattenedThirty.matchEntire(input)?.let { match ->
+        val rawHour = match.groupValues[1].toIntOrNull() ?: return@let
+        val meridiem = match.groupValues[2]
+        val hour = rawHour - 30
+        if (hour in 1..12) {
+            return "$hour:30$meridiem"
+        }
+    }
+
+    val flattenedOclock = Regex("""^((?:[3-9]|1[0-2])0):00(\s*(?:am|pm|AM|PM))?$""")
+    flattenedOclock.matchEntire(input)?.let { match ->
+        val flattenedHour = match.groupValues[1].toIntOrNull() ?: return@let
+        val hour = flattenedHour / 10
+        val meridiem = match.groupValues[2]
+        return "$hour:00$meridiem"
+    }
+
+    return input
+}
