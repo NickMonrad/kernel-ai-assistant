@@ -1,0 +1,39 @@
+{
+  "id": "e2-t2",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
+  "expected": null,
+  "reply": "Kia ora.\nBased on the relationship that one human year equals seven dog years, Milo would be 28 dog years old.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "If one human year is 7 dog years, how many dog years old is Milo?",
+    "Thinking",
+    "Kia ora.",
+    "Based on the relationship that one human year equals seven dog years, Milo would be 28 dog years old.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "If one human year is 7 dog years, how ma…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 28.9,
+  "logcat": [
+    "12-08 18:01:58.395  9091  9091 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:02:20.414  9091  9792 I LiteRtInferenceEngine: LiteRT benchmark: init=29.546440719s, TTFT=7.14958330075s, prefill=2604 tokens @ 367.08894010311224 tokens/s, decode=224 tokens @ 17.878036605258718 tokens/s [backend=GPU]",
+    "12-08 18:01:58.432  9091  9091 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:01:58.465  9091  9091 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:01:58.468  9091  9091 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:01:58.485  9091  9091 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-08 18:02:00.245  9091  9091 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:02:00.773  9091  9091 D KernelAI: generation_context_budget generation_id=3029a6a2-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2481 current_prompt_excluding_rag_tokens=251 response_reserve_tokens=1024 max_tool_result_tokens=244"
+  ],
+  "events": [
+    "1796716918484|chat|turn_accepted|held=true",
+    "1796716918489|service|generation_fg|outcome=STARTED",
+    "1796716920773|generation|stage|stage=START",
+    "1796716938706|generation|stage|stage=FIRST_TOKEN",
+    "1796716941648|generation|stage|stage=END|outcome=COMPLETE",
+    "1796716941655|service|generation_fg|outcome=STOPPED"
+  ]
+}

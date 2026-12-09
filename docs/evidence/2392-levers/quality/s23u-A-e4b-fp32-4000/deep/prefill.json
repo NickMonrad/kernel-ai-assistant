@@ -1,0 +1,98 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "turns": [
+    {
+      "turn": 1,
+      "wall_s": 57.7,
+      "reply": "Morena, here is a quick summary of what the bakery group sorted out:\n• Decisions Made: The first milestone is set for five weeks, and no stock orders will commence until the draft plan is officially signed.\n• Owners Assigned: Maro is managing the supplier list, and Ilse is responsible for comparing costs against last quarter's figures.\n• Open Questions: The group still needs to decide on the delivery window (mornings?), Saturday volunteer coverage, and how frequently they should review progress.",
+      "battery_level": 44,
+      "temp_c": 37.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 2,
+      "wall_s": 154.4,
+      "reply": "Morena. I've summarised the working notes for you:\n• Decisions & Owners: The first milestone is due in five weeks. Maro owns the supplier list, and Ilse is tasked with comparing costs against last quarter’s data. Crucially, no stock ordering is to begin until the draft is signed.\n• Open Questions: The group needs to decide on three items: if the delivery window moves to mornings, if two volunteers can cover Saturdays, and how often the group reviews overall progress.\n• Identified Risks: The notes highlight several risks, including the possibility of a late permit, suppliers changing prices without notice, and a shortage of storage space in the back room.",
+      "battery_level": 43,
+      "temp_c": 38.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "reply_source": "ui_fallback_backfill_visible_text_only"
+    },
+    {
+      "turn": 3,
+      "wall_s": 103.0,
+      "reply": "Morena. Here’s the lowdown on the Kaikoura session notes, keeping it short and sharp for you.\n• Decisions & Ownership: The first milestone is due in five weeks. Maro owns the supplier list, and Ilse is tasked with cross-referencing costs against last quarter's figures. Note that no stock ordering can proceed until the draft is signed.\n• Open Questions: We still need clarity on moving the delivery window to the mornings, determining if two volunteers can cover Saturdays, and establishing how frequently the group should review progress.\n• Risks Noted: The group is aware of several risks, including potential delays with permits and supplier price fluctuations.",
+      "battery_level": 43,
+      "temp_c": 40.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "reply_source": "ui_fallback_backfill_visible_text_only"
+    },
+    {
+      "turn": 4,
+      "wall_s": 66.2,
+      "reply": "Morena. Here is a short summary of the session's notes:\n• Key Decisions & Owners: The first milestone is due in five weeks. Maro is responsible for managing the supplier list, and Ilse will check the costs against last quarter's data.\n• Stocking & Process: No stock ordering will commence until the draft budget is officially signed.\n• Open Questions: The working group still needs to decide on whether the delivery window moves to mornings, the availability of two volunteers for Saturdays, and how often the group will review progress.",
+      "battery_level": 42,
+      "temp_c": 41.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 5,
+      "wall_s": 92.7,
+      "reply": "Morena. Here is a concise summary of the working notes for the river ecology course:\n• Key Decisions & Deadlines: The first milestone is set for five weeks from now; no stock can be ordered until the draft is officially signed, and costs will be cross-referenced against last quarter's figures.\n• Owners & Responsibilities: Maro is responsible for the supplier list, and Ilse is tasked with checking the costs.\n• Open Issues & Risks: The group still needs to decide on delivery timeframes, Saturday volunteer coverage, and review frequency, while also tracking risks like permit delays and storage limitations.",
+      "battery_level": 43,
+      "temp_c": 37.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "reply_source": "ui_fallback_backfill_visible_text_only"
+    },
+    {
+      "turn": 6,
+      "wall_s": 38.4,
+      "reply": "Morena. Here is a short summary of the bicycle repair log session:\n• Decisions: The first milestone is set for five weeks, and the group agreed not to order any stock until the draft is signed.\n• Owners: Maro is responsible for the supplier list, while Ilse is checking current costs against last quarter's figures.\n• Open Questions: The team still needs to decide if the delivery window will change to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+      "battery_level": 43,
+      "temp_c": 38.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 109.7,
+      "reply": "Morena. Sounds like you've got a fair bit of work to sort out with this rota. Here's the short version for the Mill Street volunteer library:\n• Key Decisions & Ownership: The first milestone is due in five weeks. Maro is managing the supplier list, and Ilse is cross-referencing costs against last quarter's data.\n• Ordering Protocol: Nobody should start ordering stock until the draft is officially signed.\n• Open Questions: The group still needs to decide on morning delivery windows, whether two volunteers can handle Saturdays, and the schedule for future progress reviews.",
+      "battery_level": 43,
+      "temp_c": 38.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "reply_source": "ui_fallback_backfill_visible_text_only"
+    },
+    {
+      "turn": 8,
+      "wall_s": 119.0,
+      "reply": "Here is a short summary of the working notes for the vegetarian harvest dinner (session 8):\n• Decisions & Timeline: The first milestone is set for five weeks away, and critically, no stock ordering will commence until the draft is officially signed.\n• Task Ownership: Maro is accountable for the supplier list, and Ilse will be responsible for checking the costs against the previous quarter’s data.\n• Open Questions & Risks: The group still needs to resolve whether the delivery window moves to the mornings, how often progress is reviewed, and how to cover Saturdays, while also planning for risks like storage shortages and late permits.",
+      "battery_level": 42,
+      "temp_c": 39.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "reply_source": "ui_fallback_backfill_visible_text_only"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "e3-t3",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "How much of my budget is left?",
+  "expected": null,
+  "reply": "Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "How much of my budget is left?",
+    "Thinking",
+    "Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "How much of my budget is left?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 27.8,
+  "logcat": [
+    "12-08 19:54:29.579 18505 18505 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:54:52.985 18505 18828 I LiteRtInferenceEngine: LiteRT benchmark: init=12.267959058s, TTFT=3.4096968037499997s, prefill=2609 tokens @ 773.8804116803884 tokens/s, decode=462 tokens @ 26.058714838488946 tokens/s [backend=GPU]",
+    "12-08 19:54:29.609 18505 18505 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:54:29.632 18505 18505 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:54:29.640 18505 18505 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:54:29.650 18505 18505 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-08 19:54:31.250 18505 18505 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:54:31.861 18505 18505 D KernelAI: generation_context_budget generation_id=f413911d-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2491 current_prompt_excluding_rag_tokens=239 response_reserve_tokens=1024 max_tool_result_tokens=4246"
+  ],
+  "events": [
+    "1796723669650|chat|turn_accepted|held=true",
+    "1796723669685|service|generation_fg|outcome=STARTED",
+    "1796723671861|generation|stage|stage=START",
+    "1796723686898|generation|stage|stage=FIRST_TOKEN",
+    "1796723694109|generation|stage|stage=END|outcome=COMPLETE",
+    "1796723694113|service|generation_fg|outcome=STOPPED"
+  ]
+}

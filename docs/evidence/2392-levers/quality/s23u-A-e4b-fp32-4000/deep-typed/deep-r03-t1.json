@@ -1,0 +1,40 @@
+{
+  "id": "deep-r03-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+  "expected": null,
+  "reply": "I lost my train of thought there — could you say that again?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Take Ngaio's birthday off my important dates, she moved it.",
+    "Thinking",
+    "I lost my train of thought there — could you say that again?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 178.6,
+  "logcat": [
+    "12-08 01:55:34.022 13508 13508 I MiniLMIntentClassifier: classify('Take Ngaio's birthday off my important dates, she moved it.') — below threshold: best=get_date score=0.375 threshold=0.5 top5=[get_date=0.375 | create_calendar_event=0.360 | make_call=0.300 | add_reminder=0.282 | next_track=0.262]",
+    "12-08 01:56:53.509 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.199605875s, TTFT=7.496684044999999s, prefill=2792 tokens @ 375.30850572566874 tokens/s, decode=1208 tokens @ 17.4001351158 tokens/s [backend=GPU]",
+    "12-08 01:58:26.523 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.426525199s, TTFT=6.2773564547500005s, prefill=2643 tokens @ 425.2754206918873 tokens/s, decode=1357 tokens @ 15.984548481954333 tokens/s [backend=GPU]",
+    "12-08 01:55:34.091 13508 13508 D KernelOOM: tokens_in_use=3546 budget=4000 threshold=3000 proactive_reset=true",
+    "12-08 01:55:34.768 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 30 turns",
+    "12-08 01:55:34.773 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 01:55:36.604 13508 13508 D KernelAI: generation_context_budget generation_id=2529906c-31-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2481 current_prompt_excluding_rag_tokens=171 response_reserve_tokens=1024 max_tool_result_tokens=324",
+    "12-08 01:56:55.395 13508 13508 D KernelAI: generation_context_budget generation_id=2529906c-31-g2 attempt=2 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2481 current_prompt_excluding_rag_tokens=0 response_reserve_tokens=1024 max_tool_result_tokens=495"
+  ],
+  "events": [
+    "1796658933917|chat|turn_accepted|held=true",
+    "1796658933947|service|generation_fg|outcome=STARTED",
+    "1796658936607|generation|stage|stage=START",
+    "1796659013511|generation|stage|stage=END|outcome=COMPLETE",
+    "1796659015395|generation|stage|stage=START",
+    "1796659107219|generation|stage|stage=END|outcome=COMPLETE",
+    "1796659107227|service|generation_fg|outcome=STOPPED"
+  ]
+}

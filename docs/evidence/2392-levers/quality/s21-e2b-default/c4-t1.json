@@ -1,0 +1,34 @@
+{
+  "id": "c4-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "In New Zealand weather talk, what is a southerly?",
+  "expected": null,
+  "reply": "Kia ora. Aotearoa! A southerly wind is a common weather pattern in New Zealand. It generally brings cooler, often drier air, and can bring in some cooler temperatures, but is not usually the strongest wind direction as a northerly or southerly.",
+  "ui_nodes": [
+    "In New Zealand weather talk, what is a southerly?",
+    "Kia ora. Aotearoa! A southerly wind is a common weather pattern in New Zealand. It generally brings cooler, often drier air, and can bring in some cooler temperatures, but is not usually the strongest wind direction as a northerly or southerly.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In New Zealand weather talk, what is a s…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 68.4,
+  "logcat": [
+    "12-06 20:02:30.707  7559  7559 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:02:42.197  7559  7684 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:03:22.513  7559  7813 I LiteRtInferenceEngine: LiteRT benchmark: init=28.317618862000003s, TTFT=11.694322045s, prefill=3103 tokens @ 270.3575911968395 tokens/s, decode=55 tokens @ 4.609776729797283 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551351298|engine|init_stage|stage=START",
+    "1796551351324|chat|turn_accepted|held=true",
+    "1796551351390|service|generation_fg|outcome=STARTED",
+    "1796551370525|engine|init_stage|stage=READY",
+    "1796551378990|generation|stage|stage=START",
+    "1796551393377|generation|stage|stage=FIRST_TOKEN",
+    "1796551413564|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551413578|service|generation_fg|outcome=STOPPED"
+  ]
+}

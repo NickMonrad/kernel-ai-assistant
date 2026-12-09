@@ -1,0 +1,36 @@
+{
+  "id": "prefill-12",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the seed-saving notes for heirloom beans and squash (session 12). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "*   **Decisions:** The first milestone is set for five weeks, and it was agreed that stock ordering won't start until the draft is officially signed.\n*   **Owners:** Maro is responsible for the supplier list, and Ilse will be checking costs against last quarter’s data.\n*   **Open Questions:** The group still needs to resolve whether the delivery window shifts to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+  "reply_source": "db",
+  "ui_reply": "• Owners: Maro is responsible for the supplier list, and Ilse will be checking costs against last quarter’s data.\n• Open Questions: The group still needs to resolve whether the delivery window shifts to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owners: Maro is responsible for the supplier list, and Ilse will be checking costs against last quarter’s data.",
+    "• Open Questions: The group still needs to resolve whether the delivery window shifts to mornings, if two volunteers can cover Saturdays, and how often progress reviews will occur.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 88.0,
+  "logcat": [
+    "12-09 06:58:47.238 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.22852723s, TTFT=16.78729408625s, prefill=5672 tokens @ 339.325355855677 tokens/s, decode=862 tokens @ 13.932735331118781 tokens/s [backend=GPU]",
+    "12-09 06:57:25.990 15036 15036 D KernelOOM: tokens_in_use=7757 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 06:57:26.670 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 06:57:28.606 15036 15036 D KernelAI: generation_context_budget generation_id=9087fbcb-12-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6597 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796763445840|chat|turn_accepted|held=true",
+    "1796763445851|service|generation_fg|outcome=STARTED",
+    "1796763448607|generation|stage|stage=START",
+    "1796763521686|generation|stage|stage=FIRST_TOKEN",
+    "1796763528648|generation|stage|stage=END|outcome=COMPLETE",
+    "1796763528662|service|generation_fg|outcome=STOPPED"
+  ]
+}

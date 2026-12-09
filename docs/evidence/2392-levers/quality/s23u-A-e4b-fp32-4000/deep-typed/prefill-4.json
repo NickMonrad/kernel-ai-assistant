@@ -1,0 +1,37 @@
+{
+  "id": "prefill-4",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the budget review for the shared household account (session 4). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Open Questions: The team needs to determine if the delivery window can move to mornings, if two volunteers can cover Saturdays, and how often progress reviews should occur.",
+    "• Key Risks: The primary concerns are a late permit, the possibility of a supplier raising prices without much warning, and a shortage of space in the back room.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 63.3,
+  "logcat": [
+    "12-07 20:14:04.940 13508 13508 I MiniLMIntentClassifier: classify('Summarise these working notes on the budget review for the shared household account (session 4). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.316 threshold=0.5 top5=[create_calendar_event=0.316 | send_email=0.262 | toggle_hotspot=0.211 | add_to_list=0.202 | make_call=0.197]",
+    "12-07 20:15:03.418 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.204061239999998s, TTFT=7.3236843565s, prefill=3100 tokens @ 426.4729838784951 tokens/s, decode=889 tokens @ 18.26161428285049 tokens/s [backend=GPU]",
+    "12-07 20:14:05.001 13508 13508 D KernelOOM: tokens_in_use=4226 budget=4000 threshold=3000 proactive_reset=true",
+    "12-07 20:14:05.686 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 20:14:07.438 13508 13508 D KernelAI: generation_context_budget generation_id=712c40c2-4-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2721 current_prompt_excluding_rag_tokens=425 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796638444844|chat|turn_accepted|held=true",
+    "1796638444865|service|generation_fg|outcome=STARTED",
+    "1796638447438|generation|stage|stage=START",
+    "1796638497115|generation|stage|stage=FIRST_TOKEN",
+    "1796638504919|generation|stage|stage=END|outcome=COMPLETE",
+    "1796638504928|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "• Open Questions: The team needs to determine if the delivery window can move to mornings, if two volunteers can cover Saturdays, and how often progress reviews should occur.\n• Key Risks: The primary concerns are a late permit, the possibility of a supplier raising prices without much warning, and a shortage of space in the back room.",
+  "reply_status": "unknown"
+}

@@ -1,0 +1,10 @@
+  "prompt": "Put a dentist appointment in my calendar for next Tuesday at ten thirty in the morning.",
+  "wall_s": 68.3,
+    "12-07 00:43:19.428 32593 32593 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 00:43:38.596 32593 32766 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "1796568199798|engine|init_stage|stage=START",
+    "1796568199842|chat|turn_accepted|held=true",
+    "1796568199903|service|generation_fg|outcome=STARTED",
+    "1796568199970|intent|create_calendar_event|route=QUICK_REGEX|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796568199992|service|generation_fg|outcome=STOPPED",
+    "1796568221690|engine|init_stage|stage=READY"

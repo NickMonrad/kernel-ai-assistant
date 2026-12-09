@@ -1,0 +1,35 @@
+{
+  "id": "f1-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Summarise this in no more than 40 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [
+    "There was a real low point last winter when a storm wrecks the old shed, but the whole group put in three months of hard graft rebuilding, using timber donated wood from a local mill.",
+    "Right now, the committee is looking at making some big additions: a rainwater tank and a children's corner. However, they need quotes from two suppliers for a grant application first. There’s a bit of a tug-of-the-thread on the issue of what comes first: some want the water tank installed right away because summers have been dry, while others think the children’s area will attract new families who can chip in with the workload.",
+    "Ultimately, everyone seems to agree that the garden really thrives when people are around. So, the committee is asking members to sign up for at least one working bee term.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Summarise this in no more than 40 words:…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 141.8,
+  "logcat": [
+    "12-06 20:22:17.281 16663 16663 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:22:28.731 16663 16791 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:23:27.971 16663 16912 I LiteRtInferenceEngine: LiteRT benchmark: init=28.652657134000002s, TTFT=11.08416715775s, prefill=2813 tokens @ 257.11159951470773 tokens/s, decode=240 tokens @ 6.973851781222977 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552537986|engine|init_stage|stage=START",
+    "1796552538025|chat|turn_accepted|held=true",
+    "1796552538115|service|generation_fg|outcome=STARTED",
+    "1796552557626|engine|init_stage|stage=READY",
+    "1796552562513|generation|stage|stage=START",
+    "1796552576335|generation|stage|stage=FIRST_TOKEN",
+    "1796552617412|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552617424|service|generation_fg|outcome=STOPPED"
+  ]
+}

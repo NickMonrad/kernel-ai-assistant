@@ -1,0 +1,8 @@
+7908744000-7955048000 rw-p 06788000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+7955048000-795b349000 rw-p 00484000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+79d1c5a000-7a028b9000 rw-p 66d98000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+7a11cc9000-7a1470f000 rw-p 979f8000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+7a40c89000-7a41102000 rw-p 00008000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+7b02fe2000-7b02fe4000 rw-p 66d94000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+7b06e00000-7b06e02000 rw-p 59344000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm
+7beb400000-7beb403000 rw-p 00004000 fe:46 2600875                        /storage/emulated/0/Android/data/ai.jandal.assistant.debug/files/models/gemma-4-E2B-it.litertlm

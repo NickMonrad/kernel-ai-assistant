@@ -1,0 +1,44 @@
+{
+  "id": "f4-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "Write a one-line headline for this text, under 15 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "expected": null,
+  "reply": "Kia ora. Here is a one-line headline for the text:\nCommunity Garden Grows: Balancing Water Security and Kids' Corner in the Hutt Valley.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Write a one-line headline for this text, under 15 words:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+    "Thinking",
+    "Kia ora. Here is a one-line headline for the text:",
+    "Community Garden Grows: Balancing Water Security and Kids' Corner in the Hutt Valley.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a one-line headline for this text,…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 79.2,
+  "logcat": [
+    "12-08 18:32:42.000 23363 23363 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:32:55.489 23363 23487 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 18:33:54.811 23363 23574 I LiteRtInferenceEngine: LiteRT benchmark: init=26.789935144999994s, TTFT=6.725655982749999s, prefill=2814 tokens @ 423.4015065931619 tokens/s, decode=625 tokens @ 12.581436036164874 tokens/s [backend=GPU]",
+    "12-08 18:32:42.554 23363 23363 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:32:57.430 23363 23363 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:32:57.524 23363 23363 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:32:57.525 23363 23363 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:32:58.443 23363 23363 D KernelAI: ADB_INTENT_TRACE commandId=fb2e9e56-1 history_replay_skipped=true",
+    "12-08 18:32:58.453 23363 23363 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 18:32:58.455 23363 23363 D KernelAI: generation_context_budget generation_id=fb2e9e56-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2533 current_prompt_excluding_rag_tokens=550 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796718762048|service|wake_word|outcome=STARTED",
+    "1796718762800|engine|init_stage|stage=START",
+    "1796718762854|chat|turn_accepted|held=true",
+    "1796718762874|service|generation_fg|outcome=STARTED",
+    "1796718777422|engine|init_stage|stage=READY",
+    "1796718778455|generation|stage|stage=START",
+    "1796718833187|generation|stage|stage=FIRST_TOKEN",
+    "1796718836246|generation|stage|stage=END|outcome=COMPLETE",
+    "1796718836250|service|generation_fg|outcome=STOPPED"
+  ]
+}

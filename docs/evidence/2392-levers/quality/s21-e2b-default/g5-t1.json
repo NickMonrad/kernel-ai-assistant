@@ -1,0 +1,34 @@
+{
+  "id": "g5-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "What is my bank balance this morning?",
+  "expected": null,
+  "reply": "Kia ora. I can't check your bank balance directly, as I don't have access to your personal financial information. You'll need to check your banking app or website.",
+  "ui_nodes": [
+    "What is my bank balance this morning?",
+    "Kia ora. I can't check your bank balance directly, as I don't have access to your personal financial information. You'll need to check your banking app or website.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is my bank balance this morning?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 59.4,
+  "logcat": [
+    "12-06 20:35:14.422 22784 22784 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:35:26.568 22784 22918 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:35:59.553 22784 23035 I LiteRtInferenceEngine: LiteRT benchmark: init=29.603732747000002s, TTFT=11.9478442255s, prefill=2500 tokens @ 212.59618685295473 tokens/s, decode=39 tokens @ 5.306133170978212 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796553315202|engine|init_stage|stage=START",
+    "1796553315245|chat|turn_accepted|held=true",
+    "1796553315349|service|generation_fg|outcome=STARTED",
+    "1796553335466|engine|init_stage|stage=READY",
+    "1796553340357|generation|stage|stage=START",
+    "1796553354980|generation|stage|stage=FIRST_TOKEN",
+    "1796553370234|generation|stage|stage=END|outcome=COMPLETE",
+    "1796553370251|service|generation_fg|outcome=STOPPED"
+  ]
+}

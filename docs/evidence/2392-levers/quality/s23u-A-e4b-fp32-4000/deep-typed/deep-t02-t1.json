@@ -1,0 +1,32 @@
+{
+  "id": "deep-t02-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+  "expected": null,
+  "reply": "Sorry, generation was cancelled.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Right, I've set a timer for fifteen minutes so you don't forget about the rice. Haere rā.",
+    "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+    "Sorry, generation was cancelled.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.9,
+  "logcat": [
+    "12-08 00:38:04.819 13508 13508 D KernelOOM: tokens_in_use=2952 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 00:38:04.820 13508 13508 D KernelAI: generation_context_budget generation_id=1afdf790-26-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2952 current_prompt_excluding_rag_tokens=1767 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796654284730|chat|turn_accepted|held=true",
+    "1796654284741|service|generation_fg|outcome=STARTED",
+    "1796654284820|generation|stage|stage=START",
+    "1796654284839|generation|stage|stage=END|outcome=ERROR",
+    "1796654284844|service|generation_fg|outcome=STOPPED"
+  ]
+}

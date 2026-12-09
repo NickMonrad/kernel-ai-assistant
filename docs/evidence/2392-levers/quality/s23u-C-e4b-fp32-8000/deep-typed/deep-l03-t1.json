@@ -1,0 +1,41 @@
+{
+  "id": "deep-l03-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+  "expected": null,
+  "reply": "waikato packing\nNo items yet.\nrun_intent",
+  "reply_source": "bubble",
+  "ui_reply": "waikato packing\nNo items yet.\nrun_intent",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+    "Thinking",
+    "waikato packing",
+    "No items yet.",
+    "run_intent",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 122.1,
+  "logcat": [
+    "12-09 08:29:30.553 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.063490824s, TTFT=16.459524537500002s, prefill=21 tokens @ 2.9781578943145632 tokens/s, decode=118 tokens @ 12.883614517767073 tokens/s [backend=GPU]",
+    "12-09 08:27:35.800 15036 15036 D KernelOOM: tokens_in_use=7392 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 08:27:36.506 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 08:27:38.272 15036 15036 D KernelAI: generation_context_budget generation_id=02b4b6be-34-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6429 current_prompt_excluding_rag_tokens=185 response_reserve_tokens=1024 max_tool_result_tokens=362"
+  ],
+  "events": [
+    "1796768855609|chat|turn_accepted|held=true",
+    "1796768855650|service|generation_fg|outcome=STARTED",
+    "1796768858276|generation|stage|stage=START",
+    "1796768945386|intent|create_list|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796768954317|intent|create_list|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796768968762|generation|stage|stage=FIRST_TOKEN",
+    "1796768970676|generation|stage|stage=END|outcome=COMPLETE",
+    "1796768970703|service|generation_fg|outcome=STOPPED"
+  ]
+}

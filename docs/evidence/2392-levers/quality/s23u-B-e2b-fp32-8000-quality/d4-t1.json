@@ -1,0 +1,44 @@
+{
+  "id": "d4-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+  "expected": null,
+  "reply": "The user wants me to draft a two-sentence, polite reply declining a meeting invitation for Thursday, while adhering to the established Jandal persona rules (start with 'Kia ora', maintain a measured, warm, Kiwi tone). I need to ensure the response is exactly two sentences.\nKia ora, thanks for inviting me to meet on Thursday. Unfortunately, I won't be able to make it then, but I'd be keen to catch up another time soon.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Write a polite reply in exactly two sentences declining a meeting invitation for Thursday.",
+    "Thinking",
+    "The user wants me to draft a two-sentence, polite reply declining a meeting invitation for Thursday, while adhering to the established Jandal persona rules (start with 'Kia ora', maintain a measured, warm, Kiwi tone). I need to ensure the response is exactly two sentences.",
+    "Kia ora, thanks for inviting me to meet on Thursday. Unfortunately, I won't be able to make it then, but I'd be keen to catch up another time soon.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a polite reply in exactly two sent…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 43.9,
+  "logcat": [
+    "12-08 19:20:39.883 13724 13724 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:20:45.712 13724 13834 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 19:21:19.682 13724 13881 I LiteRtInferenceEngine: LiteRT benchmark: init=12.193423016s, TTFT=3.4495594455s, prefill=2638 tokens @ 775.0295833316392 tokens/s, decode=605 tokens @ 21.825290213735688 tokens/s [backend=GPU]",
+    "12-08 19:20:40.366 13724 13724 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:20:47.662 13724 13724 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:20:47.768 13724 13724 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:20:47.770 13724 13724 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:20:48.525 13724 13724 D KernelAI: ADB_INTENT_TRACE commandId=c395441b-1 history_replay_skipped=true",
+    "12-08 19:20:48.533 13724 13724 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 19:20:48.535 13724 13724 D KernelAI: generation_context_budget generation_id=c395441b-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=260 response_reserve_tokens=1024 max_tool_result_tokens=4186"
+  ],
+  "events": [
+    "1796721639928|service|wake_word|outcome=STARTED",
+    "1796721640505|engine|init_stage|stage=START",
+    "1796721640514|chat|turn_accepted|held=true",
+    "1796721640527|service|generation_fg|outcome=STARTED",
+    "1796721647651|engine|init_stage|stage=READY",
+    "1796721648535|generation|stage|stage=START",
+    "1796721675186|generation|stage|stage=FIRST_TOKEN",
+    "1796721680938|generation|stage|stage=END|outcome=COMPLETE",
+    "1796721680942|service|generation_fg|outcome=STOPPED"
+  ]
+}

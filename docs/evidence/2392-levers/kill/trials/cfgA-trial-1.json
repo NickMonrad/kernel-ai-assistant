@@ -1,0 +1,226 @@
+{
+  "config": "cfgA",
+  "mode": "trial",
+  "trial": 1,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "32620",
+  "pid_after": "32620",
+  "slept_at_s": 0.12516045570373535,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 133.2070426940918,
+  "reply_completed": true,
+  "reply_chars": 3336,
+  "reply_head": "Kia ora. Photosynthesis might sound like a mouthful, but it's essentially how a plant cooks its own food using sunlight. It’s a pretty brilliant bit of biological engineering.\n\nHere is a detailed brea",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796708254532|chat|turn_accepted|held=true",
+    "1796708254563|service|generation_fg|outcome=STARTED",
+    "1796708255809|generation|stage|stage=START",
+    "1796708296572|generation|stage|stage=FIRST_TOKEN",
+    "1796708359554|generation|stage|stage=END|outcome=COMPLETE",
+    "1796708387585|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 86,
+  "temp_before_c": 40.9,
+  "battery_after": 84,
+  "temp_after_c": 42.5,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.5,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.8,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.2,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.5,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      19.9,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.3,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.6,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      29.9,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.3,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.6,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      39.9,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.2,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.5,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      49.8,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.2,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.6,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      59.9,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.4,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      66.7,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      70.1,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.4,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      76.7,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      80.0,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.3,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      86.6,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      89.9,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.4,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      96.7,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      99.9,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      103.3,
+      "32620",
+      "mWakefulness=Dozing"
+    ],
+    [
+      106.6,
+      "32620",
+      "mWakefulness=Awake"
+    ],
+    [
+      109.8,
+      "32620",
+      "mWakefulness=Awake"
+    ],
+    [
+      113.1,
+      "32620",
+      "mWakefulness=Awake"
+    ],
+    [
+      116.3,
+      "32620",
+      "mWakefulness=Awake"
+    ],
+    [
+      119.6,
+      "32620",
+      "mWakefulness=Awake"
+    ],
+    [
+      122.9,
+      "32620",
+      "mWakefulness=Awake"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "3. Biosynthesis: The plant uses the sugar to build complex molecules like proteins, DNA, and lipids (fats).",
+    "And that, in short, is how the little green things on our planet are able to feed themselves and provide the air",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

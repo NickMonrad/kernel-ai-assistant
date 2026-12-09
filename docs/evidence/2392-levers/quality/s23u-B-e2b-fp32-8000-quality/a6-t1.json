@@ -1,0 +1,28 @@
+{
+  "id": "a6-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p2",
+  "serial": "<adb-tcp>",
+  "prompt": "Make a new list called Camping gear.",
+  "expected": null,
+  "reply": "Created list \"camping gear\".",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Seasoning the data points…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.2,
+  "logcat": [
+    "12-08 20:25:14.273 27846 27846 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:25:19.675 27846 27960 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:25:14.520 27846 27846 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796725514552|engine|init_stage|stage=START",
+    "1796725514571|chat|turn_accepted|held=true",
+    "1796725514579|service|generation_fg|outcome=STARTED",
+    "1796725514629|intent|create_list|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796725515680|service|generation_fg|outcome=STOPPED"
+  ]
+}

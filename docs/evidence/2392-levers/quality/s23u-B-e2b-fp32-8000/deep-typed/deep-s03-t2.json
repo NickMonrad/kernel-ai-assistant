@@ -1,0 +1,27 @@
+{
+  "id": "deep-s03-t2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Tomorrow at nine.",
+  "expected": null,
+  "reply": "Morning or evening?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What time should I remind you to the bank?",
+    "Tomorrow at nine.",
+    "Morning or evening?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 2.7,
+  "logcat": [],
+  "events": [
+    "1796705044793|chat|turn_accepted|held=true",
+    "1796705044802|service|generation_fg|outcome=STARTED",
+    "1796705044875|service|generation_fg|outcome=STOPPED"
+  ]
+}

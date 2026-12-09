@@ -1,0 +1,37 @@
+{
+  "id": "prefill-15",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the event checklist for a neighbours' street picnic (session 15). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Summarise these working notes on the event checklist for a neighbours' street picnic (session 15). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+    "Thinking",
+    "run_intent",
+    "I couldn't do that one. Try asking another way.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Planning"
+  ],
+  "generation_stopped": true,
+  "wall_s": 76.1,
+  "logcat": [
+    "12-07 18:52:42.997 29781 30365 I LiteRtInferenceEngine: LiteRT benchmark: init=14.109606713000002s, TTFT=7.68314062175s, prefill=37 tokens @ 147.27012337773502 tokens/s, decode=339 tokens @ 18.05075367406595 tokens/s [backend=GPU]",
+    "12-07 18:51:32.757 29781 29781 D KernelOOM: tokens_in_use=8065 budget=8000 threshold=6000 proactive_reset=true",
+    "12-07 18:51:33.197 29781 29781 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 18:51:34.721 29781 29781 D KernelAI: generation_context_budget generation_id=ceb7f48c-15-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6562 current_prompt_excluding_rag_tokens=425 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796633492679|chat|turn_accepted|held=true",
+    "1796633492690|service|generation_fg|outcome=STARTED",
+    "1796633494721|generation|stage|stage=START",
+    "1796633543943|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796633555288|generation|stage|stage=FIRST_TOKEN",
+    "1796633563070|generation|stage|stage=END|outcome=COMPLETE",
+    "1796633563077|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "prefill-7",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the rota draft for a volunteer library on Mill Street (session 7). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "Based on the notes from the rota draft session, here is the summary",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Summarise these working notes on the rota draft for a volunteer library on Mill Street (session 7). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+    "Thinking",
+    "Based on the notes from the rota draft session, here is the summary",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 63.4,
+  "logcat": [
+    "12-07 20:40:08.287 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.069051865000002s, TTFT=6.88237481125s, prefill=3088 tokens @ 452.1308721044059 tokens/s, decode=915 tokens @ 19.049822119147425 tokens/s [backend=GPU]",
+    "12-07 20:39:11.450 13508 13508 D KernelOOM: tokens_in_use=4154 budget=4000 threshold=3000 proactive_reset=true",
+    "12-07 20:39:11.893 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 20:39:13.409 13508 13508 D KernelAI: generation_context_budget generation_id=5b737eb5-7-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2686 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796639951369|chat|turn_accepted|held=true",
+    "1796639951381|service|generation_fg|outcome=STARTED",
+    "1796639953409|generation|stage|stage=START",
+    "1796640007739|generation|stage|stage=FIRST_TOKEN",
+    "1796640009619|generation|stage|stage=END|outcome=COMPLETE",
+    "1796640009622|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "id": "d2-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "List three native New Zealand birds as a bulleted list, nothing else.",
+  "expected": null,
+  "reply": "Created list \"zealand birds as a bulleted\".",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Summoning the hidden layers…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.2,
+  "logcat": [
+    "12-08 19:19:52.469 13024 13024 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:19:53.042 13024 13024 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796721592543|service|wake_word|outcome=STARTED",
+    "1796721593375|engine|init_stage|stage=START",
+    "1796721593433|chat|turn_accepted|held=true",
+    "1796721593459|service|generation_fg|outcome=STARTED",
+    "1796721593539|intent|create_list|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796721594610|service|generation_fg|outcome=STOPPED"
+  ]
+}

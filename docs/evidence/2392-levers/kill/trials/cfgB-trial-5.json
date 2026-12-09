@@ -1,0 +1,221 @@
+{
+  "config": "cfgB",
+  "mode": "trial",
+  "trial": 5,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "27726",
+  "pid_after": "27726",
+  "slept_at_s": 0.14912796020507812,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 200.3758511543274,
+  "reply_completed": true,
+  "reply_chars": 6510,
+  "reply_head": "The user wants a detailed, step-by-step explanation of photosynthesis, covering light capture, the two main stages, and the fate of the resulting sugar. I need to structure this scientifically but del",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796710541775|chat|turn_accepted|held=true",
+    "1796710541789|service|generation_fg|outcome=STARTED",
+    "1796710542680|generation|stage|stage=START",
+    "1796710599926|generation|stage|stage=FIRST_TOKEN",
+    "1796710740077|service|generation_fg|outcome=STOPPED",
+    "1796710741771|generation|stage|stage=END|outcome=COMPLETE"
+  ],
+  "battery_before": 81,
+  "temp_before_c": 41.5,
+  "battery_after": 81,
+  "temp_after_c": 41.6,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.5,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.8,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.2,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.6,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      19.9,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.3,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.7,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      30.0,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.4,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.8,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      40.1,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.5,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.8,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      50.1,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.4,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.8,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      60.1,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.4,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      66.7,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      70.0,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.3,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      76.6,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      79.9,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.3,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      86.6,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      90.0,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.3,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      96.7,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      100.1,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      103.4,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      106.7,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      110.0,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      113.4,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      116.8,
+      "27726",
+      "mWakefulness=Dozing"
+    ],
+    [
+      120.2,
+      "27726",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "2. Biomass Production: The excess energy and carbon from the glucose are used to construct the plant's structural components, such as cellulose, wood, and cell walls. This process builds the plant’s physical mass (biomass) and allows it to grow larger and stronger.",
+    "So, essentially, the leaf is taking raw materials—sunlight, water, and CO₂—and transforming them into stored chemical energy (sugar) and releasing oxygen for us. It's a brilliant bit of biological engineering, honestly.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

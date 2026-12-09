@@ -1,0 +1,221 @@
+{
+  "config": "cfgB",
+  "mode": "trial",
+  "trial": 2,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "22538",
+  "pid_after": "22538",
+  "slept_at_s": 0.13353371620178223,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 130.34155297279358,
+  "reply_completed": true,
+  "reply_chars": 3263,
+  "reply_head": "Kia ora. Photosynthesis is essentially how plants cook up their own food using sunlight. It’s a brilliant bit of chemistry, turning simple things like water and carbon dioxide into the energy (sugar) ",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796709976687|chat|turn_accepted|held=true",
+    "1796709976700|service|generation_fg|outcome=STARTED",
+    "1796709977815|generation|stage|stage=START",
+    "1796710009759|generation|stage|stage=FIRST_TOKEN",
+    "1796710106673|generation|stage|stage=END|outcome=COMPLETE",
+    "1796710106679|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 82,
+  "temp_before_c": 40.3,
+  "battery_after": 81,
+  "temp_after_c": 41.2,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.4,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.7,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.0,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.3,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      19.6,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.0,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.3,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      29.6,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      32.9,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.2,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      39.5,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      42.9,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.3,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      49.6,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      52.9,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.3,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      59.7,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.1,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      66.5,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      69.8,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.2,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      76.6,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      80.0,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.3,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      86.6,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      90.0,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.4,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      96.8,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      100.1,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      103.5,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      107.0,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      110.2,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      113.6,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      116.8,
+      "22538",
+      "mWakefulness=Dozing"
+    ],
+    [
+      120.2,
+      "22538",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "2. Storage: If the plant is not actively growing, the glucose is often stored as starch, acting as a reserve food supply, much like how we store food for later.",
+    "So, to sum it up: Light hits chlorophyll to split water and make energy carriers (ATP/NADPH), and then the plant uses that energy to take CO₂ and build its own sugar. Pretty neat, eh?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

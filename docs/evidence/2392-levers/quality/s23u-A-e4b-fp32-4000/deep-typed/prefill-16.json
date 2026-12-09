@@ -1,0 +1,37 @@
+{
+  "id": "prefill-16",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the study plan for an introductory course in statistics (session 16). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owners: Maro is responsible for the supplier list.",
+    "• Open Questions: The group still needs to determine if the delivery window should shift to the mornings, how to cover Saturdays with two volunteers, and the frequency of progress reviews.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 68.1,
+  "logcat": [
+    "12-07 21:33:54.208 13508 13508 I MiniLMIntentClassifier: classify('Summarise these working notes on the study plan for an introductory course in statistics (session 16). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.307 threshold=0.5 top5=[create_calendar_event=0.307 | play_media_playlist=0.293 | make_call=0.209 | get_date=0.203 | previous_track=0.189]",
+    "12-07 21:34:55.977 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.105389833s, TTFT=6.3714525027499995s, prefill=3055 tokens @ 483.78719485907556 tokens/s, decode=941 tokens @ 17.63899953498075 tokens/s [backend=GPU]",
+    "12-07 21:33:54.259 13508 13508 D KernelOOM: tokens_in_use=4082 budget=4000 threshold=3000 proactive_reset=true",
+    "12-07 21:33:54.743 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 21:33:56.298 13508 13508 D KernelAI: generation_context_budget generation_id=fb82dfd7-16-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2625 current_prompt_excluding_rag_tokens=427 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796643234172|chat|turn_accepted|held=true",
+    "1796643234183|service|generation_fg|outcome=STARTED",
+    "1796643236298|generation|stage|stage=START",
+    "1796643289871|generation|stage|stage=FIRST_TOKEN",
+    "1796643297153|generation|stage|stage=END|outcome=COMPLETE",
+    "1796643297158|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "• Owners: Maro is responsible for the supplier list.\n• Open Questions: The group still needs to determine if the delivery window should shift to the mornings, how to cover Saturdays with two volunteers, and the frequency of progress reviews.",
+  "reply_status": "unknown"
+}

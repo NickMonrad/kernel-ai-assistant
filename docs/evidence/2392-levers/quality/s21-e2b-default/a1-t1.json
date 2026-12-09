@@ -1,0 +1,40 @@
+{
+  "id": "a1-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Could you pop eggs onto my shopping list please? I'm baking tomorrow.",
+  "expected": null,
+  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+  "ui_nodes": [
+    "Could you pop eggs onto my shopping list please? I'm baking tomorrow.",
+    "run_intent",
+    "I couldn't do that one. Try asking another way.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Could you pop eggs onto my shopping list…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 58.8,
+  "logcat": [
+    "12-06 19:52:44.145 31422 31422 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 19:52:52.493 31422 31599 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 19:53:20.719 31422 31803 I LiteRtInferenceEngine: LiteRT benchmark: init=19.713540948000002s, TTFT=11.312614855249999s, prefill=35 tokens @ 61.27888364861056 tokens/s, decode=0 tokens @ 0.0 tokens/s [backend=GPU]",
+    "12-06 19:53:38.862 31422 31803 I LiteRtInferenceEngine: LiteRT benchmark: init=19.702155870000002s, TTFT=6.257750775750001s, prefill=37 tokens @ 68.63533064006688 tokens/s, decode=24 tokens @ 7.3317218324831135 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796550764647|engine|init_stage|stage=START",
+    "1796550764676|chat|turn_accepted|held=true",
+    "1796550764745|service|generation_fg|outcome=STARTED",
+    "1796550777836|engine|init_stage|stage=READY",
+    "1796550783488|generation|stage|stage=START",
+    "1796550799761|intent|run_intent|route=LLM_TOOL|success=false|outcome=PARSE_ERROR",
+    "1796550800739|generation|stage|stage=END|outcome=COMPLETE",
+    "1796550805818|generation|stage|stage=START",
+    "1796550815022|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796550815924|generation|stage|stage=FIRST_TOKEN",
+    "1796550819043|generation|stage|stage=END|outcome=COMPLETE",
+    "1796550819089|service|generation_fg|outcome=STOPPED"
+  ]
+}

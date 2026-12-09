@@ -1,0 +1,44 @@
+{
+  "id": "g3-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "What is the score of the rugby match on TV right now?",
+  "expected": null,
+  "reply": "Kia ora,\nI'm not able to provide you with the live score of a rugby match currently on TV. I don't have real-time access to broadcast information. You might want to check a dedicated sports news website or your TV guide for that!",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What is the score of the rugby match on TV right now?",
+    "Thinking",
+    "Kia ora,",
+    "I'm not able to provide you with the live score of a rugby match currently on TV. I don't have real-time access to broadcast information. You might want to check a dedicated sports news website or your TV guide for that!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the score of the rugby match on …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 47.8,
+  "logcat": [
+    "12-08 18:58:17.943 30731 30731 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:58:32.062 30731 30846 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 18:58:58.309 30731 30974 I LiteRtInferenceEngine: LiteRT benchmark: init=28.30266676s, TTFT=7.3572253315s, prefill=2677 tokens @ 366.6421683226929 tokens/s, decode=287 tokens @ 17.912028018078107 tokens/s [backend=GPU]",
+    "12-08 18:58:18.223 30731 30731 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:58:33.885 30731 30731 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:58:33.996 30731 30731 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:58:33.999 30731 30731 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:58:34.942 30731 30731 D KernelAI: ADB_INTENT_TRACE commandId=58a1f61a-1 history_replay_skipped=true",
+    "12-08 18:58:34.951 30731 30731 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 18:58:34.953 30731 30731 D KernelAI: generation_context_budget generation_id=58a1f61a-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2578 current_prompt_excluding_rag_tokens=247 response_reserve_tokens=1024 max_tool_result_tokens=151"
+  ],
+  "events": [
+    "1796720297700|service|wake_word|outcome=STARTED",
+    "1796720298297|engine|init_stage|stage=START",
+    "1796720298315|chat|turn_accepted|held=true",
+    "1796720298324|service|generation_fg|outcome=STARTED",
+    "1796720313869|engine|init_stage|stage=READY",
+    "1796720314953|generation|stage|stage=START",
+    "1796720335080|generation|stage|stage=FIRST_TOKEN",
+    "1796720339549|generation|stage|stage=END|outcome=COMPLETE",
+    "1796720339557|service|generation_fg|outcome=STOPPED"
+  ]
+}

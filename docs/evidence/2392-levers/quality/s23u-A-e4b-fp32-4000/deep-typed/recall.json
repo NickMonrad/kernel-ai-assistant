@@ -1,0 +1,61 @@
+{
+  "probes": [
+    {
+      "id": "recall-1",
+      "note": 1,
+      "question": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
+      "reply": "Sorry, I didn't catch that. Morning or evening?",
+      "remembered": false,
+      "plain_chat": true,
+      "routed_events": [],
+      "generation_stopped": true,
+      "wall_s": 2.8,
+      "budget": {
+        "budget": null,
+        "oom": [],
+        "rebuild": [],
+        "truncated": []
+      },
+      "battery_level": 26,
+      "temp_c": 41.0
+    },
+    {
+      "id": "recall-4",
+      "note": 4,
+      "question": "The shared household budget summary: what session number was it? Answer with the number only.",
+      "reply": "Sorry, I didn't catch that. Morning or evening?",
+      "remembered": false,
+      "plain_chat": true,
+      "routed_events": [],
+      "generation_stopped": true,
+      "wall_s": 5.9,
+      "budget": {
+        "budget": null,
+        "oom": [],
+        "rebuild": [],
+        "truncated": []
+      },
+      "battery_level": 26,
+      "temp_c": 40.8
+    },
+    {
+      "id": "recall-8",
+      "note": 8,
+      "question": "The vegetarian harvest menu summary: what session number was it? Answer with the number only.",
+      "reply": "Sorry, I didn't catch that. Morning or evening?",
+      "remembered": false,
+      "plain_chat": true,
+      "routed_events": [],
+      "generation_stopped": true,
+      "wall_s": 5.8,
+      "budget": {
+        "budget": null,
+        "oom": [],
+        "rebuild": [],
+        "truncated": []
+      },
+      "battery_level": 26,
+      "temp_c": 40.5
+    }
+  ]
+}

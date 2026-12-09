@@ -1,0 +1,33 @@
+{
+  "id": "e5-t2",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "Take the grapes off that list.",
+  "expected": null,
+  "reply": "remove_from_list\nI couldn't find the grapes in your that.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Take the grapes off that list.",
+    "remove_from_list",
+    "I couldn't find the grapes in your that.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Take the grapes off that list.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.0,
+  "logcat": [
+    "12-08 18:28:59.566 18858 18858 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:28:59.603 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:28:59.643 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:28:59.654 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:28:59.669 18858 18858 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+  ],
+  "events": [
+    "1796718539669|chat|turn_accepted|held=true",
+    "1796718539722|service|generation_fg|outcome=STARTED",
+    "1796718541306|intent|remove_from_list|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796718541771|service|generation_fg|outcome=STOPPED"
+  ]
+}

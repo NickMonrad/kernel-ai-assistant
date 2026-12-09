@@ -1,0 +1,28 @@
+{
+  "id": "e5-t3",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Now what's on the picnic list?",
+  "expected": null,
+  "reply": "You don't have a picnic list yet.",
+  "ui_nodes": [
+    "Now what's on the picnic list?",
+    "You don't have a picnic list yet.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Now what's on the picnic list?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 8.8,
+  "logcat": [
+    "12-06 20:22:05.300 15964 15964 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT"
+  ],
+  "events": [
+    "1796552525529|chat|turn_accepted|held=true",
+    "1796552525642|service|generation_fg|outcome=STARTED",
+    "1796552530653|intent|get_list_items|route=QUICK_REGEX|success=false|outcome=FAILURE",
+    "1796552530790|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "prefill-5",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the reading list for a winter course on river ecology (session 5). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas needing discussion include shifting the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.",
+    "• Open Items: Key areas needing discussion include shifting the delivery window to mornings, confirming volunteer coverage for Saturdays, and setting a schedule for group progress reviews.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and garden layout summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 57.4,
+  "logcat": [
+    "12-07 15:35:01.144 25717 25717 I MiniLMIntentClassifier: classify('Summarise these working notes on the budget review for the shared household account (session 4). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.316 threshold=0.5 top5=[create_calendar_event=0.316 | send_email=0.262 | toggle_hotspot=0.211 | add_to_list=0.202 | make_call=0.197]",
+    "12-07 15:35:53.726 25717 26216 I LiteRtInferenceEngine: LiteRT benchmark: init=14.615228900999998s, TTFT=5.26217669325s, prefill=4291 tokens @ 823.3457505935213 tokens/s, decode=884 tokens @ 19.796334024317304 tokens/s [backend=GPU]",
+    "12-07 15:35:01.147 25717 25717 D KernelOOM: tokens_in_use=6687 budget=8000 threshold=6000 proactive_reset=true",
+    "12-07 15:35:01.817 25717 25717 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 15:35:03.842 25717 25717 D KernelAI: generation_context_budget generation_id=a9eb0ebc-5-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4422 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=2128"
+  ],
+  "events": [
+    "1796621701030|chat|turn_accepted|held=true",
+    "1796621701044|service|generation_fg|outcome=STARTED",
+    "1796621703842|generation|stage|stage=START",
+    "1796621743559|generation|stage|stage=FIRST_TOKEN",
+    "1796621754872|generation|stage|stage=END|outcome=COMPLETE",
+    "1796621754874|service|generation_fg|outcome=STOPPED"
+  ]
+}

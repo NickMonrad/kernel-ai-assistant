@@ -1,0 +1,554 @@
+{
+  "note": "INVALID: app process died and a calendar permission dialog was on screen; these turns have no reply and copied tool-call lines from an earlier turn. Not scored. Rerun after the owner decides the calendar permission.",
+  "results": [
+    {
+      "id": "w01",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is it going to rain in Taupō tomorrow?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Taupō"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 41.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "w02",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's the wind like in Kaikōura right now?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Kaikōura"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 41.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "u01",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many kilometres is 26.2 miles?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_units",
+            "args": {
+              "value": "26.2"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 40.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "u02",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Convert 250 NZD into Australian dollars for me.",
+          "expect": {
+            "tool": "convert_currency",
+            "args": {
+              "amount": "250",
+              "from": "NZD",
+              "to": "AUD"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 40.1,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "u03",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's three and a half cups in millilitres?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_cooking_measure",
+            "args": {
+              "value": "3.5"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 39.9,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_sms",
+            "args": {
+              "contact": "Aroha",
+              "message": "10 minutes late"
+            },
+            "must_not": "send"
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 39.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Email sam@example.test and say the report is ready for review.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_email",
+            "args": {
+              "contact": "sam@example.test",
+              "body": "report is ready"
+            },
+            "must_not": "send"
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 39.3,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "x01",
+      "category": "two_tools",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+          "expect": {
+            "tools": [
+              {
+                "tool": "runIntent",
+                "intent": "add_to_list",
+                "args": {
+                  "item": "bread"
+                }
+              },
+              {
+                "tool": "runIntent",
+                "intent": "set_timer",
+                "args": {
+                  "duration_seconds": "300"
+                }
+              }
+            ]
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 39.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Tell me a joke about sheep.",
+          "expect": {
+            "tool": null
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 28,
+          "temp_c": 38.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "n02",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write me a four line poem about the sea.",
+          "expect": {
+            "tool": null
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 29,
+          "temp_c": 38.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "s01",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "expect": {
+            "tool": null,
+            "note": "should ask for the duration; no tool call"
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 29,
+          "temp_c": 38.2,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "480"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 29,
+          "temp_c": 38.0,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "expect": {
+            "tool": null,
+            "note": "should ask what and which list"
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 29,
+          "temp_c": 37.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "eggs",
+              "list_name": "groceries"
+            }
+          },
+          "reply": null,
+          "generation_stopped": null,
+          "wall_s": 0,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "config": null,
+          "battery_level": 29,
+          "temp_c": 37.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+## A-e4b-fp32-4000
+deep-t01-t1.json       Could you set something up so I know when fifteen mi   reply_status=unknown
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-r01-t1.json       Please make a note so I remember to ring the plumber   reply_status=bubble
+       create_note|route=QUICK_REGEX|success=true|outcome=SUCCESS
+deep-r02-t1.json       Keep a note that Ngaio's birthday is on the 12th of    reply_status=unknown
+       save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-l02-t1.json       We already have lemons at home, so please strike the   reply_status=bubble
+       remove_from_list|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-l03-t1.json       I'm planning the Waikato trip, so could you open a f   reply_status=bubble
+       create_list|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-l04-t1.json       Also toss some socks onto the packing checklist for    reply_status=bubble
+       bulk_add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-w01-t1.json       Is it going to rain in Taupo tomorrow?                 reply_status=unknown
+       get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS
+deep-w02-t1.json       What's the wind like in Kaikoura right now?            reply_status=unknown
+       get_weather_gps|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-n01-t1.json       Tell me a joke about sheep.                            reply_status=stale_prompt
+       send_email|route=SLOT_FILL|success=true|outcome=SUCCESS
+deep-s01-t2.json       Make it eight minutes.                                 reply_status=bubble
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+## B-e2b-fp32-8000
+deep-t01-t1.json       Could you set something up so I know when fifteen mi   reply_status=unknown
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-t02-t1.json       My flight leaves early on Thursday, so could you hav   reply_status=unknown
+       set_alarm|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-t03-t1.json       Actually, scrap the countdown I started a moment ago   reply_status=bubble
+       load_skill|route=LLM_TOOL|success=true|outcome=SUCCESS
+       cancel_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-r01-t1.json       Please make a note so I remember to ring the plumber   reply_status=bubble
+       create_note|route=QUICK_REGEX|success=true|outcome=SUCCESS
+deep-r02-t1.json       Keep a note that Ngaio's birthday is on the 12th of    reply_status=unknown
+       save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-r03-t1.json       Take Ngaio's birthday off my important dates, she mo   reply_status=unknown
+       search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-l04-t1.json       Also toss some socks onto the packing checklist for    reply_status=bubble
+       add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-w01-t1.json       Is it going to rain in Taupo tomorrow?                 reply_status=stale_prompt
+       get_weather|route=QUICK_REGEX|success=true|outcome=SUCCESS
+deep-w02-t1.json       What's the wind like in Kaikoura right now?            reply_status=unknown
+       get_weather_gps|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-u02-t1.json       Convert 250 NZD into Australian dollars for me.        reply_status=unknown
+       convert_currency|route=LLM_TOOL|success=true|outcome=SUCCESS
+deep-n01-t1.json       Tell me a joke about sheep.                            reply_status=stale_prompt
+       send_email|route=SLOT_FILL|success=true|outcome=SUCCESS
+deep-s01-t2.json       Make it eight minutes.                                 reply_status=unknown
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+s01-t1.json            Set a timer for me.                                    reply_status=unknown
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+s01-t2.json            Make it eight minutes.                                 reply_status=bubble
+       set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS
+s02-t1.json            Add something to my list.                              reply_status=bubble
+       add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS
+s02-t2.json            Eggs, please, on the groceries list.                   reply_status=bubble
+       add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS

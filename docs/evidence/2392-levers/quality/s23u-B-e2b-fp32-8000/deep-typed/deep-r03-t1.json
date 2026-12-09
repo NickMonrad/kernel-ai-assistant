@@ -1,0 +1,43 @@
+{
+  "id": "deep-r03-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "search_memory",
+    "No worries, I've checked my notes. I see that Ngaio's birthday was noted as being on the 12th of March.",
+    "What is the new date you'd like me to make it on? I can update the note for you.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 130.3,
+  "logcat": [
+    "12-08 14:15:21.148 14162 14162 I MiniLMIntentClassifier: classify('Take Ngaio's birthday off my important dates, she moved it.') — below threshold: best=get_date score=0.375 threshold=0.5 top5=[get_date=0.375 | create_calendar_event=0.360 | make_call=0.300 | add_reminder=0.282 | next_track=0.262]",
+    "12-08 14:16:22.824 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.429283743s, TTFT=3.5515085594999998s, prefill=2 tokens @ 9.06854474051792 tokens/s, decode=1100 tokens @ 19.849118232384935 tokens/s [backend=GPU]",
+    "12-08 14:17:26.935 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.426900668999998s, TTFT=3.782356035s, prefill=59 tokens @ 24.84160027264793 tokens/s, decode=199 tokens @ 18.377525844380393 tokens/s [backend=GPU]",
+    "12-08 14:15:21.206 14162 14162 D KernelOOM: tokens_in_use=6025 budget=8000 threshold=6000 proactive_reset=true",
+    "12-08 14:15:21.852 14162 14162 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 14:15:23.658 14162 14162 D KernelAI: generation_context_budget generation_id=808c7fb6-5-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2481 current_prompt_excluding_rag_tokens=171 response_reserve_tokens=1024 max_tool_result_tokens=4324",
+    "12-08 14:16:24.646 14162 14162 D KernelAI: generation_context_budget generation_id=808c7fb6-5-g2 attempt=2 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2481 current_prompt_excluding_rag_tokens=0 response_reserve_tokens=1024 max_tool_result_tokens=4495"
+  ],
+  "events": [
+    "1796703321107|chat|turn_accepted|held=true",
+    "1796703321120|service|generation_fg|outcome=STARTED",
+    "1796703323658|generation|stage|stage=START",
+    "1796703382828|generation|stage|stage=END|outcome=COMPLETE",
+    "1796703384646|generation|stage|stage=START",
+    "1796703414176|generation|stage|stage=FIRST_TOKEN",
+    "1796703433721|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796703446946|generation|stage|stage=END|outcome=COMPLETE",
+    "1796703447012|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "search_memory\nNo worries, I've checked my notes. I see that Ngaio's birthday was noted as being on the 12th of March.\nWhat is the new date you'd like me to make it on? I can update the note for you.",
+  "reply_status": "unknown"
+}

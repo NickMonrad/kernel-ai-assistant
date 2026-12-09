@@ -1,0 +1,36 @@
+{
+  "id": "b1-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Copy this phone number exactly, digits only, nothing else: 000 123 4567",
+  "expected": null,
+  "reply": "Kia ora.\n255147",
+  "ui_nodes": [
+    "Copy this phone number exactly, digits only, nothing else: 000 123 4567",
+    "Kia ora.",
+    "255147",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy this phone number exactly, digits o…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 39.9,
+  "logcat": [
+    "12-06 19:55:21.539  3167  3167 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 19:55:22.298  3167  3167 I MiniLMIntentClassifier: classify('Copy this phone number exactly, digits only, nothing else: 000 123 4567') — below threshold: best=make_call score=0.401 threshold=0.5 top5=[make_call=0.401 | toggle_dnd_off=0.302 | toggle_dnd_on=0.290 | send_sms=0.278 | get_battery=0.270]",
+    "12-06 19:55:30.024  3167  3379 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 19:55:51.671  3167  3530 I LiteRtInferenceEngine: LiteRT benchmark: init=20.449207369000003s, TTFT=9.784567938s, prefill=2524 tokens @ 265.65685452570295 tokens/s, decode=12 tokens @ 3.5262214542187644 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796550922106|engine|init_stage|stage=START",
+    "1796550922143|chat|turn_accepted|held=true",
+    "1796550922205|service|generation_fg|outcome=STARTED",
+    "1796550935645|engine|init_stage|stage=READY",
+    "1796550938708|generation|stage|stage=START",
+    "1796550950157|generation|stage|stage=FIRST_TOKEN",
+    "1796550957847|generation|stage|stage=END|outcome=COMPLETE",
+    "1796550957860|service|generation_fg|outcome=STOPPED"
+  ]
+}

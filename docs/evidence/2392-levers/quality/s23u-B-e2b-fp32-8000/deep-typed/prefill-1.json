@@ -1,0 +1,35 @@
+{
+  "id": "prefill-1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the bakery opening plan for the Harbour Road shop (session 1). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "Morena,\n\nHere is a short summary of the Harbour Road shop opening plan notes:\n\n*   **Decisions Made:** The first milestone is set for five weeks from now. Maro is responsible for the supplier list, and Ilse will check current costs against last quarter's figures. Crucially, no stock ordering will commence until the draft plan is signed off.\n*   **Open Questions:** The group still needs to decide if the delivery window should change to mornings, if two volunteers can cover Saturdays, and how frequently the group should review project progress.\n*   **Risks Identified:** Potential issues include a late permit, a supplier suddenly changing prices, and a shortage of back room storage space. Each risk has an assigned owner and a follow-up date scheduled.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "• Open Questions: The group still needs to decide if the delivery window should change to mornings, if two volunteers can cover Saturdays, and how frequently the group should review project progress.",
+    "• Risks Identified: Potential issues include a late permit, a supplier suddenly changing prices, and a shortage of back room storage space. Each risk has an assigned owner and a follow-up date scheduled.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Summarise these working notes on the bak…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 45.2,
+  "logcat": [
+    "12-08 08:00:05.840 25385 26002 I LiteRtInferenceEngine: LiteRT benchmark: init=15.777226451s, TTFT=5.0984687485s, prefill=2812 tokens @ 556.0712948728517 tokens/s, decode=783 tokens @ 24.059727937954143 tokens/s [backend=GPU]",
+    "12-08 07:59:27.331 25385 25385 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 07:59:28.201 25385 25385 D KernelAI: generation_context_budget generation_id=71c0b60b-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=496 response_reserve_tokens=1024 max_tool_result_tokens=3901"
+  ],
+  "events": [
+    "1796680767162|chat|turn_accepted|held=true",
+    "1796680767216|service|generation_fg|outcome=STARTED",
+    "1796680768202|generation|stage|stage=START",
+    "1796680798219|generation|stage|stage=FIRST_TOKEN",
+    "1796680806992|generation|stage|stage=END|outcome=COMPLETE",
+    "1796680806996|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "• Open Questions: The group still needs to decide if the delivery window should change to mornings, if two volunteers can cover Saturdays, and how frequently the group should review project progress.\n• Risks Identified: Potential issues include a late permit, a supplier suddenly changing prices, and a shortage of back room storage space. Each risk has an assigned owner and a follow-up date scheduled.",
+  "reply_status": "corrected"
+}

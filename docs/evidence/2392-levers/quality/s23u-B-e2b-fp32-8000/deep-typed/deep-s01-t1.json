@@ -1,0 +1,37 @@
+{
+  "id": "deep-s01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Set a timer for me.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "run_intent",
+    "Invalid parameters: expected a JSON object. Got: duration: ? minutes",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 31.5,
+  "logcat": [
+    "12-08 14:31:14.840 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.757027596s, TTFT=5.2122678145s, prefill=33 tokens @ 137.89909376727186 tokens/s, decode=115 tokens @ 15.554659727985623 tokens/s [backend=GPU]",
+    "12-08 14:30:47.369 14162 14162 D KernelOOM: tokens_in_use=3712 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:30:47.369 14162 14162 D KernelAI: generation_context_budget generation_id=f6f1da47-23-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3712 current_prompt_excluding_rag_tokens=1664 response_reserve_tokens=1024 max_tool_result_tokens=1600"
+  ],
+  "events": [
+    "1796704247294|chat|turn_accepted|held=true",
+    "1796704247304|service|generation_fg|outcome=STARTED",
+    "1796704247369|generation|stage|stage=START",
+    "1796704267187|intent|run_intent|route=LLM_TOOL|success=false|outcome=PARSE_ERROR",
+    "1796704274298|generation|stage|stage=FIRST_TOKEN",
+    "1796704274904|generation|stage|stage=END|outcome=COMPLETE",
+    "1796704274916|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "run_intent\nInvalid parameters: expected a JSON object. Got: duration: ? minutes",
+  "reply_status": "unknown"
+}

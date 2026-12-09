@@ -1,0 +1,41 @@
+{
+  "id": "deep-r02-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "save_memory",
+    "Understood. I've made a note that Ngaio's birthday is on the 12th of March. Haere rā!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 53.7,
+  "logcat": [
+    "12-08 00:39:30.633 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.148946137s, TTFT=9.80684705925s, prefill=3898 tokens @ 399.4824689651898 tokens/s, decode=105 tokens @ 20.315963834043593 tokens/s [backend=GPU]",
+    "12-08 00:40:05.623 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.280421395s, TTFT=6.3375080595s, prefill=33 tokens @ 64.26089931352651 tokens/s, decode=30 tokens @ 18.860777598425756 tokens/s [backend=GPU]",
+    "12-08 00:39:15.681 13508 13508 D KernelOOM: tokens_in_use=2952 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 00:39:15.682 13508 13508 D KernelAI: generation_context_budget generation_id=b8cf525e-30-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2952 current_prompt_excluding_rag_tokens=1731 response_reserve_tokens=1024 max_tool_result_tokens=0",
+    "12-08 00:39:32.378 13508 13508 D KernelAI: generation_context_budget generation_id=b8cf525e-30-g2 attempt=2 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2952 current_prompt_excluding_rag_tokens=19 response_reserve_tokens=1024 max_tool_result_tokens=5"
+  ],
+  "events": [
+    "1796654355623|chat|turn_accepted|held=true",
+    "1796654355632|service|generation_fg|outcome=STARTED",
+    "1796654355682|generation|stage|stage=START",
+    "1796654370635|generation|stage|stage=END|outcome=COMPLETE",
+    "1796654372378|generation|stage|stage=START",
+    "1796654403508|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796654404260|generation|stage|stage=FIRST_TOKEN",
+    "1796654405675|generation|stage|stage=END|outcome=COMPLETE",
+    "1796654405684|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "save_memory\nUnderstood. I've made a note that Ngaio's birthday is on the 12th of March. Haere rā!",
+  "reply_status": "unknown"
+}

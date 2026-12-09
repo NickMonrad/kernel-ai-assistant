@@ -1,0 +1,36 @@
+{
+  "id": "prefill-8",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the menu test notes for a vegetarian harvest dinner (session 8). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "Date/time: Wed, 9 Dec 2026 at 06:45\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 1256MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 89%",
+  "reply_source": "db",
+  "ui_reply": "Date/time: Wed, 9 Dec 2026 at 06:45\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 1256MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 89%",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Date/time: Wed, 9 Dec 2026 at 06:45\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 1256MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 89%",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 74.3,
+  "logcat": [
+    "12-09 06:45:36.781 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.068583585s, TTFT=14.4974912155s, prefill=94 tokens @ 12.889154100328629 tokens/s, decode=128 tokens @ 18.03894806046319 tokens/s [backend=GPU]",
+    "12-09 06:44:27.529 15036 15036 D KernelOOM: tokens_in_use=6796 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 06:44:28.268 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 06:44:30.054 15036 15036 D KernelAI: generation_context_budget generation_id=db257577-8-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5141 current_prompt_excluding_rag_tokens=425 response_reserve_tokens=1024 max_tool_result_tokens=1410"
+  ],
+  "events": [
+    "1796762667328|chat|turn_accepted|held=true",
+    "1796762667359|service|generation_fg|outcome=STARTED",
+    "1796762670058|generation|stage|stage=START",
+    "1796762722367|skill|get_system_info|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796762729963|generation|stage|stage=FIRST_TOKEN",
+    "1796762736888|generation|stage|stage=END|outcome=COMPLETE",
+    "1796762736905|service|generation_fg|outcome=STOPPED"
+  ]
+}

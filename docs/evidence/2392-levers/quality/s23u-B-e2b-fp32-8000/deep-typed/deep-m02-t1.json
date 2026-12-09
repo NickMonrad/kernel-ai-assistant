@@ -1,0 +1,26 @@
+{
+  "id": "deep-m02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Email sam@example.test and say the report is ready for review.",
+  "expected": null,
+  "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Email sam@example.test and say the report is ready for review.",
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.9,
+  "logcat": [],
+  "events": [
+    "1796704159152|chat|turn_accepted|held=true",
+    "1796704159167|service|generation_fg|outcome=STARTED",
+    "1796704159254|service|generation_fg|outcome=STOPPED"
+  ]
+}

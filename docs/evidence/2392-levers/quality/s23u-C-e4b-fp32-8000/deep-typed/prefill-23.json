@@ -1,0 +1,36 @@
+{
+  "id": "prefill-23",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the rota draft for a volunteer library on Mill Street (session 23). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "Here is the summary for the rota draft notes for the Mill Street library:\n\n*   **Decisions and Milestones:** The initial milestone is due in five weeks, and no stock ordering will begin until the draft is officially signed.\n*   **Ownership:** Maro is responsible for the supplier list, while Ilse is to compare costs against the figures from the last quarter.\n*   **Pending Items:** The team still needs to settle whether delivery times shift to the mornings, if two volunteers can cover Saturdays, and the required frequency for progress reviews.",
+  "reply_source": "db",
+  "ui_reply": "• Ownership: Maro is responsible for the supplier list, while Ilse is to compare costs against the figures from the last quarter.\n• Pending Items: The team still needs to settle whether delivery times shift to the mornings, if two volunteers can cover Saturdays, and the required frequency for progress reviews.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Ownership: Maro is responsible for the supplier list, while Ilse is to compare costs against the figures from the last quarter.",
+    "• Pending Items: The team still needs to settle whether delivery times shift to the mornings, if two volunteers can cover Saturdays, and the required frequency for progress reviews.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 48.9,
+  "logcat": [
+    "12-09 07:52:46.026 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.225754937999998s, TTFT=15.535329395249999s, prefill=5478 tokens @ 354.23148303123287 tokens/s, decode=314 tokens @ 14.111250177980951 tokens/s [backend=GPU]",
+    "12-09 07:52:05.640 15036 15036 D KernelOOM: tokens_in_use=7760 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 07:52:06.313 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 07:52:08.247 15036 15036 D KernelAI: generation_context_budget generation_id=3fdc9383-23-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6330 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=220"
+  ],
+  "events": [
+    "1796766725533|chat|turn_accepted|held=true",
+    "1796766725550|service|generation_fg|outcome=STARTED",
+    "1796766728247|generation|stage|stage=START",
+    "1796766758009|generation|stage|stage=FIRST_TOKEN",
+    "1796766767388|generation|stage|stage=END|outcome=COMPLETE",
+    "1796766767402|service|generation_fg|outcome=STOPPED"
+  ]
+}

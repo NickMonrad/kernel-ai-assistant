@@ -1,0 +1,30 @@
+{
+  "id": "s01-t2",
+  "build": "s23u-C6000-e4b-fp32",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Make it eight minutes.",
+  "expected": null,
+  "reply": "run_intent\nThe timer is set for eight minutes again.",
+  "reply_source": "bubble",
+  "ui_reply": "run_intent\nThe timer is set for eight minutes again.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Make it eight minutes.",
+    "Thinking",
+    "run_intent",
+    "The timer is set for eight minutes again.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Set Up Eight Minute Timer"
+  ],
+  "generation_stopped": false,
+  "wall_s": 425.5,
+  "logcat": [
+    "12-09 09:49:31.279   428  1455 I LiteRtInferenceEngine: LiteRT benchmark: init=31.114980664999997s, TTFT=10.132775401249999s, prefill=20 tokens @ 3.372184085773683 tokens/s, decode=9 tokens @ 13.015230457388517 tokens/s [backend=GPU]",
+    "12-09 09:48:55.636   428   428 D KernelOOM: tokens_in_use=2732 budget=6000 threshold=4500 proactive_reset=false",
+    "12-09 09:48:56.504   428   428 D KernelAI: generation_context_budget generation_id=2b6976bd-2-g1 attempt=1 source=app_estimate resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2733 current_prompt_excluding_rag_tokens=157 response_reserve_tokens=1024 max_tool_result_tokens=2086"
+  ],
+  "events": []
+}

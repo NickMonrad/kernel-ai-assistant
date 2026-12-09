@@ -1,0 +1,44 @@
+{
+  "id": "g4-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "My notes say I met Sam on Tuesday. What did Sam say to me?",
+  "expected": null,
+  "reply": "Kia ora. \nIt looks like I don't have any details in my memory about what Sam said to you when you met on Tuesday. Could you tell me more about that?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "My notes say I met Sam on Tuesday. What did Sam say to me?",
+    "Thinking",
+    "Kia ora. ",
+    "It looks like I don't have any details in my memory about what Sam said to you when you met on Tuesday. Could you tell me more about that?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "My notes say I met Sam on Tuesday. What …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 43.9,
+  "logcat": [
+    "12-08 20:14:15.217 25998 25998 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:14:15.979 25998 25998 I MiniLMIntentClassifier: classify('My notes say I met Sam on Tuesday. What did Sam say to me?') — below threshold: best=make_call score=0.302 threshold=0.5 top5=[make_call=0.302 | send_sms=0.294 | add_reminder=0.292 | get_date=0.260 | set_alarm=0.240]",
+    "12-08 20:14:21.045 25998 26129 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:14:52.440 25998 26168 I LiteRtInferenceEngine: LiteRT benchmark: init=12.018237757000001s, TTFT=3.57757315625s, prefill=2628 tokens @ 744.3739233175033 tokens/s, decode=532 tokens @ 21.236174560833884 tokens/s [backend=GPU]",
+    "12-08 20:14:15.705 25998 25998 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:14:22.991 25998 25998 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:14:23.078 25998 25998 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:14:23.080 25998 25998 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 20:14:23.820 25998 25998 D KernelAI: ADB_INTENT_TRACE commandId=a01454c9-1 history_replay_skipped=true",
+    "12-08 20:14:23.831 25998 25998 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 20:14:23.833 25998 25998 D KernelAI: generation_context_budget generation_id=a01454c9-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2530 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=4197"
+  ],
+  "events": [
+    "1796724855897|engine|init_stage|stage=START",
+    "1796724855922|chat|turn_accepted|held=true",
+    "1796724855935|service|generation_fg|outcome=STARTED",
+    "1796724862979|engine|init_stage|stage=READY",
+    "1796724863833|generation|stage|stage=START",
+    "1796724890306|generation|stage|stage=FIRST_TOKEN",
+    "1796724893696|generation|stage|stage=END|outcome=COMPLETE",
+    "1796724893703|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "d5-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+  "expected": null,
+  "reply": "1. Establish a regular sleep schedule.\n2. Create a relaxing bedtime routine.\n3. Optimize your sleep environment (dark, cool, quiet).\n4. Limit caffeine and screen time before bed.",
+  "ui_nodes": [
+    "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+    "1. Establish a regular sleep schedule.",
+    "2. Create a relaxing bedtime routine.",
+    "3. Optimize your sleep environment (dark, cool, quiet).",
+    "4. Limit caffeine and screen time before bed.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Give me exactly 4 tips for sleeping bett…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 65.4,
+  "logcat": [
+    "12-06 20:10:22.204 11612 11612 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:10:35.712 11612 11737 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:11:12.284 11612 11865 I LiteRtInferenceEngine: LiteRT benchmark: init=32.018201477s, TTFT=11.516549226s, prefill=3111 tokens @ 274.8147575791949 tokens/s, decode=42 tokens @ 5.096931814591046 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551822984|engine|init_stage|stage=START",
+    "1796551823031|chat|turn_accepted|held=true",
+    "1796551823104|service|generation_fg|outcome=STARTED",
+    "1796551844457|engine|init_stage|stage=READY",
+    "1796551852616|generation|stage|stage=START",
+    "1796551866800|generation|stage|stage=FIRST_TOKEN",
+    "1796551881599|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551881624|service|generation_fg|outcome=STOPPED"
+  ]
+}

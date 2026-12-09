@@ -1,0 +1,35 @@
+{
+  "id": "prefill-1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the bakery opening plan for the Harbour Road shop (session 1). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Open Questions: The group still needs to decide on whether delivery windows will shift to the mornings, if two volunteers can manage Saturdays, and how frequently the progress reviews will take place.",
+    "• Key Risks: Primary risks identified include a late permit, sudden price changes from a supplier, and insufficient storage space in the back room.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Summarise these working notes on the bak…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.6,
+  "logcat": [
+    "12-07 19:59:08.579 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.15992249s, TTFT=7.5258268875s, prefill=2820 tokens @ 377.2405846346479 tokens/s, decode=385 tokens @ 19.80542605794589 tokens/s [backend=GPU]",
+    "12-07 19:58:40.659 13508 13508 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-07 19:58:41.625 13508 13508 D KernelAI: generation_context_budget generation_id=56e65319-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=502 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796637520481|chat|turn_accepted|held=true",
+    "1796637520538|service|generation_fg|outcome=STARTED",
+    "1796637521625|generation|stage|stage=START",
+    "1796637541766|generation|stage|stage=FIRST_TOKEN",
+    "1796637549864|generation|stage|stage=END|outcome=COMPLETE",
+    "1796637549869|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "• Open Questions: The group still needs to decide on whether delivery windows will shift to the mornings, if two volunteers can manage Saturdays, and how frequently the progress reviews will take place.\n• Key Risks: Primary risks identified include a late permit, sudden price changes from a supplier, and insufficient storage space in the back room.",
+  "reply_status": "unknown"
+}

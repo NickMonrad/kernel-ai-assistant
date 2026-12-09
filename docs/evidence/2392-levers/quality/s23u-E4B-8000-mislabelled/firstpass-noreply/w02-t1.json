@@ -1,0 +1,27 @@
+{
+  "id": "w02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "prompt": "What's the wind like in Kaikōura right now?",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 124.4,
+  "logcat": [
+    "12-07 04:10:16.688 31497 31497 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 04:10:35.914 31497 31721 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 04:11:13.999 31497 31839 I LiteRtInferenceEngine: LiteRT benchmark: init=39.289222016s, TTFT=10.214286488499999s, prefill=130 tokens @ 14.669370209178412 tokens/s, decode=18 tokens @ 16.269076982964787 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796580617026|engine|init_stage|stage=START",
+    "1796580617037|chat|turn_accepted|held=true",
+    "1796580617098|service|generation_fg|outcome=STARTED",
+    "1796580638881|engine|init_stage|stage=READY",
+    "1796580641544|generation|stage|stage=START",
+    "1796580664011|skill|get_weather_gps|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796580673169|generation|stage|stage=FIRST_TOKEN",
+    "1796580674273|generation|stage|stage=END|outcome=COMPLETE",
+    "1796580674335|service|generation_fg|outcome=STOPPED"
+  ]
+}

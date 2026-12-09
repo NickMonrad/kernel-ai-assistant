@@ -1,0 +1,35 @@
+{
+  "id": "c5-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "How many players from one rugby union team are on the field at once?",
+  "expected": null,
+  "reply": "Kia ora.\nIn a game of rugby union, there are typically 15 players on the field at any one time. This includes the 15 players on the field for both teams, plus the 1230 substitutes.",
+  "ui_nodes": [
+    "How many players from one rugby union team are on the field at once?",
+    "Kia ora.",
+    "In a game of rugby union, there are typically 15 players on the field at any one time. This includes the 15 players on the field for both teams, plus the 1230 substitutes.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "How many players from one rugby union te…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 65.4,
+  "logcat": [
+    "12-06 20:03:42.229  8044  8044 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:03:53.507  8044  8167 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:04:32.306  8044  8319 I LiteRtInferenceEngine: LiteRT benchmark: init=27.754026249s, TTFT=10.704938294500002s, prefill=2595 tokens @ 246.32515615448668 tokens/s, decode=51 tokens @ 5.879499840978263 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551422795|engine|init_stage|stage=START",
+    "1796551422823|chat|turn_accepted|held=true",
+    "1796551422883|service|generation_fg|outcome=STARTED",
+    "1796551442131|engine|init_stage|stage=READY",
+    "1796551453013|generation|stage|stage=START",
+    "1796551466340|generation|stage|stage=FIRST_TOKEN",
+    "1796551482847|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551482863|service|generation_fg|outcome=STOPPED"
+  ]
+}

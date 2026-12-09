@@ -1,0 +1,32 @@
+{
+  "id": "deep-c02-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
+  "expected": null,
+  "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+  "reply_source": "db",
+  "ui_reply": "waikato packing\n• socks\nrun_intent\nIs there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "waikato packing",
+    "• socks",
+    "run_intent",
+    "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+    "Thinking",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.6,
+  "logcat": [],
+  "events": [
+    "1796769832064|chat|turn_accepted|held=true",
+    "1796769832097|service|generation_fg|outcome=STARTED",
+    "1796769832193|intent|create_calendar_event|route=QUICK_REGEX|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796769832247|service|generation_fg|outcome=STOPPED"
+  ]
+}

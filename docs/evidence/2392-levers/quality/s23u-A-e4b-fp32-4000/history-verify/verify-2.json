@@ -1,0 +1,40 @@
+{
+  "id": "verify-2",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "What did I say this project is called?",
+  "expected": null,
+  "reply": "You called this project HARBOUR-7.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Sorry, generation was cancelled.",
+    "What did I say this project is called?",
+    "Thinking",
+    "You called this project HARBOUR-7.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "We'll call this project HARBOUR-7. Reply…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 18.7,
+  "logcat": [
+    "12-07 14:51:37.604 12307 12307 I MiniLMIntentClassifier: classify('What did I say this project is called?') — below threshold: best=open_app score=0.271 threshold=0.5 top5=[open_app=0.271 | find_nearby=0.262 | get_date=0.256 | make_call=0.244 | play_plex=0.241]",
+    "12-07 14:51:38.766 12307 12307 I MiniLMIntentClassifier: classify('We'll call this project HARBOUR-7. Reply with OK.') — below threshold: best=make_call score=0.332 threshold=0.5 top5=[make_call=0.332 | navigate_to=0.328 | get_weather=0.326 | open_app=0.291 | toggle_airplane_mode=0.285]",
+    "12-07 14:51:51.649 12307 12854 I LiteRtInferenceEngine: LiteRT benchmark: init=31.0024353s, TTFT=4.47499431575s, prefill=2081 tokens @ 469.7213085015431 tokens/s, decode=149 tokens @ 22.36748369013341 tokens/s [backend=GPU]",
+    "12-07 14:51:38.768 12307 12307 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-07 14:51:38.801 12307 12307 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 14:51:40.542 12307 12307 D KernelAI: generation_context_budget generation_id=7d8d8d3b-2-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=135 response_reserve_tokens=1024 max_tool_result_tokens=441"
+  ],
+  "events": [
+    "1796619097579|chat|turn_accepted|held=true",
+    "1796619097592|service|generation_fg|outcome=STARTED",
+    "1796619098748|skill|search_memory|route=OTHER|success=true|outcome=SUCCESS",
+    "1796619100542|generation|stage|stage=START",
+    "1796619111268|generation|stage|stage=FIRST_TOKEN",
+    "1796619112909|generation|stage|stage=END|outcome=COMPLETE",
+    "1796619112913|service|generation_fg|outcome=STOPPED",
+    "1796619115248|service|generation_fg|outcome=STARTED"
+  ]
+}

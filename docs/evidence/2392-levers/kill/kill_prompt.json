@@ -1,0 +1,5 @@
+{
+  "id": "kill-long",
+  "note": "kill-trial only; not in quality/prompts.json; same text for cfgA and cfgB. The owner example routed to query_wikipedia (154-char reply), so it was replaced.",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes."
+}

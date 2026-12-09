@@ -1,0 +1,34 @@
+{
+  "id": "f5-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Draft a short email to members asking them to sign up for a working bee, under 80 words. Use only facts from this text:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [
+    "Our community garden on the hill above the Hutt Valley started in 2066 with six raised beds and a shared compost bin. Today it has forty plots a seed library and a Saturday morning working bee that brings in around twenty volunteers. Last winter storm knocked down old shed the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and children's corner next year but the grant application needs quotes from suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry while others argue children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up so committee is asking members to sign up for at least one working bee a term.",
+    "Cheers",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Draft a short email to members asking th…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 129.1,
+  "logcat": [
+    "12-06 20:28:26.136 19795 19795 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:28:37.954 19795 19928 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:29:25.127 19795 20060 I LiteRtInferenceEngine: LiteRT benchmark: init=28.929335362999996s, TTFT=10.981968771750001s, prefill=2827 tokens @ 259.74030947393226 tokens/s, decode=191 tokens @ 10.201910504441202 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552906956|engine|init_stage|stage=START",
+    "1796552907001|chat|turn_accepted|held=true",
+    "1796552907091|service|generation_fg|outcome=STARTED",
+    "1796552926851|engine|init_stage|stage=READY",
+    "1796552935414|generation|stage|stage=START",
+    "1796552949137|generation|stage|stage=FIRST_TOKEN",
+    "1796552973732|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552973759|service|generation_fg|outcome=STOPPED"
+  ]
+}

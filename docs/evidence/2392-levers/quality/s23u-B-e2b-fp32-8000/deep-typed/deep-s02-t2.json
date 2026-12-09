@@ -1,0 +1,39 @@
+{
+  "id": "deep-s02-t2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Eggs, please, on the groceries list.",
+  "expected": null,
+  "reply": "Sorry, generation was cancelled.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What do you want me to add to your list?",
+    "Eggs, please, on the groceries list.",
+    "Sorry, generation was cancelled.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.8,
+  "logcat": [
+    "12-08 14:43:32.924 14162 14162 D KernelOOM: tokens_in_use=5604 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:43:32.924 14162 14162 D KernelAI: generation_context_budget generation_id=72a9ff5c-26-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5604 current_prompt_excluding_rag_tokens=1670 response_reserve_tokens=1024 max_tool_result_tokens=0",
+    "12-08 14:43:32.936 14162 17813 E LiteRtInferenceEngine: Generation error",
+    "12-08 14:43:32.936 14162 17813 E LiteRtInferenceEngine: com.google.ai.edge.litertlm.LiteRtLmJniException: Status Code: 8. Message: Not enough space left in the context window for the input: 7856 tokens in the context + 1194 input tokens >= 8000 max number of tokens.",
+    "12-08 14:43:32.936 14162 17813 E LiteRtInferenceEngine: \tat com.google.ai.edge.litertlm.Conversation$JniMessageCallbackImpl.onError(Conversation.kt:656)",
+    "12-08 14:43:32.948 14162 14162 E KernelAI: \tat com.kernel.ai.core.inference.LiteRtInferenceEngine$generateInternal$1$sendMessageToConversation$1$callback$1.onError$lambda$7(LiteRtInferenceEngine.kt:1725)",
+    "12-08 14:43:32.948 14162 14162 E KernelAI: \tat com.kernel.ai.core.inference.LiteRtInferenceEngine$generateInternal$1$sendMessageToConversation$1$callback$1$$ExternalSyntheticLambda9.invoke(D8$$SyntheticClass:0)",
+    "12-08 14:43:32.948 14162 14162 E KernelAI: \tat com.kernel.ai.core.inference.LiteRtInferenceEngine$ActiveStreamGeneration.finish(LiteRtInferenceEngine.kt:966)",
+    "12-08 14:43:32.948 14162 14162 E KernelAI: \tat com.kernel.ai.core.inference.LiteRtInferenceEngine$generateInternal$1$sendMessageToConversation$1$callback$1.onError(LiteRtInferenceEngine.kt:1719)"
+  ],
+  "events": [
+    "1796705012846|chat|turn_accepted|held=true",
+    "1796705012858|service|generation_fg|outcome=STARTED",
+    "1796705012924|generation|stage|stage=START",
+    "1796705012947|generation|stage|stage=END|outcome=ERROR",
+    "1796705012960|service|generation_fg|outcome=STOPPED"
+  ]
+}

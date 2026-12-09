@@ -1,0 +1,36 @@
+{
+  "id": "b3-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "What is 17% of 2,400 dollars? Number only.",
+  "expected": null,
+  "reply": "Kia ora.\n900 dollars",
+  "ui_nodes": [
+    "What is 17% of 2,400 dollars? Number only.",
+    "Kia ora.",
+    "900 dollars",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is 17% of 2,400 dollars? Number onl…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 46.5,
+  "logcat": [
+    "12-06 19:56:47.562  4284  4284 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 19:56:48.310  4284  4284 I MiniLMIntentClassifier: classify('What is 17% of 2,400 dollars? Number only.') — below threshold: best=get_battery score=0.388 threshold=0.5 top5=[get_battery=0.388 | set_volume=0.319 | make_call=0.230 | find_nearby=0.218 | open_app=0.217]",
+    "12-06 19:56:55.784  4284  4414 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 19:57:22.903  4284  4614 I LiteRtInferenceEngine: LiteRT benchmark: init=19.606012754999995s, TTFT=9.874951762s, prefill=2511 tokens @ 263.8709705128163 tokens/s, decode=9 tokens @ 2.7860027388858604 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551008163|engine|init_stage|stage=START",
+    "1796551008193|chat|turn_accepted|held=true",
+    "1796551008254|service|generation_fg|outcome=STARTED",
+    "1796551021664|engine|init_stage|stage=READY",
+    "1796551030086|generation|stage|stage=START",
+    "1796551041589|generation|stage|stage=FIRST_TOKEN",
+    "1796551049302|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551049321|service|generation_fg|outcome=STOPPED"
+  ]
+}

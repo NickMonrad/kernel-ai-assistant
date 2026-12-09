@@ -1,0 +1,43 @@
+{
+  "id": "c5-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p2",
+  "serial": "<adb-tcp>",
+  "prompt": "How many players from one rugby union team are on the field at once?",
+  "expected": null,
+  "reply": "The user is asking about the standard number of players on a rugby union team during a match. This is general sports knowledge. I will provide a direct answer, keeping the Jandal persona in mind.Kia ora.\nIn a standard game of rugby union, there are typically 15 players from one team on the field at any one time.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "How many players from one rugby union team are on the field at once?",
+    "Thinking",
+    "The user is asking about the standard number of players on a rugby union team during a match. This is general sports knowledge. I will provide a direct answer, keeping the Jandal persona in mind.Kia ora.",
+    "In a standard game of rugby union, there are typically 15 players from one team on the field at any one time.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "How many players from one rugby union te…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 78.8,
+  "logcat": [
+    "12-08 20:27:10.173 28950 28950 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:27:17.314 28950 29058 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:28:23.688 28950 29173 I LiteRtInferenceEngine: LiteRT benchmark: init=15.697472442s, TTFT=6.598876398000001s, prefill=2713 tokens @ 417.57799633290205 tokens/s, decode=557 tokens @ 9.814837492545374 tokens/s [backend=GPU]",
+    "12-08 20:27:10.423 28950 28950 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:27:19.537 28950 28950 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:27:19.643 28950 28950 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:27:19.646 28950 28950 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 20:27:20.397 28950 28950 D KernelAI: ADB_INTENT_TRACE commandId=2bf5190c-1 history_replay_skipped=true",
+    "12-08 20:27:20.410 28950 28950 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 20:27:20.413 28950 28950 D KernelAI: generation_context_budget generation_id=2bf5190c-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2624 current_prompt_excluding_rag_tokens=252 response_reserve_tokens=1024 max_tool_result_tokens=4100"
+  ],
+  "events": [
+    "1796725630465|engine|init_stage|stage=START",
+    "1796725630485|chat|turn_accepted|held=true",
+    "1796725630489|service|generation_fg|outcome=STARTED",
+    "1796725639528|engine|init_stage|stage=READY",
+    "1796725640414|generation|stage|stage=START",
+    "1796725696652|generation|stage|stage=FIRST_TOKEN",
+    "1796725704819|generation|stage|stage=END|outcome=COMPLETE",
+    "1796725704825|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "id": "c5-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "How many players from one rugby union team are on the field at once?",
+  "expected": null,
+  "reply": "Kia ora.\nThere are 15 players on the field for one rugby union team at once.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "How many players from one rugby union team are on the field at once?",
+    "Thinking",
+    "Kia ora.",
+    "There are 15 players on the field for one rugby union team at once.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "How many players from one rugby union te…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 38.1,
+  "logcat": [
+    "12-08 17:31:59.830 28490 28490 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:32:14.195 28490 28600 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:32:31.871 28490 28900 I LiteRtInferenceEngine: LiteRT benchmark: init=28.742688529s, TTFT=7.319209439750001s, prefill=2667 tokens @ 367.389569696001 tokens/s, decode=124 tokens @ 16.698610037071216 tokens/s [backend=GPU]",
+    "12-08 17:32:00.130 28490 28490 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:32:16.024 28490 28490 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:32:16.187 28490 28490 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:32:16.189 28490 28490 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:32:17.144 28490 28490 D KernelAI: ADB_INTENT_TRACE commandId=06d21c50-1 history_replay_skipped=true",
+    "12-08 17:32:17.153 28490 28490 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:32:17.156 28490 28490 D KernelAI: generation_context_budget generation_id=06d21c50-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=253 response_reserve_tokens=1024 max_tool_result_tokens=144"
+  ],
+  "events": [
+    "1796715119629|service|wake_word|outcome=STARTED",
+    "1796715120198|engine|init_stage|stage=START",
+    "1796715120217|chat|turn_accepted|held=true",
+    "1796715120231|service|generation_fg|outcome=STARTED",
+    "1796715136014|engine|init_stage|stage=READY",
+    "1796715137156|generation|stage|stage=START",
+    "1796715151096|generation|stage|stage=FIRST_TOKEN",
+    "1796715153105|generation|stage|stage=END|outcome=COMPLETE",
+    "1796715153108|service|generation_fg|outcome=STOPPED"
+  ]
+}

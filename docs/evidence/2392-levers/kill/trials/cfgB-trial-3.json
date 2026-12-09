@@ -1,0 +1,221 @@
+{
+  "config": "cfgB",
+  "mode": "trial",
+  "trial": 3,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "24577",
+  "pid_after": "24577",
+  "slept_at_s": 0.1557760238647461,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 134.28708481788635,
+  "reply_completed": true,
+  "reply_chars": 3371,
+  "reply_head": "The user is asking for a detailed, step-by-step explanation of photosynthesis, covering light capture, the two main stages, and the fate of the resulting sugar. This is a factual, knowledge-based requ",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796710145589|chat|turn_accepted|held=true",
+    "1796710145605|service|generation_fg|outcome=STARTED",
+    "1796710146607|generation|stage|stage=START",
+    "1796710200667|generation|stage|stage=FIRST_TOKEN",
+    "1796710277151|generation|stage|stage=END|outcome=COMPLETE",
+    "1796710277159|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 81,
+  "temp_before_c": 41.2,
+  "battery_after": 81,
+  "temp_after_c": 41.2,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.2,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.5,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.9,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.3,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.6,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      20.0,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.4,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.6,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      29.9,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.3,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.7,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      40.0,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.4,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.8,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      50.1,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.5,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.9,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      60.3,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.6,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      67.0,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      70.4,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.8,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      77.2,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      80.5,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.8,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      87.2,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      90.6,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      94.0,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      97.3,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      100.7,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      104.1,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      107.5,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      110.9,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      114.2,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      117.6,
+      "24577",
+      "mWakefulness=Dozing"
+    ],
+    [
+      121.0,
+      "24577",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "• Storage: The excess sugar is often stored, especially in the form of starch, in the roots or stems for later use.",
+    "So, to summarise: Sunlight + Water + CO₂ → Glucose (Sugar) + Oxygen. Pretty neat, right?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

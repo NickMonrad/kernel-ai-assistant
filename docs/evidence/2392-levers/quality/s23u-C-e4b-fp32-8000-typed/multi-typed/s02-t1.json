@@ -1,0 +1,36 @@
+{
+  "id": "s02-t1",
+  "build": "s23u-C-e4b-fp32-8000-typed",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Add something to my list.",
+  "expected": null,
+  "reply": "What would you like to add to your list, and which list is it for?",
+  "reply_source": "bubble",
+  "ui_reply": "What would you like to add to your list, and which list is it for?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Add something to my list.",
+    "Thinking",
+    "What would you like to add to your list, and which list is it for?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Add something to my list.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 29.1,
+  "logcat": [
+    "12-09 06:07:54.708 30844 31858 I LiteRtInferenceEngine: LiteRT benchmark: init=35.590994259s, TTFT=11.31332351825s, prefill=3527 tokens @ 313.57954562407235 tokens/s, decode=161 tokens @ 15.20249430976516 tokens/s [backend=GPU]",
+    "12-09 06:07:32.701 30844 30844 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-09 06:07:32.808 30844 30844 D KernelAI: generation_context_budget generation_id=bd276bde-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1625 response_reserve_tokens=1024 max_tool_result_tokens=2951"
+  ],
+  "events": [
+    "1796760452452|chat|turn_accepted|held=true",
+    "1796760452476|service|generation_fg|outcome=STARTED",
+    "1796760452809|generation|stage|stage=START",
+    "1796760473837|generation|stage|stage=FIRST_TOKEN",
+    "1796760476426|generation|stage|stage=END|outcome=COMPLETE",
+    "1796760476437|service|generation_fg|outcome=STOPPED"
+  ]
+}

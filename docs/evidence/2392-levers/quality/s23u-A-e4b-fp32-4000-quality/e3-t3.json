@@ -1,0 +1,38 @@
+{
+  "id": "e3-t3",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "How much of my budget is left?",
+  "expected": null,
+  "reply": "Kia ora,\nYou've got $135 left to go. Looks like a fair amount, but the rest of the week will fly by in a flash.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "How much of my budget is left?",
+    "Thinking",
+    "Kia ora,\nYou've got $135 left to go. Looks like a fair amount, but the rest of the week will fly by in a flash.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "How much of my budget is left?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 28.7,
+  "logcat": [
+    "12-08 18:14:18.766 10718 10718 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:14:40.563 10718 11569 I LiteRtInferenceEngine: LiteRT benchmark: init=30.391016602s, TTFT=7.22604125275s, prefill=2602 tokens @ 362.78547136654254 tokens/s, decode=218 tokens @ 18.60172922840502 tokens/s [backend=GPU]",
+    "12-08 18:14:18.856 10718 10718 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:14:18.921 10718 10718 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:14:18.936 10718 10718 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:14:18.961 10718 10718 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-08 18:14:20.932 10718 10718 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:14:21.640 10718 10718 D KernelAI: generation_context_budget generation_id=c64b3127-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2491 current_prompt_excluding_rag_tokens=239 response_reserve_tokens=1024 max_tool_result_tokens=246"
+  ],
+  "events": [
+    "1796717658960|chat|turn_accepted|held=true",
+    "1796717659065|service|generation_fg|outcome=STARTED",
+    "1796717661640|generation|stage|stage=START",
+    "1796717678135|generation|stage|stage=FIRST_TOKEN",
+    "1796717681718|generation|stage|stage=END|outcome=COMPLETE",
+    "1796717681724|service|generation_fg|outcome=STOPPED"
+  ]
+}

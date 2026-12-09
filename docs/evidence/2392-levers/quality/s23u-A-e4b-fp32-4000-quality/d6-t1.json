@@ -1,0 +1,43 @@
+{
+  "id": "d6-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "Explain recursion to a 10 year old in no more than 50 words.",
+  "expected": null,
+  "reply": "Kia ora. Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like one doll fitting inside the next. It keeps repeating until it hits a tiny base case, then unwraps the solution. Simple enough? Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like a doll fitting inside the next. It keeps repeating the same steps until it hits a tiny base case, then unwraps the solution. Simple enough?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "Explain recursion to a 10 year old in no more than 50 words.",
+    "Thinking",
+    "Kia ora. Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like one doll fitting inside the next. It keeps repeating until it hits a tiny base case, then unwraps the solution. Simple enough? Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like a doll fitting inside the next. It keeps repeating the same steps until it hits a tiny base case, then unwraps the solution. Simple enough?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Explain recursion to a 10 year old in no…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 47.7,
+  "logcat": [
+    "12-08 17:57:05.295  4181  4181 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:57:20.620  4181  4701 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:57:47.749  4181  5778 I LiteRtInferenceEngine: LiteRT benchmark: init=30.597482018999997s, TTFT=7.5571003505s, prefill=2688 tokens @ 358.56048584087847 tokens/s, decode=274 tokens @ 16.540619280890915 tokens/s [backend=GPU]",
+    "12-08 17:57:05.625  4181  4181 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:57:22.469  4181  4181 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:57:22.622  4181  4181 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:57:22.623  4181  4181 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:57:23.632  4181  4181 D KernelAI: ADB_INTENT_TRACE commandId=2230ea7e-1 history_replay_skipped=true",
+    "12-08 17:57:23.650  4181  4181 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:57:23.653  4181  4181 D KernelAI: generation_context_budget generation_id=2230ea7e-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2592 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=135"
+  ],
+  "events": [
+    "1796716625032|service|wake_word|outcome=STARTED",
+    "1796716625713|engine|init_stage|stage=START",
+    "1796716625739|chat|turn_accepted|held=true",
+    "1796716625751|service|generation_fg|outcome=STARTED",
+    "1796716642455|engine|init_stage|stage=READY",
+    "1796716643653|generation|stage|stage=START",
+    "1796716660201|generation|stage|stage=FIRST_TOKEN",
+    "1796716669081|generation|stage|stage=END|outcome=COMPLETE",
+    "1796716669086|service|generation_fg|outcome=STOPPED"
+  ]
+}

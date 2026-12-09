@@ -1,0 +1,177 @@
+{
+  "config": "cfgA",
+  "mode": "probe",
+  "trial": 1,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "24309",
+  "pid_after": "24309",
+  "slept_at_s": null,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 111.20987963676453,
+  "reply_completed": true,
+  "reply_chars": 3169,
+  "reply_head": "Kia ora. Getting into the nitty-gritty of how plants grow, eh? Photosynthesis is one of those fundamental biological processes—it's essentially how a plant makes its own food using nothing but sunshin",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796707353586|chat|turn_accepted|held=true",
+    "1796707353607|service|generation_fg|outcome=STARTED",
+    "1796707354984|generation|stage|stage=START",
+    "1796707394678|generation|stage|stage=FIRST_TOKEN",
+    "1796707463677|generation|stage|stage=END|outcome=COMPLETE",
+    "1796707463682|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 88,
+  "temp_before_c": 41.2,
+  "battery_after": 89,
+  "temp_after_c": 42.3,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "24309"
+    ],
+    [
+      6.4,
+      "24309"
+    ],
+    [
+      9.7,
+      "24309"
+    ],
+    [
+      12.9,
+      "24309"
+    ],
+    [
+      16.3,
+      "24309"
+    ],
+    [
+      19.5,
+      "24309"
+    ],
+    [
+      23.0,
+      "24309"
+    ],
+    [
+      26.2,
+      "24309"
+    ],
+    [
+      29.5,
+      "24309"
+    ],
+    [
+      32.8,
+      "24309"
+    ],
+    [
+      36.0,
+      "24309"
+    ],
+    [
+      39.3,
+      "24309"
+    ],
+    [
+      42.5,
+      "24309"
+    ],
+    [
+      45.7,
+      "24309"
+    ],
+    [
+      49.0,
+      "24309"
+    ],
+    [
+      52.2,
+      "24309"
+    ],
+    [
+      55.5,
+      "24309"
+    ],
+    [
+      58.8,
+      "24309"
+    ],
+    [
+      62.1,
+      "24309"
+    ],
+    [
+      65.3,
+      "24309"
+    ],
+    [
+      68.7,
+      "24309"
+    ],
+    [
+      71.9,
+      "24309"
+    ],
+    [
+      75.1,
+      "24309"
+    ],
+    [
+      78.5,
+      "24309"
+    ],
+    [
+      81.7,
+      "24309"
+    ],
+    [
+      85.0,
+      "24309"
+    ],
+    [
+      88.4,
+      "24309"
+    ],
+    [
+      91.6,
+      "24309"
+    ],
+    [
+      94.9,
+      "24309"
+    ],
+    [
+      98.1,
+      "24309"
+    ],
+    [
+      101.4,
+      "24309"
+    ],
+    [
+      104.6,
+      "24309"
+    ],
+    [
+      107.9,
+      "24309"
+    ],
+    [
+      111.2,
+      "24309"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "• Growth: The plant uses these stored energy reserves (sucrose, a transport sugar) to build new tissue, like leaves, stems, and roots, which is how it gets big and tall.",
+    "Basically, it's a continuous loop where the plant turns cheap, abundant energy (sunlight) into stored, high-quality energy (sugar). Chur, that's how it goes!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "verify-1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "We'll call this project HARBOUR-7. Reply with OK.",
+  "expected": null,
+  "reply": "OK",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "We'll call this project HARBOUR-7. Reply with OK.",
+    "Thinking",
+    "OK",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "We'll call this project HARBOUR-7. Reply…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 28.3,
+  "logcat": [
+    "12-07 14:49:08.166 11208 11208 I MiniLMIntentClassifier: classify('We'll call this project HARBOUR-7. Reply with OK.') — below threshold: best=make_call score=0.332 threshold=0.5 top5=[make_call=0.332 | navigate_to=0.328 | get_weather=0.326 | open_app=0.291 | toggle_airplane_mode=0.285]",
+    "12-07 14:49:30.145 11208 11704 I LiteRtInferenceEngine: LiteRT benchmark: init=14.643897703000002s, TTFT=6.09217195625s, prefill=3541 tokens @ 585.9854370200842 tokens/s, decode=320 tokens @ 20.259455842468995 tokens/s [backend=GPU]",
+    "12-07 14:49:08.227 11208 11208 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 14:49:08.278 11208 11208 D KernelAI: generation_context_budget generation_id=dc540f2f-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1633 response_reserve_tokens=1024 max_tool_result_tokens=2943"
+  ],
+  "events": [
+    "1796618948084|chat|turn_accepted|held=true",
+    "1796618948129|service|generation_fg|outcome=STARTED",
+    "1796618948278|generation|stage|stage=START",
+    "1796618970142|generation|stage|stage=FIRST_TOKEN",
+    "1796618971640|generation|stage|stage=END|outcome=COMPLETE",
+    "1796618971643|service|generation_fg|outcome=STOPPED"
+  ]
+}

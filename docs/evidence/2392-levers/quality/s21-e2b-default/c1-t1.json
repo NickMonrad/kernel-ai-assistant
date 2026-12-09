@@ -1,0 +1,35 @@
+{
+  "id": "c1-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "What is the Māori name for the North Island of New Zealand?",
+  "expected": null,
+  "reply": "Kia ora.\nThe North Island of New Zealand is called Te Iwi-o-Tihanga.",
+  "ui_nodes": [
+    "What is the Māori name for the North Island of New Zealand?",
+    "Kia ora.",
+    "The North Island of New Zealand is called Te Iwi-o-Tihanga.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the Māori name for the North Isl…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 46.3,
+  "logcat": [
+    "12-06 19:59:52.748  6154  6154 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:00:01.042  6154  6271 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:00:29.947  6154  6463 I LiteRtInferenceEngine: LiteRT benchmark: init=19.348150292s, TTFT=10.70951135275s, prefill=2603 tokens @ 248.35466245457437 tokens/s, decode=22 tokens @ 4.375747925584358 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551193366|engine|init_stage|stage=START",
+    "1796551193399|chat|turn_accepted|held=true",
+    "1796551193462|service|generation_fg|outcome=STARTED",
+    "1796551206667|engine|init_stage|stage=READY",
+    "1796551214378|generation|stage|stage=START",
+    "1796551226857|generation|stage|stage=FIRST_TOKEN",
+    "1796551236155|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551236171|service|generation_fg|outcome=STOPPED"
+  ]
+}

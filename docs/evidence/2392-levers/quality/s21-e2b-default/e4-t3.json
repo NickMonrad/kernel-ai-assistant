@@ -1,0 +1,32 @@
+{
+  "id": "e4-t3",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Repeat that word back to me, then tell me which greeting we started with.",
+  "expected": null,
+  "reply": "Kia ora.\nI do not have the capability to repeat a specific word back to you, nor can I tell you which greeting started with, as I am an AI assistant and not a conversational agent with direct recall of past conversational context in this manner.",
+  "ui_nodes": [
+    "Repeat that word back to me, then tell me which greeting we started with.",
+    "Kia ora.",
+    "I do not have the capability to repeat a specific word back to you, nor can I tell you which greeting started with, as I am an AI assistant and not a conversational agent with direct recall of past conversational context in this manner.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Repeat that word back to me, then tell m…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 40.2,
+  "logcat": [
+    "12-06 20:20:06.853 15103 15103 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:20:34.309 15103 15363 I LiteRtInferenceEngine: LiteRT benchmark: init=27.028775635s, TTFT=8.250937222500001s, prefill=2506 tokens @ 309.22372447211086 tokens/s, decode=52 tokens @ 6.813265535805037 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552407076|chat|turn_accepted|held=true",
+    "1796552407182|service|generation_fg|outcome=STARTED",
+    "1796552418510|generation|stage|stage=START",
+    "1796552427044|generation|stage|stage=FIRST_TOKEN",
+    "1796552443280|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552443287|service|generation_fg|outcome=STOPPED"
+  ]
+}

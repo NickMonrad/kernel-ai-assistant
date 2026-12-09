@@ -1,0 +1,86 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "variant": "v3",
+  "items": "Monday, Tuesday, Wednesday, Thursday, Friday",
+  "turn2_third": "Wednesday",
+  "turn2_ok": false,
+  "turn3_last": "Friday",
+  "turn3_ok": false,
+  "turns2_3_plain_chat": false,
+  "pass": false,
+  "turns": [
+    {
+      "id": "list-1",
+      "reply": "OK",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-2",
+      "reply": "I need a list to tell you which item was third. What list are you referring to?",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2724,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-3",
+      "reply": "save_memory\nI need the list you are referring to so I can tell you which item came last. What list are you looking at?",
+      "reply_kind": "tool_output",
+      "generation_stopped": true,
+      "routes": [
+        "1796624388245|intent|run_intent|route=LLM_TOOL|success=false|outcome=UNKNOWN_SKILL",
+        "1796624401114|intent|create_calendar_event|route=LLM_TOOL|success=false|outcome=FAILURE",
+        "1796624410112|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+      ],
+      "oom": [
+        {
+          "tokens_in_use": 2926,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": [
+        "12-07 16:19:03.069 12733 12733 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    },
+    {
+      "id": "list-4",
+      "reply": "I don't have a specific list to repeat, as you haven't provided one in this turn. Which list were you referring to?",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 4479,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    }
+  ],
+  "turn4_items_present": [],
+  "turn4_all_items": false,
+  "turn4_plain_chat": true
+}

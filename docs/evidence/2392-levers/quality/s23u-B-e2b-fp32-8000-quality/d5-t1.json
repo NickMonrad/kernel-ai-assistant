@@ -1,0 +1,43 @@
+{
+  "id": "d5-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p2",
+  "serial": "<adb-tcp>",
+  "prompt": "Give me exactly 4 tips for sleeping better, as a numbered list 1 to 4.",
+  "expected": null,
+  "reply": "I need to provide exactly four tips for sleeping better, presented as a numbered list. I will adopt Jandal's persona: direct, warm, and measured, with a subtle Kiwi flavour. I will start with the required greeting. No tools are necessary for this type of general advice.\n[/think]\nKia ora. Here are four tips that should help you get a better night's rest, mate.\n\n1.  **Stick to a Schedule:** Try to go to bed and wake up around the same time every day, even on weekends. This helps regulate your body's internal clock, which is key for consistent sleep quality.\n2.  **Ditch the Screens Before Bed:** Stop using phones, tablets, and laptops at least an hour before you want to sleep. The blue light from these devices messes with your brain's natural sleep signals.\n3.  **Optimize Your Bedroom:** Make sure your bedroom is dark, cool, and quiet. A slightly cooler temperature is usually best for falling asleep, and make sure it’s as dark as you can manage.\n4.  **Watch the Stimulants:** Try to cut back on caffeine and heavy meals, especially in the hours leading up to bedtime. What you put into your system affects how well you settle down for the night.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "1. Stick to a Schedule: Try to go to bed and wake up around the same time every day, even on weekends. This helps regulate your body's internal clock, which is key for consistent sleep quality.",
+    "2. Ditch the Screens Before Bed: Stop using phones, tablets, and laptops at least an hour before you want to sleep. The blue light from these devices messes with your brain's natural sleep signals.",
+    "3. Optimize Your Bedroom: Make sure your bedroom is dark, cool, and quiet. A slightly cooler temperature is usually best for falling asleep, and make sure it’s as dark as you can manage.",
+    "4. Watch the Stimulants: Try to cut back on caffeine and heavy meals, especially in the hours leading up to bedtime. What you put into your system affects how well you settle down for the night.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Give me exactly 4 tips for sleeping bett…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 101.3,
+  "logcat": [
+    "12-08 20:29:41.421 29993 29993 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 20:29:49.776 29993 30102 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 20:31:16.888 29993 30168 I LiteRtInferenceEngine: LiteRT benchmark: init=18.381553795s, TTFT=6.50560399025s, prefill=2694 tokens @ 420.3163397661145 tokens/s, decode=802 tokens @ 10.400868688977347 tokens/s [backend=GPU]",
+    "12-08 20:29:41.678 29993 29993 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:29:52.321 29993 29993 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:29:52.444 29993 29993 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 20:29:52.446 29993 29993 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 20:29:53.321 29993 29993 D KernelAI: ADB_INTENT_TRACE commandId=3e3a2cdc-1 history_replay_skipped=true",
+    "12-08 20:29:53.334 29993 29993 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 20:29:53.336 29993 29993 D KernelAI: generation_context_budget generation_id=3e3a2cdc-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2608 current_prompt_excluding_rag_tokens=253 response_reserve_tokens=1024 max_tool_result_tokens=4115"
+  ],
+  "events": [
+    "1796725781708|chat|turn_accepted|held=true",
+    "1796725781717|service|generation_fg|outcome=STARTED",
+    "1796725781720|engine|init_stage|stage=START",
+    "1796725792311|engine|init_stage|stage=READY",
+    "1796725793337|generation|stage|stage=START",
+    "1796725850166|generation|stage|stage=FIRST_TOKEN",
+    "1796725878245|generation|stage|stage=END|outcome=COMPLETE",
+    "1796725878252|service|generation_fg|outcome=STOPPED"
+  ]
+}

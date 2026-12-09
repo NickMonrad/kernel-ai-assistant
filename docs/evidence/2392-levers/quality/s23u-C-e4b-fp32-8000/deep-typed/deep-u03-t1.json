@@ -1,0 +1,36 @@
+{
+  "id": "deep-u03-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "What's three and a half cups in millilitres?",
+  "expected": null,
+  "reply": "$3.5$ cups is equal to approximately $828.06$ millilitres.\n\nFor context, I'm using the standard metric cup conversion ($1\\text{ cup} \\approx 236.588\\text{ mL}$). If you're using a different type of cup measurement, the number will be slightly different.",
+  "reply_source": "db",
+  "ui_reply": "3.5 cups is equal to approximately 828.06 millilitres.\nFor context, I'm using the standard metric cup conversion (1 cup ≈ 236.588 mL). If you're using a different type of cup measurement, the number will be slightly different.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "3.5 cups is equal to approximately 828.06 millilitres.",
+    "For context, I'm using the standard metric cup conversion (1 cup ≈ 236.588 mL). If you're using a different type of cup measurement, the number will be slightly different.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 50.1,
+  "logcat": [
+    "12-09 08:52:12.846 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.113173272s, TTFT=16.8733758875s, prefill=5495 tokens @ 327.24519788536594 tokens/s, decode=284 tokens @ 12.24205476624423 tokens/s [backend=GPU]",
+    "12-09 08:51:30.414 15036 15036 D KernelOOM: tokens_in_use=6932 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 08:51:31.013 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 08:51:32.799 15036 15036 D KernelAI: generation_context_budget generation_id=7dcc048d-43-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6191 current_prompt_excluding_rag_tokens=165 response_reserve_tokens=1024 max_tool_result_tokens=620"
+  ],
+  "events": [
+    "1796770290282|chat|turn_accepted|held=true",
+    "1796770290293|service|generation_fg|outcome=STARTED",
+    "1796770292799|generation|stage|stage=START",
+    "1796770326720|generation|stage|stage=FIRST_TOKEN",
+    "1796770334262|generation|stage|stage=END|outcome=COMPLETE",
+    "1796770334276|service|generation_fg|outcome=STOPPED"
+  ]
+}

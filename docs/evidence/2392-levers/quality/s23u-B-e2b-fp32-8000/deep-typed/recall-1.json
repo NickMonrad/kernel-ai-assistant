@@ -1,0 +1,26 @@
+{
+  "id": "recall-1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
+  "expected": null,
+  "reply": "Sorry, I didn't catch that. Morning or evening?",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
+    "Sorry, I didn't catch that. Morning or evening?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 2.6,
+  "logcat": [],
+  "events": [
+    "1796705058087|chat|turn_accepted|held=true",
+    "1796705058117|service|generation_fg|outcome=STARTED",
+    "1796705058159|service|generation_fg|outcome=STOPPED"
+  ]
+}

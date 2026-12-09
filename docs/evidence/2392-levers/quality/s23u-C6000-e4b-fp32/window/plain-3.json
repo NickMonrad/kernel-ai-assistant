@@ -1,0 +1,37 @@
+{
+  "id": "plain-3",
+  "build": "s23u-C6000-e4b-fp32",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "What is seven times six? Number only.",
+  "expected": null,
+  "reply": "42",
+  "reply_source": "bubble",
+  "ui_reply": "42",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "What is seven times six? Number only.",
+    "Thinking",
+    "42",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Simple Quiz Answers Here"
+  ],
+  "generation_stopped": true,
+  "wall_s": 18.9,
+  "logcat": [
+    "12-09 09:39:12.249 27160 27730 I LiteRtInferenceEngine: LiteRT benchmark: init=34.632616444s, TTFT=6.9299333380000006s, prefill=2723 tokens @ 395.56455880376956 tokens/s, decode=73 tokens @ 21.691382456788975 tokens/s [backend=GPU]",
+    "12-09 09:38:59.176 27160 27160 D KernelOOM: tokens_in_use=2936 budget=6000 threshold=4500 proactive_reset=false",
+    "12-09 09:38:59.871 27160 27160 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 09:39:01.984 27160 27160 D KernelAI: generation_context_budget generation_id=c56dabea-3-g1 attempt=1 source=app_estimate resolved_token_cap=6000 app_context_window=6000 estimated_prior_fixed_tokens=2687 current_prompt_excluding_rag_tokens=164 response_reserve_tokens=1024 max_tool_result_tokens=2125"
+  ],
+  "events": [
+    "1796773139038|chat|turn_accepted|held=true",
+    "1796773139052|service|generation_fg|outcome=STARTED",
+    "1796773141984|generation|stage|stage=START",
+    "1796773152246|generation|stage|stage=FIRST_TOKEN",
+    "1796773153747|generation|stage|stage=END|outcome=COMPLETE",
+    "1796773153750|service|generation_fg|outcome=STOPPED"
+  ]
+}

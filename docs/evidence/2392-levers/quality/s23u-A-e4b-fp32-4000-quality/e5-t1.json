@@ -1,0 +1,42 @@
+{
+  "id": "e5-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+  "expected": null,
+  "reply": "Kia ora. That sounds like a solid spread for a picnic. Sandwiches, grapes, and a thermos—you've got the essential bits sorted. Enjoy the day out in the sun.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "I'm packing a picnic list: sandwiches, grapes and a thermos.",
+    "Thinking",
+    "Kia ora. That sounds like a solid spread for a picnic. Sandwiches, grapes, and a thermos—you've got the essential bits sorted. Enjoy the day out in the sun.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "I'm packing a picnic list: sandwiches, g…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 51.1,
+  "logcat": [
+    "12-08 18:18:06.901 18858 18858 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:18:22.241 18858 18988 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 18:18:50.054 18858 19078 I LiteRtInferenceEngine: LiteRT benchmark: init=30.414145768s, TTFT=7.725093069000001s, prefill=2660 tokens @ 348.00837244508284 tokens/s, decode=208 tokens @ 12.255082024451495 tokens/s [backend=GPU]",
+    "12-08 18:18:07.417 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:18:24.233 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:18:24.362 18858 18858 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:18:24.365 18858 18858 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:18:25.397 18858 18858 D KernelAI: ADB_INTENT_TRACE commandId=d8f7c94c-1 history_replay_skipped=true",
+    "12-08 18:18:25.406 18858 18858 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 18:18:25.409 18858 18858 D KernelAI: generation_context_budget generation_id=d8f7c94c-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2543 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=184"
+  ],
+  "events": [
+    "1796717887594|engine|init_stage|stage=START",
+    "1796717887620|chat|turn_accepted|held=true",
+    "1796717887641|service|generation_fg|outcome=STARTED",
+    "1796717904225|engine|init_stage|stage=READY",
+    "1796717905409|generation|stage|stage=START",
+    "1796717926505|generation|stage|stage=FIRST_TOKEN",
+    "1796717931529|generation|stage|stage=END|outcome=COMPLETE",
+    "1796717931537|service|generation_fg|outcome=STOPPED"
+  ]
+}

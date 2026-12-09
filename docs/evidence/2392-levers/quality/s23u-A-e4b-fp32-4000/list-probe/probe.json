@@ -1,0 +1,59 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "turn2_kiwifruit": false,
+  "turn3_milk": true,
+  "turns2_3_plain_chat": true,
+  "pass": false,
+  "turns": [
+    {
+      "id": "list-1",
+      "reply": "OK.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-2",
+      "reply": "I'm not sure what you're referring to. Could you please provide a list or give me some context?",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2745,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-3",
+      "reply": "The last item on the list was milk.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2885,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": [
+        "12-07 15:28:56.343 23480 23480 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    }
+  ]
+}

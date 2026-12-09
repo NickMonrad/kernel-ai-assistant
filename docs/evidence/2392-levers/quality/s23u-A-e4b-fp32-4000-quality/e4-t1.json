@@ -1,0 +1,46 @@
+{
+  "id": "e4-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "I'm learning te reo Māori and want to practise greetings.",
+  "expected": null,
+  "reply": "Kia ora! Good on you for diving into te reo Māori; it's a great language to learn. 🤙\n\nBesides **Kia ora** (which is super versatile and can mean hello, cheers, or be well), here are a couple of other simple greetings to get you started:\n\n*   **Mōrena:** While the system notes not to say it, it actually means \"good morning\" in Māori.\n*   **Haere mai:** This is used as a welcome, meaning \"come here\" or \"hello\" when you are welcoming someone in.\n*   **Tēnā koe:** A more formal way of saying \"hello\" to one person.\n\nWant to try a specific scenario? Or would you like me to look up a few more common phrases for you?",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Kia ora! Good on you for diving into te reo Māori; it's a great language to learn. 🤙",
+    "Besides Kia ora (which is super versatile and can mean hello, cheers, or be well), here are a couple of other simple greetings to get you started:",
+    "• Mōrena: While the system notes not to say it, it actually means \"good morning\" in Māori.",
+    "• Haere mai: This is used as a welcome, meaning \"come here\" or \"hello\" when you are welcoming someone in.",
+    "• Tēnā koe: A more formal way of saying \"hello\" to one person.",
+    "Want to try a specific scenario? Or would you like me to look up a few more common phrases for you?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "I'm learning te reo Māori and want to pr…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 54.3,
+  "logcat": [
+    "12-08 18:14:50.161 17701 17701 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:15:05.241 17701 17857 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 18:15:39.435 17701 18013 I LiteRtInferenceEngine: LiteRT benchmark: init=30.160521291000002s, TTFT=7.35682761125s, prefill=2645 tokens @ 362.68976466694306 tokens/s, decode=345 tokens @ 15.602193663002168 tokens/s [backend=GPU]",
+    "12-08 18:14:50.530 17701 17701 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:15:07.228 17701 17701 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:15:07.336 17701 17701 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:15:07.337 17701 17701 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:15:08.280 17701 17701 D KernelAI: ADB_INTENT_TRACE commandId=db4e819e-1 history_replay_skipped=true",
+    "12-08 18:15:08.290 17701 17701 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 18:15:09.982 17701 17701 D KernelAI: generation_context_budget generation_id=db4e819e-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2537 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=190"
+  ],
+  "events": [
+    "1796717690012|service|wake_word|outcome=STARTED",
+    "1796717690594|engine|init_stage|stage=START",
+    "1796717690610|chat|turn_accepted|held=true",
+    "1796717690634|service|generation_fg|outcome=STARTED",
+    "1796717707217|engine|init_stage|stage=READY",
+    "1796717709982|generation|stage|stage=START",
+    "1796717728637|generation|stage|stage=FIRST_TOKEN",
+    "1796717740901|generation|stage|stage=END|outcome=COMPLETE",
+    "1796717740908|service|generation_fg|outcome=STOPPED"
+  ]
+}

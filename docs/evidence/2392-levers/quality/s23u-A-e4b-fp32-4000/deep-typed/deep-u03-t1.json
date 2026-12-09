@@ -1,0 +1,37 @@
+{
+  "id": "deep-u03-t1",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "What's three and a half cups in millilitres?",
+  "expected": null,
+  "reply": "Three and a half US customary cups is approximately 828 ml. \n(Calculation: 3.5 cups * 236.59 ml/cup = 828.065 ml)",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What's three and a half cups in millilitres?",
+    "Thinking",
+    "Three and a half US customary cups is approximately 828 ml. ",
+    "(Calculation: 3.5 cups * 236.59 ml/cup = 828.065 ml)",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 50.8,
+  "logcat": [
+    "12-08 07:52:16.555 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.093087177s, TTFT=6.5693085675s, prefill=3026 tokens @ 464.8218018587534 tokens/s, decode=635 tokens @ 16.867131535068406 tokens/s [backend=GPU]",
+    "12-08 07:51:30.395 13508 13508 D KernelOOM: tokens_in_use=3122 budget=4000 threshold=3000 proactive_reset=true",
+    "12-08 07:51:30.828 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 42 turns",
+    "12-08 07:51:30.833 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 07:51:32.376 13508 13508 D KernelAI: generation_context_budget generation_id=f68e5cb5-43-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2593 current_prompt_excluding_rag_tokens=165 response_reserve_tokens=1024 max_tool_result_tokens=218"
+  ],
+  "events": [
+    "1796680290318|chat|turn_accepted|held=true",
+    "1796680290327|service|generation_fg|outcome=STARTED",
+    "1796680292376|generation|stage|stage=START",
+    "1796680334277|generation|stage|stage=FIRST_TOKEN",
+    "1796680337742|generation|stage|stage=END|outcome=COMPLETE",
+    "1796680337745|service|generation_fg|outcome=STOPPED"
+  ]
+}
