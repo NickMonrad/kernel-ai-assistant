@@ -1,7 +1,5 @@
 package com.kernel.ai.core.inference
 
-import com.kernel.ai.core.inference.hardware.safeTokenCount
-
 /**
  * Budget mode for a native history replay. See [ContextWindowManager.turnReplayBudget].
  */
@@ -63,23 +61,27 @@ class ContextWindowManager {
             .coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
 
         /**
-         * Prompt tokens a tool turn adds on top of the user text: the compact run_intent envelope, because any tool turn
-         * may call load_skill (device actions do, through the gateway; #1703, N1), and the tool-use rules unless the turn
-         * is a personal-memory or conversation recall. [toolUseRulesTokens] estimates the built tool-use prompt, so the
-         * reserve follows the rules that are sent. An oversized load_skill result aborts with ContextBudgetExceeded.
+         * Prompt tokens a tool turn adds on top of the user text, in the same app-estimate units as the pre-send gate
+         * ([estimateTokens]): the compact run_intent envelope, because any tool turn may call load_skill (device actions
+         * do, through the gateway; #1703, N1), and the tool-use rules unless the turn is a personal-memory or conversation
+         * recall. [toolUseRulesTokens] is the estimate of the built tool-use prompt, so the reserve follows the rules that
+         * are sent. An oversized load_skill result aborts with ContextBudgetExceeded.
+         *
+         * Not nudged by safeTokenCount: this is a reserve, and nudging a reserve down under-reserves.
          */
-        fun toolTurnPromptTokens(toolUseRulesTokens: Int, includeToolUseRules: Boolean): Int = safeTokenCount(
-            COMPACT_RUN_INTENT_ENVELOPE_TOKENS + (if (includeToolUseRules) toolUseRulesTokens.coerceAtLeast(0) else 0),
-        )
+        fun toolTurnPromptTokens(toolUseRulesTokens: Int, includeToolUseRules: Boolean): Int =
+            COMPACT_RUN_INTENT_ENVELOPE_TOKENS + (if (includeToolUseRules) toolUseRulesTokens.coerceAtLeast(0) else 0)
 
         /**
          * Tokens left in the window after the fixed prompt, the prompt sent this turn, and [RESPONSE_RESERVE] (#2410).
-         * Negative when the turn does not fit. The pre-send check sends a turn only when this is not negative, and the
-         * load_skill result budget is this value. Token counts go through safeTokenCount; the reply reserve is a fixed budget.
+         * Negative when the turn does not fit. The pre-send check sends a turn only when this is not negative, the
+         * tool-turn reset fires when it is negative, and the load_skill result budget is this value. The inputs are
+         * subtracted as given: safeTokenCount nudges an exact power of 2 down, which would widen the headroom.
+         *
+         * Note: RESPONSE_RESERVE alone exceeds a 1000-token window (LOW_POWER), so this is negative for any prompt there.
          */
         fun promptFitHeadroom(windowSize: Int, fixedPromptTokens: Int, promptTokens: Int): Int =
-            windowSize - safeTokenCount(fixedPromptTokens.coerceAtLeast(0)) -
-                safeTokenCount(promptTokens.coerceAtLeast(0)) - RESPONSE_RESERVE
+            windowSize - fixedPromptTokens.coerceAtLeast(0) - promptTokens.coerceAtLeast(0) - RESPONSE_RESERVE
 
         /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is

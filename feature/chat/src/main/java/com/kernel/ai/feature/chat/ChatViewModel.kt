@@ -482,6 +482,14 @@ class ChatViewModel @Inject constructor(
         historyReplayReason = historyReplayReason ?: reason
     }
 
+    /** Leaves voice mode after a failed reply, so a failure does not leave voice capture running (N10, #2410). */
+    private fun exitVoiceModeAfterFailure() {
+        _voiceMode.value = null
+        pendingVoiceReply = false
+        _voiceCaptureState.value = VoiceCaptureState.Idle
+        stopVoicePlayback()
+    }
+
     /**
      * Engine conversation epoch seen at the last turn decision (#1703). An epoch change that this
      * VM did not cause (engine re-init after eviction, a foreign one-shot generation) means the
@@ -3773,12 +3781,13 @@ class ChatViewModel @Inject constructor(
             val replayTriggerTokens = ContextWindowManager.resetTriggerTokens(activeContextWindowSize)
             // Tool turns send the tool-use rules and the load_skill envelope. Any tool turn may call load_skill (device
             // actions do, through the gateway; #1703, N1), so every tool turn reserves the envelope. The rules are
-            // measured from the prompt that is built (#2410), not from a fixed constant.
+            // measured from the prompt that is built (#2410), not from a fixed constant. Tool turns use the pre-send
+            // gate's estimator (estimateTokens), so the reset, the gate and the load_skill budget agree (#2410, H1).
             val includeToolUseRules = isToolQuery && !isPersonalMemoryRecall && !isCurrentConversationRecall
             val toolUsePrompt = if (includeToolUseRules) buildToolUsePrompt() else ""
             val toolPromptTokens = if (isToolQuery) {
                 ContextWindowManager.toolTurnPromptTokens(
-                    toolUseRulesTokens = contextWindowManager.conservativeTokenEstimate(toolUsePrompt),
+                    toolUseRulesTokens = contextWindowManager.estimateTokens(toolUsePrompt),
                     includeToolUseRules = includeToolUseRules,
                 )
             } else {
@@ -3786,15 +3795,24 @@ class ChatViewModel @Inject constructor(
             }
             val nextTurnTokens = maxOf(
                 lastNativeTurnGrowth ?: 0,
-                contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost + toolPromptTokens,
+                if (isToolQuery) {
+                    contextWindowManager.estimateTokens(text) + effectiveRagTokenCost + toolPromptTokens
+                } else {
+                    contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost
+                },
             )
-            // Reset before the prefill overflows (#2409, #1703). Plain turns reset when the projection passes the 0.75
-            // trigger. Tool turns reset only when the projection would not fit the window with the reply reserve (N1, #1703).
-            val projectedContextTokens = (nativeContextTokens ?: estimatedTokensUsed) + nextTurnTokens
+            // Plain turns reset when the projection passes the 0.75 trigger or would not fit with the reply reserve.
+            // Tool turns reset when promptFitHeadroom is negative (#2410): the formula the pre-send gate and the
+            // load_skill budget use, with the native count as the fixed prompt (N1, #1703).
+            val fixedContextTokens = nativeContextTokens ?: estimatedTokensUsed
+            val projectedContextTokens = fixedContextTokens + nextTurnTokens
             // With no history there is nothing to drop, so a reset cannot shrink the prompt (#1920).
-            val proactiveReset = priorMessages.isNotEmpty() &&
-                ((!isToolQuery && projectedContextTokens > replayTriggerTokens) ||
-                    projectedContextTokens + ContextWindowManager.RESPONSE_RESERVE > activeContextWindowSize)
+            val proactiveReset = priorMessages.isNotEmpty() && if (isToolQuery) {
+                ContextWindowManager.promptFitHeadroom(activeContextWindowSize, fixedContextTokens, nextTurnTokens) < 0
+            } else {
+                projectedContextTokens > replayTriggerTokens ||
+                    projectedContextTokens + ContextWindowManager.RESPONSE_RESERVE > activeContextWindowSize
+            }
             Log.d(
                 "KernelOOM",
                 "native_tokens=${nativeContextTokens ?: "none"} app_estimate=$estimatedTokensUsed " +
@@ -3962,7 +3980,12 @@ class ChatViewModel @Inject constructor(
             recordConversationEpoch()
 
             // The user prompt is built from optional sections. The pre-send check below rebuilds it with sections dropped (#2410).
-            fun composePrompt(ragText: String, anaphoraText: String, includeToolSections: Boolean): String = buildString {
+            fun composePrompt(
+                ragText: String,
+                anaphoraText: String,
+                includeToolRules: Boolean,
+                includeToolInstruction: Boolean,
+            ): String = buildString {
                 if (ragText.isNotBlank()) append("$ragText\n\n")
                 if (anaphoraText.isNotBlank()) append("$anaphoraText\n\n")
                 if (systemContext != null) append("$systemContext\n\n")
@@ -3973,11 +3996,8 @@ class ChatViewModel @Inject constructor(
                             "does not answer the question, say so.]\n\n",
                     )
                 }
-                if (includeToolSections) {
-                    toolUsePrompt.takeIf { it.isNotBlank() }?.let { append("$it\n\n") }
-                    toolTurnInstruction(isFirstReply)
-                        ?.let { append("[System: $it]\n\n") }
-                }
+                if (includeToolRules) toolUsePrompt.takeIf { it.isNotBlank() }?.let { append("$it\n\n") }
+                if (includeToolInstruction) toolTurnInstruction(isFirstReply)?.let { append("[System: $it]\n\n") }
                 // Greeting instruction injected per-turn so turn 1 says "Kia ora" and
                 // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
                 // Suppressed entirely for tool queries to keep the prompt focused.
@@ -3987,17 +4007,25 @@ class ChatViewModel @Inject constructor(
                 }
                 append(text)
             }
-            prompt = composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules)
+            prompt = composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules)
             // Pre-send window check (#2410). The fixed prompt, the prompt this turn sends and the reply reserve must fit the
-            // window before generation starts. Shrink the replayed history first, then drop optional sections (RAG,
-            // anaphora, tool-use rules). A turn that still does not fit is refused with a specific reply. The user's
-            // text is never cut. A separate function keeps this out of the turn body's JVM method (64 KB limit).
+            // window before generation starts. Shrink order: replayed history, RAG, anaphora, tool-use rules, then the short
+            // tool instruction. A turn that still does not fit is refused with a specific reply. The user's text is never cut.
+            // A separate function keeps this out of the turn body's JVM method (64 KB limit).
             suspend fun runPreSendWindowCheck(): Boolean {
                 var sentAnaphora = anaphoraContext
-                var sentToolSections = includeToolUseRules
+                var sentToolRules = includeToolUseRules
+                var sentToolInstruction = includeToolUseRules
+                var historyShrunk = false
+                val dropped = mutableListOf<String>()
                 // The app estimate, the same estimator as estimatedTokensUsed and the load_skill budget (#2410).
                 fun sentPromptTokens(): Int = contextWindowManager.estimateTokens(
-                    composePrompt(ragText = "", anaphoraText = sentAnaphora, includeToolSections = sentToolSections),
+                    composePrompt(
+                        ragText = "",
+                        anaphoraText = sentAnaphora,
+                        includeToolRules = sentToolRules,
+                        includeToolInstruction = sentToolInstruction,
+                    ),
                 )
                 // The native continuation probe does not send its prompt, so the budget excludes it here too.
                 fun fitsWindow(): Boolean = ContextWindowManager.promptFitHeadroom(
@@ -4005,11 +4033,27 @@ class ChatViewModel @Inject constructor(
                     fixedPromptTokens = estimatedTokensUsed,
                     promptTokens = if (loadSkillNativeContinuationProbe) 0 else sentPromptTokens(),
                 ) >= 0
+                suspend fun fixedPromptWithoutHistory(): Int = estimateSystemAndToolPromptTokens(
+                    buildSystemPrompt(
+                        isFirstReply = isFirstReply,
+                        identityTier = effectiveIdentityTier,
+                        includeCurrentDateTime = !safeRunIntentTest,
+                        includeProfile = !safeRunIntentTest,
+                    ),
+                )
                 if (!fitsWindow() && priorMessages.isNotEmpty()) {
-                    rebuildConversationWithHistory(ReplayBudgetMode.OVERFLOW_RECOVERY, "preSendShrink")
-                    if (!fitsWindow()) {
-                        rebuildConversationWithHistory(ReplayBudgetMode.OVERFLOW_RECOVERY, "preSendShrink", maxHistoryTokens = 0)
+                    // The smallest replay worth keeping is MIN_REPLAY_HISTORY_TOKENS. When the fixed prompt plus that floor
+                    // cannot fit beside the prompt, a floor-sized rebuild cannot fit either: go straight to zero history (L3).
+                    val floorFits = ContextWindowManager.promptFitHeadroom(
+                        windowSize = activeContextWindowSize,
+                        fixedPromptTokens = fixedPromptWithoutHistory() + ContextWindowManager.MIN_REPLAY_HISTORY_TOKENS,
+                        promptTokens = sentPromptTokens(),
+                    ) >= 0
+                    if (floorFits) rebuildConversationWithHistory(ReplayBudgetMode.TRIGGER, "preSendShrink")
+                    if (!floorFits || !fitsWindow()) {
+                        rebuildConversationWithHistory(ReplayBudgetMode.TRIGGER, "preSendShrink", maxHistoryTokens = 0)
                     }
+                    historyShrunk = true
                     recordConversationEpoch()
                     if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = "minimalReplay"
                 }
@@ -4018,20 +4062,50 @@ class ChatViewModel @Inject constructor(
                     estimatedTokensUsed = (estimatedTokensUsed - effectiveRagTokenCost).coerceAtLeast(0)
                     effectiveRagTokenCost = 0
                     effectiveRagContext = ""
+                    dropped.add("rag")
                 }
-                if (!fitsWindow()) sentAnaphora = ""
-                if (!fitsWindow()) sentToolSections = false
+                if (!fitsWindow() && sentAnaphora.isNotEmpty()) {
+                    sentAnaphora = ""
+                    dropped.add("anaphora")
+                }
+                if (!fitsWindow() && sentToolRules) {
+                    sentToolRules = false
+                    dropped.add("tool_rules")
+                }
+                if (!fitsWindow() && sentToolInstruction) {
+                    sentToolInstruction = false
+                    dropped.add("tool_instruction")
+                }
+                if (historyShrunk || dropped.isNotEmpty()) {
+                    Log.i(
+                        "KernelAI",
+                        "pre_send_shrink dropped=${dropped.joinToString("|").ifEmpty { "none" }} history_shrunk=$historyShrunk",
+                    )
+                }
                 if (!fitsWindow()) {
+                    // Refused. If the fixed instructions alone do not fit beside the reply reserve, the window is too small and the
+                    // reply says so (M2). Otherwise the message itself is too long for the room the instructions leave.
+                    val windowTooSmall = ContextWindowManager.promptFitHeadroom(
+                        windowSize = activeContextWindowSize,
+                        fixedPromptTokens = fixedPromptWithoutHistory(),
+                        promptTokens = 0,
+                    ) < 0
                     Log.w(
                         "KernelAI",
                         "pre_send_window_refused window=$activeContextWindowSize fixed=$estimatedTokensUsed " +
-                            "prompt=${sentPromptTokens()}",
+                            "prompt=${sentPromptTokens()} reason=${if (windowTooSmall) "window_too_small" else "text_too_long"}",
                     )
-                    persistHonestActionFailure(null, CONTEXT_TOO_LARGE_REPLY)
+                    persistHonestActionFailure(
+                        null,
+                        if (windowTooSmall) CONTEXT_WINDOW_TOO_SMALL_REPLY else CONTEXT_TOO_LARGE_REPLY,
+                    )
+                    exitVoiceModeAfterFailure()
                     afterTurnReplayReason?.let { requestHistoryReplay(it) }
+                    // The shrink rebuilt the chat with less history than it had. The next turn replays history again (M4).
+                    if (historyShrunk) requestHistoryReplay("preSendRefused")
                     return false
                 }
-                prompt = composePrompt(effectiveRagContext, sentAnaphora, sentToolSections)
+                prompt = composePrompt(effectiveRagContext, sentAnaphora, sentToolRules, sentToolInstruction)
                 gatedPromptTokens = sentPromptTokens()
                 return true
             }
@@ -4089,6 +4163,15 @@ class ChatViewModel @Inject constructor(
                 var needsHallucinationRetry = false
                 var overflowRecoveryAttempted = false
                 var overflowRecoveryPending = false
+                // Native tokens the conversation holds after the last pass, or null when no pass has run since the last rebuild
+                // (#2410, M1). Retry passes are gated on this, not on the stale pre-send estimate.
+                var conversationTokens: Int? = null
+                // A retry is sent only if its full prompt fits beside the conversation as it now stands (#2410, M1).
+                fun retryFitsWindow(retryPrompt: String): Boolean = ContextWindowManager.promptFitHeadroom(
+                    windowSize = activeContextWindowSize,
+                    fixedPromptTokens = conversationTokens ?: estimatedTokensUsed,
+                    promptTokens = contextWindowManager.estimateTokens(retryPrompt),
+                ) >= 0
                 suspend fun handleIncompleteToolChain(
                     fullContent: String,
                     thinking: String?,
@@ -4096,7 +4179,7 @@ class ChatViewModel @Inject constructor(
                 ) {
                     if (!toolSequenceAlreadyLogged) kernelAIToolSet.logToolSequence()
                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
-                    if (!incompleteChainRetryAttempted) {
+                    if (!incompleteChainRetryAttempted && retryFitsWindow(INCOMPLETE_CHAIN_CORRECTION + "\n\n" + prompt)) {
                         incompleteChainRetryAttempted = true
                         incompleteChainContinuationPending = true
                         Log.w("KernelAI", "incomplete_tool_chain_retry_attempted")
@@ -4114,6 +4197,7 @@ class ChatViewModel @Inject constructor(
                             }
                         }
                     } else {
+                        if (!incompleteChainRetryAttempted) Log.w("KernelAI", "incomplete_tool_chain_retry_skipped_window")
                         Log.w("KernelAI", "incomplete_tool_chain_retry_failed")
                         persistHonestActionFailure(thinking)
                         needsHallucinationRetry = false
@@ -4132,6 +4216,7 @@ class ChatViewModel @Inject constructor(
                 needsHallucinationRetry = false
                 if (overflowRecoveryPending) {
                     overflowRecoveryPending = false
+                    conversationTokens = null
                     rebuildForOverflowRecovery?.invoke()
                     recordConversationEpoch()
                     // A Stop tapped while the rebuild ran ends the turn without the retry (#2409).
@@ -4140,17 +4225,28 @@ class ChatViewModel @Inject constructor(
                 kernelAIToolSet.resetAttemptState()
                 var generationResultReceived = false
                 var generationErrored = false
-                // This pass's prompt tokens: the gated prompt plus any retry correction prefix (#2410).
-                val passPromptTokens = gatedPromptTokens +
-                    (contextWindowManager.conservativeTokenEstimate(currentPrompt) -
-                        contextWindowManager.conservativeTokenEstimate(prompt)).coerceAtLeast(0)
+                // The native conversation before this pass: the last pass's end, or the app estimate after a rebuild (#2410, M1).
+                val passFixedTokens = conversationTokens ?: estimatedTokensUsed
+                // The first pass sends the gated prompt. Later passes send the full retry prompt, which carries a correction prefix.
+                val passPromptTokens = if (generationPasses == 1) {
+                    gatedPromptTokens
+                } else {
+                    contextWindowManager.estimateTokens(currentPrompt)
+                }
+                // Tokens the conversation holds after this pass: the engine's count, else the estimate of what the pass added.
+                fun conversationAfterPass(nativeCount: Int?, fullText: String, thinkingText: String?): Int =
+                    nativeCount ?: (
+                        passFixedTokens + passPromptTokens +
+                            contextWindowManager.estimateTokens(fullText) +
+                            contextWindowManager.estimateTokens(thinkingText.orEmpty())
+                        )
                 // The load_skill result budget is the same headroom the pre-send check uses (#2410).
                 val loadSkillToolResultTokenBudget = if (loadSkillAbortProbe) {
                     0
                 } else {
                     ContextWindowManager.promptFitHeadroom(
                         windowSize = activeContextWindowSize,
-                        fixedPromptTokens = estimatedTokensUsed,
+                        fixedPromptTokens = passFixedTokens,
                         promptTokens = if (loadSkillNativeContinuationProbe) 0 else passPromptTokens,
                     ).coerceAtLeast(0)
                 }
@@ -4161,7 +4257,7 @@ class ChatViewModel @Inject constructor(
                             "attempt=$debugGenerationAttempt source=app_estimate " +
                             "resolved_token_cap=${inferenceEngine.resolvedMaxTokens.value} " +
                             "app_context_window=$activeContextWindowSize " +
-                            "estimated_prior_fixed_tokens=$estimatedTokensUsed " +
+                            "estimated_prior_fixed_tokens=$passFixedTokens " +
                             "current_prompt_excluding_rag_tokens=$passPromptTokens " +
                             "response_reserve_tokens=${ContextWindowManager.RESPONSE_RESERVE} " +
                             "max_tool_result_tokens=$loadSkillToolResultTokenBudget",
@@ -4284,6 +4380,7 @@ class ChatViewModel @Inject constructor(
                             if (kernelAIToolSet.wasToolCalled()) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
                                 ?: preservedThinkingText
+                            conversationTokens = conversationAfterPass(result.contextTokenCount, fullContent, thinking)
                             kernelAIToolSet.logToolSequence()
                             Log.d("KernelAI", "thinking_save: thinkingLen=${thinking?.length ?: 0}, contentLen=${fullContent.length}")
                             if (!kernelAIToolSet.terminalToolCalledInCurrentAttempt() &&
@@ -4339,17 +4436,18 @@ class ChatViewModel @Inject constructor(
                                     !kernelAIToolSet.terminalToolResult().isNullOrBlank()
                             if (fullContent.isBlank() && !completedDirectReplyHasContent) {
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
-                                if (!blankResponseRetryAttempted) {
+                                val blankRetryPrompt = buildString {
+                                    if (systemContext != null) append("$systemContext\n\n")
+                                    append(text)
+                                }
+                                if (!blankResponseRetryAttempted && retryFitsWindow(blankRetryPrompt)) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
                                     // and may produce no thinking tokens, which would overwrite a valid
                                     // chain-of-thought with an empty string.
                                     if (thinking != null) preservedThinkingText = thinking
                                     Log.w("KernelAI", "blank_response_guard: 0 tokens — retrying without RAG context")
-                                    currentPrompt = buildString {
-                                        if (systemContext != null) append("$systemContext\n\n")
-                                        append(text)
-                                    }
+                                    currentPrompt = blankRetryPrompt
                                     accumulatedContent = StringBuilder()
                                     terminalToolStartOffset = -1
                                     accumulatedThinking = StringBuilder()
@@ -4360,7 +4458,11 @@ class ChatViewModel @Inject constructor(
                                     }
                                     needsHallucinationRetry = true
                                 } else {
-                                    Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
+                                    if (!blankResponseRetryAttempted) {
+                                        Log.w("KernelAI", "blank_response_retry_skipped_window")
+                                    } else {
+                                        Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
+                                    }
                                     val fallback = "I lost my train of thought there — could you say that again?"
                                     _messages.update { msgs ->
                                         msgs.map {
@@ -4449,7 +4551,7 @@ class ChatViewModel @Inject constructor(
                                 if (leakedSystemToolContent) {
                                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                     afterTurnReplayReason = "systemToolLeak"
-                                    val budgetOk = estimatedTokensUsed <= (activeContextWindowSize * 0.75).toInt()
+                                    val budgetOk = retryFitsWindow(SYSTEM_ONLY_TOOL_RETRY_CORRECTION + "\n\n" + prompt)
                                     if (!systemOnlyToolRetryAttempted && budgetOk) {
                                         systemOnlyToolRetryAttempted = true
                                         Log.w("KernelAI", "system_only_tool_retry_attempted")
@@ -4570,8 +4672,8 @@ class ChatViewModel @Inject constructor(
 
                                 // C2 (#487): Single automatic retry before falling to C1 failure.
                                 // If the model hallucinated a tool confirmation and we haven't
-                                // retried yet, prepend a correction and re-run inference — unless
-                                // the context window is already >75% full.
+                                // retried yet, prepend a correction and re-run inference — unless the retry does not fit
+                                // beside the native conversation (#2410, M1).
                                 if ((isHallucination && !hallucinationRetryAttempted) ||
                                     (isRawToolCall && !rawToolCallRetryAttempted)
                                 ) {
@@ -4580,18 +4682,15 @@ class ChatViewModel @Inject constructor(
                                     } else {
                                         rawToolCallRetryAttempted = true
                                     }
-                                    val budgetOk = estimatedTokensUsed <= (activeContextWindowSize * 0.75).toInt()
+                                    val retryCorrection = if (isHallucination) HALLUCINATION_RETRY_CORRECTION else RAW_TOOL_CALL_RETRY_CORRECTION
+                                    val budgetOk = retryFitsWindow(retryCorrection + "\n\n" + prompt)
                                     if (budgetOk) {
                                         Log.w(
                                             "KernelAI",
                                             if (isHallucination) "hallucination_retry_attempted" else "raw_tool_call_retry_attempted",
                                         )
                                         needsHallucinationRetry = true
-                                        currentPrompt = if (isHallucination) {
-                                            HALLUCINATION_RETRY_CORRECTION + "\n\n" + prompt
-                                        } else {
-                                            RAW_TOOL_CALL_RETRY_CORRECTION + "\n\n" + prompt
-                                        }
+                                        currentPrompt = retryCorrection + "\n\n" + prompt
                                         // Reset streaming state for the retry pass
                                         accumulatedContent = StringBuilder()
                                         terminalToolStartOffset = -1
@@ -4603,7 +4702,7 @@ class ChatViewModel @Inject constructor(
                                         }
                                         return@collect
                                     }
-                                    // Token budget >75% — skip retry, fall through to C1 failure
+                                    // The retry does not fit beside the native conversation: fall through to the C1 failure.
                                 }
 
                                 if (shouldCalibrateToolDeclarations) {
@@ -4759,6 +4858,7 @@ class ChatViewModel @Inject constructor(
                     val fullContent = accumulatedContent.toString()
                     val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
                         ?: preservedThinkingText
+                    conversationTokens = conversationAfterPass(null, fullContent, thinking)
                     when {
                         kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() &&
                             !kernelAIToolSet.terminalToolCalledInCurrentAttempt() -> {
@@ -4794,6 +4894,7 @@ class ChatViewModel @Inject constructor(
                         voicePresynthesis.discard()
                         return@launch
                     }
+                    conversationTokens = null
                     requestHistoryReplay("blankResponseRetry")
                 }
             } while (needsHallucinationRetry)
@@ -4854,10 +4955,7 @@ class ChatViewModel @Inject constructor(
                         if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
                     )
                     // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
-                    _voiceMode.value = null
-                    pendingVoiceReply = false
-                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                    stopVoicePlayback()
+                    exitVoiceModeAfterFailure()
                 } else {
                     _voiceMode.value = null
                     pendingVoiceReply = false
@@ -5923,6 +6021,10 @@ private const val CONTEXT_OVERFLOW_REPLY =
 /** Wording when a turn cannot fit the context window even after its history and optional sections are dropped (#2410). */
 private const val CONTEXT_TOO_LARGE_REPLY =
     "That message is too long for this chat's context window, even with the history removed. Shorten it, or start a new chat."
+
+/** Wording when the window cannot hold the assistant's instructions, even with no history and only this message (#2410, M2). */
+private const val CONTEXT_WINDOW_TOO_SMALL_REPLY =
+    "This chat's context window is too small for the assistant's instructions. Increase the context window in Settings, then try again."
 
 /** Wording when a native context overflow ends a reply after a tool already ran (#2409). */
 private const val TOOL_RAN_REPLY_UNFINISHED = "The action ran, but I couldn't finish the reply."

@@ -1987,4 +1987,98 @@ class ChatViewModelRetryStateMachineTest {
         assertTrue(prompts.last().contains("[Tool Use]"), prompts.last().take(200))
         assertTrue(prompts.last().contains("Turn on the hotspot"))
     }
+
+    @Test
+    fun `incomplete tool chain retry is skipped when the retry does not fit beside the native conversation`() = runTest(dispatcher) {
+        // #2410, M1: the incomplete-chain retry re-sends the full prompt on the live native conversation. Native 6000 on a
+        // 7000 window leaves no room for it, so the chain is not retried: one generation, then the honest failure.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { "  - skill_$it: " + "x".repeat(70) }
+        setupLoadSkill(SkillResult.Success("c".repeat(2599)))
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 1000)),
+            flow {
+                realToolSet.loadSkill("run_intent")
+                emit(GenerationResult.Token("Done."))
+                emit(GenerationResult.Complete(durationMs = 0, contextTokenCount = 6000))
+            },
+        )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me about trains")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Turn on the hotspot")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertFalse(savedContents.last().contains("Done."), savedContents.last())
+    }
+
+    @Test
+    fun `hallucinated tool claim at native 6500 on a 7000 window skips the retry`() = runTest(dispatcher) {
+        // #2410, M1/M5: the C2 retry re-sends the full prompt beside the native conversation. Native 6500 leaves no room
+        // for it on a 7000 window, so the claim is not retried and the turn falls through to the failure path.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { "  - skill_$it: " + "x".repeat(70) }
+        setupLoadSkill()
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 1000)),
+            flowOf(
+                GenerationResult.Token("I've set the timer."),
+                GenerationResult.Complete(durationMs = 0, contextTokenCount = 6500),
+            ),
+        )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me about trains")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Set a timer for five minutes")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertFalse(savedContents.last().contains("I've set the timer"), savedContents.last())
+    }
+
+    @Test
+    fun `window too small for the assistant's instructions gets the window reply, not the long-message reply`() =
+        runTest(dispatcher) {
+            // #2410, M2: 2000 tokens cannot hold the reply reserve and the fixed instructions even with no history, so the
+            // refusal names the window, not the message.
+            every { downloadManager.areRequiredModelsDownloaded() } returns true
+            every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(2000)
+            every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+            every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { "  - skill_$it: " + "x".repeat(70) }
+            setupLoadSkill()
+            setupRunIntent()
+            every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+
+            val viewModel = createViewModel()
+            viewModel.uiState.launchIn(backgroundScope)
+            advanceUntilIdle()
+            viewModel.onInputChanged("Hi there")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            verify(exactly = 0) { inferenceEngine.generate(any()) }
+            assertTrue(savedContents.last().contains("context window is too small"), savedContents.last())
+        }
 }
