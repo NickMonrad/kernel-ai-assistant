@@ -1,5 +1,6 @@
 package com.kernel.ai.core.memory.repository
 
+import android.util.Log
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.hardware.HardwareTier
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -8,6 +9,9 @@ import com.kernel.ai.core.memory.dao.ModelSettingsDao
 import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+
+private const val TAG = "ModelSettingsRepositoryImpl"
 
 /** The LOW_POWER window before #2426. */
 private const val LEGACY_LOW_POWER_CONTEXT_TOKENS = 1_000
@@ -26,7 +30,13 @@ class ModelSettingsRepositoryImpl @Inject constructor(
         ) {
             val reset = saved.copy(contextWindowSize = defaultSettings(modelId).contextWindowSize)
             // A failed write still returns the reset value; the next read repeats the reset.
-            runCatching { dao.upsertSettings(reset) }
+            try {
+                dao.upsertSettings(reset)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "LOW_POWER window reset not persisted", e)
+            }
             return reset
         }
         return saved
