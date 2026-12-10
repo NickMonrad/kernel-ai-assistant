@@ -1,6 +1,6 @@
 # #2431 device check: weather phrases with a non-place
 
-Build: debug APK from `fix/2431-weather-non-place-fallthrough` (debug versionCode 5601), installed with `install -r` on the S23U over Wi-Fi adb. The model was Gemma-4 on GPU. Route markers come from logcat (`KernelAI`). Replies are read from the chat screen or from the `llm_tools_legacy_tool` log line. Only short excerpts are kept.
+Build: debug APK from `fix/2431-weather-non-place-fallthrough` (debug versionCode 5601), installed with `install -r` on the S23U over Wi-Fi adb. The model was Gemma-4 on GPU. Which variant ran was not recorded in the captured excerpts. The eager default loads E-4B first, but I did not confirm E-4B or E-2B from the logs, so treat the variant as unverified (E-4B expected, E-2B not ruled out). Route markers come from logcat (`KernelAI`). Replies are read from the chat screen or from the `llm_tools_legacy_tool` log line. Only short excerpts are kept.
 
 | Case (typed) | Route | Reply | Made-up weather? |
 |---|---|---|---|

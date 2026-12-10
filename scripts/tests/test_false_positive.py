@@ -532,10 +532,6 @@ class FalsePositiveSelectorTest(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WeatherSkillFallthroughExcuseTest(unittest.TestCase):
     """#2431: get_weather is excused only by the skill fall-through marker, nothing else."""
 
@@ -571,3 +567,7 @@ class WeatherSkillFallthroughExcuseTest(unittest.TestCase):
             _forbidden_triggered(["get_weather", "set_alarm"], ["set_alarm"], logcat),
             ["set_alarm"],
         )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -88,6 +88,16 @@ class GetWeatherNonPlaceFallthroughTest {
         "class":"boundary","type":"administrative","addresstype":"city","name":"Paris",
         "display_name":"Paris, Île-de-France, France","address":{"city":"Paris","country_code":"fr"}}]"""
 
+    /** Real Nominatim shape for Lake Taupō: lakes are class "water". */
+    private val lakeTaupo = """[{"place_id":8,"osm_type":"relation","osm_id":8,"lat":"-38.8",
+        "lon":"175.9","class":"water","type":"lake","addresstype":"water","name":"Taupō",
+        "display_name":"Taupō, Waikato, New Zealand","address":{"water":"Taupō","country_code":"nz"}}]"""
+
+    /** Real Nominatim shape for the Whanganui River: rivers are class "waterway". */
+    private val whanganuiRiver = """[{"place_id":9,"osm_type":"relation","osm_id":9,"lat":"-39.93",
+        "lon":"175.05","class":"waterway","type":"river","addresstype":"river","name":"Whanganui River",
+        "display_name":"Whanganui River, New Zealand","address":{"river":"Whanganui River","country_code":"nz"}}]"""
+
     private val ruapehuPeak = """[{"place_id":7,"osm_type":"node","osm_id":7,"lat":"-39.2616","lon":"175.5643",
         "class":"natural","type":"peak","addresstype":"peak","name":"Ruapehu",
         "display_name":"Ruapehu, Manawatu-Wanganui, New Zealand","address":{"peak":"Ruapehu","country_code":"nz"}}]"""
@@ -141,6 +151,19 @@ class GetWeatherNonPlaceFallthroughTest {
             val result = skill.execute(SkillCall(skill.name, mapOf("location" to place)))
 
             assertTrue(urls.any { isGeocode(it) }, "place=$place")
+            assertTrue(urls.any { it.contains("api.open-meteo.com") }, "place=$place")
+            assertTrue(result !is SkillResult.Failure, "place=$place result=$result")
+        }
+    }
+
+    @Test
+    fun `a lake and a river are real places and still get a forecast`() = runTest {
+        for ((place, body) in listOf("Lake Taupō" to lakeTaupo, "Whanganui River" to whanganuiRiver)) {
+            urls.clear()
+            val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to body) else (503 to "") }, suggester, PlaceQuestionOffers())
+
+            val result = skill.execute(SkillCall(skill.name, mapOf("location" to place)))
+
             assertTrue(urls.any { it.contains("api.open-meteo.com") }, "place=$place")
             assertTrue(result !is SkillResult.Failure, "place=$place result=$result")
         }

@@ -306,7 +306,7 @@ internal data class GeocodeCandidate(
  * #2431: Nominatim matches fictional names to real objects (a Belfast building, a Ukrainian school, a Warsaw district).
  * Only settlements, administrative areas and natural features answer a weather question. Anything else is not a place.
  */
-internal val WEATHER_PLACE_CLASSES = setOf("place", "boundary", "natural")
+internal val WEATHER_PLACE_CLASSES = setOf("place", "boundary", "natural", "water", "waterway")
 
 internal fun GeocodeCandidate.isWeatherPlace(): Boolean = placeClass in WEATHER_PLACE_CLASSES
 
