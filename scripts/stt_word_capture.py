@@ -30,7 +30,29 @@ v4 renders (10 s no-speech); the driver does not set volume, so the operator mus
 Results are private: they hold heard text and are written under --out (never into git or issues). Publish only the
 aggregates from `--report`.
 
+Clip manifest (`<clips>/manifest.json`), read by `run` and `manifest`. Written by generate_te_reo_tts_clips.py for the
+espeak-ng clips, and by scripts/split_owner_recordings.py (`tereo` mode) for owner recordings (#2242, #2361):
+
+  {
+    "schema_version": 1,
+    "clips": [
+      {"file": "owner/W01.wav",         "word_id": "W01", "text": "tēnā koe", "voice": "owner", "variant": "alone"},
+      {"file": "owner/W01_carrier.wav", "word_id": "W01", "text": "tēnā koe", "voice": "owner", "variant": "carrier"}
+    ]
+  }
+
+  - file: path relative to <clips>, `<dir>/<name>.wav`, one directory deep. Must exist on disk. Files must be unique.
+  - word_id: an id in stt_te_reo_words.json. text: the target the transcript is scored against (the bare word, even for a
+    carrier clip, which says "I said <word>").
+  - voice: a free label (the generator writes its espeak command here). `run --voices` filters on the directory part of
+    `file`, so pass `--voices owner` for owner clips (the default `mi,en` is for the espeak-ng clips).
+  - variant (optional, default "alone"): "alone" or "carrier". Copied into each result row.
+  - Optional extra keys (for example sha256 from the generator) are ignored.
+
+`stt_word_capture.py manifest --clips <dir> [--voices owner]` validates the manifest and lists its trials without a device.
+
 Examples:
+  stt_word_capture.py manifest --clips <private-clips-dir> --voices owner
   stt_word_capture.py run --listener <listener-serial> --player <player-serial> --engine AndroidNative --label native-s23u \
       --clips <private-clips-dir> --out <private-clips-dir>/runs
   stt_word_capture.py report --out <private-clips-dir>/runs
@@ -60,7 +82,11 @@ MIC_OPEN = re.compile(r"MediaFocusControl: requestAudioFocus\(\) from uid/pid \d
 NATIVE_START = re.compile(r"NativeVoiceInput: STT_START_TIMING start ")
 NATIVE_READY = re.compile(r"NativeVoiceInput: STT_START_TIMING ready ")
 # Asr4all takes a trial only when its engine loads or Selectable hands capture to it. "engine released" is not a route.
-ASR4ALL_ROUTE = re.compile(r"Asr4allSTT: asr4all engine loaded|SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)")
+# "asr4all capture session" is logged once per asr4all capture (asr4allSessionLogLine), so a trial that reuses a loaded
+# engine still shows its route.
+ASR4ALL_ROUTE = re.compile(r"Asr4allSTT: (asr4all engine loaded|asr4all capture session )|"
+                           r"SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)")
+NO_PTT_ABORT_STREAK = 3
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
@@ -163,11 +189,13 @@ def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: floa
         if idx is not None:
             # Native's own focus request is logged before its start line, and a poll can land in that gap. A focus hit
             # counts only if native is still silent after a short wait and the hit has not moved.
+            # The hit time is taken before the recheck, so a hit just before the deadline does not return after it.
+            hit_s = time.monotonic() - t0
             if _focus_request(lc.lines[idx], lc.pids) and not native_started(lc.lines, start, lc.pids):
                 time.sleep(0.2)
                 if mic_open_index(lc.lines, start, lc.pids) != idx or native_started(lc.lines, start, lc.pids):
                     continue
-            return time.monotonic() - t0, idx
+            return hit_s, idx
         if time.monotonic() - t0 >= timeout:
             return None
         time.sleep(0.25)
@@ -267,10 +295,81 @@ def observed_route(lines: list[str]) -> str | None:
     return None
 
 
+def route_mismatch(engine: str, route: str, result: str) -> bool:
+    """True when a trial under a fixed engine was answered by something else, so it is not a measurement of `engine`.
+
+    A route that is not logged ("none") is a mismatch only when a transcript came back: with no route line, the only
+    evidence is the transcript itself, and a transcript under AndroidNative or Asr4all means another recogniser ran it.
+    Without a transcript, "none" stays valid (the mic opened and the engine stayed silent). Auto is not a fixed engine."""
+    expected = EXPECTED_ROUTE.get(engine)
+    if expected is None or route == expected:
+        return False
+    if route == "none":
+        return result == "OK"
+    return True
+
+
+def no_ptt_abort(streak: int) -> bool:
+    """True when consecutive NO_PTT_BUTTON trials mean the app is off the chat screen, so the run should stop."""
+    return streak >= NO_PTT_ABORT_STREAK
+
+
+MANIFEST_FIELDS = ("file", "word_id", "text", "voice")
+MANIFEST_VARIANTS = ("alone", "carrier")
+
+
+def load_manifest(clips_dir: Path, voices: list[str] | None = None) -> list[dict]:
+    """Read and validate `<clips_dir>/manifest.json` (schema in the module docstring), returning the clips of `voices`.
+
+    Raises SystemExit with every problem found, so a bad manifest fails before any device is touched. Files are checked
+    for existence; a clip file missing from disk is an error, not a skipped trial."""
+    path = clips_dir / "manifest.json"
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        raise SystemExit(f"cannot read {path}: {e}")
+    problems: list[str] = []
+    if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("clips"), list):
+        raise SystemExit(f"{path}: expected an object with schema_version 1 and a clips list (see the module docstring)")
+    word_ids = {w["id"] for w in json.loads(WORDS.read_text())["words"]}
+    seen: set[str] = set()
+    for i, c in enumerate(data["clips"]):
+        where = f"clips[{i}]"
+        if not isinstance(c, dict):
+            problems.append(f"{where}: not an object")
+            continue
+        missing = [k for k in MANIFEST_FIELDS if not c.get(k)]
+        if missing:
+            problems.append(f"{where}: missing {', '.join(missing)}")
+            continue
+        parts = c["file"].split("/")
+        if len(parts) != 2 or not parts[0] or not parts[1].endswith(".wav") or ".." in parts:
+            problems.append(f"{where}: file {c['file']!r} must be '<dir>/<name>.wav'")
+        if c["word_id"] not in word_ids:
+            problems.append(f"{where}: word_id {c['word_id']!r} is not in stt_te_reo_words.json")
+        if c.get("variant", "alone") not in MANIFEST_VARIANTS:
+            problems.append(f"{where}: variant must be one of {', '.join(MANIFEST_VARIANTS)}")
+        if c["file"] in seen:
+            problems.append(f"{where}: duplicate file {c['file']!r}")
+        seen.add(c["file"])
+        if not (clips_dir / c["file"]).is_file():
+            problems.append(f"{where}: {c['file']} is not on disk")
+    if problems:
+        raise SystemExit(f"{path} has {len(problems)} problem(s):\n  " + "\n  ".join(problems))
+    return [c for c in data["clips"] if voices is None or c["file"].split("/")[0] in voices]
+
+
+def print_manifest_plan(clips: list[dict]) -> None:
+    """The trials a run would make, per directory and word, without touching a device (the `manifest` subcommand)."""
+    per_voice = Counter(c["file"].split("/")[0] for c in clips)
+    print(f"manifest OK: {len(clips)} clips; per voice: " + ", ".join(f"{v}={n}" for v, n in sorted(per_voice.items())))
+    for c in clips:
+        print(f"{c['file']}\t{c['word_id']}\t{c.get('variant', 'alone')}\t{c['text']}")
+
+
 def run(args: argparse.Namespace) -> None:
-    manifest = json.loads((Path(args.clips) / "manifest.json").read_text())["clips"]
     voices = args.voices.split(",")
-    clips = [c for c in manifest if c["file"].split("/")[0] in voices]
+    clips = load_manifest(Path(args.clips), voices)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     results_path = out / f"results_{args.label}.jsonl"
@@ -282,12 +381,14 @@ def run(args: argparse.Namespace) -> None:
         if not lc.pids:
             raise SystemExit(f"{PKG} is not running on {args.listener}; open a chat with a PTT button first")
         adb(args.player, "shell", "mkdir", "-p", remote_dir)
+        no_ptt_streak = 0
         for clip in clips:
             local = Path(args.clips) / clip["file"]
             rel = f"stt2285/{clip['file'].replace('/', '_')}"
             adb(args.player, "push", str(local), f"/sdcard/Music/{rel}")
             rec = {"label": args.label, "engine": args.engine, "size": args.size, "voice": clip["voice"],
-                   "word_id": clip["word_id"], "target": clip["text"], "clip": clip["file"]}
+                   "word_id": clip["word_id"], "target": clip["text"], "clip": clip["file"],
+                   "variant": clip.get("variant", "alone")}
             # The app can restart mid-session: its pid changes and every pid-based match would silently miss.
             now_pids = pids(args.listener)
             if now_pids != lc.pids:
@@ -297,9 +398,11 @@ def run(args: argparse.Namespace) -> None:
             if start is None:
                 rec["result"] = "NO_PTT_BUTTON"
                 rec["route"] = "none"
+                no_ptt_streak += 1
                 (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(
                     ui_dump(args.listener))
             else:
+                no_ptt_streak = 0
                 t_tap = time.monotonic()
                 opened = wait_listening(args.listener, lc, start, t_tap, LISTEN_TIMEOUT)
                 if opened is None:
@@ -319,13 +422,15 @@ def run(args: argparse.Namespace) -> None:
                 rec["route"] = observed_route(lc.lines[start:]) or "none"
                 # A fixed-engine trial that another recogniser answered is not a measurement of --engine. Record it and
                 # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
-                expected = EXPECTED_ROUTE.get(args.engine)
-                if expected and rec["route"] not in ("none", expected):
+                if route_mismatch(args.engine, rec["route"], rec["result"]):
                     rec["result"] = "ROUTE_MISMATCH"
             with results_path.open("a") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "route", "corrected")},
                              ensure_ascii=False))
+            if no_ptt_abort(no_ptt_streak):
+                raise SystemExit(f"{NO_PTT_ABORT_STREAK} consecutive NO_PTT_BUTTON trials: the app is probably off the chat "
+                                 f"screen (lmkd restart?). Stopped after {clip['file']}; results so far are kept.")
             time.sleep(args.gap)
     finally:
         lc.proc.terminate()
@@ -401,6 +506,10 @@ def report(args: argparse.Namespace) -> None:
         print(f"{label} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
 
 
+def manifest_cmd(args: argparse.Namespace) -> None:
+    print_manifest_plan(load_manifest(Path(args.clips), args.voices.split(",") if args.voices else None))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -417,6 +526,10 @@ def main() -> None:
     r.add_argument("--timeout", type=float, default=30.0)
     r.add_argument("--gap", type=float, default=3.0)
     r.set_defaults(func=run)
+    m = sub.add_parser("manifest", help="validate manifest.json and list its trials; no device is touched")
+    m.add_argument("--clips", required=True)
+    m.add_argument("--voices", help="comma-separated voice names to list; default all")
+    m.set_defaults(func=manifest_cmd)
     p = sub.add_parser("report")
     p.add_argument("--out", required=True)
     p.set_defaults(func=report)

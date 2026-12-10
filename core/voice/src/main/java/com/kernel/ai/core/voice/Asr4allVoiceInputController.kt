@@ -49,6 +49,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Asr4allSTT"
+
+/**
+ * Debug line logged once per asr4all capture session (#2361). The te reo harness reads it to confirm the route: asr4all
+ * otherwise logs only at engine load and release, so a trial that reuses a loaded engine showed no route. Ids and
+ * mode only; never transcript text.
+ */
+internal fun asr4allSessionLogLine(sessionId: Long, mode: VoiceCaptureMode): String =
+    "asr4all capture session id=$sessionId mode=${mode.name}"
+
 private const val SAMPLE_RATE = 16_000
 private const val CHUNK_SAMPLES = SAMPLE_RATE / 10 // 100 ms
 private const val LEAD_IN_CHUNKS = 5 // 0.5 s of audio kept before speech onset; load-time silence beyond it is never decoded
@@ -352,6 +361,7 @@ class Asr4allVoiceInputController internal constructor(
                         activeStop = stop
                         activeDiscard = discard
                         _events.tryEmit(VoiceInputEvent.ListeningStarted(mode, sessionId))
+                        Log.d(TAG, asr4allSessionLogLine(sessionId, mode))
                     } ?: run { micFailed = true; null }
                 }
             }

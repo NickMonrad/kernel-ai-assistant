@@ -207,6 +207,122 @@ class ValidTrialTest(unittest.TestCase):
         self.assertTrue(is_valid_trial({"result": "OK"}))
 
 
+ASR4ALL_SESSION = ("1796407102.0 15015 15015 D Asr4allSTT: asr4all capture session id=9 mode=Dictation")
+
+
+class SessionRouteTest(unittest.TestCase):
+    def test_asr4all_session_line_attributes_asr4all_without_an_engine_load(self):
+        # A trial that reuses a loaded engine logs no engine-load line; the per-session line still shows the route.
+        self.assertEqual(observed_route([ASR4ALL_SESSION]), "asr4all")
+
+
+class RouteMismatchTest(unittest.TestCase):
+    def test_android_native_transcript_with_no_route_line_is_a_mismatch(self):
+        self.assertTrue(sw.route_mismatch("AndroidNative", "none", "OK"))
+
+    def test_android_native_without_transcript_and_no_route_is_valid(self):
+        self.assertFalse(sw.route_mismatch("AndroidNative", "none", "NO_TRANSCRIPT"))
+
+    def test_asr4all_transcript_with_no_route_line_is_now_a_mismatch(self):
+        # Item 2 logs a route line for every asr4all session, so the old "none" exemption is gone.
+        self.assertTrue(sw.route_mismatch("Asr4all", "none", "OK"))
+
+    def test_matching_route_is_valid(self):
+        self.assertFalse(sw.route_mismatch("AndroidNative", "native", "OK"))
+        self.assertFalse(sw.route_mismatch("Asr4all", "asr4all", "OK"))
+
+    def test_other_recogniser_is_a_mismatch(self):
+        self.assertTrue(sw.route_mismatch("AndroidNative", "asr4all", "OK"))
+        self.assertTrue(sw.route_mismatch("Asr4all", "native", "NO_TRANSCRIPT"))
+
+    def test_auto_is_not_a_fixed_engine(self):
+        self.assertFalse(sw.route_mismatch("Auto", "asr4all", "OK"))
+
+
+class NoPttAbortTest(unittest.TestCase):
+    def test_aborts_only_at_the_streak_limit(self):
+        self.assertFalse(sw.no_ptt_abort(0))
+        self.assertFalse(sw.no_ptt_abort(sw.NO_PTT_ABORT_STREAK - 1))
+        self.assertTrue(sw.no_ptt_abort(sw.NO_PTT_ABORT_STREAK))
+
+
+class ListenDeadlineTest(unittest.TestCase):
+    def test_focus_hit_before_the_recheck_reports_the_hit_time(self):
+        # A focus hit at 7.5 s is confirmed after a 0.2 s recheck. listen_ms must stay 7.5 s, not 7.7 s.
+        clock = {"t": 0.0}
+        lc = SimpleNamespace(lines=[], pids=OUR_PIDS)
+
+        def fake_sleep(seconds):
+            clock["t"] += seconds
+            if clock["t"] >= 7.5 and not lc.lines:
+                lc.lines.append(FOCUS_APP)
+
+        with mock.patch.object(sw.time, "monotonic", side_effect=lambda: clock["t"]), \
+                mock.patch.object(sw.time, "sleep", side_effect=fake_sleep), \
+                mock.patch.object(sw, "ui_dump", return_value=""):
+            seconds, idx = wait_listening("unused", lc, 0, 0.0, sw.LISTEN_TIMEOUT)
+        self.assertEqual(idx, 0)
+        self.assertAlmostEqual(seconds, 7.5)
+
+
+class ManifestTest(unittest.TestCase):
+    def _dir(self, clips: list[dict], make_files: bool = True) -> Path:
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "manifest.json").write_text(json.dumps({"schema_version": 1, "clips": clips}))
+        if make_files:
+            for c in clips:
+                (tmp / c["file"]).parent.mkdir(parents=True, exist_ok=True)
+                (tmp / c["file"]).write_bytes(b"")
+        return tmp
+
+    def _clip(self, **kw) -> dict:
+        base = {"file": "owner/W01.wav", "word_id": "W01", "text": "tēnā koe", "voice": "owner"}
+        base.update(kw)
+        return base
+
+    def test_valid_manifest_returns_clips_of_the_requested_voice(self):
+        d = self._dir([self._clip(), self._clip(file="owner/W01_carrier.wav", variant="carrier"),
+                       self._clip(file="mi/W02.wav", word_id="W02", voice="mi")])
+        self.assertEqual(len(sw.load_manifest(d, ["owner"])), 2)
+        self.assertEqual(len(sw.load_manifest(d)), 3)
+
+    def test_missing_file_is_an_error(self):
+        d = self._dir([self._clip()], make_files=False)
+        with self.assertRaisesRegex(SystemExit, "not on disk"):
+            sw.load_manifest(d)
+
+    def test_unknown_word_id_is_an_error(self):
+        d = self._dir([self._clip(word_id="W99")])
+        with self.assertRaisesRegex(SystemExit, "not in stt_te_reo_words"):
+            sw.load_manifest(d)
+
+    def test_file_must_be_one_directory_deep_wav(self):
+        d = self._dir([self._clip(file="owner/nested/W01.wav")])
+        with self.assertRaisesRegex(SystemExit, "must be '<dir>/<name>.wav'"):
+            sw.load_manifest(d)
+
+    def test_generator_manifest_shape_is_accepted(self):
+        # generate_te_reo_tts_clips.py writes the espeak command as `voice`, plus sha256 and a synthetic flag.
+        d = self._dir([self._clip(file="mi/W01.wav", voice="espeak-ng -v mi", sha256="ab")])
+        self.assertEqual(len(sw.load_manifest(d, ["mi"])), 1)
+
+    def test_duplicate_file_is_an_error(self):
+        d = self._dir([self._clip(), self._clip()])
+        with self.assertRaisesRegex(SystemExit, "duplicate file"):
+            sw.load_manifest(d)
+
+    def test_bad_schema_version_is_an_error(self):
+        d = self._dir([])
+        (d / "manifest.json").write_text(json.dumps({"schema_version": 2, "clips": []}))
+        with self.assertRaisesRegex(SystemExit, "schema_version 1"):
+            sw.load_manifest(d)
+
+    def test_bad_variant_is_an_error(self):
+        d = self._dir([self._clip(variant="whisper")])
+        with self.assertRaisesRegex(SystemExit, "variant must be"):
+            sw.load_manifest(d)
+
+
 class ReportTest(unittest.TestCase):
     def _report(self, rows: list[dict]) -> str:
         with tempfile.TemporaryDirectory() as tmp:

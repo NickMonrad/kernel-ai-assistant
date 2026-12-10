@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice.kokoro
 
+import com.kernel.ai.core.voice.PronunciationLexicon
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -215,5 +216,29 @@ class KokoroOovFallbackTest {
         assertTrue(!result.contains(jandal), "got=$result")
         // The span is the whole token "Jandals," so the logged length includes its comma.
         assertEquals(listOf("Jandals,".length), fallbacks)
+    }
+
+    @Test
+    fun te_reo_phoneme_overrides_replace_phonemis_segments_in_the_gb_scope() {
+        // #2361: whānau and koutou had Kokoro phoneme entries but fell back to English G2P in the debug render. The
+        // lookup and the splice both work here: an override for a located word replaces phonemis's segment.
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                listOf(
+                    PronunciationLexicon.Entry("whānau", "Far-noe", verify = false, accent = PronunciationLexicon.Accent.GB, phonemes = "fˈɑːnQ"),
+                    PronunciationLexicon.Entry("koutou", "koh-toh", verify = false, accent = PronunciationLexicon.Accent.GB, phonemes = "kˈQtQ"),
+                ),
+            )
+            val known = mapOf("whanau" to "wˈænaʊ", "koutou" to "kˈuːtuː")
+            val result = KokoroOovFallback.phonemize(
+                DroppingPhonemis(known),
+                "whanau koutou.",
+                phonemeOverride = { PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, PronunciationLexicon.Accent.GB) },
+            )
+            assertEquals("fˈɑːnQ kˈQtQ.", result)
+        } finally {
+            PronunciationLexicon.install(before)
+        }
     }
 }
