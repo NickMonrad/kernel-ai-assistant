@@ -66,12 +66,32 @@ class QuickIntentPodcastSpeedDeviceTest {
         assertRegexRate("slow it down", "0.75")
         assertRegexRate("make it faster", "1.5")
         assertRegexRate("make it slower", "0.75")
-        assertRegexRate("a bit faster", "1.5")
+        assertRegexRate("make it a bit faster", "1.5")
         assertRegexRate("can you play this a bit faster", "1.5")
         assertRegexRate("double speed", "2.0")
         assertRegexRate("half speed", "0.5")
         assertRegexRate("play at 1.25x", "1.25")
         assertRegexRate("play at 1.5 x", "1.5")
+    }
+
+    // Round 2 (#2455): rate range, bare conversational forms and the request tail of a long paste.
+    @Test
+    fun outOfRangeRatesAndBareSpeedWordsDoNotRouteToPodcastSpeed() {
+        for (input in listOf("set speed to 0", "set the speed to 100", "set it to 50", "play at 50x", "Much faster.", "a bit slower")) {
+            val result = router.route(input)
+            assertTrue(
+                "\"$input\" must not route to podcast_speed: $result",
+                result !is QuickIntentRouter.RouteResult.RegexMatch || result.intent.intentName != "podcast_speed",
+            )
+        }
+    }
+
+    @Test
+    fun longPasteEndingInARequestFallsThrough() {
+        val body = "the team agreed that the new process is quicker than the old one but the approval queue is " +
+            "still slow and the budget review needs more detail from finance before the end of the quarter. "
+        assertFallsThrough("Remember that " + body.repeat(3) + "summarise this")
+        assertFallsThrough("Text from the meeting: " + body.repeat(3) + "summarise this")
     }
 
     @Test

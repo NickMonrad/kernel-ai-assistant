@@ -58,7 +58,6 @@ class QuickIntentRouterLongInputTest {
     @Test
     fun `podcast speed commands still route`() {
         assertRegex("play faster", "podcast_speed")
-        assertRegex("slower", "podcast_speed")
         assertRegex("play faster please", "podcast_speed")
         assertRegex("speed up the podcast", "podcast_speed")
         assertRegex("slow down the podcast", "podcast_speed")
@@ -117,8 +116,6 @@ class QuickIntentRouterLongInputTest {
         assertRate("make it faster", "1.5")
         assertRate("make it slower", "0.75")
         assertRate("make it faster please", "1.5")
-        assertRate("a bit faster", "1.5")
-        assertRate("a bit slower", "0.75")
         assertRate("can you play this a bit faster", "1.5")
         assertRate("double speed", "2.0")
         assertRate("half speed", "0.5")
@@ -136,6 +133,61 @@ class QuickIntentRouterLongInputTest {
                 "\"$bare\" must not route to podcast_speed: $result",
             )
         }
+    }
+
+    // Round 2 (#2455): bare conversational forms, the rate range, "set it to" and the request tail of a long paste.
+
+    private fun assertNotPodcast(input: String) {
+        val result = regexOnly.route(input)
+        assertTrue(
+            result !is QuickIntentRouter.RouteResult.RegexMatch || result.intent.intentName != "podcast_speed",
+            "\"$input\" must not route to podcast_speed: $result",
+        )
+    }
+
+    @Test
+    fun `bare conversational speed words fall through`() {
+        assertNoRoute("Much faster.")
+        assertNoRoute("a bit slower")
+        assertNoRoute("a lot faster")
+        assertNoRoute("faster")
+        assertNoRoute("slower")
+    }
+
+    @Test
+    fun `a podcast rate outside 0_5x to 3_0x is no match, not a clamp`() {
+        assertNotPodcast("set speed to 0")
+        assertNotPodcast("set the speed to 100")
+        assertNotPodcast("set it to 50")
+        assertNotPodcast("play at 0x")
+        assertNotPodcast("play at 50x")
+        assertNotPodcast("play at 3.5x")
+    }
+
+    @Test
+    fun `a podcast rate inside 0_5x to 3_0x still routes with its rate`() {
+        assertRate("set speed to 3", "3.0")
+        assertRate("set speed to 0.5", "0.5")
+        assertRate("set it to 2x", "2.0")
+    }
+
+    private val reviewBody = "the team agreed that the new process is quicker than the old one but the approval " +
+        "queue is still slow and the budget review needs more detail from finance before the end of the quarter. "
+
+    @Test
+    fun `a long paste that ends in a request to the assistant goes to the LLM whatever it starts with`() {
+        assertNoRoute("Remember that " + reviewBody.repeat(3) + "summarise this")
+        assertNoRoute("Note that " + reviewBody.repeat(3) + "summarise this")
+        assertNoRoute("Text from the meeting: " + reviewBody.repeat(3) + "summarise this")
+        assertNoRoute("Invite feedback to the draft: " + reviewBody.repeat(3) + "summarise this")
+        assertNoRoute(reviewBody.repeat(3) + "please explain this")
+        assertNoRoute(reviewBody.repeat(3) + "tl;dr")
+        assertNoRoute(reviewBody.repeat(3) + "what do you think?")
+    }
+
+    @Test
+    fun `the original 400 word repro goes to the LLM`() {
+        assertNoRoute(longPaste)
     }
 
     @Test
