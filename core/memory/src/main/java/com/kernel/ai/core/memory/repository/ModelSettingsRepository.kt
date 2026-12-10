@@ -6,6 +6,7 @@ interface ModelSettingsRepository {
     /**
      * Returns saved settings for [modelId], or sensible defaults if none are stored.
      * Default [ModelSettingsEntity.contextWindowSize] is the tier and model cap from `recommendedMaxTokensFor`.
+     * May rewrite a stale LOW_POWER 1000 window (#2426) to the tier default and persist it.
      */
     suspend fun getSettings(modelId: String): ModelSettingsEntity
 

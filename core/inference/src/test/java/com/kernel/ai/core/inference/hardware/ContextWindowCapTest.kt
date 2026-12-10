@@ -36,14 +36,21 @@ class ContextWindowCapTest {
         Triple(HardwareTier.FLAGSHIP, e2b, 8_000),
         Triple(HardwareTier.MID_RANGE, e4b, 7_000),
         Triple(HardwareTier.MID_RANGE, e2b, 7_000),
-        Triple(HardwareTier.LOW_POWER, e4b, 1_000),
-        Triple(HardwareTier.LOW_POWER, e2b, 1_000),
+        Triple(HardwareTier.LOW_POWER, e4b, 4_000),
+        Triple(HardwareTier.LOW_POWER, e2b, 4_000),
     )
 
     @Test
     fun `every tier and model has its expected cap`() {
         for ((tier, model, cap) in caps) {
             assertEquals(cap, recommendedMaxTokensFor(tier, model), "$tier $model")
+        }
+    }
+
+    @Test
+    fun `LOW_POWER cap is 4000 for every model, including none (#2426)`() {
+        for (model in listOf(e4b, e2b, null, KernelModel.ARCTIC_EMBED_M_V1_5)) {
+            assertEquals(4_000, recommendedMaxTokensFor(HardwareTier.LOW_POWER, model), "LOW_POWER $model")
         }
     }
 
