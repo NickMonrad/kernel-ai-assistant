@@ -626,7 +626,7 @@ class ActionsViewModel @Inject constructor(
                                     // catch that." lead-in and template framing literal (see #1012 RCA).
                                     val spokenRetry = buildSpokenSlotPrompt(
                                         reask,
-                                        prefix = retryApologyPrefix(reask.missingSlot.promptTemplate),
+                                        prefix = retryApologyPrefix(reask.promptMessage),
                                     )
                                     expectedSlotPromptSpeech = spokenRetry
                                     _slotPromptPlaybackStarted.value = false
