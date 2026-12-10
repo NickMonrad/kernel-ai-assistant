@@ -7,8 +7,10 @@ signed 16-bit PCM wav.
 Modes
   wake   One "Hey Jandal" per utterance. Writes <out>/wake/<recording>_<n>.wav and <out>/wake/manifest.json. Clips
          shorter than 0.6 s or longer than 2.0 s go to <out>/wake/rejected/ and are left out of the manifest. Lengths are
-         the written clip lengths, padding included. --expect N (per recording) checks the utterance count before anything
-         is written; a mismatch prints the timings and exits 2.
+         the written clip lengths, padding included. --expect N (per recording) checks the utterance count; a recording
+         that fails is skipped on its own (its timings are printed, nothing is written for it), the others are still
+         written, and the script exits 2 naming the skipped files. If one recording fails the count, rerun it without
+         --expect. The manifest accumulates: entries for recordings in this run replace their old entries, others stay.
   tereo  One recording that follows scripts/stt_te_reo_words.json in order, each word said twice: first alone, then in
          the carrier "I said <word>". The recording must hold exactly 2 x 34 = 68 utterances after edits. Utterance 2k is
          word k alone, utterance 2k+1 is word k in the carrier. Writes <out>/owner/<id>.wav (alone),
@@ -124,9 +126,8 @@ def frame_stats(pcm: array.array, rate: int = RATE) -> tuple[list[float], list[f
     return levels, zcrs
 
 
-def find_frame_runs(pcm: array.array, rate: int = RATE, min_silence: float = MIN_SILENCE_S) -> list[tuple[int, int]]:
+def find_frame_runs(levels: list[float], min_silence: float = MIN_SILENCE_S) -> list[tuple[int, int]]:
     """Merged runs as [first, end) frame indices, before the voiced and length checks."""
-    levels, _ = frame_stats(pcm, rate)
     if not levels:
         return []
     floor = sorted(levels)[len(levels) // 10]
@@ -155,9 +156,12 @@ def find_frame_runs(pcm: array.array, rate: int = RATE, min_silence: float = MIN
     return [(a, b) for a, b in merged]
 
 
-def find_utterances(pcm: array.array, rate: int = RATE, min_silence: float = MIN_SILENCE_S) -> list[Span]:
-    """Utterance spans in seconds, in order, after hysteresis, merging, the voiced check, padding and noise removal."""
-    levels, zcrs = frame_stats(pcm, rate)
+def find_utterances(pcm: array.array, rate: int = RATE, min_silence: float = MIN_SILENCE_S,
+                    stats: tuple[list[float], list[float]] | None = None) -> list[Span]:
+    """Utterance spans in seconds, in order, after hysteresis, merging, the voiced check, padding and noise removal.
+
+    `stats` is frame_stats(pcm), passed in when the caller already has it, so a recording is scanned once."""
+    levels, zcrs = stats if stats is not None else frame_stats(pcm, rate)
     if not levels:
         return []
     floor = sorted(levels)[len(levels) // 10]
@@ -165,7 +169,7 @@ def find_utterances(pcm: array.array, rate: int = RATE, min_silence: float = MIN
     voiced_frames_min = round(VOICED_MIN_S / FRAME_S)
     total = len(pcm) / rate
     spans: list[Span] = []
-    for a, b in find_frame_runs(pcm, rate, min_silence):
+    for a, b in find_frame_runs(levels, min_silence):
         if (b - a) * FRAME_S < MIN_SPEECH_S:
             continue
         voiced = sum(1 for k in range(a, b) if zcrs[k] < ZCR_VOICED and levels[k] > cont_thr)
@@ -245,27 +249,42 @@ def print_timings(spans: list[Span]) -> None:
         print(f"{i:>5}  {span[0]:8.2f}  {span[1]:8.2f}  {span_duration(span):9.2f}")
 
 
-def split_wake(recordings: list[Path], out: Path, min_silence: float, expect: int | None) -> dict:
+def split_wake(recordings: list[Path], out: Path, min_silence: float,
+               expect: int | None) -> tuple[dict, list[str]]:
+    """Write the wake clips. Returns (manifest, skipped recording names).
+
+    A recording whose utterance count differs from `expect` is skipped on its own: its timings are printed, nothing is
+    written for it, and the others are still written. The manifest accumulates across runs: entries for the recordings
+    in this run are replaced, and every other recording's entries are kept."""
     check_stems_unique(recordings)
-    analysed = []
+    analysed: list[tuple[str, array.array, list[Span]]] = []
+    skipped: list[str] = []
     for rec in recordings:
         with tempfile.TemporaryDirectory(dir=out) as work:
             pcm = load_pcm(rec, Path(work))
-        spans = find_utterances(pcm, min_silence=min_silence)
+        spans = find_utterances(pcm, min_silence=min_silence, stats=frame_stats(pcm))
         if expect is not None and len(spans) != expect:
-            print(f"{rec.name}: found {len(spans)} utterances, expected {expect}. Nothing written.")
+            print(f"{rec.name}: found {len(spans)} utterances, expected {expect}. Skipped; nothing written for it.")
             print_timings(spans)
-            raise SystemExit(2)
+            skipped.append(rec.name)
+            continue
         analysed.append((safe_stem(rec), pcm, spans))
 
     wake = out / "wake"
     rejected_dir = wake / "rejected"
-    clips: list[dict] = []
-    counts: Counter = Counter()
+    wake.mkdir(parents=True, exist_ok=True)
+    manifest_path = wake / "manifest.json"
+    previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+    processed = {stem for stem, _, _ in analysed}
+    recordings_meta: dict[str, dict] = {
+        stem: meta for stem, meta in previous.get("recordings", {}).items() if stem not in processed
+    }
+    clips: list[dict] = [c for c in previous.get("clips", []) if c.get("recording") not in processed]
+
     for stem, pcm, spans in analysed:
         remove_stale(wake, stem)
         remove_stale(rejected_dir, stem)
-        counts["utterances"] += len(spans)
+        counts: Counter = Counter({"utterances": len(spans)})
         for n, span in enumerate(spans, 1):
             name = f"{stem}_{n}.wav"
             length = span_duration(span)
@@ -281,12 +300,18 @@ def split_wake(recordings: list[Path], out: Path, min_silence: float, expect: in
             write_clip(wake / name, pcm, span)
             clips.append({"file": f"wake/{name}", "text": WAKE_TEXT, "voice": VOICE,
                           "recording": stem, "duration_s": round(length, 3)})
-    manifest = {"schema_version": 1, "mode": "wake", "counts": dict(counts), "clips": clips}
-    wake.mkdir(parents=True, exist_ok=True)
-    (wake / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
-    print(f"wake: {counts['utterances']} utterances; kept {counts['kept']}, rejected short "
-          f"(<{WAKE_MIN_S} s) {counts['rejected_short']}, rejected long (>{WAKE_MAX_S} s) {counts['rejected_long']}")
-    return manifest
+        recordings_meta[stem] = dict(counts)
+        print(f"{stem}: {counts['utterances']} utterances; kept {counts['kept']}, rejected short "
+              f"(<{WAKE_MIN_S} s) {counts.get('rejected_short', 0)}, rejected long (>{WAKE_MAX_S} s) "
+              f"{counts.get('rejected_long', 0)}")
+
+    totals: Counter = Counter()
+    for meta in recordings_meta.values():
+        totals.update(meta)
+    manifest = {"schema_version": 1, "mode": "wake", "counts": dict(totals),
+                "recordings": recordings_meta, "clips": clips}
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return manifest, skipped
 
 
 def parse_merge(text: str) -> tuple[int, int]:
@@ -416,7 +441,11 @@ def main(argv: list[str] | None = None) -> int:
     check_out_location(args.out)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.mode == "wake":
-        split_wake(args.recordings, args.out, args.min_silence, args.expect)
+        _, skipped = split_wake(args.recordings, args.out, args.min_silence, args.expect)
+        if skipped:
+            print(f"wake: skipped {len(skipped)} recording(s) that failed --expect: {', '.join(skipped)}. "
+                  "Rerun them without --expect to inspect them.")
+            return 2
         return 0
     if len(args.recordings) != 1:
         raise SystemExit("tereo takes exactly one recording: the in-order te reo run")

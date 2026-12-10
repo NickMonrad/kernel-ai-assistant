@@ -192,16 +192,58 @@ class WakeMainTest(unittest.TestCase):
             self.assertEqual(manifest["counts"], {"utterances": 3, "kept": 1, "rejected_short": 1, "rejected_long": 1})
             self.assertEqual([c["file"] for c in manifest["clips"]], ["wake/Session-1_2.wav"])
 
-    def test_expect_mismatch_prints_timings_and_writes_nothing(self):
-        samples = phrase_recording([hey_jandal() for _ in range(9)], floor_db=-72)
+    def test_expect_mismatch_skips_only_that_recording_and_writes_the_rest(self):
+        a = phrase_recording([hey_jandal() for _ in range(9)], floor_db=-72)
+        b = phrase_recording([hey_jandal() for _ in range(10)], floor_db=-72, seed=2)
         with tempfile.TemporaryDirectory() as tmp:
-            rec = write_wav(Path(tmp) / "r.wav", samples)
-            out = Path(tmp) / "out"
-            code, text = run_main(["wake", "--out", str(out), "--expect", "10", str(rec)])
+            tmp = Path(tmp)
+            rec_a = write_wav(tmp / "A.wav", a)
+            rec_b = write_wav(tmp / "B.wav", b)
+            out = tmp / "out"
+            code, text = run_main(["wake", "--out", str(out), "--expect", "10", str(rec_a), str(rec_b)])
             self.assertEqual(code, 2)
-            self.assertIn("found 9 utterances, expected 10", text)
+            self.assertIn("A.wav: found 9 utterances, expected 10", text)
             self.assertIn("index  start_s", text)
-            self.assertFalse((out / "wake").exists())
+            self.assertIn("skipped 1 recording(s)", text)
+            self.assertIn("A.wav", text.split("skipped 1 recording(s)")[1])
+            self.assertEqual(sorted(p.name for p in (out / "wake").glob("*.wav")),
+                             sorted(f"B_{n}.wav" for n in range(1, 11)))
+            manifest = json.loads((out / "wake" / "manifest.json").read_text())
+            self.assertEqual(sorted(manifest["recordings"]), ["B"])
+            self.assertEqual(manifest["counts"]["kept"], 10)
+            self.assertFalse(any(c["recording"] == "A" for c in manifest["clips"]))
+
+    def test_two_runs_keep_each_others_manifest_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            out = tmp / "out"
+            first = write_wav(tmp / "A.wav", phrase_recording([hey_jandal() for _ in range(3)], floor_db=-72))
+            second = write_wav(tmp / "B.wav", phrase_recording([hey_jandal() for _ in range(2)], floor_db=-72, seed=2))
+            self.assertEqual(run_main(["wake", "--out", str(out), str(first)])[0], 0)
+            code, text = run_main(["wake", "--out", str(out), str(second)])
+            self.assertEqual(code, 0, text)
+            manifest = json.loads((out / "wake" / "manifest.json").read_text())
+            self.assertEqual(sorted(manifest["recordings"]), ["A", "B"])
+            self.assertEqual(manifest["recordings"]["A"]["utterances"], 3)
+            self.assertEqual(manifest["recordings"]["B"]["utterances"], 2)
+            self.assertEqual(manifest["counts"]["utterances"], 5)
+            self.assertEqual(sorted({c["recording"] for c in manifest["clips"]}), ["A", "B"])
+            self.assertEqual(len(manifest["clips"]), 5)
+
+    def test_rerun_replaces_only_the_rerun_recordings_manifest_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            out = tmp / "out"
+            a = write_wav(tmp / "A.wav", phrase_recording([hey_jandal() for _ in range(3)], floor_db=-72))
+            b = write_wav(tmp / "B.wav", phrase_recording([hey_jandal() for _ in range(2)], floor_db=-72, seed=2))
+            run_main(["wake", "--out", str(out), str(a), str(b)])
+            a2 = write_wav(tmp / "A.wav", phrase_recording([hey_jandal() for _ in range(1)], floor_db=-72, seed=3))
+            self.assertEqual(run_main(["wake", "--out", str(out), str(a2)])[0], 0)
+            manifest = json.loads((out / "wake" / "manifest.json").read_text())
+            self.assertEqual(manifest["recordings"]["A"]["utterances"], 1)
+            self.assertEqual(manifest["recordings"]["B"]["utterances"], 2)
+            self.assertEqual(sum(1 for c in manifest["clips"] if c["recording"] == "A"), 1)
+            self.assertEqual(sum(1 for c in manifest["clips"] if c["recording"] == "B"), 2)
 
     def test_expect_match_writes(self):
         samples = phrase_recording([hey_jandal() for _ in range(10)], floor_db=-72)
