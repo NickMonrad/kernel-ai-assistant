@@ -66,14 +66,7 @@ A broader local `./gradlew test`, `lint`, or `assembleDebug` run is appropriate 
 
 ## Disk and worktree clean-up
 
-Worktrees and Gradle output fill the disk fast (2 Dec: the disk filled and crashed agents). Run the dry run before any build when free space is below about 100 GB, and `--apply` after merges:
-
-```sh
-scripts/cleanup-worktrees.sh               # dry run: classes, sizes, reasons, totals
-scripts/cleanup-worktrees.sh --apply       # removes merged/closed, clean worktrees; prunes stale build output
-```
-
-It only removes worktrees whose PR is MERGED or CLOSED with no uncommitted source and no unpushed commits. Open PRs, no-PR branches, and active Paseo agents are kept. Options: `--gradle-stop`, `--protect PATH`, `--stale-hours N`; `--help` lists them.
+Below about 100 GB free, run `scripts/cleanup-worktrees.sh` (dry run) before any build. Stop rule below 50 GB: see the disk check in `.omp/AGENTS.md`. Clean-up details: `delegation.md`, "After merge: clean up".
 
 ## Output and search tools
 
