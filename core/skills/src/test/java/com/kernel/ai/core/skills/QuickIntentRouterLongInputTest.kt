@@ -76,6 +76,79 @@ class QuickIntentRouterLongInputTest {
         assertEquals("0.75", slower.intent.params["rate"])
     }
 
+    // Review follow-up (#2455): forms that the first fix dropped or left to play_media.
+
+    private fun assertRate(input: String, rate: String) {
+        val result = regexOnly.route(input)
+        assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result, "\"$input\" -> $result")
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("podcast_speed", intent.intentName, input)
+        assertEquals(rate, intent.params["rate"], input)
+    }
+
+    @Test
+    fun `play at normal speed routes to podcast_speed not play_media`() {
+        assertRate("play at normal speed", "1.0")
+        assertRate("play at normal speed please", "1.0")
+        assertRate("play it at regular speed", "1.0")
+    }
+
+    @Test
+    fun `set playback to normal speed with the podcast and playback words routes`() {
+        assertRate("set podcast playback to normal speed", "1.0")
+        assertRate("set playback to normal speed", "1.0")
+        assertRate("set the playback speed to 2x", "2.0")
+        assertRate("set it to normal speed", "1.0")
+    }
+
+    @Test
+    fun `trailing please and thanks work on the podcast_speed patterns`() {
+        assertRate("speed up the podcast please", "1.5")
+        assertRate("slow down the audio please", "0.75")
+        assertRate("set speed to 1.5x please", "1.5")
+        assertRate("play at 1.5x please", "1.5")
+        assertRate("play faster thanks", "1.5")
+    }
+
+    @Test
+    fun `common speed phrasings route to podcast_speed`() {
+        assertRate("speed it up", "1.5")
+        assertRate("slow it down", "0.75")
+        assertRate("make it faster", "1.5")
+        assertRate("make it slower", "0.75")
+        assertRate("make it faster please", "1.5")
+        assertRate("a bit faster", "1.5")
+        assertRate("a bit slower", "0.75")
+        assertRate("can you play this a bit faster", "1.5")
+        assertRate("double speed", "2.0")
+        assertRate("half speed", "0.5")
+        assertRate("play at 1.25x", "1.25")
+        assertRate("play at 1.5 x", "1.5")
+    }
+
+    @Test
+    fun `bare speed up and slow down stay out of podcast_speed`() {
+        for (bare in listOf("speed up", "slow down")) {
+            val result = regexOnly.route(bare)
+            assertTrue(
+                result !is QuickIntentRouter.RouteResult.RegexMatch ||
+                    result.intent.intentName != "podcast_speed",
+                "\"$bare\" must not route to podcast_speed: $result",
+            )
+        }
+    }
+
+    @Test
+    fun `long input whitelist keeps navigation with the LLM and a timer claim needs the whole input`() {
+        val navigate = "navigate to the nearest pharmacy and then the train station " +
+            "and avoid the motorway because the bridge is closed and I need to be there before noon " +
+            "so please work out the fastest route and tell me how long it will take to get there"
+        assertTrue(navigate.length > 200, "navigate input must be long")
+        assertNoRoute(navigate)
+        val timerProse = "set a timer for 5 minutes " + "while I read the long report about the budget. ".repeat(12)
+        assertNoRoute(timerProse)
+    }
+
     @Test
     fun `a long reminder still routes`() {
         val reminder = "remind me to pick up the dry cleaning and the groceries for the weekend and call my brother " +

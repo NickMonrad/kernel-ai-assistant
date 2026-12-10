@@ -238,7 +238,8 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val INVALID_LIST_CREATE_PREFIX_RE = Regex(
-        """\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)*(?:it|that|this|them)\b|\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)+to\s+""",
+        // #2455 — "make it faster" / "make this a bit slower" is a speed command, not a list create.
+        """\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)*(?:it|that|this|them)\b(?!\s+(?:(?:a\s+)?(?:bit|little|lot)\s+)?(?:faster|slower)\b)|\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)+to\s+""",
         RegexOption.IGNORE_CASE,
     )
     // #2155 — a negated mention of a list noun in the same sentence ("no lists", "don't remove eggs
@@ -263,8 +264,12 @@ class QuickIntentRouter(
     private val LONG_INPUT_CHARS = 200
     private val LONG_INPUT_INTENTS = setOf(
         "add_reminder", "send_sms", "send_email", "save_memory", "create_note",
-        "add_to_list", "create_list", "remove_from_list",
+        "add_to_list", "create_list", "remove_from_list", "create_calendar_event", "set_timer",
     )
+    // #2455 — shared shape for podcast_speed commands: optional "please" and "can you", then the command, then an optional
+    // polite tail ("please", "thanks") and punctuation.
+    private val PODCAST_CMD_HEAD = """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?"""
+    private val PODCAST_TAIL = """(?:\s+(?:please|thanks|pls))*\s*[.!?]*$"""
     // Optional lead shared by the removal patterns: fillers ("um", "so", "okay"), "can you", "please".
     private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"""
     // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
@@ -3611,34 +3616,34 @@ class QuickIntentRouter(
                 mapOf("seconds" to seconds.toString())
             },
         ),
-        // podcast_speed — set playback rate. #2455: every pattern is anchored at the start and needs a command shape, so a
-        // word such as "faster" in prose never routes here.
+        // podcast_speed — set playback rate. #2455: every pattern is anchored at the start, needs a command shape and
+        // takes an optional polite tail, so a word such as "faster" in prose never routes here.
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """^(?:please\s+)?play\s+at\s+([\d.]+)x(?:\s+speed)?\s*(?:please\s*)?[.!?]*$""",
+                PODCAST_CMD_HEAD + """play\s+(?:it\s+|this\s+|the\s+podcast\s+)?at\s+(?:(normal|regular)\s+speed|([\d.]+)\s*x)(?:\s+speed)?""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                val speed = match.groupValues[1].toFloatOrNull() ?: 1.0f
-                mapOf("rate" to speed.toString())
+                val rate = if (match.groupValues[1].isNotEmpty()) 1.0f else match.groupValues[2].toFloatOrNull() ?: 1.0f
+                mapOf("rate" to rate.toString())
             },
         ),
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """^set\s+(?:the\s+)?(?:playback\s+)?speed\s+to\s+([\d.]+)x?\s*[.!?]*$""",
+                PODCAST_CMD_HEAD + """set\s+(?:the\s+)?(?:podcast\s+)?(?:playback(?:\s+speed)?|speed|it)\s+to\s+(?:(normal|regular)\s+speed|([\d.]+)\s*x?)""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                val speed = match.groupValues[1].toFloatOrNull() ?: 1.0f
-                mapOf("rate" to speed.toString())
+                val rate = if (match.groupValues[1].isNotEmpty()) 1.0f else match.groupValues[2].toFloatOrNull() ?: 1.0f
+                mapOf("rate" to rate.toString())
             },
         ),
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """^(?:(?:go\s+)?back\s+to\s+|set\s+(?:it\s+)?to\s+)?(?:normal|regular)\s+speed(?:\s+please)?\s*[.!?]*$""",
+                PODCAST_CMD_HEAD + """(?:(?:go\s+)?back\s+to\s+|set\s+(?:it\s+)?to\s+)?(?:normal|regular)\s+speed""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ ->
@@ -3648,7 +3653,17 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """^(?:please\s+)?slow\s+down\s+(?:the\s+|this\s+)?(?:podcast|playback|audio|episode)\s*[.!?]*$""",
+                PODCAST_CMD_HEAD + """(?:(?:play|set|go)\s+(?:it\s+|this\s+)?(?:at\s+|to\s+)?)?(double|half)\s+speed""" + PODCAST_TAIL,
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf("rate" to if (match.groupValues[1].equals("double", ignoreCase = true)) "2.0" else "0.5")
+            },
+        ),
+        IntentPattern(
+            intentName = "podcast_speed",
+            regex = Regex(
+                PODCAST_CMD_HEAD + """slow\s+(?:down\s+(?:the\s+|this\s+)?(?:podcast|playback|audio|episode)|it\s+down)""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ ->
@@ -3658,7 +3673,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """^(?:please\s+)?speed\s+up\s+(?:the\s+|this\s+)?(?:podcast|playback|audio|episode)\s*[.!?]*$""",
+                PODCAST_CMD_HEAD + """speed\s+(?:up\s+(?:the\s+|this\s+)?(?:podcast|playback|audio|episode)|it\s+up)""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ ->
@@ -3668,7 +3683,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """^(?:(?:play|go|speed|make\s+it|make\s+this)\s+)?(?:it\s+)?(faster|slower)(?:\s+(?:playback|speed|podcast))?(?:\s+please)?\s*[.!?]*$""",
+                PODCAST_CMD_HEAD + """(?:(?:play|go|speed|make\s+(?:it|this))\s+)?(?:(?:it|this)\s+)?(?:(?:a\s+)?(?:bit|little|lot)\s+|much\s+)?(faster|slower)(?:\s+(?:playback|speed|podcast))?""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->

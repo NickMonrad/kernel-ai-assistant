@@ -40,6 +40,40 @@ class QuickIntentPodcastSpeedDeviceTest {
         assertRegexRate("play at 1.5x", "1.5")
     }
 
+    // #2455 review follow-up: the play-at, set-playback, trailing-please and common phrasings.
+    @Test
+    fun playAtNormalSpeedRoutesToPodcastSpeed() {
+        assertRegexRate("play at normal speed", "1.0")
+        assertRegexRate("play at normal speed please", "1.0")
+    }
+
+    @Test
+    fun setPlaybackToNormalSpeedRoutesToPodcastSpeed() {
+        assertRegexRate("set podcast playback to normal speed", "1.0")
+        assertRegexRate("set playback to normal speed", "1.0")
+    }
+
+    @Test
+    fun trailingPleaseWorksOnPodcastSpeedPatterns() {
+        assertRegexRate("speed up the podcast please", "1.5")
+        assertRegexRate("slow down the audio please", "0.75")
+        assertRegexRate("set speed to 1.5x please", "1.5")
+    }
+
+    @Test
+    fun commonSpeedPhrasingsRouteToPodcastSpeed() {
+        assertRegexRate("speed it up", "1.5")
+        assertRegexRate("slow it down", "0.75")
+        assertRegexRate("make it faster", "1.5")
+        assertRegexRate("make it slower", "0.75")
+        assertRegexRate("a bit faster", "1.5")
+        assertRegexRate("can you play this a bit faster", "1.5")
+        assertRegexRate("double speed", "2.0")
+        assertRegexRate("half speed", "0.5")
+        assertRegexRate("play at 1.25x", "1.25")
+        assertRegexRate("play at 1.5 x", "1.5")
+    }
+
     @Test
     fun fasterInProseDoesNotRouteToPodcastSpeed() {
         assertFallsThrough("The train was faster than the bus so I summarise this")
@@ -48,8 +82,11 @@ class QuickIntentPodcastSpeedDeviceTest {
 
     @Test
     fun longPasteWithFasterAndSlowerFallsThrough() {
-        val paste = "The quarterly review found that the new process was faster than expected, but the approval " +
-            "queue stayed slower than the team wanted. ".repeat(12) + "summarise this"
+        // The repeated unit holds both words, so "faster" and "slower" repeat across the 400-word paste.
+        val unit = "The quarterly review found that the new process was faster than expected, " +
+            "but the approval queue stayed slower than the team wanted. "
+        val paste = unit.repeat(18) + "summarise this"
+        assertTrue("paste must be long", paste.split(" ").size >= 300)
         assertFallsThrough(paste)
     }
 }
