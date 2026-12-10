@@ -831,10 +831,12 @@ class KernelAIToolSet @Inject constructor(
             recordRunIntentRejected(IntentOutcome.FAILURE)
             // load_skill with a zero result budget cannot return the catalogue, so the hint must not send the model there.
             val canLoadSkill = loadSkillCanReturnInstructions(loadSkillResultBudget.get()?.maxTokens)
-            val error = unknownRunIntentHint(
-                resolvedIntentName,
-                closestRunIntentNames(resolvedIntentName),
-                canLoadSkill = canLoadSkill,
+            val suggestions = closestRunIntentNames(resolvedIntentName)
+            val error = unknownRunIntentHint(resolvedIntentName, suggestions, canLoadSkill = canLoadSkill)
+            Log.i(
+                TAG,
+                "ToolSet: unknown run_intent '${UnknownIntentReplies.loggableName(resolvedIntentName)}' hint " +
+                    "suggestions=${suggestions.size} loadSkillFits=$canLoadSkill",
             )
             val toolResult = mapOf("status" to "error", "error" to error)
             recordLocalToolResult(
