@@ -940,9 +940,9 @@ class NativeIntentHandler @Inject constructor(
         } else {
             dateStr
         }
+        // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
+        val date = resolveCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr)
-        val normalizedDateStr = extractedDateTime["date"]?.takeIf { it.isNotBlank() } ?: cleanedDateStr
-        val date = resolveDate(normalizedDateStr) ?: return null
         val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }

@@ -122,7 +122,7 @@ class SlotValidationRegistry @Inject constructor() {
             // Structured slots with no validator before #2414: a reply the skill cannot use re-asks.
             nameSlot("make_call", "contact", acceptsPhoneNumber = true),
             nameSlot("send_sms", "contact", acceptsPhoneNumber = true),
-            nameSlot("send_email", "contact", acceptsPhoneNumber = true),
+            nameSlot("send_email", "contact"),
             Triple("create_calendar_event", "date", CalendarDateValidator(question("create_calendar_event", "date"))),
             Triple("save_important_date", "date", ImportantDateValidator(question("save_important_date", "date"))),
             nameSlot("add_to_list", "list_name"),
