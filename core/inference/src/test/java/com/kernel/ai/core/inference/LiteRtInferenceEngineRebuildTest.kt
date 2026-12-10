@@ -160,6 +160,9 @@ class LiteRtInferenceEngineRebuildTest {
         val before = inferenceEngine.conversationEpoch.value
 
         inferenceEngine.releaseForMemoryPressure()
+        // The release runs on a detached coroutine whose last statement is this log call. Wait for it so
+        // it cannot run after tearDown unmocks android.util.Log and leak into the next test class.
+        verify(timeout = 3_000) { Log.i(any<String>(), "Engine released due to memory pressure") }
 
         assertTrue(inferenceEngine.conversationEpoch.value > before)
     }
