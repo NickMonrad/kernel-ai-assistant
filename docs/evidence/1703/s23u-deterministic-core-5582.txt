@@ -1,0 +1,398 @@
+======================================================================
+  ADB SKILL REGRESSION TEST
+======================================================================
+
+  [init] Warming up model (this takes ~30s on first run) ...   [reset] suite preflight warmup — returning HOME, dismissing overlays, force-stopping app
+ready
+
+  [init] Cleaning up timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock  ✓
+done
+  [init] Setting up contact alias fixture ... done
+  [init] Setting up family contact fixture ...   [fixture] WARNING: failed to seed contact 'Mum'
+  [fixture] WARNING: failed to seed contact 'John'
+  [fixture] WARNING: failed to seed contact 'Sarah'
+WARNING — contact seeding failed, fixture_missing may apply
+  [init] Checking email account/contact fixture ... WARNING — no account/contact evidence; email fixture_missing may apply
+  [init] Warming up MiniLM classifier (up to 120s) ...   [oracle] probe="what's the current time"  expect='NativeIntentHandler.handle: intent=get_time'  timeout=30s
+  [oracle] ✅  marker found — observability pipeline healthy
+  [stream] Verifying host-side logcat stream ... healthy
+timeout (proceeding anyway)
+
+  Filters: tags=deterministic_core
+
+  [  1/97] "set an alarm for 11pm" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  2/97] "wake me up at 11:30" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  3/97] "set an alarm for tomorrow at 9am" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  4/97] "alarm 11:30pm" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  5/97] "can you wake me at 11:30" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  6/97] "I need an alarm for 11 tonight" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  7/97] "set an alarm for Monday at 7am" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  8/97] "wake me up Monday at 7am" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [  9/97] "set my alarm for tomorrow morning" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 10/97] "remind me to call the dentist Monday" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 11/97] "remind me at 9am Monday to call the dentist" ... ✓
+  [ 12/97] "remind me to pick up dry cleaning tomorrow evening" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 13/97] "remind me to call the dentist tomorrow" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 14/97] "remind me to buy milk at 5pm" ... ✓
+  [ 15/97] "set a reminder to take out the bins" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 16/97] "reminder to call mum next week" ... ✓
+  [ 17/97] "cancel my 11pm alarm" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 18/97] "turn off all my alarms" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 19/97] "delete my alarm" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 20/97] "get rid of all alarms" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 21/97] "set a timer for 2 hours" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 22/97] "start a 2 hour timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 23/97] "timer 2 hours" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 24/97] "start a 3 hour timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 25/97] "countdown 2 hours" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 26/97] "cancel the timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 27/97] "stop the timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 28/97] "turn off the timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 29/97] "dismiss the timer" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 30/97] "cancel all timers" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 31/97] "stop all timers" ... ✓
+  [cleanup] timer/alarm route — cleaning up alerts ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [ 32/97] "what timers do I have" ... ✓
+  [ 33/97] "show my timers" ... ✓
+  [ 34/97] "how many timers are running" ... ✓
+  [ 35/97] "list timers" ... ✓
+  [ 36/97] "cancel the pasta timer" ... ✓
+  [ 37/97] "cancel the 10 minute timer" ... ✓
+  [ 38/97] "stop the egg timer" ... ✓
+  [ 39/97] "dismiss the laundry timer" ... ✓
+  [ 40/97] "how long left on my timer" ... ✓
+  [ 41/97] "how much time is left on the pasta timer" ... ✓
+  [ 42/97] "how long until the timer goes off" ... ✓
+  → alarm_timer: 37 pass  5 fail  0 xfail  (1513.2s)
+
+  [phase-reset] Preparing clean boundary before phase 'weather' ...
+  [reset] between phases → weather — returning HOME, dismissing overlays, force-stopping app
+  [ 43/97] "what's the weather" ... ✓
+  [ 44/97] "what's the 5-day forecast" ... ✓
+  [ 45/97] "what's the weather in Auckland" ... ✓
+  [ 46/97] "will it rain today" ... ✓
+  [ 47/97] "how hot is it outside" ... ✓
+  [ 48/97] "do I need an umbrella today" ... ✓
+  [ 49/97] "what's it like outside" ... ✓
+  [ 50/97] "is it gonna rain tomorrow" ... ✓
+  [ 51/97] "temperature in Wellington" ... ✓
+  [ 52/97] "What's the weather in Sydney for the next 5 days" ... ✓
+  [ 53/97] "What's the weather forecast for Sydney" ... ✓
+  [ 54/97] "What's the forecast" ... ✓
+  [ 55/97] "What's the weather like this week in Auckland" ... ✓
+  [ 56/97] "How hot will it be tomorrow" ... ✓
+  [ 57/97] "What's the UV index in Sydney" ... ✓
+  [ 58/97] "What's the forecast for Bundaberg this weekend" ... ✓
+  → weather: 16 pass  0 fail  0 xfail  (538.0s)
+  ⚠ WARNING: all 16 tests in weather returned 'get_weather' — possible OOM/model reset
+
+  [phase-reset] Preparing clean boundary before phase 'lists' ...
+  [reset] between phases → lists — returning HOME, dismissing overlays, force-stopping app
+  [ 59/97] "add milk to my shopping list" ... ✓
+  [ 60/97] "put eggs on the grocery list" ... ✓
+  [ 61/97] "add bread and butter to my shopping list" ... ✗ (xfail — not yet implemented) [unsupported_feature]
+  [ 62/97] "chuck milk on the list" ... ✗ (got NO_MATCH) [field_mismatch]
+  [ 63/97] "chuck eggs on the grocery list" ... ✓
+  [ 64/97] "pop coffee on my list" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 65/97] "put sunscreen on the holiday list" ... ✓
+  [ 66/97] "Don't forget to add milk" ... ✗ (got save_memory) [field_mismatch]
+  [ 67/97] "show my todo list" ... ✓
+  [ 68/97] "what's on my shopping list" ... ✓
+  [ 69/97] "what do I need to get from the shops" ... ✓
+  [ 70/97] "what's on my grocery list" ... ✓
+  [ 71/97] "show me the shopping list" ... ✓
+  [ 72/97] "read out my holiday list" ... ✓
+  [ 73/97] "read me my grocery list" ... ✓
+  [ 74/97] "remove milk from my shopping list" ... ✓
+  [ 75/97] "delete eggs from the grocery list" ... ✓
+  [ 76/97] "take milk off the shopping list" ... ✓
+  [ 77/97] "cross milk off the shopping list" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 78/97] "I've got bread, take it off the list" ... ✓
+  [ 79/97] "strike eggs off my grocery list" ... ✗ (got NO_MATCH) [regex_or_qir_miss]
+  [ 80/97] "create a list called groceries" ... ✓
+  [ 81/97] "make a new list called holiday packing" ... ✓
+  [ 82/97] "add eggs, milk, and bread to my shopping list" ... ✗ (xfail — not yet implemented) [unsupported_feature]
+  [ 83/97] "make me a list for camping" ... ✓
+  [ 84/97] "create a new list called work tasks" ... ✓
+  [ 85/97] "add eggs, milk, and bread to the shopping list" ... ✗ (xfail — not yet implemented) [unsupported_feature]
+  [ 86/97] "put tortilla chips, beef mince, and kidney beans on my grocery list" ... ✗ (xfail — not yet implemented) [unsupported_feature]
+  [ 87/97] "add these items to my list: apples, bananas, oranges" ... ✗ (xfail — not yet implemented) [unsupported_feature]
+  → lists: 19 pass  5 fail  5 xfail  (1116.5s)
+
+  [phase-reset] Preparing clean boundary before phase 'smart_home' ...
+  [reset] between phases → smart_home — returning HOME, dismissing overlays, force-stopping app
+  [ 88/97] "turn on the living room lights" ... ✓
+  [ 89/97] "lights on" ... ✓
+  [ 90/97] "turn on the heater" ... ✓
+  [ 91/97] "switch off the bedroom lamp" ... ✓
+  [ 92/97] "kill the lights" ... ✓
+  → smart_home: 5 pass  0 fail  0 xfail  (172.3s)
+
+  [phase-reset] Preparing clean boundary before phase 'memory' ...
+  [reset] between phases → memory — returning HOME, dismissing overlays, force-stopping app
+  [ 93/97] "remember that I usually meet Sarah on Tuesdays" ... ✓
+  [ 94/97] "remember that I prefer dark mode" ... ✓
+  [ 95/97] "remember that I parked on level 3" ... ✓
+  → memory: 3 pass  0 fail  0 xfail  (103.7s)
+  ⚠ WARNING: all 3 tests in memory returned 'save_memory' — possible OOM/model reset
+
+  [phase-reset] Preparing clean boundary before phase 'misc' ...
+  [reset] between phases → misc — returning HOME, dismissing overlays, force-stopping app
+  [ 96/97] "how many weeks until 31 October" ... ✓
+  [ 97/97] "how many weeks until the 31 October" ... ✓
+  → misc: 2 pass  0 fail  0 xfail  (70.1s)
+  ⚠ WARNING: all 2 tests in misc returned 'get_date_diff' — possible OOM/model reset
+
+
+----------------------------------------------------------------------
+    #  RESULT  EXPECTED                  ACTUAL                  
+----------------------------------------------------------------------
+    1       ✓  set_alarm                 set_alarm                 "set an alarm for 11pm"
+    2       ✓  set_alarm                 set_alarm                 "wake me up at 11:30"
+    3       ✓  set_alarm                 set_alarm                 "set an alarm for tomorrow at 9am"
+    4       ✓  set_alarm                 set_alarm                 "alarm 11:30pm"
+    5       ✓  set_alarm                 set_alarm                 "can you wake me at 11:30"
+    6       ✓  set_alarm                 set_alarm                 "I need an alarm for 11 tonight"
+    7       ✓  set_alarm                 set_alarm                 "set an alarm for Monday at 7am"
+    8       ✓  set_alarm                 set_alarm                 "wake me up Monday at 7am"
+    9       ✗  set_alarm                 NO_MATCH                  "set my alarm for tomorrow morning"
+   10       ✗  add_reminder              NO_MATCH                  "remind me to call the dentist Monday"
+   11       ✓  add_reminder              add_reminder              "remind me at 9am Monday to call the dentist"
+   12       ✗  add_reminder              NO_MATCH                  "remind me to pick up dry cleaning tomorrow evening"
+   13       ✗  add_reminder              NO_MATCH                  "remind me to call the dentist tomorrow"
+   14       ✓  add_reminder              add_reminder              "remind me to buy milk at 5pm"
+   15       ✗  add_reminder              NO_MATCH                  "set a reminder to take out the bins"
+   16       ✓  add_reminder              add_reminder              "reminder to call mum next week"
+   17       ✓  cancel_alarm              cancel_alarm              "cancel my 11pm alarm"
+   18       ✓  cancel_alarm              cancel_alarm              "turn off all my alarms"
+   19       ✓  cancel_alarm              cancel_alarm              "delete my alarm"
+   20       ✓  cancel_alarm              cancel_alarm              "get rid of all alarms"
+   21       ✓  set_timer                 set_timer                 "set a timer for 2 hours"
+   22       ✓  set_timer                 set_timer                 "start a 2 hour timer"
+   23       ✓  set_timer                 set_timer                 "timer 2 hours"
+   24       ✓  set_timer                 set_timer                 "start a 3 hour timer"
+   25       ✓  set_timer                 set_timer                 "countdown 2 hours"
+   26       ✓  cancel_timer              cancel_timer              "cancel the timer"
+   27       ✓  cancel_timer              cancel_timer              "stop the timer"
+   28       ✓  cancel_timer              cancel_timer              "turn off the timer"
+   29       ✓  cancel_timer              cancel_timer              "dismiss the timer"
+   30       ✓  cancel_timer              cancel_timer              "cancel all timers"
+   31       ✓  cancel_timer              cancel_timer              "stop all timers"
+   32       ✓  list_timers               list_timers               "what timers do I have"
+   33       ✓  list_timers               list_timers               "show my timers"
+   34       ✓  list_timers               list_timers               "how many timers are running"
+   35       ✓  list_timers               list_timers               "list timers"
+   36       ✓  cancel_timer_named        cancel_timer_named        "cancel the pasta timer"
+   37       ✓  cancel_timer_named        cancel_timer_named        "cancel the 10 minute timer"
+   38       ✓  cancel_timer_named        cancel_timer_named        "stop the egg timer"
+   39       ✓  cancel_timer_named        cancel_timer_named        "dismiss the laundry timer"
+   40       ✓  get_timer_remaining       get_timer_remaining       "how long left on my timer"
+   41       ✓  get_timer_remaining       get_timer_remaining       "how much time is left on the pasta timer"
+   42       ✓  get_timer_remaining       get_timer_remaining       "how long until the timer goes off"
+   43       ✓  get_weather               get_weather               "what's the weather"
+   44       ✓  get_weather               get_weather               "what's the 5-day forecast"
+   45       ✓  get_weather               get_weather               "what's the weather in Auckland"
+   46       ✓  get_weather               get_weather               "will it rain today"
+   47       ✓  get_weather               get_weather               "how hot is it outside"
+   48       ✓  get_weather               get_weather               "do I need an umbrella today"
+   49       ✓  get_weather               get_weather               "what's it like outside"
+   50       ✓  get_weather               get_weather               "is it gonna rain tomorrow"
+   51       ✓  get_weather               get_weather               "temperature in Wellington"
+   52       ✓  get_weather               get_weather               "What's the weather in Sydney for the next 5 days"
+   53       ✓  get_weather               get_weather               "What's the weather forecast for Sydney"
+   54       ✓  get_weather               get_weather               "What's the forecast"
+   55       ✓  get_weather               get_weather               "What's the weather like this week in Auckland"
+   56       ✓  get_weather               get_weather               "How hot will it be tomorrow"
+   57       ✓  get_weather               get_weather               "What's the UV index in Sydney"
+   58       ✓  get_weather               get_weather               "What's the forecast for Bundaberg this weekend"
+   59       ✓  add_to_list               add_to_list               "add milk to my shopping list"
+   60       ✓  add_to_list               add_to_list               "put eggs on the grocery list"
+   61       ✗  bulk_add_to_list          add_to_list               "add bread and butter to my shopping list" (xfail)
+   62       ✗  add_to_list               NO_MATCH                  "chuck milk on the list"
+   63       ✓  add_to_list               add_to_list               "chuck eggs on the grocery list"
+   64       ✗  add_to_list               NO_MATCH                  "pop coffee on my list"
+   65       ✓  add_to_list               add_to_list               "put sunscreen on the holiday list"
+   66       ✗  add_to_list               save_memory               "Don't forget to add milk"
+   67       ✓  get_list_items            get_list_items            "show my todo list"
+   68       ✓  get_list_items            get_list_items            "what's on my shopping list"
+   69       ✓  get_list_items            get_list_items            "what do I need to get from the shops"
+   70       ✓  get_list_items            get_list_items            "what's on my grocery list"
+   71       ✓  get_list_items            get_list_items            "show me the shopping list"
+   72       ✓  get_list_items            get_list_items            "read out my holiday list"
+   73       ✓  get_list_items            get_list_items            "read me my grocery list"
+   74       ✓  remove_from_list          remove_from_list          "remove milk from my shopping list"
+   75       ✓  remove_from_list          remove_from_list          "delete eggs from the grocery list"
+   76       ✓  remove_from_list          remove_from_list          "take milk off the shopping list"
+   77       ✗  remove_from_list          NO_MATCH                  "cross milk off the shopping list"
+   78       ✓  remove_from_list          remove_from_list          "I've got bread, take it off the list"
+   79       ✗  remove_from_list          NO_MATCH                  "strike eggs off my grocery list"
+   80       ✓  create_list               create_list               "create a list called groceries"
+   81       ✓  create_list               create_list               "make a new list called holiday packing"
+   82       ✗  bulk_add_to_list          add_to_list               "add eggs, milk, and bread to my shopping list" (xfail)
+   83       ✓  create_list               create_list               "make me a list for camping"
+   84       ✓  create_list               create_list               "create a new list called work tasks"
+   85       ✗  bulk_add_to_list          add_to_list               "add eggs, milk, and bread to the shopping list" (xfail)
+   86       ✗  bulk_add_to_list          add_to_list               "put tortilla chips, beef mince, and kidney beans on my grocery list" (xfail)
+   87       ✗  bulk_add_to_list          NO_MATCH                  "add these items to my list: apples, bananas, oranges" (xfail)
+   88       ✓  smart_home_on             smart_home_on             "turn on the living room lights"
+   89       ✓  smart_home_on             smart_home_on             "lights on"
+   90       ✓  smart_home_on             smart_home_on             "turn on the heater"
+   91       ✓  smart_home_off            smart_home_off            "switch off the bedroom lamp"
+   92       ✓  smart_home_off            smart_home_off            "kill the lights"
+   93       ✓  save_memory               save_memory               "remember that I usually meet Sarah on Tuesdays"
+   94       ✓  save_memory               save_memory               "remember that I prefer dark mode"
+   95       ✓  save_memory               save_memory               "remember that I parked on level 3"
+   96       ✓  get_date_diff             get_date_diff             "how many weeks until 31 October"
+   97       ✓  get_date_diff             get_date_diff             "how many weeks until the 31 October"
+----------------------------------------------------------------------
+  PASSED: 82/97  XFAIL: 5/97  FAILED: 10/97
+======================================================================
+======================================================================
+
+  FAILURE ANALYSIS
+  --------------------------------------------------------------------
+  Failure buckets (10):
+    regex_or_qir_miss: 8
+    field_mismatch: 2
+
+  Intent routing failures (10):
+    → routed as 'NO_MATCH' instead of ['add_reminder', 'add_to_list', 'remove_from_list', 'set_alarm']:
+       [  9] "set my alarm for tomorrow morning" [regex_or_qir_miss]
+       [ 10] "remind me to call the dentist Monday" [regex_or_qir_miss]
+       [ 12] "remind me to pick up dry cleaning tomorrow evening" [regex_or_qir_miss]
+       [ 13] "remind me to call the dentist tomorrow" [regex_or_qir_miss]
+       [ 15] "set a reminder to take out the bins" [regex_or_qir_miss]
+    → routed as 'save_memory' instead of ['add_to_list']:
+       [ 66] "Don't forget to add milk" [field_mismatch]
+
+  ⚠️  High-failure-rate intents (≥50% of cases failing):
+    add_reminder: 4/7 failing
+
+  Report saved → <worktree>/scripts/test-reports/<report>.json
+
+
+  [cleanup] Cancelling timers/alarms ...   [cleanup] stop_timer_alerts (best-effort): Error: Not found; no service started.
+  [cleanup] stop_alert (best-effort): Error: Not found; no service started.
+  [cleanup] dismiss_notifications (best-effort): Unknown command: dismiss
+  [cleanup] clock alerts: force-stop:com.sec.android.app.clockpackage | force-stop:com.android.deskclock | force-stop:com.google.android.deskclock | force-stop:ai.jandal.assistant.debug  ✓
+done
+  [cleanup] Removing contact alias fixture ... done
+  [cleanup] Removing family contact fixture ... done
+  [cleanup] Restoring screen-timeout behaviour ... done

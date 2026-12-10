@@ -1,0 +1,10 @@
+total CONV_REBUILD_TRIGGER: 5
+by reason: {'historyReplay': 5}
+proactive_reset at rebuild: {'false': 5}
+title-gen just before: 0
+no proactive reset and no title gen (candidates to flag): 5
+{'line': 29, 'time': '12-10 10:16:26.', 'reason': 'historyReplay', 'turn': '3f9d2048-1', 'proactive': 'false', 'after_title': False}
+{'line': 63, 'time': '12-10 10:17:13.', 'reason': 'historyReplay', 'turn': '0dcb82c1-2', 'proactive': 'false', 'after_title': False}
+{'line': 90, 'time': '12-10 10:17:41.', 'reason': 'historyReplay', 'turn': '6404b258-3', 'proactive': 'false', 'after_title': False}
+{'line': 118, 'time': '12-10 10:17:45.', 'reason': 'historyReplay', 'turn': 'b099d5d6-4', 'proactive': 'false', 'after_title': False}
+{'line': 155, 'time': '12-10 10:19:03.', 'reason': 'historyReplay', 'turn': 'f8676e1c-5', 'proactive': 'false', 'after_title': False}

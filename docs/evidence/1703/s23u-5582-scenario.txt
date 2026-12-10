@@ -1,0 +1,14 @@
+sent at 10:16:25: 923,1202
+SENT 'What is the capital of Peru?' 10:16:25
+IDLE after 'What is the capital of Peru?' 10:17:02
+sent at 10:17:13: 923,1170
+SENT '__orchtest:load_skill_native_continuation' 10:17:13
+IDLE after '__orchtest:load_skill_native_continuation' 10:17:32
+sent at 10:17:42: 923,1202
+SENT '__orchtest:load_skill_abort_replay' 10:17:42
+IDLE after '__orchtest:load_skill_abort_replay' 10:18:06
+TRIM_SENT 10:18:06
+INPUT NOT FOUND
+SEND_FAILED 'What did I just ask you?'
+
+MANUAL STEP (retry, not scripted): 'What did I just ask you?' sent 10:19:03 after the engine re-initialised following the eviction. Reply: 'You asked me to explain why shadows form in one sentence.' (logcat: CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=externalRebuild at 10:19:03).

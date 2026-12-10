@@ -76,6 +76,21 @@ Rebuild lists: `rebuild-tally-s21.txt`, `rebuild-tally-s23u.txt`. Redacted excer
 
 Checks for the PR head are in the PR body, not here.
 
+## Device run on the PR head (`23dafa99e`, debug build, versionCode 5582, S23U)
+
+Installed over 5581 with `install -r`. Battery 73–80% during the run. Thermal watcher stayed at 40–43 °C; no pause, resume or stop fired.
+
+- `safe_smoke` (27 cases): PASSED 18, INDETERMINATE 7 (`false_positive_no_fallthrough`), FAILED 2 (`Don't forget to add milk` → save_memory; `What's the weather like in Game of Thrones` → get_weather). Same split as the 5573 baseline in `docs/evidence/2409/s23u-safe-smoke.log`. Log: `s23u-safe-smoke-5582.txt`.
+- `deterministic_core` (97 cases): PASSED 82, XFAIL 5, FAILED 10. All 10 failures are routing-stage, before any LLM turn: 8 `regex_or_qir_miss` (set_alarm, add_reminder ×4, add_to_list, remove_from_list ×2) and 2 `field_mismatch` (`chuck milk on the list` → NO_MATCH; `Don't forget to add milk` → save_memory). This branch does not touch QuickIntentRouter, the regexes or the route decision. No same-build baseline was run (the device cannot be downgraded), so attributing these to pre-existing routing gaps is inference. Log: `s23u-deterministic-core-5582.txt`.
+- Manual scenario, debug-only `__orchtest:` probes plus one eviction. Logs: `s23u-5582-scenario.txt`, `kai-turn-excerpt-s23u-5582.txt`, `rebuild-tally-s23u-5582.txt`.
+  - "What is the capital of Peru?": `query_wikipedia` tool call; 36-character reply "Morena. The capital of Peru is Lima." The stray leading word is not investigated.
+  - `load_skill` native continuation probe: `load_skill` result Success, delivered to model; 392-character reply.
+  - `load_skill` abort replay probe: `ContextBudgetExceeded` on `load_skill`; honest failure persisted; follow-up injected in the same conversation; history replayed (`afterTurnRestore`); 118-character reply.
+  - `am send-trim-memory RUNNING_CRITICAL` called `releaseForMemoryPressure`; the engine re-initialised eagerly on GPU. The next turn logged `CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=externalRebuild` and answered "You asked me to explain why shadows form in one sentence.", the last user message before the eviction. H1 replay confirmed on device.
+  - Tally: 5 `historyReplay` rebuilds (`externalRebuild` 2, `safeRunIntentTest` 1, `afterTurnRestore` 2), none proactive.
+  - Known: the first send after app launch logs `replay_reason=externalRebuild` on an empty chat, because engine initialisation happens during that send. One extra reset with empty history; not fixed here.
+  - Not reached: peak native tokens were 3281 of a 7000 window, so the >4500 native-context target and the overflow path were not exercised on device.
+
 ## Waivers
 
 | Waived item | Rationale |
