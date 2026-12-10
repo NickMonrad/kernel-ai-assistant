@@ -538,26 +538,25 @@ class QueryWikipediaSkillTest {
     }
 
     @Test
-    fun `home country article wins even when the plain lookup returns a far-away namesake`() = runTest {
-        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns
-            "Queenstown\n\nA historic mining town in the West Coast region of Tasmania, Australia."
+    fun `a standard article is the answer even when a home-country article exists`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Cambridge")) } returns
+            "Cambridge\n\nCambridge is a university city in the East of England."
         coEvery {
-            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
-        } returns "Queenstown, New Zealand\n\nA resort town in the Otago region of New Zealand."
+            runner.execute("query-wikipedia", mapOf("query" to "Cambridge, New Zealand", "exact" to "true"))
+        } returns "Cambridge, New Zealand\n\nA town in the Waikato region."
 
         val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
-            SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+            SkillCall("query_wikipedia", mapOf("query" to "Cambridge")),
         )
 
         val success = assertInstanceOf(SkillResult.Success::class.java, result)
-        assertTrue(success.content.startsWith("Queenstown, New Zealand"))
-        assertFalse(success.content.contains("Tasmania"))
+        assertTrue(success.content.startsWith("Cambridge\n\nCambridge is a university city"))
+        coVerify(exactly = 0) { runner.execute("query-wikipedia", mapOf("query" to "Cambridge, New Zealand", "exact" to "true")) }
     }
 
     @Test
-    fun `no home country article for the query keeps the plain result`() = runTest {
-        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Mercury")) } returns
-            "Mercury\n\nMercury is the smallest planet in the Solar System."
+    fun `a listing whose home-country article does not exist falls back to the model`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Mercury")) } returns mercuryListing
         coEvery {
             runner.execute("query-wikipedia", mapOf("query" to "Mercury, New Zealand", "exact" to "true"))
         } returns "No Wikipedia results found for: Mercury, New Zealand"
@@ -567,13 +566,13 @@ class QueryWikipediaSkillTest {
         )
 
         val success = assertInstanceOf(SkillResult.Success::class.java, result)
-        assertTrue(success.content.startsWith("Mercury\n\nMercury is the smallest planet"))
+        assertFalse(success.content.contains("several human settlements"), "listing must not leak")
+        assertTrue(success.content.contains("Ask the user which \"Mercury\" they mean"))
     }
 
     @Test
-    fun `home country lookup that times out keeps the plain result`() = runTest {
-        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns
-            "Queenstown\n\nA historic mining town in Tasmania, Australia."
+    fun `a listing with a home country whose exact lookup times out falls back to the model`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
         coEvery {
             runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
         } throws Exception("JS skill 'query-wikipedia' timed out after 15s")
@@ -583,6 +582,18 @@ class QueryWikipediaSkillTest {
         )
 
         val success = assertInstanceOf(SkillResult.Success::class.java, result)
-        assertTrue(success.content.startsWith("Queenstown\n\nA historic mining town in Tasmania"))
+        assertFalse(success.content.contains("several human settlements"))
+    }
+
+    @Test
+    fun `no-result content gets a user-facing fallback line`() {
+        assertEquals(
+            "I couldn't find a confident Wikipedia article for Zorblax.",
+            wikipediaModelFallback("No confident Wikipedia result found for: Zorblax"),
+        )
+        assertEquals(
+            "I couldn't find a confident Wikipedia article for Zorblax.",
+            wikipediaModelFallback("No Wikipedia results found for: Zorblax"),
+        )
     }
 }

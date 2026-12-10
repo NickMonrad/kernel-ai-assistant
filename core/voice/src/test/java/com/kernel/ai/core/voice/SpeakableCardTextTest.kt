@@ -1,6 +1,8 @@
 package com.kernel.ai.core.voice
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -66,5 +68,16 @@ class SpeakableCardTextTest {
             SpeechCardText.speakable("Kiwi are flightless birds.\n\nRead more: https://en.wikipedia.org/wiki/Kiwi_(bird)"),
         )
         assertEquals("Kiwi (bird) is a bird.", SpeechCardText.speakable("Kiwi_(bird) is a bird."))
+    }
+
+    @Test
+    fun `wikipedia source line is not spoken as a url`() {
+        // #2437: the article reply ends with "Source: <url>"; voice must not read the address out.
+        val spoken = SpeechCardText.speakable(
+            "Queenstown, New Zealand\n\nA resort town in Otago.\n\nSource: https://en.wikipedia.org/wiki/Queenstown,_New_Zealand",
+        )
+        assertFalse(spoken.contains("http"), spoken)
+        assertFalse(spoken.contains("wikipedia"), spoken)
+        assertTrue(spoken.contains("A resort town in Otago."), spoken)
     }
 }
