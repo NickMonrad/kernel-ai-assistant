@@ -88,8 +88,14 @@ class GetWeatherFailurePolicyTest {
 
         val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Brisbane")))
 
+        // #2431: a place with no match falls through to the model.
         assertEquals(
-            SkillResult.DirectReply(weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)),
+            SkillResult.Failure(
+                skillName = skill.name,
+                error = weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND),
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"Brisbane\"",
+            ),
             result,
         )
     }

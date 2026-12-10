@@ -60,6 +60,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.runs
+import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -536,6 +537,38 @@ class ChatViewModelPlaceDidYouMeanTest {
         // The yes replays the request with the place swapped: a 7 day forecast for Ruapehu, not plain weather.
         assertEquals(listOf<Any?>("Rupeo", "Ruapehu"), weatherRuns.map { it.arguments["location"] })
         assertEquals("7", weatherRuns.last().arguments["forecast_days"])
+    }
+
+    @Test
+    fun `weather phrase with no place falls through to the model with the original text and a no-weather hint`() = runTest(dispatcher) {
+        // #2431: the skill finds no place and no close match, so the chat turn hands the original text to the model.
+        every { skillRegistry.get("get_weather") } returns object : Skill {
+            override val name = "get_weather"
+            override val description = "Weather"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Failure(
+                skillName = name,
+                error = "I couldn't find that location for weather.",
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"Game of Thrones\"",
+            )
+        }
+        val prompt = slot<String>()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "what's the weather like in Game of Thrones")
+        // The model turn runs on a real-time dispatcher after the skill returns; wait for its prompt.
+        repeat(400) {
+            runCurrent()
+            if (runCatching { verify(atLeast = 1) { inferenceEngine.generate(capture(prompt)) } }.isSuccess) return@repeat
+            Thread.sleep(5)
+        }
+        verify(atLeast = 1) { inferenceEngine.generate(capture(prompt)) }
+        assertTrue(prompt.captured.contains("what's the weather like in Game of Thrones"), prompt.captured)
+        assertTrue(prompt.captured.contains("\"Game of Thrones\" is not a place"), prompt.captured)
+        assertTrue(prompt.captured.contains("do not call get_weather for it"), prompt.captured)
     }
 
     /** The weather skill runs on Dispatchers.Default in real time; wait for [count] runs before the next turn. */

@@ -205,9 +205,12 @@ class GetWeatherStaleFallbackTest {
         now += 3 * HOUR_MS
         geocodeBody = "[]"
 
-        val content = direct(ask("Wellington")).content
+        // #2431: a not-found place falls through to the model; the stale entry is never served for it.
+        val result = ask("Wellington")
 
-        assertFalse(content.contains("isn't answering"), "content=$content")
+        assertInstanceOf(SkillResult.Failure::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.Failure).fallThroughToModel, "result=$result")
+        assertFalse(result.error.contains("isn't answering"), "result=$result")
     }
 
     @Test

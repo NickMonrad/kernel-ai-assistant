@@ -3450,6 +3450,12 @@ class ChatViewModel @Inject constructor(
                             if (skillResult.fallThroughToModel) {
                                 // Preserve the original request for named-list model fallthrough.
                                 isDeviceActionExchange = false
+                                // #2431: a weather phrase whose place no lookup found. The model gets the original
+                                // text plus this hint, so it answers the question instead of calling get_weather again.
+                                if (matchedIntent.intentName == "get_weather") {
+                                    systemContext = "[System: \"${callParams["location"].orEmpty()}\" is not a place " +
+                                        "that weather can find. Answer the user's question directly; do not call get_weather for it.]"
+                                }
                             } else {
                                 val missingListReply = if (
                                     matchedIntent.intentName == "get_list_items" &&

@@ -70,14 +70,20 @@ class GetWeatherPlaceMissOfferTest {
     }
 
     @Test
-    fun `geocoder miss with no close NZ name keeps the not-found reply and stores no offer`() = runTest {
+    fun `geocoder miss with no close NZ name falls through to the model and stores no offer`() = runTest {
         val offers = PlaceQuestionOffers()
         val skill = GetWeatherSkill(context, client { _ -> 200 to "[]" }, suggester, offers)
 
         val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Zzyzx")))
 
+        // #2431: no place and no close match is a fall-through, not a weather reply.
         assertEquals(
-            SkillResult.DirectReply(weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)),
+            SkillResult.Failure(
+                skillName = skill.name,
+                error = weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND),
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"Zzyzx\"",
+            ),
             result,
         )
         assertNull(offers.take())

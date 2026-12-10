@@ -80,8 +80,14 @@ class GetWeatherGeocodeErrorTest {
         val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Zzyzx")))
 
         assertEquals(1, urls.size)
+        // #2431: not found with no close match falls through to the model, never an outage reply.
         assertEquals(
-            SkillResult.DirectReply(weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)),
+            SkillResult.Failure(
+                skillName = skill.name,
+                error = weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND),
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"Zzyzx\"",
+            ),
             result,
         )
     }

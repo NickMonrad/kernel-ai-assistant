@@ -988,6 +988,14 @@ class GetWeatherSkill @Inject constructor(
             failureReason == WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND
         ) {
             offerClosestPlace(location.orEmpty())?.let { return it }
+            // #2431: no close place either. Fall through to the model so the question is answered as asked
+            // ("weather in Game of Thrones" is not a place). The chat turn hands the original text to Tier 3.
+            return SkillResult.Failure(
+                skillName = name,
+                error = weatherFailureMessage(failureReason),
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"${location.orEmpty()}\"",
+            )
         }
         return SkillResult.DirectReply(weatherFailureMessage(failureReason))
     }
