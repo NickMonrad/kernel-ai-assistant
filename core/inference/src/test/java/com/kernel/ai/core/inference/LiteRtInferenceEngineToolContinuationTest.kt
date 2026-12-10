@@ -533,6 +533,7 @@ class LiteRtInferenceEngineToolContinuationTest {
             "currentConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
 
         assertEquals("", inferenceEngine.generateOnce("generate a note title"))
 
@@ -561,6 +562,7 @@ class LiteRtInferenceEngineToolContinuationTest {
             "currentConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
 
         assertEquals(
             "",
@@ -581,6 +583,7 @@ class LiteRtInferenceEngineToolContinuationTest {
             "currentConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
         setPrivateField(inferenceEngine, "conversation", mockk<Conversation>(relaxed = true))
         val mutex = inferenceEngine.javaClass.getDeclaredField("generationMutex")
             .apply { isAccessible = true }
@@ -732,6 +735,11 @@ class LiteRtInferenceEngineToolContinuationTest {
                 toolProvider = provider,
             ),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(
+                modelPath = "/models/test.litertlm",
+                backendType = BackendType.CPU,
+                toolProvider = provider,
+            ))
         return Fixture(manager, initialConversation, replacementConversation, configSlot)
     }
 

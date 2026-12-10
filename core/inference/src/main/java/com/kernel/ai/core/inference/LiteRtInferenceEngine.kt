@@ -926,6 +926,12 @@ class LiteRtInferenceEngine @Inject constructor(
     @Volatile
     private var conversation: com.google.ai.edge.litertlm.Conversation? = null
     private var currentConfig: ModelConfig? = null
+    /**
+     * The config [conversation] was actually built with (#2418). Set only after a native conversation is created with
+     * it. [currentConfig] is the config the next send needs; the two differ after a one-shot swap whose restore was
+     * cancelled or failed, and a send then rebuilds before it runs.
+     */
+    private var installedConfig: ModelConfig? = null
     /** True once a message has been sent into [conversation]; cleared when it is rebuilt (#1920). */
     private var conversationDirty = false
     /**
@@ -1177,6 +1183,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         }
                         engine = eng
                         conversation = createdConversation
+                        installedConfig = resolvedConfig
                         _conversationEpoch.update { it + 1 }
                         conversationDirty = false
                         conversationPoisoned = false
@@ -1310,7 +1317,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 return@withContext
             }
             gpuResetCount = restartDecision.updatedCount
-            if (!conversationDirty && conversation != null && !_isGenerating.value) {
+            if (!conversationDirty && conversation != null && !_isGenerating.value && installedConfig == config) {
                 Log.d(TAG, "resetConversation: conversation clean, skipping rebuild")
                 return@withContext
             }
@@ -1437,6 +1444,7 @@ class LiteRtInferenceEngine @Inject constructor(
             safeClose(conversation, "conversation")
             safeClose(engine, "engine")
             conversation = null
+            installedConfig = null
             engine = null
             _activeBackend.value = null
             _resolvedMaxTokens.value = 0
@@ -1463,6 +1471,7 @@ class LiteRtInferenceEngine @Inject constructor(
             safeClose(conversation, "conversation")
             safeClose(engine, "engine")
             conversation = null
+            installedConfig = null
             engine = null
             _activeBackend.value = null
             currentConfig = null
@@ -1535,7 +1544,7 @@ class LiteRtInferenceEngine @Inject constructor(
         }
 
         val conv = try {
-            if (conversationPoisoned) replaceCancelledConversation()
+            if (conversationNeedsRebuildBeforeSend()) replaceCancelledConversation()
             conversation
         } catch (e: Exception) {
             close(InferenceException("Failed to replace cancelled conversation: ${e.message}", e))
@@ -1972,7 +1981,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 _isGenerating.value = true
                 var serviceStarted = false
                 try {
-                    if (conversationPoisoned) replaceCancelledConversation()
+                    if (conversationNeedsRebuildBeforeSend()) replaceCancelledConversation()
                     val conv = conversation ?: return@withContext ""
                     val response = StringBuilder()
                     val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
@@ -2356,11 +2365,13 @@ class LiteRtInferenceEngine @Inject constructor(
     private suspend fun resetConversationForConfig(config: ModelConfig, reason: String) {
         val eng = engine ?: return
         val backend = _activeBackend.value ?: BackendType.CPU
-        if (!conversationDirty && conversation != null && !_isGenerating.value && config == currentConfig) {
-            Log.d(TAG, "resetConversationForConfig reason=$reason: conversation clean, config unchanged; no rebuild")
+        // Set before the skip check and the rebuild: a restore that is cancelled while it waits for the mutex
+        // still leaves the requested config, and the next send rebuilds if the native conversation differs (#2418).
+        currentConfig = config
+        if (!conversationDirty && conversation != null && !_isGenerating.value && config == installedConfig) {
+            Log.d(TAG, "resetConversationForConfig reason=$reason: conversation clean, config installed; no rebuild")
             return
         }
-        currentConfig = config
 
         if (_isGenerating.value) {
             Log.d(TAG, "resetConversationForConfig: signalling cancellation to active generation")
@@ -2613,12 +2624,24 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /**
-     * Replaces a cancelled [conversation] with a fresh one on the current config. Callers hold [generationMutex].
+     * True when the shared [conversation] must be replaced before the next send: it was cancelled or failed, or it is
+     * missing or was not built with [currentConfig]. The last case covers a one-shot swap whose restore was cancelled
+     * or failed, so a send never runs under another prompt (#2418). Callers hold [generationMutex].
+     */
+    private fun conversationNeedsRebuildBeforeSend(): Boolean {
+        if (conversationPoisoned) return true
+        val config = currentConfig ?: return false
+        return conversation == null || installedConfig != config
+    }
+
+    /**
+     * Replaces the shared [conversation] with a fresh one on the current config. Callers hold [generationMutex].
      * Closing the old conversation waits for its native tasks to settle.
      */
     private fun replaceCancelledConversation() {
         val eng = engine ?: return
         val config = currentConfig ?: return
+        val reason = if (conversationPoisoned) "cancelledConversation" else "installedConfigMismatch"
         safeClose(conversation, "cancelled conversation")
         conversation = null
         try {
@@ -2626,7 +2649,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 eng,
                 _activeBackend.value ?: BackendType.CPU,
                 config,
-                "cancelledConversation",
+                reason,
             )
         } catch (e: Exception) {
             _isReady.value = false
@@ -2651,6 +2674,7 @@ class LiteRtInferenceEngine @Inject constructor(
         _conversationEpoch.update { it + 1 }
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
         val created = eng.createConversation(buildConversationConfig(backend, config))
+        installedConfig = config
         conversationDirty = false
         conversationPoisoned = false
         return created

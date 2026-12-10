@@ -4,7 +4,9 @@ import android.content.ContentResolver
 import android.content.Context
 import android.provider.Settings
 import android.util.Log
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.MessageCallback
 import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
@@ -19,14 +21,17 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
-import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 /**
@@ -45,6 +50,7 @@ class LiteRtInferenceEngineRebuildTest {
         systemPrompt = SYSTEM_PROMPT_A,
     )
     private val engineFake = mockk<Engine>(relaxed = true)
+    private val createdPrompts = mutableListOf<String?>()
     private val warmConversation = mockk<Conversation>(relaxed = true)
 
     @BeforeEach
@@ -73,6 +79,7 @@ class LiteRtInferenceEngineRebuildTest {
         every { engineFake.createConversation(any()) } returns mockk(relaxed = true)
         setPrivateField(inferenceEngine, "engine", engineFake)
         setPrivateField(inferenceEngine, "currentConfig", config)
+        setPrivateField(inferenceEngine, "installedConfig", config)
         setPrivateField(inferenceEngine, "conversation", warmConversation)
     }
 
@@ -156,6 +163,103 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
+    fun `distillation one-shot then a chat send installs the chat prompt and does not rebuild again`() = runBlocking {
+        stubCreateConversation()
+
+        val distillation = async { inferenceEngine.generateOnce("distil the chat", systemPrompt = PROMPT_DISTILL) }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { distillation.await() }
+        // Swap to the distillation prompt, then restore the chat prompt.
+        assertEquals(listOf(PROMPT_DISTILL, SYSTEM_PROMPT_A), createdPrompts)
+
+        // The new chat's install and its first send run on the already-installed chat prompt: no extra rebuild.
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A) }
+        val first = async { inferenceEngine.generate("first message in the new chat").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { first.await() }
+
+        assertEquals(listOf(PROMPT_DISTILL, SYSTEM_PROMPT_A), createdPrompts)
+    }
+
+    @Test
+    fun `distillation one-shot whose restore fails leaves no distillation prompt for the next chat send`() = runBlocking {
+        stubCreateConversation(failOnCall = 2)
+
+        val distillation = async { runCatching { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) } }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        assertTrue(withTimeout(3_000) { distillation.await() }.isFailure)
+
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A) }
+        val first = async { inferenceEngine.generate("first message in the new chat").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { first.await() }
+
+        assertEquals(SYSTEM_PROMPT_A, createdPrompts.last())
+        assertFalse(createdPrompts.last() == PROMPT_DISTILL)
+    }
+
+    @Test
+    fun `one-shot cancelled after its send restores the chat prompt before the next send`() = runBlocking {
+        stubCreateConversation()
+
+        val distillation = async(Dispatchers.Default) {
+            runCatching { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) }
+        }
+        withTimeout(3_000) { callbacks.receive() }
+        withTimeout(3_000) { distillation.cancelAndJoin() }
+
+        val next = async { inferenceEngine.generate("next send").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { next.await() }
+
+        assertEquals(SYSTEM_PROMPT_A, createdPrompts.last())
+        assertFalse(createdPrompts.drop(1).contains(PROMPT_DISTILL))
+    }
+
+    @Test
+    fun `send after a one-shot left its prompt installed rebuilds with the chat prompt`() = runBlocking {
+        stubCreateConversation()
+        // State a cancelled restore leaves behind: the distillation prompt is installed, the chat prompt is requested.
+        setPrivateField(inferenceEngine, "installedConfig", config.copy(systemPrompt = PROMPT_DISTILL))
+
+        withTimeout(3_000) { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_A) }
+
+        assertEquals(listOf(SYSTEM_PROMPT_A), createdPrompts)
+    }
+
+    @Test
+    fun `generate after a one-shot left its prompt installed rebuilds with the chat prompt`() = runBlocking {
+        stubCreateConversation()
+        setPrivateField(inferenceEngine, "installedConfig", config.copy(systemPrompt = PROMPT_DISTILL))
+
+        val reply = async { inferenceEngine.generate("send after a cancelled restore").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { reply.await() }
+
+        assertEquals(listOf(SYSTEM_PROMPT_A), createdPrompts)
+    }
+
+    @Test
+    fun `back-to-back chat sends and a title one-shot in between cause no rebuild`() = runBlocking {
+        stubCreateConversation()
+
+        val first = async { inferenceEngine.generate("first").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { first.await() }
+
+        val title = async { inferenceEngine.generateOnce("generate a title") }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { title.await() }
+
+        val second = async { inferenceEngine.generate("second").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { second.await() }
+
+        assertEquals(emptyList<String?>(), createdPrompts)
+        verify(exactly = 0) { engineFake.createConversation(any()) }
+    }
+
+    @Test
     fun `one-shot generation that ends after a chat turn read the epoch advances the epoch`() = runBlocking {
         // N3 (#1703): a one-shot generation writes into the shared conversation. A chat turn that reads the epoch while
         // the one-shot waits for the mutex must see a later epoch once that generation has ended.
@@ -187,6 +291,31 @@ class LiteRtInferenceEngineRebuildTest {
         assertTrue(inferenceEngine.conversationEpoch.value > before)
     }
 
+    /** Every native conversation created in the test records its system prompt, so tests assert what was installed. */
+    private fun stubCreateConversation(failOnCall: Int? = null) {
+        var calls = 0
+        every { engineFake.createConversation(any()) } answers {
+            calls++
+            createdPrompts += systemPromptOf(firstArg())
+            if (calls == failOnCall) throw IllegalStateException("GPU OOM on restore")
+            fakeConversation()
+        }
+    }
+
+    private fun fakeConversation(): Conversation = mockk(relaxed = true) {
+        every {
+            sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+        }
+    }
+
+    /** The chat prompt text, without the thinking-channel instruction that thinking mode appends. */
+    private fun systemPromptOf(config: ConversationConfig): String? =
+        config.systemInstruction?.contents?.filterIsInstance<Content.Text>()
+            ?.joinToString("") { it.text }
+            ?.substringBefore("\n\nIMPORTANT:")
+
     private fun setReady() {
         @Suppress("UNCHECKED_CAST")
         val ready = inferenceEngine.javaClass.getDeclaredField("_isReady").apply { isAccessible = true }
@@ -203,5 +332,6 @@ class LiteRtInferenceEngineRebuildTest {
 
     private companion object {
         const val SYSTEM_PROMPT_A = "system prompt A"
+        const val PROMPT_DISTILL = "episodic distillation prompt"
     }
 }
