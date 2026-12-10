@@ -296,7 +296,19 @@ internal data class GeocodeCandidate(
     val lon: Double,
     val countryCode: String?,
     val importance: Double?,
+    /** Nominatim `class` (for example "place", "building", "amenity"); #2431. */
+    val placeClass: String? = null,
+    /** Nominatim `type` (for example "city", "school", "administrative"); #2431. */
+    val placeType: String? = null,
 )
+
+/**
+ * #2431: Nominatim matches fictional names to real objects (a Belfast building, a Ukrainian school, a Warsaw district).
+ * Only settlements, administrative areas and natural features answer a weather question. Anything else is not a place.
+ */
+internal val WEATHER_PLACE_CLASSES = setOf("place", "boundary", "natural", "water", "waterway")
+
+internal fun GeocodeCandidate.isWeatherPlace(): Boolean = placeClass in WEATHER_PLACE_CLASSES
 
 /** Geocoding outcome; separates "no such place" from "service unreachable". */
 internal sealed class GeocodeOutcome {
@@ -317,11 +329,17 @@ internal fun parseGeocodeCandidate(obj: JSONObject?): GeocodeCandidate? {
         lon = lon,
         countryCode = obj.optJSONObject("address")?.optString("country_code")?.takeIf { it.isNotBlank() },
         importance = if (obj.has("importance")) obj.optDouble("importance") else null,
+        placeClass = obj.optString("class").takeIf { it.isNotBlank() },
+        placeType = obj.optString("type").takeIf { it.isNotBlank() },
     )
 }
 
 /** Home-country match wins only when its importance is at least this share of the top match's. */
 internal const val HOME_COUNTRY_IMPORTANCE_RATIO = 0.8
+
+/** #2431: how long a no-match geocode is reused for the same place (the chat re-route after a hand-off). */
+internal const val NOT_FOUND_REUSE_MS = 120_000L
+private const val NOT_FOUND_MEMO_MAX = 50
 
 /**
  * Provider order is relevance order. Prefer the best home-country match only when it is nearly as
@@ -844,6 +862,13 @@ class GetWeatherSkill @Inject constructor(
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
 ) : Skill {
+    /**
+     * #2431: a place the geocoder just found no match for, by normalised query and time. Quick Actions and the widget
+     * hand the same request to chat, which runs it again; this stops that second geocode, which a rate limit could
+     * turn into a "couldn't reach the location service" reply.
+     */
+    private val recentNotFound = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     // Weather-only timeouts (#1921); the shared client keeps its own settings for other users.
     private val httpClient: OkHttpClient = sharedHttpClient.newBuilder()
         .connectTimeout(WEATHER_CONNECT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -988,6 +1013,14 @@ class GetWeatherSkill @Inject constructor(
             failureReason == WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND
         ) {
             offerClosestPlace(location.orEmpty())?.let { return it }
+            // #2431: no close place either. Fall through to the model so the question is answered as asked
+            // ("weather in Game of Thrones" is not a place). The chat turn hands the original text to Tier 3.
+            return SkillResult.Failure(
+                skillName = name,
+                error = weatherFailureMessage(failureReason),
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"${location.orEmpty()}\"",
+            )
         }
         return SkillResult.DirectReply(weatherFailureMessage(failureReason))
     }
@@ -1055,11 +1088,19 @@ class GetWeatherSkill @Inject constructor(
         cacheKey: String,
     ): LiveFetchResult {
         val query = resolveIndirectLocationReference(locationName) ?: locationName
+        val missKey = query.trim().lowercase()
+        val now = weatherClockMillis()
+        recentNotFound[missKey]?.takeIf { now - it in 0..NOT_FOUND_REUSE_MS }?.let {
+            Log.i(TAG, "Named-location weather geocode: recent no match, not repeated")
+            return LiveFetchResult.Failed(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)
+        }
         val home = homeCountryCode()
         val candidate = when (val outcome = geocodeLocation(query, home)) {
             is GeocodeOutcome.Found -> outcome.candidate
             GeocodeOutcome.NotFound -> {
                 Log.i(TAG, "Named-location weather geocode: no match")
+                if (recentNotFound.size > NOT_FOUND_MEMO_MAX) recentNotFound.clear()
+                recentNotFound[missKey] = now
                 return LiveFetchResult.Failed(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)
             }
             GeocodeOutcome.Unavailable -> {
@@ -1155,7 +1196,9 @@ class GetWeatherSkill @Inject constructor(
             } ?: return@withContext GeocodeOutcome.Unavailable
             try {
                 val array = org.json.JSONArray(body)
-                val candidates = (0 until array.length()).mapNotNull { parseGeocodeCandidate(array.optJSONObject(it)) }
+                val candidates = (0 until array.length())
+                    .mapNotNull { parseGeocodeCandidate(array.optJSONObject(it)) }
+                    .filter { it.isWeatherPlace() }
                 rankGeocodeCandidates(candidates, homeCountryCode)
                     ?.let { GeocodeOutcome.Found(it) } ?: GeocodeOutcome.NotFound
             } catch (e: org.json.JSONException) {

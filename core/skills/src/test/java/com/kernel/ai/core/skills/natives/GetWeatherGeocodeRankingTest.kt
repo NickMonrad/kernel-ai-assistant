@@ -63,9 +63,12 @@ class GetWeatherGeocodeRankingTest {
     @Test
     fun `parses nominatim candidate with country code and importance`() {
         val json = JSONObject(
-            """{"lat":"-36.852095","lon":"174.763180","importance":0.71,"address":{"country":"New Zealand","country_code":"nz"}}""",
+            """{"class":"place","type":"city","lat":"-36.852095","lon":"174.763180","importance":0.71,"address":{"country":"New Zealand","country_code":"nz"}}""",
         )
-        assertEquals(GeocodeCandidate(-36.852095, 174.76318, "nz", 0.71), parseGeocodeCandidate(json))
+        assertEquals(
+            GeocodeCandidate(-36.852095, 174.76318, "nz", 0.71, placeClass = "place", placeType = "city"),
+            parseGeocodeCandidate(json),
+        )
     }
 
     @Test
@@ -88,7 +91,7 @@ class GetWeatherGeocodeRankingTest {
 
     @Test
     fun `absent importance field parses as unknown, not zero`() {
-        val json = JSONObject("""{"lat":"1.0","lon":"2.0","address":{"country_code":"nz"}}""")
+        val json = JSONObject("""{"class":"place","type":"city","lat":"1.0","lon":"2.0","address":{"country_code":"nz"}}""")
         assertEquals(null, parseGeocodeCandidate(json)?.importance)
     }
 }

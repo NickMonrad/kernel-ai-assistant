@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.PersonaMode
@@ -60,6 +61,7 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.runs
+import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -536,6 +538,77 @@ class ChatViewModelPlaceDidYouMeanTest {
         // The yes replays the request with the place swapped: a 7 day forecast for Ruapehu, not plain weather.
         assertEquals(listOf<Any?>("Rupeo", "Ruapehu"), weatherRuns.map { it.arguments["location"] })
         assertEquals("7", weatherRuns.last().arguments["forecast_days"])
+    }
+
+    /** #2431: the skill finds no place for [place], so the chat turn hands the original text to the model. */
+    private fun stubWeatherNoPlace(place: String) {
+        every { skillRegistry.get("get_weather") } returns object : Skill {
+            override val name = "get_weather"
+            override val description = "Weather"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Failure(
+                skillName = name,
+                error = "I couldn't find that location for weather.",
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"$place\"",
+            )
+        }
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("I couldn't find $place for weather."),
+            GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000),
+        )
+    }
+
+    /** Waits (real time, bounded) until the model has been given a prompt, then returns it. */
+    private fun TestScope.awaitModelPrompt(prompt: io.mockk.CapturingSlot<String>) {
+        var waited = 0
+        while (waited < 400 && !runCatching { verify(atLeast = 1) { inferenceEngine.generate(capture(prompt)) } }.isSuccess) {
+            runCurrent()
+            Thread.sleep(5)
+            waited++
+        }
+    }
+
+    @Test
+    fun `weather place with no match falls through to the model with the original text and the no-weather hint`() = runTest(dispatcher) {
+        stubWeatherNoPlace("Game of Thrones")
+        val prompt = slot<String>()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "what's the weather like in Game of Thrones")
+        awaitModelPrompt(prompt)
+
+        assertTrue(prompt.captured.contains("what's the weather like in Game of Thrones"), prompt.captured)
+        assertTrue(prompt.captured.contains("found no place called \"Game of Thrones\""), prompt.captured)
+        assertTrue(prompt.captured.contains("Do not call get_weather for it."), prompt.captured)
+        awaitConversation(vm, "I couldn't find Game of Thrones for weather.")
+        // Exactly one assistant reply, and no error bubble from the failed skill.
+        assertEquals(1, vm.getConversationAsText().lines().count { it.startsWith("Jandal:") })
+        assertFalse(vm.getConversationAsText().contains("something went wrong"))
+    }
+
+    @Test
+    fun `misspelt overseas place falls through with the spelling hint and never a forecast`() = runTest(dispatcher) {
+        stubWeatherNoPlace("Brisbne")
+        val prompt = slot<String>()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "weather in Brisbne")
+        awaitModelPrompt(prompt)
+
+        assertTrue(
+            prompt.captured.contains(
+                "[System: The weather service found no place called \"Brisbne\". If Brisbne looks like a real place, " +
+                    "say you couldn't find it for weather and suggest checking the spelling; never state current conditions " +
+                    "or a forecast. If it is fictional or not a place, answer the question as asked. Do not call get_weather for it.]",
+            ),
+            prompt.captured,
+        )
+        awaitConversation(vm, "I couldn't find Brisbne for weather.")
+        assertEquals(1, vm.getConversationAsText().lines().count { it.startsWith("Jandal:") })
     }
 
     /** The weather skill runs on Dispatchers.Default in real time; wait for [count] runs before the next turn. */

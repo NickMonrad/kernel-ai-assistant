@@ -153,6 +153,40 @@ class ActionsViewModelTest {
         )
     }
 
+    @Test
+    fun `weather place with no match hands Quick Actions request to chat`() = runTest(dispatcher) {
+        // #2431: the weather fall-through is handed to chat; chat re-runs the request and reads the geocoder's memo.
+        val input = "what's the weather like in Game of Thrones"
+        val runIntentSkill = object : Skill {
+            override val name = "run_intent"
+            override val description = "Run a native intent"
+            override val schema = SkillSchema()
+            override suspend fun execute(call: SkillCall): SkillResult =
+                SkillResult.Failure(
+                    "get_weather_gps",
+                    "I couldn't find that location for weather.",
+                    fallThroughToModel = true,
+                    technicalDetail = "get_weather: no place matched \"Game of Thrones\"",
+                )
+        }
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals("llm_fallthrough", insertedActions.single().skillName)
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),
+            events,
+        )
+    }
+
     @AfterEach
     fun tearDown() {
         insertedActions.clear()

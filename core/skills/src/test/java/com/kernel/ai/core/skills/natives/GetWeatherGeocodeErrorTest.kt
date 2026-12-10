@@ -80,15 +80,21 @@ class GetWeatherGeocodeErrorTest {
         val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Zzyzx")))
 
         assertEquals(1, urls.size)
+        // #2431: not found with no close match falls through to the model, never an outage reply.
         assertEquals(
-            SkillResult.DirectReply(weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)),
+            SkillResult.Failure(
+                skillName = skill.name,
+                error = weatherFailureMessage(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND),
+                fallThroughToModel = true,
+                technicalDetail = "get_weather: no place matched \"Zzyzx\"",
+            ),
             result,
         )
     }
 
     @Test
     fun `successful geocode sends no coordinates and never calls reverse geocoding`() = runTest {
-        val geocodeJson = """[{"lat":"-36.85","lon":"174.76","importance":0.71,"address":{"country_code":"nz"}}]"""
+        val geocodeJson = """[{"class":"place","type":"city","lat":"-36.85","lon":"174.76","importance":0.71,"address":{"country_code":"nz"}}]"""
         val skill = GetWeatherSkill(
             context,
             client { url -> if (isGeocode(url)) (200 to geocodeJson) else (503 to "") },

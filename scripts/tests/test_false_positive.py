@@ -532,5 +532,42 @@ class FalsePositiveSelectorTest(unittest.TestCase):
             )
 
 
+class WeatherSkillFallthroughExcuseTest(unittest.TestCase):
+    """#2431: get_weather is excused only by the skill fall-through marker, nothing else."""
+
+    FORBIDDEN = ["get_weather"]
+    MARKER = "ADB_ROUTE_DECISION commandId=c1 result=skill_fallthrough intent=get_weather"
+
+    def test_fallthrough_marker_excuses_the_get_weather_line(self) -> None:
+        from adb_harness.runners import _forbidden_triggered
+
+        logcat = f"NativeIntentHandler.handle: intent=get_weather\n{self.MARKER}\nGeneration complete"
+        self.assertEqual(_forbidden_triggered(self.FORBIDDEN, ["get_weather"], logcat), [])
+
+    def test_get_weather_without_the_marker_still_fires(self) -> None:
+        from adb_harness.runners import _forbidden_triggered
+
+        logcat = "NativeIntentHandler.handle: intent=get_weather\nDirectReply: len=20"
+        self.assertEqual(_forbidden_triggered(self.FORBIDDEN, ["get_weather"], logcat), ["get_weather"])
+
+    def test_marker_for_another_intent_does_not_excuse(self) -> None:
+        from adb_harness.runners import _forbidden_triggered
+
+        logcat = (
+            "NativeIntentHandler.handle: intent=get_weather\n"
+            "ADB_ROUTE_DECISION commandId=c1 result=skill_fallthrough intent=get_time"
+        )
+        self.assertEqual(_forbidden_triggered(self.FORBIDDEN, ["get_weather"], logcat), ["get_weather"])
+
+    def test_marker_does_not_excuse_another_forbidden_intent(self) -> None:
+        from adb_harness.runners import _forbidden_triggered
+
+        logcat = f"NativeIntentHandler.handle: intent=set_alarm\n{self.MARKER}"
+        self.assertEqual(
+            _forbidden_triggered(["get_weather", "set_alarm"], ["set_alarm"], logcat),
+            ["set_alarm"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

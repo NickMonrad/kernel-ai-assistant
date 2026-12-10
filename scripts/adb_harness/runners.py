@@ -204,6 +204,19 @@ def _extract_nested_intent(
     return None
 
 
+# #2431: a get_weather place with no match falls through to the model. The NativeIntentHandler line for it is logged
+# before the skill runs, so the fall-through marker is the only thing that excuses that line.
+_WEATHER_SKILL_FALLTHROUGH_PATTERN = re.compile(
+    r"ADB_ROUTE_DECISION commandId=\S+ result=skill_fallthrough intent=get_weather\b"
+)
+
+
+def _forbidden_triggered(forbidden: list[str], all_intents: list[str], logcat: str) -> list[str]:
+    """Forbidden intents that really fired. get_weather is excused only when its skill fall-through marker is present."""
+    excused = {"get_weather"} if _WEATHER_SKILL_FALLTHROUGH_PATTERN.search(logcat) else set()
+    return [fi for fi in forbidden if fi in all_intents and fi not in excused]
+
+
 def _route_marker_is_fallthrough(route_marker: str | None) -> bool:
     """Require explicit router fallthrough; native tool execution also logs its handler."""
     return bool(route_marker and re.search(r"\bresult=fallthrough\b", route_marker))
@@ -1292,7 +1305,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
                 all_intents = re.findall(r"NativeIntentHandler\.handle: intent=(\S+)", logcat)
                 actual_intent = all_intents[-1] if all_intents else None
                 actual_params = {}
-                triggered = [fi for fi in tc.forbidden_intents if fi in all_intents]
+                triggered = _forbidden_triggered(tc.forbidden_intents, all_intents, logcat)
                 forbidden_intent_triggered = len(triggered) > 0
                 forbidden_intent_observed = triggered
                 # Track allowed intent (safe native route) if present
@@ -1979,7 +1992,7 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
         all_intents = re.findall(r"NativeIntentHandler\.handle: intent=(\S+)", logcat)
         actual_intent = all_intents[-1] if all_intents else None
         actual_params = {}
-        triggered = [fi for fi in tc.forbidden_intents if fi in all_intents]
+        triggered = _forbidden_triggered(tc.forbidden_intents, all_intents, logcat)
         forbidden_intent_triggered = len(triggered) > 0
         forbidden_intent_observed = triggered
         allowed_intent_observed = next(
