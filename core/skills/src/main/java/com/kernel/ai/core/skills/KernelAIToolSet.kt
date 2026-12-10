@@ -239,9 +239,24 @@ class KernelAIToolSet @Inject constructor(
                 .map { it.first }
         }
 
-        /** Model-facing tool error for an unknown intent name. Never shown to the user. */
-        internal fun unknownRunIntentHint(intentName: String, suggestions: List<String>): String {
+        /**
+         * Model-facing tool error for an unknown intent name. Never shown to the user.
+         * When load_skill cannot return its instructions (LOW_POWER budget), it tells the model to use the
+         * suggested names directly instead of loading the catalogue.
+         */
+        internal fun unknownRunIntentHint(
+            intentName: String,
+            suggestions: List<String>,
+            canLoadSkill: Boolean = true,
+        ): String {
             val shown = UnknownIntentReplies.loggableName(intentName)
+            if (!canLoadSkill) {
+                return if (suggestions.isEmpty()) {
+                    "unknown intent '$shown'; no valid intent matches it."
+                } else {
+                    "unknown intent '$shown'; use one of: ${suggestions.joinToString(", ")}."
+                }
+            }
             val base = "unknown intent '$shown'; call load_skill(skill_name=\"run_intent\") to see the valid intent names"
             return if (suggestions.isEmpty()) {
                 "$base."
@@ -782,7 +797,13 @@ class KernelAIToolSet @Inject constructor(
         ) {
             unknownIntentHintsThisTurn++
             recordRunIntentRejected(IntentOutcome.FAILURE)
-            val error = unknownRunIntentHint(resolvedIntentName, closestRunIntentNames(resolvedIntentName))
+            // load_skill with a zero result budget cannot return the catalogue, so the hint must not send the model there.
+            val canLoadSkill = (loadSkillResultBudget.get()?.maxTokens ?: 1) > 0
+            val error = unknownRunIntentHint(
+                resolvedIntentName,
+                closestRunIntentNames(resolvedIntentName),
+                canLoadSkill = canLoadSkill,
+            )
             val toolResult = mapOf("status" to "error", "error" to error)
             recordLocalToolResult(
                 diagnosticOrder,

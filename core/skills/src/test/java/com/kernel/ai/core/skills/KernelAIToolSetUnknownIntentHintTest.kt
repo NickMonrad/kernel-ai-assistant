@@ -136,6 +136,27 @@ class KernelAIToolSetUnknownIntentHintTest {
     }
 
     @Test
+    fun `zero load_skill budget keeps the suggestions and tells the model to use one of them`() = runTest {
+        toolSet.resetTurnState("turn on bluetooth")
+        toolSet.setLoadSkillToolResultTokenBudget(0) {}
+
+        val error = toolSet.runIntent("toggle_bluetoth", "{}")["error"].orEmpty()
+
+        assertEquals("unknown intent 'toggle_bluetoth'; use one of: toggle_bluetooth.", error)
+        assertFalse(error.contains("load_skill"), error)
+    }
+
+    @Test
+    fun `zero load_skill budget with nothing close says no valid intent matches`() = runTest {
+        toolSet.resetTurnState("do something odd")
+        toolSet.setLoadSkillToolResultTokenBudget(0) {}
+
+        val error = toolSet.runIntent("unknown_action", "{}")["error"].orEmpty()
+
+        assertEquals("unknown intent 'unknown_action'; no valid intent matches it.", error)
+    }
+
+    @Test
     fun `no suggestion list when nothing is close`() = runTest {
         assertTrue(KernelAIToolSet.closestRunIntentNames("unknown_action").isEmpty())
 
