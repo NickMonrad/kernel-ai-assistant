@@ -1935,4 +1935,56 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals("Yes is understood.", savedContents.last())
     }
 
+
+    @Test
+    fun `pre-send check refuses a turn that cannot fit the window and never generates it`() = runTest(dispatcher) {
+        // #2410: the message alone is about 7000 conservative tokens, larger than a 4000 window. History and optional
+        // sections cannot make it fit, so the turn is refused with a specific reply and the user text is not cut.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(4000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { "  - skill_$it: " + "x".repeat(70) }
+        setupLoadSkill()
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val longText = "w ".repeat(6000)
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged(longText)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(match { it.contains(longText) }) }
+        assertTrue(savedContents.last().contains("too long for this chat's context window"), savedContents.last())
+    }
+
+    @Test
+    fun `tool turn that fits the window keeps the loaded tool-use rules`() = runTest(dispatcher) {
+        // #2410: on a 7000 window the built tool-use rules fit beside the fixed prompt and the reply reserve, so the
+        // pre-send check sends them rather than dropping them.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { "  - skill_$it: " + "x".repeat(70) }
+        setupLoadSkill()
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns
+            flowOf(GenerationResult.Token("Hotspot on."), GenerationResult.Complete(durationMs = 0))
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Turn on the hotspot")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(prompts.last().contains("[Tool Use]"), prompts.last().take(200))
+        assertTrue(prompts.last().contains("Turn on the hotspot"))
+    }
 }

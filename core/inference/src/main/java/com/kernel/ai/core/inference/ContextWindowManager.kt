@@ -1,7 +1,5 @@
 package com.kernel.ai.core.inference
 
-import com.kernel.ai.core.inference.hardware.LOAD_SKILL_ENVELOPE_TOKENS
-import com.kernel.ai.core.inference.hardware.TOOL_USE_PROMPT_TOKENS
 import com.kernel.ai.core.inference.hardware.safeTokenCount
 
 /**
@@ -25,8 +23,8 @@ class ContextWindowManager {
         /** Reserved for the model's generated response. */
         const val RESPONSE_RESERVE = 1024
 
-        /** Reserved for a tool turn's reply. Tool replies are short, so the window check reserves less than RESPONSE_RESERVE. */
-        const val TOOL_REPLY_RESERVE = 512
+        /** Tokens reserved for the compact run_intent envelope a tool turn may load (#2410), in app-estimate units. */
+        const val COMPACT_RUN_INTENT_ENVELOPE_TOKENS = 878
 
         /** Conservative fallback overhead when no fixed-prompt estimate is available. */
         const val SYSTEM_OVERHEAD = 1400
@@ -65,13 +63,23 @@ class ContextWindowManager {
             .coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
 
         /**
-         * Prompt tokens a tool turn adds on top of the user text: the load_skill envelope, because any tool turn may call
-         * load_skill (device actions do, through the gateway; #1703, N1), and the tool-use rules unless the turn is a
-         * personal-memory or conversation recall. An oversized load_skill result aborts with ContextBudgetExceeded.
+         * Prompt tokens a tool turn adds on top of the user text: the compact run_intent envelope, because any tool turn
+         * may call load_skill (device actions do, through the gateway; #1703, N1), and the tool-use rules unless the turn
+         * is a personal-memory or conversation recall. [toolUseRulesTokens] estimates the built tool-use prompt, so the
+         * reserve follows the rules that are sent. An oversized load_skill result aborts with ContextBudgetExceeded.
          */
-        fun toolTurnPromptTokens(includeToolUseRules: Boolean): Int = safeTokenCount(
-            LOAD_SKILL_ENVELOPE_TOKENS + (if (includeToolUseRules) TOOL_USE_PROMPT_TOKENS else 0),
+        fun toolTurnPromptTokens(toolUseRulesTokens: Int, includeToolUseRules: Boolean): Int = safeTokenCount(
+            COMPACT_RUN_INTENT_ENVELOPE_TOKENS + (if (includeToolUseRules) toolUseRulesTokens.coerceAtLeast(0) else 0),
         )
+
+        /**
+         * Tokens left in the window after the fixed prompt, the prompt sent this turn, and [RESPONSE_RESERVE] (#2410).
+         * Negative when the turn does not fit. The pre-send check sends a turn only when this is not negative, and the
+         * load_skill result budget is this value. Token counts go through safeTokenCount; the reply reserve is a fixed budget.
+         */
+        fun promptFitHeadroom(windowSize: Int, fixedPromptTokens: Int, promptTokens: Int): Int =
+            windowSize - safeTokenCount(fixedPromptTokens.coerceAtLeast(0)) -
+                safeTokenCount(promptTokens.coerceAtLeast(0)) - RESPONSE_RESERVE
 
         /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
@@ -87,7 +95,7 @@ class ContextWindowManager {
          * - [ReplayBudgetMode.OVERFLOW_RECOVERY]: TRIGGER halved, because an overflow means the estimate was wrong.
          *
          * The tool-turn prefix is reserved by the caller through [currentPromptTokens] (see [toolTurnPromptTokens]).
-         * Not yet reserved: the greeting and turn instructions ChatViewModel sends after the replay. #2410 owns them.
+         * The greeting, turn instructions and optional sections are not reserved here: promptFitHeadroom checks the sent prompt (#2410).
          */
         fun turnReplayBudget(
             contextWindowSize: Int,

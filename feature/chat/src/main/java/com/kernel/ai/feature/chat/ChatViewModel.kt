@@ -1214,7 +1214,7 @@ class ChatViewModel @Inject constructor(
             if (includeCurrentDateTime) {
                 append("\n\n[Current date and time]\n$dateTime (ISO: $isoDate)")
             }
-            // Skip profile and history for minimal (Actions) tier to save tokens
+            // Skip the profile for minimal (Actions) tier to save tokens.
             if (identityTier == IdentityTier.FULL) {
                 // Prefer structured YAML injection (compact, ~200 tokens) over raw text (~750 tokens).
                 val structured = userProfileRepository.getStructured()
@@ -1229,13 +1229,14 @@ class ChatViewModel @Inject constructor(
                     val injectedProfile = profile.take(maxProfileChars)
                     append("\n\n[User Profile]\n$injectedProfile")
                 }
-                if (historyTurns.isNotEmpty()) {
-                    append("\n\n[Previous conversation context]\n")
-                    for ((user, assistant) in historyTurns) {
-                        append("User: $user\nAssistant: $assistant\n")
-                    }
-                    append("[End of previous conversation context]")
+            }
+            // Recent turns are replayed on every tier, so a tool turn's reset keeps its context (#2410).
+            if (historyTurns.isNotEmpty()) {
+                append("\n\n[Previous conversation context]\n")
+                for ((user, assistant) in historyTurns) {
+                    append("User: $user\nAssistant: $assistant\n")
                 }
+                append("[End of previous conversation context]")
             }
         }
     }
@@ -2687,6 +2688,28 @@ class ChatViewModel @Inject constructor(
             var rebuildForOverflowRecovery: (suspend () -> Unit)? = null
             // Set when the failure is a context overflow: only then does the retry halve the replayed history (#1703, N7).
             var overflowRecoveryTrimsHistory = false
+            // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
+            var gatedPromptTokens = 0
+            var loadSkillAbortProbeFailurePersisted = false
+            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
+                _messages.update { msgs ->
+                    msgs.map {
+                        if (it.id == assistantMsgId) {
+                            it.copy(content = message, isStreaming = false)
+                        } else it
+                    }
+                }
+                if (!safeRunIntentTest || loadSkillAbortProbe) {
+                    conversationRepository.addMessage(convId, "assistant", message, thinking)
+                    if (loadSkillAbortProbe) {
+                        loadSkillAbortProbeFailurePersisted = true
+                    }
+                }
+                finalizeVoicePlaybackForResponse(message)
+                activeStreamingMsgId = null
+                activeStreamingPersistenceDisabled = false
+                activeStreamingContent = StringBuilder()
+            }
             try {
             _isPreparingResponse.value = true
             val userMsgId = UUID.randomUUID().toString()
@@ -3749,10 +3772,14 @@ class ChatViewModel @Inject constructor(
             // before the prefill overflows. Turns without a native count fall back to the app estimate.
             val replayTriggerTokens = ContextWindowManager.resetTriggerTokens(activeContextWindowSize)
             // Tool turns send the tool-use rules and the load_skill envelope. Any tool turn may call load_skill (device
-            // actions do, through the gateway; #1703, N1), so every tool turn reserves the envelope.
+            // actions do, through the gateway; #1703, N1), so every tool turn reserves the envelope. The rules are
+            // measured from the prompt that is built (#2410), not from a fixed constant.
+            val includeToolUseRules = isToolQuery && !isPersonalMemoryRecall && !isCurrentConversationRecall
+            val toolUsePrompt = if (includeToolUseRules) buildToolUsePrompt() else ""
             val toolPromptTokens = if (isToolQuery) {
                 ContextWindowManager.toolTurnPromptTokens(
-                    includeToolUseRules = !isPersonalMemoryRecall && !isCurrentConversationRecall,
+                    toolUseRulesTokens = contextWindowManager.conservativeTokenEstimate(toolUsePrompt),
+                    includeToolUseRules = includeToolUseRules,
                 )
             } else {
                 0
@@ -3762,14 +3789,12 @@ class ChatViewModel @Inject constructor(
                 contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost + toolPromptTokens,
             )
             // Reset before the prefill overflows (#2409, #1703). Plain turns reset when the projection passes the 0.75
-            // trigger. Tool turns send the tool prompt and the load_skill envelope on top of the history, so they reset only
-            // when the projection plus a short tool reply would not fit the window (N1, #1703).
+            // trigger. Tool turns reset only when the projection would not fit the window with the reply reserve (N1, #1703).
             val projectedContextTokens = (nativeContextTokens ?: estimatedTokensUsed) + nextTurnTokens
-            val replyReserve = if (isToolQuery) ContextWindowManager.TOOL_REPLY_RESERVE else ContextWindowManager.RESPONSE_RESERVE
             // With no history there is nothing to drop, so a reset cannot shrink the prompt (#1920).
             val proactiveReset = priorMessages.isNotEmpty() &&
                 ((!isToolQuery && projectedContextTokens > replayTriggerTokens) ||
-                    projectedContextTokens + replyReserve > activeContextWindowSize)
+                    projectedContextTokens + ContextWindowManager.RESPONSE_RESERVE > activeContextWindowSize)
             Log.d(
                 "KernelOOM",
                 "native_tokens=${nativeContextTokens ?: "none"} app_estimate=$estimatedTokensUsed " +
@@ -3808,7 +3833,11 @@ class ChatViewModel @Inject constructor(
             // Rebuilds the native conversation with budgeted history. The mode picks the budget: RARE for rebuilds
             // not caused by the context filling up, TRIGGER for recurring ones, OVERFLOW_RECOVERY after an overflow
             // (#1703, #2409).
-            suspend fun rebuildConversationWithHistory(mode: ReplayBudgetMode, replayReason: String) {
+            suspend fun rebuildConversationWithHistory(
+                mode: ReplayBudgetMode,
+                replayReason: String,
+                maxHistoryTokens: Int = Int.MAX_VALUE,
+            ) {
                 // Independent commands (conversation_reset) must NOT see previous independent
                 // commands' history — the injected tool calls bias the model toward the
                 // previously used tool (#1190).
@@ -3844,7 +3873,7 @@ class ChatViewModel @Inject constructor(
                     currentPromptTokens = currentPromptTokens,
                     mode = mode,
                 )
-                val selected = contextWindowManager.selectHistory(turns, replayBudget, conservative = true)
+                val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens), conservative = true)
                 Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
@@ -3932,9 +3961,10 @@ class ChatViewModel @Inject constructor(
 
             recordConversationEpoch()
 
-            prompt = buildString {
-                if (effectiveRagContext.isNotBlank()) append("$effectiveRagContext\n\n")
-                if (anaphoraContext.isNotBlank()) append("$anaphoraContext\n\n")
+            // The user prompt is built from optional sections. The pre-send check below rebuilds it with sections dropped (#2410).
+            fun composePrompt(ragText: String, anaphoraText: String, includeToolSections: Boolean): String = buildString {
+                if (ragText.isNotBlank()) append("$ragText\n\n")
+                if (anaphoraText.isNotBlank()) append("$anaphoraText\n\n")
                 if (systemContext != null) append("$systemContext\n\n")
                 if (isCurrentConversationRecall) {
                     append(
@@ -3943,10 +3973,8 @@ class ChatViewModel @Inject constructor(
                             "does not answer the question, say so.]\n\n",
                     )
                 }
-                if (isToolQuery && !isPersonalMemoryRecall && !isCurrentConversationRecall) {
-                    buildToolUsePrompt()
-                        .takeIf { it.isNotBlank() }
-                        ?.let { append("$it\n\n") }
+                if (includeToolSections) {
+                    toolUsePrompt.takeIf { it.isNotBlank() }?.let { append("$it\n\n") }
                     toolTurnInstruction(isFirstReply)
                         ?.let { append("[System: $it]\n\n") }
                 }
@@ -3959,6 +3987,55 @@ class ChatViewModel @Inject constructor(
                 }
                 append(text)
             }
+            prompt = composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules)
+            // Pre-send window check (#2410). The fixed prompt, the prompt this turn sends and the reply reserve must fit the
+            // window before generation starts. Shrink the replayed history first, then drop optional sections (RAG,
+            // anaphora, tool-use rules). A turn that still does not fit is refused with a specific reply. The user's
+            // text is never cut. A separate function keeps this out of the turn body's JVM method (64 KB limit).
+            suspend fun runPreSendWindowCheck(): Boolean {
+                var sentAnaphora = anaphoraContext
+                var sentToolSections = includeToolUseRules
+                // The app estimate, the same estimator as estimatedTokensUsed and the load_skill budget (#2410).
+                fun sentPromptTokens(): Int = contextWindowManager.estimateTokens(
+                    composePrompt(ragText = "", anaphoraText = sentAnaphora, includeToolSections = sentToolSections),
+                )
+                // The native continuation probe does not send its prompt, so the budget excludes it here too.
+                fun fitsWindow(): Boolean = ContextWindowManager.promptFitHeadroom(
+                    windowSize = activeContextWindowSize,
+                    fixedPromptTokens = estimatedTokensUsed,
+                    promptTokens = if (loadSkillNativeContinuationProbe) 0 else sentPromptTokens(),
+                ) >= 0
+                if (!fitsWindow() && priorMessages.isNotEmpty()) {
+                    rebuildConversationWithHistory(ReplayBudgetMode.OVERFLOW_RECOVERY, "preSendShrink")
+                    if (!fitsWindow()) {
+                        rebuildConversationWithHistory(ReplayBudgetMode.OVERFLOW_RECOVERY, "preSendShrink", maxHistoryTokens = 0)
+                    }
+                    recordConversationEpoch()
+                    if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = "minimalReplay"
+                }
+                if (!fitsWindow() && effectiveRagContext.isNotEmpty()) {
+                    // The RAG block is counted in estimatedTokensUsed, so it leaves the fixed budget with the prompt.
+                    estimatedTokensUsed = (estimatedTokensUsed - effectiveRagTokenCost).coerceAtLeast(0)
+                    effectiveRagTokenCost = 0
+                    effectiveRagContext = ""
+                }
+                if (!fitsWindow()) sentAnaphora = ""
+                if (!fitsWindow()) sentToolSections = false
+                if (!fitsWindow()) {
+                    Log.w(
+                        "KernelAI",
+                        "pre_send_window_refused window=$activeContextWindowSize fixed=$estimatedTokensUsed " +
+                            "prompt=${sentPromptTokens()}",
+                    )
+                    persistHonestActionFailure(null, CONTEXT_TOO_LARGE_REPLY)
+                    afterTurnReplayReason?.let { requestHistoryReplay(it) }
+                    return false
+                }
+                prompt = composePrompt(effectiveRagContext, sentAnaphora, sentToolSections)
+                gatedPromptTokens = sentPromptTokens()
+                return true
+            }
+            if (!runPreSendWindowCheck()) return@launch
 
             } finally {
                 // Reset the loading spinner on every exit path from the pre-inference block —
@@ -3966,25 +4043,33 @@ class ChatViewModel @Inject constructor(
                 _isLoadingModel.value = false
             }
             var incompleteChainContinuationPending = false
-            var loadSkillAbortProbeFailurePersisted = false
-            suspend fun persistHonestActionFailure(thinking: String?, message: String = HONEST_ACTION_FAILURE) {
-                _messages.update { msgs ->
-                    msgs.map {
-                        if (it.id == assistantMsgId) {
-                            it.copy(content = message, isStreaming = false)
-                        } else it
-                    }
+
+            // Debug load_skill abort probe follow-up, run from the turn's finally. A separate function keeps the turn
+            // body within the JVM method limit (#2410).
+            fun finishLoadSkillAbortProbe(loadSkillResultAborted: Boolean) {
+                if (!loadSkillAbortProbe || !loadSkillAbortProbeFailurePersisted) return
+                Log.i(TAG, "debug_load_skill_abort_probe=honest_failure_persisted")
+                val canInjectFollowUp = loadSkillResultAborted &&
+                    needsHistoryReplay &&
+                    conversationId == convId &&
+                    inferenceEngine.isReady.value &&
+                    _inputText.value.isBlank()
+                if (canInjectFollowUp) {
+                    pendingLoadSkillAbortProbeFollowUpConversationId = convId
+                    replaceInputText(LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP)
+                    Log.i(TAG, "debug_load_skill_abort_probe=follow_up_injected same_conversation=true")
+                    sendMessage()
+                } else {
+                    pendingLoadSkillAbortProbeFollowUpConversationId = null
+                    Log.w(
+                        TAG,
+                        "debug_load_skill_abort_probe=follow_up_not_injected " +
+                            "aborted=$loadSkillResultAborted replay_pending=$needsHistoryReplay " +
+                            "same_conversation=${conversationId == convId} " +
+                            "engine_ready=${inferenceEngine.isReady.value} " +
+                            "input_empty=${_inputText.value.isBlank()}",
+                    )
                 }
-                if (!safeRunIntentTest || loadSkillAbortProbe) {
-                    conversationRepository.addMessage(convId, "assistant", message, thinking)
-                    if (loadSkillAbortProbe) {
-                        loadSkillAbortProbeFailurePersisted = true
-                    }
-                }
-                finalizeVoicePlaybackForResponse(message)
-                activeStreamingMsgId = null
-                activeStreamingPersistenceDisabled = false
-                activeStreamingContent = StringBuilder()
             }
 
             var safeModelTestScope: AutoCloseable? = null
@@ -4055,22 +4140,18 @@ class ChatViewModel @Inject constructor(
                 kernelAIToolSet.resetAttemptState()
                 var generationResultReceived = false
                 var generationErrored = false
-                // estimatedTokensUsed already includes RAG; subtract it only once from this prompt.
-                val currentPromptTokens = (
-                    contextWindowManager.estimateTokens(currentPrompt) - effectiveRagTokenCost
-                ).coerceAtLeast(0)
-                // This DEBUG probe sends only the synthetic tool response, not currentPrompt.
-                val toolBudgetPromptTokens =
-                    if (loadSkillNativeContinuationProbe) 0 else currentPromptTokens
-                // Leave the response reserve available after the full tool-result envelope is prefetched.
+                // This pass's prompt tokens: the gated prompt plus any retry correction prefix (#2410).
+                val passPromptTokens = gatedPromptTokens +
+                    (contextWindowManager.conservativeTokenEstimate(currentPrompt) -
+                        contextWindowManager.conservativeTokenEstimate(prompt)).coerceAtLeast(0)
+                // The load_skill result budget is the same headroom the pre-send check uses (#2410).
                 val loadSkillToolResultTokenBudget = if (loadSkillAbortProbe) {
                     0
                 } else {
-                    (
-                        activeContextWindowSize -
-                            estimatedTokensUsed -
-                            toolBudgetPromptTokens -
-                            ContextWindowManager.RESPONSE_RESERVE
+                    ContextWindowManager.promptFitHeadroom(
+                        windowSize = activeContextWindowSize,
+                        fixedPromptTokens = estimatedTokensUsed,
+                        promptTokens = if (loadSkillNativeContinuationProbe) 0 else passPromptTokens,
                     ).coerceAtLeast(0)
                 }
                 if (BuildConfig.DEBUG) {
@@ -4081,7 +4162,7 @@ class ChatViewModel @Inject constructor(
                             "resolved_token_cap=${inferenceEngine.resolvedMaxTokens.value} " +
                             "app_context_window=$activeContextWindowSize " +
                             "estimated_prior_fixed_tokens=$estimatedTokensUsed " +
-                            "current_prompt_excluding_rag_tokens=$currentPromptTokens " +
+                            "current_prompt_excluding_rag_tokens=$passPromptTokens " +
                             "response_reserve_tokens=${ContextWindowManager.RESPONSE_RESERVE} " +
                             "max_tool_result_tokens=$loadSkillToolResultTokenBudget",
                     )
@@ -4807,30 +4888,7 @@ class ChatViewModel @Inject constructor(
                     clearContextEstimates()
                     turnsSinceReset = 0
                 }
-                if (loadSkillAbortProbe && loadSkillAbortProbeFailurePersisted) {
-                    Log.i(TAG, "debug_load_skill_abort_probe=honest_failure_persisted")
-                    val canInjectFollowUp = loadSkillResultAborted &&
-                        needsHistoryReplay &&
-                        conversationId == convId &&
-                        inferenceEngine.isReady.value &&
-                        _inputText.value.isBlank()
-                    if (canInjectFollowUp) {
-                        pendingLoadSkillAbortProbeFollowUpConversationId = convId
-                        replaceInputText(LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP)
-                        Log.i(TAG, "debug_load_skill_abort_probe=follow_up_injected same_conversation=true")
-                        sendMessage()
-                    } else {
-                        pendingLoadSkillAbortProbeFollowUpConversationId = null
-                        Log.w(
-                            TAG,
-                            "debug_load_skill_abort_probe=follow_up_not_injected " +
-                                "aborted=$loadSkillResultAborted replay_pending=$needsHistoryReplay " +
-                                "same_conversation=${conversationId == convId} " +
-                                "engine_ready=${inferenceEngine.isReady.value} " +
-                                "input_empty=${_inputText.value.isBlank()}",
-                        )
-                    }
-                }
+                finishLoadSkillAbortProbe(loadSkillResultAborted)
             }
         }.invokeOnCompletion {
             if (turnInFlightUserMsgId.isNotEmpty()) {
@@ -5861,6 +5919,10 @@ private const val HONEST_ACTION_FAILURE =
 /** Wording when a native context overflow ends a reply that no tool ran in (#2409). */
 private const val CONTEXT_OVERFLOW_REPLY =
     "That chat got too long for me to finish. Please try again, or start a new chat."
+
+/** Wording when a turn cannot fit the context window even after its history and optional sections are dropped (#2410). */
+private const val CONTEXT_TOO_LARGE_REPLY =
+    "That message is too long for this chat's context window, even with the history removed. Shorten it, or start a new chat."
 
 /** Wording when a native context overflow ends a reply after a tool already ran (#2409). */
 private const val TOOL_RAN_REPLY_UNFINISHED = "The action ran, but I couldn't finish the reply."

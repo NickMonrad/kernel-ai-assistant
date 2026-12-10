@@ -21,12 +21,6 @@ private const val TAG = "HardwareProfileDetector"
 internal const val FLAGSHIP_E4B_MAX_TOKENS = 7_000
 internal const val FLAGSHIP_E2B_MAX_TOKENS = 8_000
 
-/** Native prompt tokens of the tool-use rules sent with a tool turn (measured on S21; #1703). */
-const val TOOL_USE_PROMPT_TOKENS = 1631
-
-/** Largest full load_skill envelope, JSON-escaped (#1703). */
-const val LOAD_SKILL_ENVELOPE_TOKENS = 1507
-
 /**
  * Default LiteRT `maxNumTokens` per tier and model (see [recommendedMaxTokensFor]).
  *
