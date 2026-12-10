@@ -245,6 +245,26 @@ class TapWindowTest(unittest.TestCase):
             self.assertFalse(sw.focus_is_jandal("unused"))
 
 
+# Real app lines from the 2026-12-11 asr4all smoke (#2361): the S23U logged no Asr4allSTT line from this build, so the
+# mic-open focus request by Asr4allVoiceInputController is the only asr4all evidence in the window.
+ASR4ALL_FOCUS_REAL = ("1796944440.602  3642  5825 I MediaFocusControl: requestAudioFocus() from uid/pid 11001/24417 "
+                      "AA=USAGE_VOICE_COMMUNICATION/CONTENT_TYPE_SPEECH clientId=android.media.AudioManager@bacb6eccom."
+                      "kernel.ai.core.voice.Asr4allVoiceInputController$$ExternalSyntheticLambda0@b9b16af "
+                      "callingPack=ai.jandal.assistant.debug req=4 flags=0x0 sdk=36")
+
+
+class RouteFromRealLogTest(unittest.TestCase):
+    def test_asr4all_focus_request_from_the_smoke_is_route_asr4all(self):
+        self.assertEqual(sw.observed_route([ASR4ALL_FOCUS_REAL]), "asr4all")
+
+    def test_asr4all_route_is_found_in_a_trial_window_with_other_lines(self):
+        self.assertEqual(sw.observed_route([NOISE, ASR4ALL_FOCUS_REAL, NOISE]), "asr4all")
+
+    def test_a_native_focus_request_is_not_read_as_asr4all(self):
+        native = ASR4ALL_FOCUS_REAL.replace("Asr4allVoiceInputController", "NativeVoiceInput")
+        self.assertNotEqual(sw.observed_route([native]), "asr4all")
+
+
 class ValidTrialTest(unittest.TestCase):
     def test_mic_not_open_is_invalid(self):
         self.assertFalse(is_valid_trial({"result": "MIC_NOT_OPEN"}))

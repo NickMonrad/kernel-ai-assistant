@@ -85,7 +85,8 @@ NATIVE_READY = re.compile(r"NativeVoiceInput: STT_START_TIMING ready ")
 # "asr4all capture session" is logged once per asr4all capture (asr4allSessionLogLine), so a trial that reuses a loaded
 # engine still shows its route.
 ASR4ALL_ROUTE = re.compile(r"Asr4allSTT: (asr4all engine loaded|asr4all capture session )|"
-                           r"SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)")
+                           r"SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)|"
+                           r"requestAudioFocus\(\).*clientId=\S*Asr4allVoiceInputController")
 NO_PTT_ABORT_STREAK = 3
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
