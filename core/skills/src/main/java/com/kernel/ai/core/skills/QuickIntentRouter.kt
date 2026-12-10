@@ -37,6 +37,15 @@ private const val LIGHT_PLACE = """\s+(?:(?:in|at|inside|outside)\s+(?:the|my|ou
 /** Not followed by a place. A phone is never a listed room, so "in my phone" stays the flashlight. */
 private const val LIGHT_NOT_PLACE = """(?!$LIGHT_PLACE)"""
 
+/**
+ * #2436: a "when is/when's" target that is a general question, not a date or a stored date label: "the best time to
+ * visit", "a good time to go", "it best to visit Japan". Only these shapes are blocked. Any other target still routes
+ * to get_date_diff, and NativeIntentHandler falls through to the model when it cannot resolve it. ICU-safe: a
+ * lookahead with `\b` only.
+ */
+private const val WHEN_GENERAL_QUESTION_START =
+    """(?!(?:the\s+|a\s+)?(?:best|good|right|ideal|perfect|worst|optimal|nicest)\b|it\b)"""
+
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
     "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
@@ -4257,10 +4266,11 @@ class QuickIntentRouter(
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }
         ),
         // "when is ANZAC Day" / "when is Easter"  (not "when is X this year" — that falls to E4B)
+        // #2436: general questions ("when's the best time to visit") are blocked by WHEN_GENERAL_QUESTION_START.
         IntentPattern(
             intentName = "get_date_diff",
             regex = Regex(
-                """when(?:\s+is|'s|’s)\s+(?!.*\bthis\s+year\b)(.+)""",
+                """when(?:\s+is|'s|’s)\s+(?!.*\bthis\s+year\b)$WHEN_GENERAL_QUESTION_START(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }

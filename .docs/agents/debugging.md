@@ -25,6 +25,18 @@ adb devices
 adb -s "$ANDROID_SERIAL" shell am start -n ai.jandal.assistant.debug/com.kernel.ai.MainActivity
 ```
 
+## Force the LOW_POWER tier on a debug build (#2426)
+
+The debug-only override is read from `filesDir/debug_force_hardware_tier` and is ignored unless the app is debuggable.
+Read the side effects in `HardwareProfileDetector.kt` (`DEBUG_FORCE_TIER_FILE`) first. Restart the app after writing it.
+
+```bash
+# Force LOW_POWER (CPU, E-2B, thinking off, AndroidTts default, ASR size L files swept if stored size is L)
+adb -s "$ANDROID_SERIAL" shell "run-as ai.jandal.assistant.debug sh -c 'echo LOW_POWER > files/debug_force_hardware_tier'"
+# Remove it after the test
+adb -s "$ANDROID_SERIAL" shell "run-as ai.jandal.assistant.debug rm -f files/debug_force_hardware_tier"
+```
+
 ## Log filtering
 
 All app logging uses the `KernelAI` tag:

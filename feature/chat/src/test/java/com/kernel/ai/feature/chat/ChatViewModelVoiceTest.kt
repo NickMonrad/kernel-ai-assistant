@@ -2644,6 +2644,42 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `silence after an apologised slot question speaks one apology (#2416)`() = runTest(dispatcher) {
+        // A non-answer already stored the apology in the question, so the silent re-ask must not add another.
+        val apologised = PendingSlotRequest(
+            intentName = "set_alarm",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "time_of_day", promptTemplate = "Sorry, I didn't catch that. Morning or evening?"),
+        )
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns apologised
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(apologised.withMiss()!!)
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. Morning or evening?" })
+        }
+        coVerify(exactly = 0) {
+            voiceOutputController.speak(match { it.text.split("Sorry").size > 2 })
+        }
+    }
+
+    @Test
     fun `a silence re-ask that never starts keeps the mic closed and shows the silence error`() = runTest(dispatcher) {
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
             intentName = "set_timer",
