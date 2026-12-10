@@ -37,7 +37,9 @@ import com.kernel.ai.core.skills.slot.completedSlotParams
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import com.kernel.ai.core.skills.slot.nextMissCount
 import com.kernel.ai.core.skills.slot.normalizeSlotReply
+import com.kernel.ai.core.skills.slot.retryApologyPrefix
 import com.kernel.ai.core.skills.slot.scheduleSlotReply
+import com.kernel.ai.core.skills.slot.withRetryApology
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -612,7 +614,8 @@ class ActionsViewModel @Inject constructor(
                                     )
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
                                     _pendingSlot.value = pending.copy(request = reask, primeId = ++slotPrimeSeq)
-                                    val retryPrompt = "Sorry, I didn't catch that. ${reask.promptMessage}"
+                                    // #2416: one apology, even when the question already carries one from a non-answer.
+                                    val retryPrompt = withRetryApology(reask.promptMessage)
                                     // Re-arm so the existing SpeakingStopped handler restarts the mic. Only a sheet opened by
                                     // voice has a mic to restart; a sheet opened by typing must not leave the flag set.
                                     setSlotReplyAutoRearmArmed(
@@ -623,7 +626,7 @@ class ActionsViewModel @Inject constructor(
                                     // catch that." lead-in and template framing literal (see #1012 RCA).
                                     val spokenRetry = buildSpokenSlotPrompt(
                                         reask,
-                                        prefix = "Sorry, I didn't catch that. ",
+                                        prefix = retryApologyPrefix(reask.missingSlot.promptTemplate),
                                     )
                                     expectedSlotPromptSpeech = spokenRetry
                                     _slotPromptPlaybackStarted.value = false

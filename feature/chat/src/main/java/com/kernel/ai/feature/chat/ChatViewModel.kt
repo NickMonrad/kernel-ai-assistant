@@ -97,6 +97,7 @@ import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import com.kernel.ai.core.skills.slot.nextMissCount
+import com.kernel.ai.core.skills.slot.withRetryApology
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestionComposeMode
 import com.kernel.ai.core.permissions.DenialOutcome
@@ -979,7 +980,8 @@ class ChatViewModel @Inject constructor(
                         if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
                             val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
                             if (reprompt != null) {
-                                retryChatVoice("Sorry, I didn't catch that. $reprompt", event.message)
+                                // #2416: one apology, even when the question already carries one from a non-answer.
+                                retryChatVoice(withRetryApology(reprompt), event.message)
                             } else {
                                 endOpenQuestion(if (slotId != null) SLOT_LEFT_REPLY else PLACE_QUESTION_DROPPED_REPLY)
                             }

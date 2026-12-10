@@ -229,6 +229,20 @@ fun apologisedTimeOfDayQuestion(slot: SlotSpec, existingParams: Map<String, Stri
     return slot.copy(promptTemplate = "Sorry, I didn't catch that. $question")
 }
 
+/** The apology that opens a slot re-ask (#2416). */
+const val SLOT_RETRY_APOLOGY = "Sorry, I didn't catch that."
+
+/**
+ * The apology in front of a re-ask of [question], or "" when [question] already opens with one. A question that was
+ * apologised on an earlier miss keeps its single apology, so a silence after a non-answer does not speak it twice
+ * (#2416). Used by the display and the spoken text of every re-ask.
+ */
+fun retryApologyPrefix(question: String): String =
+    if (question.startsWith("Sorry")) "" else "$SLOT_RETRY_APOLOGY "
+
+/** [question] re-asked with one apology in front (#2416). */
+fun withRetryApology(question: String): String = retryApologyPrefix(question) + question
+
 /**
  * The slot to ask next: the first required slot still blank, else the am/pm question for a pending
  * bare hour (#2132). While that question is pending it stands in for the blank "time".
