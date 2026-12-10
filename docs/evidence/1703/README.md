@@ -48,7 +48,7 @@ Every logged rebuild has `reason=historyReplay`. At `dae1b88cb4` that reason was
 | New chat, title generation | 2 | 3 | `generateTitle()` set `needsHistoryReplay = true` at `dae1b88cb4` (ChatViewModel ~4951) |
 | Unattributed (no logged trigger) | 2 | 1 | see flag 1 |
 | Overflow | 0 | 0 | not exercised |
-| Tool | 0 | 0 | no tool turn is logged in the soak. `llm_tools_assistant_reply` logs only when `nativeToolCall == null`, so tool-turn coverage is unverified and the tool path was not exercised on device |
+| Tool | 0 | 0 | no tool turn logged in the soak. Caveat: the `llm_tools_assistant_reply` marker used for this count is also logged on native tool calls (`ChatViewModel.kt:4404-4414` on the PR head), so it is not proof of no tool turns, and the soak build was not re-checked for that. The tool path was not exercised in the soak |
 | Turn-count reset | 0 | 0 | ruled out: limit is `(7000-1024-1400)/100 = 45` generations; the largest gap between rebuilds was 8 generations |
 
 Rebuild lists: `rebuild-tally-s21.txt`, `rebuild-tally-s23u.txt`. Redacted excerpts: `kai-turn-excerpt-s21.txt`, `kai-turn-excerpt-s23u.txt`.
@@ -128,6 +128,9 @@ Review `/tmp/review_2422_r4.md` on `5bc52cb4e8`: verdict "fix first".
 - **N3 (Low), regex.** `looksLikeLoadSkillRequest` and `LOAD_SKILL_REQUEST_REGEX` are deleted. `grep` finds no references outside the README history. The envelope no longer depends on text matching.
 - **Not done (optional refinement).** Aligning the envelope size with the `RESPONSE_RESERVE` / `TOOL_REPLY_RESERVE` budgets would move the reset threshold and the load_skill budget. It needs its own device proof, so it is left out of this round.
 - **Owner decisions (10 Dec).** Depth accepted: ~1.8–2.9k tokens of history between resets, with summarisation (#1594) and the memory system as the long-term fix; there is already some episodic summarisation. Release: the Play internal build after merge is the release-behaviour soak, not a local release build.
+- **M1 (Medium, not covered).** On a 7000 window, LLM tool turns above about 3.3k native reset to MINIMAL without history, as on main's GPU path. On CPU phones this is a change: main kept live history until the 5,250 trigger. History on reset tool turns moves to #2410.
+- **L2 (Low), failure after a tool ran.** A non-overflow failure after a tool has run now says "The action ran, but I couldn't finish the reply." instead of "Please try again", so the user is not invited to repeat the action. Red on the previous head: `L2 generic failure after a run_intent call reports that the action ran, not a retry prompt` got "I couldn't finish that reply. Please try again." Green on this head.
+- **L3 (Low), replay log.** `history_replay_selection` logs `tier=`, so a MINIMAL replay is not read as kept history. Logging only: no behaviour change and no unit test, because the log line is the only observable.
 
 Checks on the round-5 head: see the PR body, "Checks on head" section.
 
@@ -151,7 +154,7 @@ Device check, S23U (SM-S918B), debug build versionCode 5585 on `e04672b3a0`, `in
 
 What this shows: the tool-turn reset fires before a router-missed action at native 3,600–4,500, and the action dispatch works (action1). What it does not show: the N1 path in the unit test, where `load_skill` returns a result over budget. No action called `load_skill`; the model went straight to `run_intent`. So the device run does not confirm the N1 fix end to end.
 
-Residual, separate from N1: two of three actions failed because the model invented intent names. Carried as a residual. It is not caused by the envelope change [INFERENCE], and it was not checked against main.
+Residual, separate from N1: two of three actions failed because the model invented intent names. Round-5 probe (JVM, not a device run): main's release path (`4694f304e`) and this head build byte-identical system prompts for the action turn, with the timestamp normalised. Neither prompt has the prior reply, a catalogue, or `toggle_hotspot`. So the failures are pre-existing model guessing, not caused or worsened by this PR. `load_skill` was never called on any device action (0 `load_skill` lines in `logcat_full.txt`). Probe copies: `/tmp/pr2422/r5/`.
 
 Log markers, per turn: `ADB_ROUTE_DECISION`, `KernelOOM` (`native_tokens`, `projected`, `proactive_reset`), `history_replay_selection`, `CONV_REBUILD_TRIGGER`, `llm_tools_skill_result`, `NativeIntentHandler` (unregistered intent). Raw logs: `/tmp/evidence/n1-s23u-r5b/`.
 

@@ -1110,6 +1110,36 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `L2 generic failure after a run_intent call reports that the action ran, not a retry prompt`() = runTest(dispatcher) {
+        setupRunIntent()
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "set an alarm for 7 AM",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returns flow {
+            realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+            throw IllegalStateException("generation stream failed after the tool ran")
+        }
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("set an alarm for 7 AM")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        val readyState = viewModel.uiState.value as ChatUiState.Ready
+        assertFalse(readyState.isGenerating)
+        val bubble = readyState.messages.last { it.role == ChatMessage.Role.ASSISTANT }
+        assertEquals("The action ran, but I couldn't finish the reply.", bubble.content)
+        assertEquals(bubble.content, savedContents.last())
+    }
+
+    @Test
     fun `M6 context overflow after the first token gives the no-tool reply without a retry`() = runTest(dispatcher) {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(

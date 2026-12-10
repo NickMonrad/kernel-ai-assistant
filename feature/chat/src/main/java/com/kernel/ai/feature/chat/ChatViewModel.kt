@@ -3845,7 +3845,7 @@ class ChatViewModel @Inject constructor(
                     mode = mode,
                 )
                 val selected = contextWindowManager.selectHistory(turns, replayBudget, conservative = true)
-                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
+                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
                     selected,
@@ -4767,9 +4767,10 @@ class ChatViewModel @Inject constructor(
                     )
                 } else if (e !is CancellationException && !turnCancellationRequest.get()) {
                     // A failure the user did not cause is not a cancel: say what happened and persist it (#1703, review M4).
+                    // After a tool ran, "try again" would invite a duplicate action, so say the action ran (review L2).
                     persistHonestActionFailure(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
-                        GENERATION_FAILED_REPLY,
+                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
                     )
                     // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
                     _voiceMode.value = null
