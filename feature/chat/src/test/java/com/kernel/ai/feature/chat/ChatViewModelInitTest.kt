@@ -1393,9 +1393,9 @@ class ChatViewModelInitTest {
     }
 
     @Test
-    fun `tool turn at native 4900 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
-        // N1 (#1703): past the tool headroom (about 3,330 native on a 7000 window, envelope included) the tool prompt
-        // no longer fits beside the live history, so it resets.
+    fun `tool turn at native 6000 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
+        // N1 (#1703), #2410: the projection is native + the load_skill envelope + the measured rules + the reply reserve.
+        // 6000 + the envelope + the reserve passes 7000 whatever the rules measure, so the chat resets.
         val systemPrompts = mutableListOf<String>()
         stubEpochChat(
             systemPrompts,
@@ -1405,35 +1405,7 @@ class ChatViewModelInitTest {
             contextWindowSize = 7000,
         )
         every { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 4900))
-
-        val viewModel = createViewModel(SavedStateHandle())
-        advanceUntilIdle()
-        viewModel.onInputChanged("My name is Sam.")
-        viewModel.sendMessage()
-        advanceUntilIdle()
-        val installsBeforeToolTurn = systemPrompts.size
-        viewModel.onInputChanged("Save a note to buy milk.")
-        viewModel.sendMessage()
-        advanceUntilIdle()
-
-        assertTrue(systemPrompts.size > installsBeforeToolTurn, systemPrompts.joinToString(separator = "\n---\n"))
-    }
-
-    @Test
-    fun `tool turn at native 3400 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
-        // N1 (#1703): every tool turn reserves the load_skill envelope, so native 3400 plus the tool rules, the envelope
-        // and the reply reserve passes 7000.
-        val systemPrompts = mutableListOf<String>()
-        stubEpochChat(
-            systemPrompts,
-            MutableStateFlow(true),
-            MutableStateFlow(0L),
-            MutableSharedFlow(extraBufferCapacity = 1),
-            contextWindowSize = 7000,
-        )
-        every { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 3400))
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 6000))
 
         val viewModel = createViewModel(SavedStateHandle())
         advanceUntilIdle()
