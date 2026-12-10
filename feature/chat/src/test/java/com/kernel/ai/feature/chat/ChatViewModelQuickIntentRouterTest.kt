@@ -925,7 +925,7 @@ class ChatViewModelQuickIntentRouterTest {
             Exception("The JS renderer was interrupted; please try again.")
         every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
             jsRunner,
-            mockk { every { countryCode() } returns null },
+            mockk { every { homeCountryCode() } returns null },
         )
         // E4B not ready: the failure is shown directly rather than handed to the model.
         every { inferenceEngine.isReady } returns MutableStateFlow(false)
@@ -951,7 +951,7 @@ class ChatViewModelQuickIntentRouterTest {
             "Wikipedia disambiguation page for: Queenstown\n\nQueenstown is the name of several human settlements."
         every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
             jsRunner,
-            mockk { every { countryCode() } returns null },
+            mockk { every { homeCountryCode() } returns null },
         )
         every { inferenceEngine.isReady } returns MutableStateFlow(false)
 
@@ -975,7 +975,7 @@ class ChatViewModelQuickIntentRouterTest {
             "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
         every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
             jsRunner,
-            mockk { every { countryCode() } returns null },
+            mockk { every { homeCountryCode() } returns null },
         )
         every { inferenceEngine.isReady } returns MutableStateFlow(false)
 
@@ -999,7 +999,7 @@ class ChatViewModelQuickIntentRouterTest {
             "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
         every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
             jsRunner,
-            mockk { every { countryCode() } returns null },
+            mockk { every { homeCountryCode() } returns null },
         )
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         val prompt = slot<String>()

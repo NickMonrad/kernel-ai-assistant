@@ -19,9 +19,15 @@ object SpeechLinkText {
     private const val MARKDOWN_LINK_TARGET =
         """\(\s*(?:https?://|www\.)(?:[^\s()<>]|\([^\s()<>]*\))*\s*\)"""
 
+    /**
+     * A scheme-less host and path, such as "en.wikipedia.wikipedia.org/wiki/X". Used only inside [linkLine], where
+     * the line starts with a link label, so ordinary prose with dots is not affected.
+     */
+    private const val SCHEMELESS_URL = """(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/\S*"""
+
     /** A whole line that only points at a page: "Read more: <url>", "Source: <url>", "Link: [title](<url>)". */
     private val linkLine = Regex(
-        """^[ \t]*(?:read\s+more|sources?|links?|more\s+info(?:rmation)?)[ \t]*[:\-–—]?[ \t]*(?:$URL|\[[^\]\n]*]$MARKDOWN_LINK_TARGET)[ \t]*$""",
+        """^[ \t]*(?:read\s+more|sources?|links?|more\s+info(?:rmation)?)[ \t]*[:\-–—]?[ \t]*(?:$URL|$SCHEMELESS_URL|\[[^\]\n]*]$MARKDOWN_LINK_TARGET)[ \t]*$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE),
     )
     private val markdownLink = Regex("""\[([^\]\n]*)]$MARKDOWN_LINK_TARGET""", RegexOption.IGNORE_CASE)

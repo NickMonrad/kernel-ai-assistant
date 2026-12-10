@@ -11,27 +11,48 @@ import javax.inject.Singleton
 private const val TAG = "KernelAI"
 
 /**
- * The user's home country, resolved on-device: SIM country, then network country, then the first
- * app locale's region. No location is read and no network request is made (#1894). Used to bias
- * place lookups (weather geocoding, #1894; Wikipedia disambiguation, #2437).
+ * Country signals on the device, read without location or network requests (#1894).
+ *
+ * Two orders, on purpose:
+ * - [homeCountryCode]: SIM, then network, then locale. The SIM country is the user's home, so a roaming
+ *   NZ SIM on an Australian network is "nz". Used to bias Wikipedia disambiguation (#2437).
+ * - [currentCountryCode]: network, then SIM, then locale. The order weather geocoding used before this
+ *   change (#1894). Kept unchanged so weather behaviour does not move.
  */
 @Singleton
 class HomeCountryProvider @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    /** Lower-case ISO 3166 alpha-2 code, or null when nothing on the device names a country. */
-    fun countryCode(): String? {
+    /** Lower-case ISO 3166 alpha-2 code for the home country, or null when nothing names one. */
+    fun homeCountryCode(): String? {
+        val (network, sim, locale) = signals()
+        val resolved = listOf(sim, network, locale).firstOrNull { !it.isNullOrBlank() }?.lowercase()
+        logResolved("home", network, sim, locale, resolved)
+        return resolved
+    }
+
+    /** Lower-case ISO 3166 alpha-2 code for the country the phone is on now, or null. */
+    fun currentCountryCode(): String? {
+        val (network, sim, locale) = signals()
+        val resolved = listOf(network, sim, locale).firstOrNull { !it.isNullOrBlank() }?.lowercase()
+        logResolved("current", network, sim, locale, resolved)
+        return resolved
+    }
+
+    private data class Signals(val network: String?, val sim: String?, val locale: String?)
+
+    private fun signals(): Signals {
         val telephony = telephonyManager()
         val network = runCatching { telephony?.networkCountryIso }.getOrNull()
         val sim = runCatching { telephony?.simCountryIso }.getOrNull()
         val locale = runCatching { context.resources.configuration.locales[0].country }.getOrNull()
-        // SIM country first: it is the home country. Network country is where the phone is registered now and
-        // changes when roaming (an NZ SIM on an Australian network is "au" here).
-        val resolved = listOf(sim, network, locale).firstOrNull { !it.isNullOrBlank() }?.lowercase()
+        return Signals(network, sim, locale)
+    }
+
+    private fun logResolved(purpose: String, network: String?, sim: String?, locale: String?, resolved: String?) {
         if (DebugVerboseLog.active()) {
-            Log.d(TAG, "HomeCountryProvider: network=$network sim=$sim locale=$locale resolved=$resolved")
+            Log.d(TAG, "HomeCountryProvider($purpose): network=$network sim=$sim locale=$locale resolved=$resolved")
         }
-        return resolved
     }
 
     private fun telephonyManager(): TelephonyManager? =

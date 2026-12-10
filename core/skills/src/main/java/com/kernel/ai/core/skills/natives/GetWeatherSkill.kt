@@ -1202,10 +1202,10 @@ class GetWeatherSkill @Inject constructor(
         }
 
     /**
-     * Home country for geocoding bias, resolved on-device: SIM country, then network country, then
-     * the first app locale's region. No location is read and no network request is made (#1894).
+     * Current country for geocoding bias, resolved on-device: network country, then SIM country, then
+     * the first app locale's region. The order weather used before #2437. No location is read (#1894).
      */
-    private fun homeCountryCode(): String? = homeCountry.countryCode()
+    private fun homeCountryCode(): String? = homeCountry.currentCountryCode()
 
     // ── Location ──────────────────────────────────────────────────────────────
 

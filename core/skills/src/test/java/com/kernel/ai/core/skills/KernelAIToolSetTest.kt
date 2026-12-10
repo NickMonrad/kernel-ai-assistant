@@ -65,7 +65,7 @@ class KernelAIToolSetTest {
         ).toString()
         coEvery { runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
             "Andy Samberg\n\nAndy Samberg is an American comedian."
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { countryCode() } returns null })
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         toolSet.resetTurnState(userMessage = "Is Andy Samberg Jewish?")
         val questionResult = toolSet.queryWikipedia("Andy Samberg")
@@ -94,7 +94,7 @@ class KernelAIToolSetTest {
             url = "https://en.wikipedia.org/wiki/Andy_Samberg",
             extract = "== Early life ==\nSamberg was raised in a Jewish family.",
         )
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { countryCode() } returns null })
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         toolSet.resetTurnState(userMessage = "Search Wikipedia for is Andy Samberg Jewish?")
         val result = toolSet.queryWikipedia("Andy Samberg")
@@ -113,7 +113,7 @@ class KernelAIToolSetTest {
             url = "https://en.wikipedia.org/wiki/Constantinople",
             extract = "== History ==\nConstantinople was founded in 330 AD by Constantine the Great.",
         )
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { countryCode() } returns null })
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         toolSet.resetTurnState(userMessage = "Look up when was Constantinople founded on Wikipedia")
         val result = toolSet.queryWikipedia("Constantinople")
@@ -127,7 +127,7 @@ class KernelAIToolSetTest {
         val runner = mockk<com.kernel.ai.core.skills.js.JsSkillRunner>()
         coEvery { runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
             "Andy Samberg\n\nAndy Samberg is an American comedian."
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { countryCode() } returns null })
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         for (userMessage in listOf("Look up Andy Samberg on Wikipedia", "Tell me about Andy Samberg on Wikipedia")) {
             toolSet.resetTurnState(userMessage = userMessage)

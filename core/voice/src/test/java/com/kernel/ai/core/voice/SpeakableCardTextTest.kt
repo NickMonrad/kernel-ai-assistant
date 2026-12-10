@@ -71,6 +71,15 @@ class SpeakableCardTextTest {
     }
 
     @Test
+    fun `scheme-less source line is not spoken`() {
+        val spoken = SpeechCardText.speakable(
+            "Cambridge\n\nA city in England.\n\nSource: en.wikipedia.wikipedia.org/wiki/Cambridge",
+        )
+        assertFalse(spoken.contains("wikipedia"), spoken)
+        assertTrue(spoken.contains("A city in England."), spoken)
+    }
+
+    @Test
     fun `wikipedia source line is not spoken as a url`() {
         // #2437: the article reply ends with "Source: <url>"; voice must not read the address out.
         val spoken = SpeechCardText.speakable(

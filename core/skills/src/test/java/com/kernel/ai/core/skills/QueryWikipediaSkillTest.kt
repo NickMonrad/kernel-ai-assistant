@@ -368,7 +368,7 @@ class QueryWikipediaSkillTest {
     )
 
     private fun homeCountry(code: String?): HomeCountryProvider = mockk {
-        every { countryCode() } returns code
+        every { homeCountryCode() } returns code
     }
 
     private fun disambiguationEvidenceJson(): String = org.json.JSONObject(

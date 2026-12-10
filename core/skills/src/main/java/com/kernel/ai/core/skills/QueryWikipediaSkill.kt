@@ -273,7 +273,7 @@ internal fun wikipediaNoEvidenceResult(query: String, question: String): String 
 /** Model instruction appended to article context. The model answers in its own words (#2437 owner decision). */
 private const val WIKIPEDIA_ARTICLE_ANSWER_RULE =
     "Answer the user from this article in your own words; do not paste it back verbatim. " +
-        "Cite the source link if it helps."
+        "Do not write out the URL."
 
 /**
  * Article text for the model: the summary, with the source link kept as "Source:" so the model can cite it
@@ -418,7 +418,7 @@ class QueryWikipediaSkill @Inject constructor(
     /** "<query>, <home country>" when a home country is set and the query does not already name a place or country. */
     private fun homeQualifiedQuery(query: String): String? {
         if (query.contains(',')) return null
-        val country = homeCountry.countryCode()?.let { HomeCountryProvider.englishCountryName(it) } ?: return null
+        val country = homeCountry.homeCountryCode()?.let { HomeCountryProvider.englishCountryName(it) } ?: return null
         if (query.contains(country, ignoreCase = true)) return null
         return "$query, $country"
     }

@@ -17,26 +17,39 @@ class HomeCountryProviderTest {
         }
         val context = mockk<Context> {
             every { getSystemService(Context.TELEPHONY_SERVICE) } returns telephony
-            // Locale fallback is not under test here: no resources means no locale country.
+            // No resources: the locale fallback is not under test here.
             every { resources } throws RuntimeException("no resources in unit test")
         }
         return HomeCountryProvider(context)
     }
 
     @Test
-    fun `SIM country wins over network country when roaming`() {
-        // An NZ SIM registered on an Australian network reports network "au" and SIM "nz": home is NZ.
-        assertEquals("nz", provider(sim = "nz", network = "au").countryCode())
+    fun `home country prefers SIM over network when roaming`() {
+        // NZ SIM registered on an Australian network: home is NZ.
+        assertEquals("nz", provider(sim = "nz", network = "au").homeCountryCode())
     }
 
     @Test
-    fun `network country is used when no SIM country is available`() {
-        assertEquals("au", provider(sim = "", network = "au").countryCode())
+    fun `current country prefers network over SIM when roaming`() {
+        // Same phone: weather keeps the order it used before, so the current country is AU.
+        assertEquals("au", provider(sim = "nz", network = "au").currentCountryCode())
+    }
+
+    @Test
+    fun `home country falls back to network when no SIM country`() {
+        assertEquals("au", provider(sim = "", network = "au").homeCountryCode())
+    }
+
+    @Test
+    fun `current country falls back to SIM when no network country`() {
+        assertEquals("nz", provider(sim = "nz", network = "").currentCountryCode())
     }
 
     @Test
     fun `no country when nothing on the device names one`() {
-        assertNull(provider(sim = null, network = "").countryCode())
+        val p = provider(sim = null, network = "")
+        assertNull(p.homeCountryCode())
+        assertNull(p.currentCountryCode())
     }
 
     @Test
