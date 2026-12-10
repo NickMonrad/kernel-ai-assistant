@@ -109,8 +109,13 @@ def load_agents(paseo):
     """Realpaths of the cwd of every non-archived agent. None if unknown (fail closed)."""
     if not paseo:
         return None
-    rc, out, _ = sh([paseo, "ls", "-g", "--background", "--json"], timeout=120)
-    data = extract_json(out) if rc == 0 else None
+    data = None
+    for attempt in range(2):  # one retry: a transient paseo failure must not hide a running agent
+        rc, out, _ = sh([paseo, "ls", "-g", "--background", "--json"], timeout=120)
+        data = extract_json(out) if rc == 0 else None
+        if isinstance(data, list):
+            break
+        time.sleep(3)
     if not isinstance(data, list):
         return None
     cwds = []
@@ -173,7 +178,7 @@ def is_build_output(rel):
     parts = rel.split("/")
     if parts[-1] in IGNORED_FILES:
         return True
-    if parts[0] in ROOT_CACHE_DIRS:
+    if parts[0] in ROOT_CACHE_DIRS or ".cxx" in parts:  # .cxx is per-module NDK output
         return True
     if "__pycache__" in parts:
         return True
@@ -263,14 +268,14 @@ def classify(wt, ctx):
         return keep("main", "main checkout")
     if not os.path.isdir(path):
         return keep("missing", "directory missing (git worktree prune will drop it)")
-    if inside(ctx.cwd, rpath):
-        return keep("self", "the script runs from this worktree")
     if any(inside(rpath, p) or inside(p, rpath) for p in ctx.protect):
         return keep("protected", "--protect")
     if ctx.live is None:
         return keep("busy", "cannot read /proc to rule out a running process here")
     if any(inside(c, rpath) for c in ctx.live):
-        return keep("busy", "a running process has its cwd in this worktree")
+        return keep("busy", "a running process has its cwd in this worktree (this script counts)")
+    if inside(ctx.cwd, rpath):
+        return keep("self", "the script runs from this worktree")
     if ctx.agents is None:
         return keep("agent", "Paseo agent list unavailable; cannot rule out an active agent")
     if any(inside(c, rpath) for c in ctx.agents):
@@ -635,7 +640,7 @@ def self_test():
         heads["dirty"] = add_wt(os.path.join(omp, "dirty"), "chore/dirty")
         write(os.path.join(omp, "dirty", "app", "src", "main", "Foo.kt"))
         heads["buildonly"] = add_wt(os.path.join(omp, "buildonly"), "chore/buildonly")
-        for rel in ("app/build/out.bin", "local.properties", ".gradle/x.txt"):
+        for rel in ("app/build/out.bin", "local.properties", ".gradle/x.txt", "core/memory/.cxx/a.o"):
             write(os.path.join(omp, "buildonly", rel))
         heads["ignored-private"] = add_wt(os.path.join(omp, "ignored-private"), "chore/ignored-private")
         write(os.path.join(omp, "ignored-private", "scripts", "private-acoustic-fixtures", "clip.wav"))
@@ -774,6 +779,8 @@ def self_test():
             r = rows.get(name)
             check(r is not None and r["cls"] == cls and r["why"] == why,
                   f"{name}: expected {cls}/{why}, got {r and (r['cls'], r['why'], r['reason'])}")
+        check(rows.get("buildonly", {}).get("cls") == "REMOVABLE" and rows.get("buildonly", {}).get("why") == "done-pr",
+              "nested .cxx build output is allowlisted")
         check("-N suffix" in rows.get("suffix-ok", {}).get("reason", ""),
               "suffix-ok reason should mention the -N suffix confirmation")
         check(rows.get("no-pr", {}).get("gradle_bytes", 0) > 0,
@@ -794,8 +801,8 @@ def self_test():
         # 2. Running from a worktree keeps it (self).
         d2 = dry(cwd=os.path.join(omp, "merged-clean"))
         r2 = by_name(d2["worktrees"]) if d2 else {}
-        check(r2.get("merged-clean", {}).get("why") == "self",
-              "worktree the script runs from must be kept (self)")
+        check(r2.get("merged-clean", {}).get("why") in ("busy", "self"),
+              "worktree the script runs from must be kept (busy: the script's own process)")
 
         # 3. --protect on a parent directory protects the worktrees under it.
         d3 = dry(["--protect", omp])
