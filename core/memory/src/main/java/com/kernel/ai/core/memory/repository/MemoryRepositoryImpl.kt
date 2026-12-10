@@ -343,9 +343,11 @@ class MemoryRepositoryImpl @Inject constructor(
         val coreCount = coreDao.count()
         if (coreCount > CORE_MAX) {
             val overflow = coreCount - CORE_MAX
-            val overflowRowIds = coreDao.getOldestRowIds(overflow)
-            coreDao.deleteOldestBeyondLimit(overflow)
-            if (indexCurrent) overflowRowIds.forEach { vectorStore.delete(CORE_VEC_TABLE, it) }
+            val overflowRowIds = coreDao.getOldestRowIdsAndDelete(overflow)
+            if (indexCurrent) overflowRowIds.forEach { rowId ->
+                runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
+                    .onFailure { Log.w(TAG, "core vec prune delete failed rowId=$rowId: ${it.message}") }
+            }
         }
     }
 

@@ -58,15 +58,22 @@ interface CoreMemoryDao {
     @Query("SELECT COUNT(*) FROM core_memories")
     suspend fun count(): Int
 
-    @Query("""
-        DELETE FROM core_memories WHERE rowId IN (
-            SELECT rowId FROM core_memories ORDER BY lastAccessedAt ASC, accessCount ASC LIMIT :count
-        )
-    """)
-    suspend fun deleteOldestBeyondLimit(count: Int)
-
     @Query("SELECT rowId FROM core_memories ORDER BY lastAccessedAt ASC, accessCount ASC LIMIT :count")
     suspend fun getOldestRowIds(count: Int): List<Long>
+
+    @Query("DELETE FROM core_memories WHERE rowId IN (:rowIds)")
+    suspend fun deleteByRowIds(rowIds: List<Long>)
+
+    /**
+     * Select the [count] oldest rowIds and delete those rows in one Room transaction, so the
+     * returned rowIds are exactly the rows removed. Callers use them to delete the vectors.
+     */
+    @Transaction
+    suspend fun getOldestRowIdsAndDelete(count: Int): List<Long> {
+        val rowIds = getOldestRowIds(count)
+        if (rowIds.isNotEmpty()) deleteByRowIds(rowIds)
+        return rowIds
+    }
 
     @Query("UPDATE core_memories SET accessCount = :accessCount, lastAccessedAt = :lastAccessedAt WHERE id = :id")
     suspend fun updateAccess(id: String, accessCount: Int, lastAccessedAt: Long)
