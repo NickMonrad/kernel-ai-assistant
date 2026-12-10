@@ -9,6 +9,9 @@ import com.kernel.ai.core.memory.entity.ModelSettingsEntity
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** The LOW_POWER window before #2426. */
+private const val LEGACY_LOW_POWER_CONTEXT_TOKENS = 1_000
+
 @Singleton
 class ModelSettingsRepositoryImpl @Inject constructor(
     private val dao: ModelSettingsDao,
@@ -16,7 +19,16 @@ class ModelSettingsRepositoryImpl @Inject constructor(
 ) : ModelSettingsRepository {
 
     override suspend fun getSettings(modelId: String): ModelSettingsEntity {
-        return dao.getSettings(modelId) ?: defaultSettings(modelId)
+        val saved = dao.getSettings(modelId) ?: return defaultSettings(modelId)
+        // #2426: 1000 was the old LOW_POWER cap. No real users yet, so reset it to the tier default, no migration.
+        if (saved.contextWindowSize == LEGACY_LOW_POWER_CONTEXT_TOKENS &&
+            hardwareProfileDetector.profile.tier == HardwareTier.LOW_POWER
+        ) {
+            val reset = saved.copy(contextWindowSize = defaultSettings(modelId).contextWindowSize)
+            dao.upsertSettings(reset)
+            return reset
+        }
+        return saved
     }
 
     override suspend fun saveSettings(entity: ModelSettingsEntity) {
