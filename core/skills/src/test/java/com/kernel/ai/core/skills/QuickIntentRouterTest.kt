@@ -1213,6 +1213,13 @@ class QuickIntentRouterTest {
         assertEquals("31st of october", intent.params["target_date"])
     }
 
+    @ParameterizedTest(name = "#2436: \"{0}\" does not route to get_date_diff")
+    @MethodSource("com.kernel.ai.core.skills.QuickIntentRouterTest#whenNotDateDiffPhrases")
+    fun `when questions without a date or event target do not route to date diff`(input: String) {
+        val result = regexOnlyRouter.route(input)
+        assertFallThrough(result, input)
+    }
+
     @Test
     fun `wait until without how many prefix does not route to date diff`() {
         // bare "wait until 7am" must NOT route to get_date_diff — it's a wait command.
@@ -3393,6 +3400,17 @@ class QuickIntentRouterTest {
             Arguments.of("when is anzac"),
             Arguments.of("when is mothers day"),
             Arguments.of("when is Easter"),
+            // #2436 — "when is" with a date or a known event still routes
+            Arguments.of("when is August 22"),
+            Arguments.of("when is 22 August"),
+            Arguments.of("when is May 5"),
+            Arguments.of("when is the 31st of October"),
+            Arguments.of("when is 2026-08-22"),
+            Arguments.of("when's New Year's Day"),
+            Arguments.of("when is Mother's Day"),
+            Arguments.of("when is Valentine's Day"),
+            Arguments.of("when is Halloween"),
+            Arguments.of("when's Christmas"),
             Arguments.of("how many days until 2026-08-22"),
             Arguments.of("how long until August 22 2026"),
             // #1227 — date-countdown routing
@@ -3400,6 +3418,15 @@ class QuickIntentRouterTest {
             Arguments.of("how many weeks until the 31 October"),
             // STT variant: "waits" → "weeks" normalised, ordinal split fixed
             Arguments.of("how many waits until the 30 first of october"),
+        )
+
+        /** #2436: "when is/when's" questions with no date or known event target; they are general questions for the model. */
+        @JvmStatic
+        fun whenNotDateDiffPhrases(): Stream<Arguments> = Stream.of(
+            Arguments.of("When's the best time to visit"),
+            Arguments.of("when's a good time to go"),
+            Arguments.of("when is it best to visit Japan"),
+            Arguments.of("when's the best time to plant tomatoes"),
         )
 
         @JvmStatic
@@ -4769,6 +4796,11 @@ class QuickIntentRouterTest {
             Arguments.of("how do I get to the airport"),
             // General conversation
             Arguments.of("how are you doing today"),
+            // #2436: "when is" questions that are not about a date or event
+            Arguments.of("When's the best time to visit"),
+            Arguments.of("when's a good time to go"),
+            Arguments.of("when is it best to visit Japan"),
+            Arguments.of("when's the best time to plant tomatoes"),
             Arguments.of("tell me a joke"),
             Arguments.of("what can you do"),
             Arguments.of("what's the meaning of life"),

@@ -37,6 +37,23 @@ private const val LIGHT_PLACE = """\s+(?:(?:in|at|inside|outside)\s+(?:the|my|ou
 /** Not followed by a place. A phone is never a listed room, so "in my phone" stays the flashlight. */
 private const val LIGHT_NOT_PLACE = """(?!$LIGHT_PLACE)"""
 
+/**
+ * #2436: the start of a "when is …" target that can be a date or a known event: a numeric or month/weekday date, a
+ * known event the date resolver answers (Easter, Christmas, ANZAC Day, ...), or the user's own birthday or anniversary
+ * ("my wife's birthday"). "When's the best time to visit" and "when's a good time to go" do not start like that, so
+ * they fall through to the model. A target that starts like a date but does not parse still falls through in
+ * NativeIntentHandler. ICU-safe: lookaheads, `\b` and `\d`/`\p{L}` only.
+ */
+private const val WHEN_DATE_TARGET_START =
+    """(?:the\s+)?(?:""" +
+        """\d{4}-\d{1,2}-\d{1,2}\b|\d{1,2}(?:st|nd|rd|th)?\b|""" +
+        """(?:january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b|""" +
+        """may(?=\s+\d)|""" +
+        """(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|""" +
+        """(?:easter|christmas|xmas|new\s+year|halloween|waitangi|anzac|valentine|mother|father)(?:['’]?s)?\b|""" +
+        """(?:(?:my|our|[\p{L}]+['’]s)\s+(?:[\p{L}'’]+\s+){0,2}?(?:birthday|anniversary)|birthday|anniversary)s?\b""" +
+        ")"
+
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
     "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
@@ -4217,10 +4234,12 @@ class QuickIntentRouter(
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }
         ),
         // "when is ANZAC Day" / "when is Easter"  (not "when is X this year" — that falls to E4B)
+        // #2436: the target must start like a date or a known event (WHEN_DATE_TARGET_START), so general
+        // questions such as "when's the best time to visit" are not routed here.
         IntentPattern(
             intentName = "get_date_diff",
             regex = Regex(
-                """when(?:\s+is|'s|’s)\s+(?!.*\bthis\s+year\b)(.+)""",
+                """when(?:\s+is|'s|’s)\s+(?!.*\bthis\s+year\b)(?=$WHEN_DATE_TARGET_START)(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }
