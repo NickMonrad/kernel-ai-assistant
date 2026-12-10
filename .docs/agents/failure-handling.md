@@ -20,6 +20,7 @@ Load this when you encounter blockers, failed delegated work, or unexpected beha
 | CI fails on inference | CI has no GPU/NPU or real models; use the applicable lint/unit/build checks |
 | LSP unavailable | Fall back to targeted `search` + `read` |
 | Delegated task fails | Inspect its status, output, transcript, and retained artifacts; continue directly when practical |
+| Subagent lost in a restart | Claude Code subagents end with the coordinator's session. Recover from the agent's pushed branch or its worktree (`git worktree list`), then start a new agent from there with the original brief and what is already done |
 
 ## OMP isolated-task recovery
 
