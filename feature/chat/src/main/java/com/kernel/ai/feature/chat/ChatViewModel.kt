@@ -2639,6 +2639,8 @@ class ChatViewModel @Inject constructor(
             // Set by the Tier 2 intercept when a skill executes successfully; injected into
             // the E4B prompt so it can generate a natural conversational wrapper.
             var systemContext: String? = null
+            // #2437: the fetched Wikipedia result, shown only if Gemma fails to load.
+            var wikipediaFallbackText: String? = null
             var isToolQueryForTurn = false
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
@@ -3467,7 +3469,11 @@ class ChatViewModel @Inject constructor(
                             }
                             systemContext = "[System: ${matchedIntent.intentName} — ${skillResult.content}]"
                             // E4B not loaded yet: show action result directly and skip the wrapper.
-                            if (!inferenceEngine.isReady.value) {
+                            // #2437: a Wikipedia turn waits for Gemma like any other turn (initGemma4 below); the
+                            // fetched result is kept as the fallback if the model cannot load.
+                            if (!inferenceEngine.isReady.value && matchedIntent.intentName == "query_wikipedia") {
+                                wikipediaFallbackText = com.kernel.ai.core.skills.wikipediaModelFallback(skillResult.content)
+                            } else if (!inferenceEngine.isReady.value) {
                                 appendAssistantMessage(
                                     convId,
                                     skillResult.content,
@@ -3491,6 +3497,13 @@ class ChatViewModel @Inject constructor(
                                         "checking the spelling; never state current conditions or a forecast. If it is fictional " +
                                         "or not a place, answer the question as asked. Do not call get_weather for it.]"
                                     Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_weather")
+                                }
+                                // #2436: a date phrase whose target no date lookup resolved. The model answers it as asked.
+                                if (matchedIntent.intentName == "get_date_diff") {
+                                    val target = callParams["target_date"].orEmpty()
+                                    systemContext = "[System: \"$target\" is not a date the date tool can resolve. " +
+                                        "Answer the question as asked; do not call get_date_diff for it.]"
+                                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_date_diff")
                                 }
                             } else {
                                 val missingListReply = if (
@@ -3676,7 +3689,7 @@ class ChatViewModel @Inject constructor(
                     // Model still not ready (e.g. file absent) — tell the user and bail.
                     appendAssistantMessage(
                         convId,
-                        "Still loading the AI model, please try again in a moment.",
+                        wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
                         shouldIndex = false,
                         speak = !safeRunIntentTest,
                         persist = !safeRunIntentTest,

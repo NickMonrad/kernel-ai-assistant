@@ -611,6 +611,44 @@ class ChatViewModelPlaceDidYouMeanTest {
         assertEquals(1, vm.getConversationAsText().lines().count { it.startsWith("Jandal:") })
     }
 
+    @Test
+    fun `date phrase the date tool cannot resolve falls through to the model with the no-date-tool hint`() = runTest(dispatcher) {
+        // #2436: "when's the blue thing" routes to get_date_diff; the handler cannot parse it and falls through.
+        every { skillRegistry.get("get_date_diff") } returns object : Skill {
+            override val name = "get_date_diff"
+            override val description = "Date diff"
+            override val schema = SkillSchema()
+
+            override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Failure(
+                skillName = name,
+                error = "I couldn't work out which date you mean.",
+                fallThroughToModel = true,
+                technicalDetail = "get_date_diff: could not parse \"blue thing\"",
+            )
+        }
+        every { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token("That one is not a date I know."),
+            GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000),
+        )
+        val prompt = slot<String>()
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "when's the blue thing")
+        awaitModelPrompt(prompt)
+
+        assertTrue(prompt.captured.contains("when's the blue thing"), prompt.captured)
+        assertTrue(
+            prompt.captured.contains(
+                "[System: \"blue thing\" is not a date the date tool can resolve. " +
+                    "Answer the question as asked; do not call get_date_diff for it.]",
+            ),
+            prompt.captured,
+        )
+        assertFalse(vm.getConversationAsText().contains("Could not parse date"))
+        assertEquals(1, vm.getConversationAsText().lines().count { it.startsWith("Jandal:") })
+    }
+
     /** The weather skill runs on Dispatchers.Default in real time; wait for [count] runs before the next turn. */
     private fun TestScope.settleUntil(runs: List<SkillCall>, count: Int) {
         repeat(400) {

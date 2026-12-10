@@ -2,11 +2,13 @@ package com.kernel.ai.core.inference.hardware
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.util.Log
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.download.KernelModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,9 +24,16 @@ internal const val FLAGSHIP_E4B_MAX_TOKENS = 7_000
 internal const val FLAGSHIP_E2B_MAX_TOKENS = 8_000
 
 /**
+ * LOW_POWER cap in tokens (#2426, owner decision 10 Dec). 4000 is the Settings slider minimum. The old 1000
+ * could not hold a model-routed turn: the fixed prompt alone is about 2400 tokens and RESPONSE_RESERVE is 1024.
+ * Not measured on a real phone under 6 GB. The S21 proxy run (forced LOW_POWER, E-2B on CPU) is the only evidence.
+ */
+internal const val LOW_POWER_MAX_TOKENS = 4_000
+
+/**
  * Default LiteRT `maxNumTokens` per tier and model (see [recommendedMaxTokensFor]).
  *
- * MID_RANGE = 7000 (#1961). Budget (the app's 3 chars/token estimator under-counts LiteRT's real tokens by
+ * LOW_POWER = 4000 (#2426). MID_RANGE = 7000 (#1961). Budget (the app's 3 chars/token estimator under-counts LiteRT's real tokens by
  * ~1.4x on S21 and ~1.7x on S23U, measured on a numeric-heavy chat (figures, currency, a markdown table);
  *   prose not measured. See ContextWindowManager.conservativeTokenEstimate):
  * - fixed prompt floor 2400 (FixedPromptTokenBudget), or 2612 measured on S21
@@ -33,7 +42,7 @@ internal const val FLAGSHIP_E2B_MAX_TOKENS = 8_000
  * - RESPONSE_RESERVE 1024
  * - largest full load_skill envelope 1507 (run_intent instructions, JSON-escaped)
  * 2612 + 1631 + 1024 + 1507 = 6774. 7000 leaves 226 tokens. A 4000 limit gives load_skill a
- * budget of 0. The 3072 limit fails LiteRT prefill (3382 tokens, S21). 7000 is not a power of
+ * budget of 0 (so LOW_POWER's 4000 cap is short of load_skill room, #2426). The 3072 limit fails LiteRT prefill (3382 tokens, S21). 7000 is not a power of
  * 2 (see safeTokenCount).
  *
  * History (#684): 9143816b raised MID_RANGE 2000 → 4000. 809d4f62 cut it to 3072 after Samsung's
@@ -51,7 +60,29 @@ fun recommendedMaxTokensFor(tier: HardwareTier, model: KernelModel?): Int = when
         else -> FLAGSHIP_E4B_MAX_TOKENS
     }
     HardwareTier.MID_RANGE -> 7000
-    HardwareTier.LOW_POWER -> 1000
+    HardwareTier.LOW_POWER -> LOW_POWER_MAX_TOKENS
+}
+
+/**
+ * Debug-only tier override file, under `filesDir` (#2426). Written with `run-as` on a debug build (recipe in
+ * `.docs/agents/debugging.md`). Forcing LOW_POWER on a phone that is really FLAGSHIP or MID_RANGE has side effects:
+ * - CPU backend (no GPU);
+ * - E-2B becomes the required conversation model, so it must be downloaded;
+ * - AndroidTts becomes the default voice output (VoiceOutputEngine.defaultForTier);
+ * - Asr4allSizeSwitcher sweeps the ASR size L files when the stored size is L (L is not offered on LOW_POWER);
+ * - the thinking default is off (defaultSettings).
+ * Remove the file and restore the stored ASR size after a test.
+ */
+internal const val DEBUG_FORCE_TIER_FILE = "debug_force_hardware_tier"
+
+/**
+ * Returns the tier named in [file] (e.g. `LOW_POWER`) only when [debuggable] is true. Release builds are not
+ * debuggable, so the file is ignored there. Blank or unknown names return null.
+ */
+internal fun debugForcedTier(debuggable: Boolean, file: File): HardwareTier? {
+    if (!debuggable || !file.isFile) return null
+    val name = runCatching { file.readText().trim() }.getOrNull() ?: return null
+    return HardwareTier.entries.firstOrNull { it.name == name }
 }
 
 /**
@@ -82,7 +113,10 @@ class HardwareProfileDetector @Inject constructor(
         val socManufacturer = Build.SOC_MANUFACTURER.orEmpty()
         val socModel = Build.SOC_MODEL.orEmpty()
 
-        val tier = HardwareTier.fromRamBytes(totalRam)
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val forcedTier = debugForcedTier(debuggable, File(context.filesDir, DEBUG_FORCE_TIER_FILE))
+        val tier = forcedTier ?: HardwareTier.fromRamBytes(totalRam)
+        if (forcedTier != null) Log.w(TAG, "Debug override: tier forced to ${tier.name} (#2426)")
 
         // Determine backend based on tier, but skip GPU on known-bad SoC/GPU combos.
         // Exynos 2100 (S21) is allowlisted — GPU init completes ~24s with 60s timeout guard (#684).

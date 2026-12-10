@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.skills.HomeCountryProvider
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -56,8 +57,8 @@ class GetWeatherGeocodeRankingTest {
 
     @Test
     fun `English country name is locale-independent`() {
-        assertEquals("New Zealand", englishCountryName("nz"))
-        assertEquals("Germany", englishCountryName("DE"))
+        assertEquals("New Zealand", HomeCountryProvider.englishCountryName("nz"))
+        assertEquals("Germany", HomeCountryProvider.englishCountryName("DE"))
     }
 
     @Test
