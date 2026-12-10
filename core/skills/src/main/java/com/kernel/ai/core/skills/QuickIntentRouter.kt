@@ -273,9 +273,11 @@ class QuickIntentRouter(
     // #2455 review — a long paste that ends in a request to the assistant ("... summarise this") is for the LLM, whatever
     // the lead words are ("Remember that ...", "Note that ...", "Text from the meeting: ...").
     private val LONG_INPUT_REQUEST_TAIL_RE = Regex(
-        """\b(?:(?:please|can\s+you|could\s+you|would\s+you)\s+)?(?:summari[sz]e|explain|translate|rewrite|proofread|shorten|tl;?dr|what\s+do\s+you\s+think(?:\s+about)?)(?:\s+(?:this|that|it|the\s+above|these|those))?\s*(?:please|thanks)?[.!?]*$""",
+        """\b(?:(?:please|can\s+you|could\s+you|would\s+you)\s+)?(?:summari[sz]e|sum\s+(?:this|it)\s+up|explain|translate|rewrite|proofread|shorten|tl;?dr|what\s+do\s+you\s+think(?:\s+about)?|give\s+me\s+the\s+key\s+points|what\s+are\s+the\s+action\s+items)(?:\s+(?:this|that|it|the\s+above|these|those))?(?:\s+for\s+me)?(?:\s+(?:into|in|to)\s+[a-z][a-z\s-]*?)?(?:[\s,]*(?:please|pls|thanks|thank\s+you))*[^\p{L}]*$""",
         RegexOption.IGNORE_CASE,
     )
+    // #2455 review — a play-at rate outside the range ("play at 4x", "play at .x") is not a play_media query.
+    private val PLAY_AT_RATE_QUERY_RE = Regex("""^at\s+[\d.]*\s*x(?![a-z])""", RegexOption.IGNORE_CASE)
     // #2455 review — a podcast rate outside 0.5x to 3.0x is no match (the pattern falls through), never a clamp.
     private fun podcastRateInRange(raw: String): Boolean = raw.toFloatOrNull()?.let { it in 0.5f..3.0f } ?: false
     private val PODCAST_RATE_REJECT: (MatchResult) -> Boolean =
@@ -3766,6 +3768,7 @@ class QuickIntentRouter(
                 """play\s+(.+?)(?:\s+(?:by|from)\s+(.+))?$""",
                 RegexOption.IGNORE_CASE,
             ),
+            reject = { m -> PLAY_AT_RATE_QUERY_RE.containsMatchIn(m.groupValues[1]) },
             paramExtractor = { match, _ ->
                 val params = mutableMapOf("query" to match.groupValues[1].trim())
                 if (match.groupValues[2].isNotBlank()) params["artist"] = match.groupValues[2].trim()

@@ -186,6 +186,26 @@ class QuickIntentRouterLongInputTest {
     }
 
     @Test
+    fun `an out of range play-at rate is not a play_media query`() {
+        assertNoRoute("play at 4x")
+        assertNoRoute("play at 0.25x")
+        assertNoRoute("play at .x")
+    }
+
+    @Test
+    fun `a long paste ending in a widened request form goes to the LLM`() {
+        val lead = reviewBody.repeat(3)
+        assertNoRoute(lead + "summarise this for me please")
+        assertNoRoute(lead + "translate this into French")
+        assertNoRoute(lead + "summarise in three bullet points")
+        assertNoRoute(lead + "sum this up")
+        assertNoRoute(lead + "give me the key points")
+        assertNoRoute(lead + "summarize this, thank you")
+        assertNoRoute(lead + "summarise this \uD83D\uDE4F")
+        assertNoRoute(lead + "What are the action items")
+    }
+
+    @Test
     fun `the original 400 word repro goes to the LLM`() {
         assertNoRoute(longPaste)
     }

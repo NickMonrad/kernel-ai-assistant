@@ -94,6 +94,33 @@ class QuickIntentPodcastSpeedDeviceTest {
         assertFallsThrough("Text from the meeting: " + body.repeat(3) + "summarise this")
     }
 
+    // #2455 review: an out-of-range play-at rate is not a play_media query, and the widened request tail falls through.
+    @Test
+    fun outOfRangePlayAtDoesNotReachPlayMedia() {
+        for (input in listOf("play at 4x", "play at 0.25x", "play at .x")) {
+            assertFallsThrough(input)
+        }
+    }
+
+    @Test
+    fun widenedRequestTailsFallThroughOnALongPaste() {
+        val body = "the team agreed that the new process is quicker than the old one but the approval queue is " +
+            "still slow and the budget review needs more detail from finance before the end of the quarter. "
+        val lead = body.repeat(3)
+        for (tail in listOf(
+            "summarise this for me please",
+            "translate this into French",
+            "summarise in three bullet points",
+            "sum this up",
+            "give me the key points",
+            "summarize this, thank you",
+            "summarise this \uD83D\uDE4F",
+            "What are the action items",
+        )) {
+            assertFallsThrough(lead + tail)
+        }
+    }
+
     @Test
     fun fasterInProseDoesNotRouteToPodcastSpeed() {
         assertFallsThrough("The train was faster than the bus so I summarise this")
