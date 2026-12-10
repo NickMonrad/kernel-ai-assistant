@@ -119,7 +119,7 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
         setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
@@ -269,7 +269,7 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
         setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
@@ -393,7 +393,7 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
         setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
@@ -440,7 +440,7 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
         setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))

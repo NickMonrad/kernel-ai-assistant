@@ -19,6 +19,7 @@ import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -78,7 +79,7 @@ class LiteRtInferenceEngineRebuildTest {
         }
         every { engineFake.createConversation(any()) } returns mockk(relaxed = true)
         setPrivateField(inferenceEngine, "engine", engineFake)
-        setPrivateField(inferenceEngine, "currentConfig", config)
+        setPrivateField(inferenceEngine, "chatConfig", config)
         setPrivateField(inferenceEngine, "installedConfig", config)
         setPrivateField(inferenceEngine, "conversation", warmConversation)
     }
@@ -291,6 +292,54 @@ class LiteRtInferenceEngineRebuildTest {
         assertTrue(inferenceEngine.conversationEpoch.value > before)
     }
 
+    @Test
+    fun `send queued behind a one-shot runs on the chat prompt, never the one-shot prompt (M1 and M2)`() = runBlocking {
+        stubCreateConversation()
+
+        val distillation = async { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        // Queued while the one-shot holds the mutex: it must wait for the restore, not run on the swapped conversation.
+        val queued = async { inferenceEngine.generate("queued chat send").toList() }
+        withTimeout(3_000) { distillation.await() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { queued.await() }
+
+        assertEquals(SYSTEM_PROMPT_A, createdPrompts.last())
+        assertFalse(createdPrompts.indexOf(PROMPT_DISTILL) > createdPrompts.lastIndexOf(SYSTEM_PROMPT_A))
+    }
+
+    @Test
+    fun `chat prompt changed during a one-shot is what the restore installs, not the stale snapshot (M3)`() = runBlocking {
+        stubCreateConversation()
+
+        val distillation = async { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        // The chat resets its prompt while the one-shot is in flight.
+        val update = async { inferenceEngine.updateSystemPrompt(SYSTEM_PROMPT_B) }
+        withTimeout(3_000) { distillation.await() }
+        withTimeout(3_000) { update.await() }
+
+        assertEquals(SYSTEM_PROMPT_B, createdPrompts.last())
+        assertFalse(createdPrompts.last() == SYSTEM_PROMPT_A)
+    }
+
+    @Test
+    fun `cancelled one-shot stops native decode before its conversation is closed`() = runBlocking {
+        val conversation = fakeConversation()
+        every { engineFake.createConversation(any()) } returns conversation
+
+        val distillation = async(Dispatchers.Default) {
+            runCatching { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) }
+        }
+        withTimeout(3_000) { callbacks.receive() }
+        withTimeout(3_000) { distillation.cancelAndJoin() }
+
+        verifyOrder {
+            conversation.cancelProcess()
+            conversation.close()
+        }
+    }
+
     /** Every native conversation created in the test records its system prompt, so tests assert what was installed. */
     private fun stubCreateConversation(failOnCall: Int? = null) {
         var calls = 0
@@ -302,11 +351,22 @@ class LiteRtInferenceEngineRebuildTest {
         }
     }
 
-    private fun fakeConversation(): Conversation = mockk(relaxed = true) {
-        every {
-            sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
-        } answers {
-            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+    /**
+     * Native conversation fake. [cancelProcess] reports the terminal callback, as LiteRT-LM does for a cancelled
+     * task, so a cancelled one-shot can settle (#2418).
+     */
+    private fun fakeConversation(): Conversation {
+        var lastCallback: MessageCallback? = null
+        return mockk(relaxed = true) {
+            every {
+                sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+            } answers {
+                lastCallback = secondArg<MessageCallback>()
+                callbacks.trySend(lastCallback!!).getOrThrow()
+            }
+            every { cancelProcess() } answers {
+                lastCallback?.onError(kotlinx.coroutines.CancellationException("cancelled"))
+            }
         }
     }
 
@@ -333,5 +393,6 @@ class LiteRtInferenceEngineRebuildTest {
     private companion object {
         const val SYSTEM_PROMPT_A = "system prompt A"
         const val PROMPT_DISTILL = "episodic distillation prompt"
+        const val SYSTEM_PROMPT_B = "system prompt B"
     }
 }
