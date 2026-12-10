@@ -23,7 +23,7 @@ async function ai_edge_gallery_get_result(data) {
     const query = (data.query || data.topic || data.search || "").trim();
     if (!query) return "No search query provided.";
 
-    const summary = await fetchSummary(query);
+    const summary = await fetchSummary(query, data.exact === "true");
     if (typeof summary === "string") return summary;
     if (data.mode !== "evidence") return formatSummary(summary);
 
@@ -33,13 +33,13 @@ async function ai_edge_gallery_get_result(data) {
         title: title,
         url: pageUrlOf(summary),
         summary: summary.extract,
-        extract: await fetchPlainExtract(title),
+        extract: isDisambiguation(summary) ? "" : await fetchPlainExtract(title),
         disambiguation: isDisambiguation(summary),
     });
 }
 
-// Returns the REST summary JSON, or a plain-text failure message.
-async function fetchSummary(query) {
+// Returns the REST summary JSON, or a plain-text failure message. exact=true skips the search fallback (#2437).
+async function fetchSummary(query, exact) {
     const encoded = encodeURIComponent(query);
 
     // 1. Try direct summary lookup
@@ -47,6 +47,7 @@ async function fetchSummary(query) {
         "https://en.wikipedia.org/api/rest_v1/page/summary/" + encoded
     );
     if (summaryResp.ok) return await summaryResp.json();
+    if (exact) return "No Wikipedia results found for: " + query;
 
     // 2. Search for top result, then fetch its summary
     const searchResp = await fetch(

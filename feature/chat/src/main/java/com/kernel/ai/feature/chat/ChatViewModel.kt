@@ -3468,9 +3468,16 @@ class ChatViewModel @Inject constructor(
                             systemContext = "[System: ${matchedIntent.intentName} — ${skillResult.content}]"
                             // E4B not loaded yet: show action result directly and skip the wrapper.
                             if (!inferenceEngine.isReady.value) {
+                                // #2437: Wikipedia content is model instruction, not reply text; show a short line.
+                                val shownContent = if (matchedIntent.intentName == "query_wikipedia") {
+                                    com.kernel.ai.core.skills.wikipediaFastPathLine(skillResult.content)
+                                        ?: skillResult.content
+                                } else {
+                                    skillResult.content
+                                }
                                 appendAssistantMessage(
                                     convId,
-                                    skillResult.content,
+                                    shownContent,
                                     shouldIndex = false,
                                     spokenSummary = spokenSummaryFrom(skillResult),
                                 )

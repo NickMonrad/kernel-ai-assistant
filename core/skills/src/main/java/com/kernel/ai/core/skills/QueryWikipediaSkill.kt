@@ -3,7 +3,6 @@ package com.kernel.ai.core.skills
 import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.js.JsSkillRunner
-import com.kernel.ai.core.skills.natives.englishCountryName
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import javax.inject.Inject
@@ -259,6 +258,9 @@ internal fun formatWikipediaEvidence(question: String, evidence: WikipediaArticl
 fun toVisibleWikipediaEvidenceResult(result: String): String =
     result.removeSuffix("\n\n$WIKIPEDIA_EVIDENCE_ANSWER_RULE")
 
+private val WIKIPEDIA_DISAMBIGUATION_FALLBACK_REGEX =
+    Regex("""^Wikipedia lists several topics named "(.+?)" and does not single one out""")
+
 private const val WIKIPEDIA_EVIDENCE_ANSWER_RULE =
     "Answer the user's question directly, using only this evidence. If it does not establish the " +
         "answer, say Wikipedia does not establish it; do not guess or infer it from unrelated biography."
@@ -267,6 +269,35 @@ internal fun wikipediaNoEvidenceResult(query: String, question: String): String 
     "No confident Wikipedia article found for: $query\n" +
         "Wikipedia did not provide evidence for the user's question: \"$question\". " +
         "Say that Wikipedia did not establish an answer; do not guess."
+
+/** Model instruction appended to article context. The model answers in its own words (#2437 owner decision). */
+private const val WIKIPEDIA_ARTICLE_ANSWER_RULE =
+    "Answer the user from this article in your own words; do not paste it back verbatim. " +
+        "Cite the source link if it helps."
+
+/**
+ * Article text for the model: the summary, with the source link kept as "Source:" so the model can cite it
+ * instead of pasting a "Read more" line. No-result messages pass through unchanged.
+ */
+internal fun articleContext(query: String, raw: String): String {
+    val filtered = filterWikipediaResult(query, raw)
+    if (isWikipediaNoResult(raw) || filtered.startsWith("No confident Wikipedia result found for:")) return filtered
+    return filtered.replace("\n\nRead more: ", "\n\nSource: ").trimEnd() + "\n\n" + WIKIPEDIA_ARTICLE_ANSWER_RULE
+}
+
+/**
+ * Line shown on the explicit fast path when the model is not loaded, instead of model-facing text (#2437).
+ * Null when the content is already user-facing.
+ */
+fun wikipediaFastPathLine(content: String): String? {
+    WIKIPEDIA_DISAMBIGUATION_FALLBACK_REGEX.find(content)?.let { match ->
+        return "Wikipedia lists several places called ${match.groupValues[1]}. Which one did you mean?"
+    }
+    if (!content.endsWith("\n\n" + WIKIPEDIA_ARTICLE_ANSWER_RULE)) return null
+    val title = content.lineSequence().firstOrNull()?.trim().orEmpty()
+    return "I found a Wikipedia article on $title, but the assistant model is still loading, " +
+        "so I can't summarise it yet. Try again in a moment."
+}
 
 /** First line of a plain-text result for a disambiguation page; set by the query-wikipedia JS skill (#2437). */
 internal const val WIKIPEDIA_DISAMBIGUATION_PREFIX = "Wikipedia disambiguation page for:"
@@ -295,7 +326,7 @@ private fun isWikipediaNoResult(raw: String): Boolean =
 @Singleton
 class QueryWikipediaSkill @Inject constructor(
     private val runner: JsSkillRunner,
-    private val homeCountry: HomeCountryProvider? = null,
+    private val homeCountry: HomeCountryProvider,
 ) : Skill {
 
     override val name = "query_wikipedia"
@@ -361,25 +392,39 @@ class QueryWikipediaSkill @Inject constructor(
         if (!isWikipediaDisambiguation(first)) return resultFor(query, first, question)
         // #2437: a disambiguation page lists several topics, so it is not an answer. Retry once with the
         // user's home country ("Queenstown, New Zealand"); otherwise let the model answer or ask which one.
-        val qualified = homeCountry?.countryCode()?.let(::englishCountryName)?.let { "$query, $it" }
+        val qualified = homeCountry.countryCode()?.let { code -> HomeCountryProvider.englishCountryName(code) }
+            ?.let { "$query, $it" }
             ?: return disambiguationFallback(query, question)
-        val retry = fetch(qualified, question)
-        if (isWikipediaDisambiguation(retry) || isWikipediaNoResult(retry)) {
+        val retry = try {
+            fetch(qualified, question, exact = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return disambiguationFallback(query, question)
+        }
+        // The exact lookup has no search step, but a redirect can still land elsewhere: accept only a title
+        // that starts with the requested place ("Queenstown, ...") so "Mercury NZ" or "Australasia" never pass.
+        val retryTitle = parseWikipediaArticleEvidence(retry)?.title ?: extractWikipediaTitle(retry)
+        if (isWikipediaDisambiguation(retry) || isWikipediaNoResult(retry) ||
+            !retryTitle.startsWith("$query,", ignoreCase = true)
+        ) {
             return disambiguationFallback(query, question)
         }
         return resultFor(qualified, retry, question)
     }
 
-    private suspend fun fetch(query: String, question: String?): String =
-        if (question == null) {
-            runner.execute("query-wikipedia", mapOf("query" to query))
-        } else {
-            // Factual question: bounded evidence so the model answers it in the same turn (#1689).
-            runner.execute("query-wikipedia", mapOf("query" to query, "mode" to "evidence"))
-        }
+    private suspend fun fetch(query: String, question: String?, exact: Boolean = false): String {
+        val args = mutableMapOf("query" to query)
+        // Factual question: bounded evidence so the model answers it in the same turn (#1689).
+        if (question != null) args["mode"] = "evidence"
+        // exact: no search fallback, so a missing article is reported instead of a different one (#2437).
+        if (exact) args["exact"] = "true"
+        return runner.execute("query-wikipedia", args)
+    }
 
     private fun resultFor(query: String, raw: String, question: String?): SkillResult {
-        if (question == null) return SkillResult.DirectReply(filterWikipediaResult(query, raw))
+        // Owner decision (11 Dec, #2437): every lookup is model input. Gemma writes the reply from the article.
+        if (question == null) return SkillResult.Success(articleContext(query, raw))
         val evidence = parseWikipediaArticleEvidence(raw)?.takeIf {
             !isIdentifierLikeWikipediaQuery(query) || hasConfidentWikipediaIdentifierMatch(query, it.title)
         } ?: return SkillResult.Success(wikipediaNoEvidenceResult(query, question))

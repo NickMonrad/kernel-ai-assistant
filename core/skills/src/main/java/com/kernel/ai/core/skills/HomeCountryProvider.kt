@@ -26,4 +26,13 @@ class HomeCountryProvider @Inject constructor(
 
     private fun telephonyManager(): TelephonyManager? =
         runCatching { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }.getOrNull()
+
+    companion object {
+        /** English country name for an ISO code, locale-independent (#1894). Null if unknown. */
+        internal fun englishCountryName(countryCode: String): String? {
+            val upper = countryCode.uppercase()
+            return java.util.Locale("", upper).getDisplayCountry(java.util.Locale.ENGLISH)
+                .takeIf { it.isNotBlank() && it != upper }
+        }
+    }
 }

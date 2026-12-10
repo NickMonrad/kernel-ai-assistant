@@ -356,13 +356,6 @@ internal fun rankGeocodeCandidates(
     return if (home != null && homeImportance >= topImportance * HOME_COUNTRY_IMPORTANCE_RATIO) home else top
 }
 
-/** English country name for an ISO code, locale-independent (#1894). Null if unknown. */
-internal fun englishCountryName(countryCode: String): String? {
-    val upper = countryCode.uppercase()
-    return java.util.Locale("", upper).getDisplayCountry(java.util.Locale.ENGLISH)
-        .takeIf { it.isNotBlank() && it != upper }
-}
-
 /** Append the English country name when the match is outside the home country (#1894). */
 internal fun weatherLocationLabel(
     query: String,
@@ -371,7 +364,7 @@ internal fun weatherLocationLabel(
 ): String {
     val code = candidate.countryCode ?: return query
     if (homeCountryCode == null || code.equals(homeCountryCode, ignoreCase = true)) return query
-    val name = englishCountryName(code) ?: return query
+    val name = HomeCountryProvider.englishCountryName(code) ?: return query
     return "$query, $name"
 }
 // ── Weather lookup mode and failure reason helpers ──────────────────────────
@@ -861,6 +854,7 @@ class GetWeatherSkill @Inject constructor(
     sharedHttpClient: OkHttpClient,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val homeCountry: HomeCountryProvider? = null,
 ) : Skill {
     /**
      * #2431: a place the geocoder just found no match for, by normalised query and time. Quick Actions and the widget
@@ -1211,7 +1205,7 @@ class GetWeatherSkill @Inject constructor(
      * Home country for geocoding bias, resolved on-device: network country, then SIM country, then
      * the first app locale's region. No location is read and no network request is made (#1894).
      */
-    private fun homeCountryCode(): String? = HomeCountryProvider(context).countryCode()
+    private fun homeCountryCode(): String? = homeCountry?.countryCode()
 
     // ── Location ──────────────────────────────────────────────────────────────
 

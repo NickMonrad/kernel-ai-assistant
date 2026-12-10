@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test
 class QueryWikipediaSkillTest {
 
     private val runner: JsSkillRunner = mockk()
-    private val skill = QueryWikipediaSkill(runner)
+    private val skill = QueryWikipediaSkill(runner, homeCountry(null))
 
     @Test
     fun `execute delegates to query-wikipedia js skill`() = runTest {
@@ -30,8 +30,8 @@ class QueryWikipediaSkillTest {
             ),
         )
 
-        assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertEquals("Result", (result as SkillResult.DirectReply).content)
+        assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue((result as SkillResult.Success).content.startsWith("Result"))
         coVerify(exactly = 1) { runner.execute("query-wikipedia", mapOf("query" to "Constantinople")) }
     }
 
@@ -162,8 +162,10 @@ class QueryWikipediaSkillTest {
 
         val result = ask("Andy Samberg", "Tell me about Andy Samberg on Wikipedia")
 
-        assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertEquals("Summary", (result as SkillResult.DirectReply).content)
+        // Owner decision (#2437): ordinary articles are model input, not a verbatim reply.
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.startsWith("Summary"))
+        assertTrue(success.content.contains("Answer the user from this article in your own words"))
     }
 
     @Test
@@ -218,7 +220,7 @@ class QueryWikipediaSkillTest {
             ),
         )
 
-        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
+        val reply = assertInstanceOf(SkillResult.Success::class.java, result)
         assertEquals("No confident Wikipedia result found for: SM-918B", reply.content)
     }
 
@@ -234,8 +236,8 @@ class QueryWikipediaSkillTest {
             ),
         )
 
-        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertEquals("Samsung SM-S918B\n\nSamsung device summary.", reply.content)
+        val reply = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(reply.content.startsWith("Samsung SM-S918B\n\nSamsung device summary."))
     }
 
     @Test
@@ -250,10 +252,9 @@ class QueryWikipediaSkillTest {
             ),
         )
 
-        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
-        assertEquals(
-            "War of 1812\n\nA conflict between the United States and the United Kingdom.",
-            reply.content,
+        val reply = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(
+            reply.content.startsWith("War of 1812\n\nA conflict between the United States and the United Kingdom."),
         )
     }
 
@@ -269,7 +270,7 @@ class QueryWikipediaSkillTest {
             ),
         )
 
-        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result)
+        val reply = assertInstanceOf(SkillResult.Success::class.java, result)
         assertEquals("No confident Wikipedia result found for: AB12", reply.content)
     }
 
@@ -384,16 +385,19 @@ class QueryWikipediaSkillTest {
     fun `disambiguation with a home country retries the qualified title and answers from that article`() = runTest {
         coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
         coEvery {
-            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand"))
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
         } returns "Queenstown, New Zealand\n\n${queenstownNz.summary}\n\nRead more: ${queenstownNz.url}"
         val skill = QueryWikipediaSkill(runner, homeCountry("nz"))
 
         val result = skill.execute(SkillCall("query_wikipedia", mapOf("query" to "Queenstown")))
 
-        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result).content
-        assertTrue(reply.startsWith("Queenstown, New Zealand"))
-        assertFalse(reply.contains("several human settlements"))
-        coVerify(exactly = 1) { runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand")) }
+        // A successful qualified article is model input, not a verbatim reply (#2437 expected 2).
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.startsWith("Queenstown, New Zealand"))
+        assertFalse(success.content.contains("several human settlements"))
+        coVerify(exactly = 1) {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
+        }
     }
 
     @Test
@@ -414,7 +418,7 @@ class QueryWikipediaSkillTest {
     fun `disambiguation whose qualified retry is also a listing falls back to the model`() = runTest {
         coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
         coEvery {
-            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand"))
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
         } returns queenstownListing
 
         val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
@@ -431,7 +435,7 @@ class QueryWikipediaSkillTest {
             runner.execute("query-wikipedia", mapOf("query" to "Queenstown", "mode" to "evidence"))
         } returns disambiguationEvidenceJson()
         coEvery {
-            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "mode" to "evidence"))
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "mode" to "evidence", "exact" to "true"))
         } returns org.json.JSONObject(
             mapOf(
                 "title" to queenstownNz.title,
@@ -455,7 +459,7 @@ class QueryWikipediaSkillTest {
     }
 
     @Test
-    fun `normal article is not retried and keeps the direct summary`() = runTest {
+    fun `normal article is not retried and goes to the model as a Success`() = runTest {
         coEvery {
             runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand"))
         } returns "Queenstown, New Zealand\n\n${queenstownNz.summary}"
@@ -463,10 +467,71 @@ class QueryWikipediaSkillTest {
 
         val result = skill.execute(SkillCall("query_wikipedia", mapOf("query" to "Queenstown, New Zealand")))
 
-        assertEquals(
-            "Queenstown, New Zealand\n\n${queenstownNz.summary}",
-            (result as SkillResult.DirectReply).content,
-        )
+        val context = assertInstanceOf(SkillResult.Success::class.java, result).content
+        assertTrue(context.startsWith("Queenstown, New Zealand\n\n${queenstownNz.summary}"))
+        assertFalse(context.contains("Read more:"))
         coVerify(exactly = 1) { runner.execute(any(), any()) }
+    }
+
+    private val mercuryListing = "Wikipedia disambiguation page for: Mercury\n\n" +
+        "Mercury may refer to: the planet Mercury, the chemical element, or Mercury NZ, a power company."
+
+    @Test
+    fun `qualified retry that lands on an unrelated article never reaches the reply`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Mercury")) } returns mercuryListing
+        // The exact lookup returns a wrong article: the title does not start with "Mercury,".
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Mercury, New Zealand", "exact" to "true"))
+        } returns "Mercury NZ\n\nMercury NZ is a New Zealand electricity generator and retailer."
+
+        val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Mercury")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertFalse(success.content.contains("electricity generator"))
+        assertTrue(success.content.contains("Ask the user which \"Mercury\" they mean"))
+    }
+
+    @Test
+    fun `qualified retry that fails falls back to the model instead of a raw failure`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
+        } throws Exception("JS skill 'query-wikipedia' timed out after 15s")
+
+        val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertFalse(success.content.contains("several human settlements"))
+    }
+
+    @Test
+    fun `user-facing line replaces the disambiguation fallback text and leaves other content alone`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
+        val fallback = (
+            QueryWikipediaSkill(runner, homeCountry(null)).execute(
+                SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+            ) as SkillResult.Success
+            ).content
+
+        assertEquals(
+            "Wikipedia lists several places called Queenstown. Which one did you mean?",
+            wikipediaFastPathLine(fallback),
+        )
+        assertEquals(null, wikipediaFastPathLine("Queenstown\n\nA resort town."))
+    }
+
+    @Test
+    fun `fast-path line for an article hides the model instruction and the raw text`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns "Andy Samberg\n\nAn American comedian."
+        val context = (runQuery("Andy Samberg") as SkillResult.Success).content
+
+        assertEquals(
+            "I found a Wikipedia article on Andy Samberg, but the assistant model is still loading, so I can't summarise it yet. Try again in a moment.",
+            wikipediaFastPathLine(context),
+        )
     }
 }
