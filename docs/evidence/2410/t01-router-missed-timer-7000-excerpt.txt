@@ -1,0 +1,9 @@
+# t01 router-missed set_timer, 5 s, S23U, 7000 window (redacted IDs)
+19:49:37.727 ADB_ROUTE_DECISION commandId=<cmd> result=fallthrough best_guess=set_timer confidence=0.6598427
+19:49:37.748 KernelOOM native_tokens=none app_estimate=0 next_turn_tokens=2523 projected=2523 threshold=5250 proactive_reset=false
+19:49:37.804 CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=restoredChat
+19:49:39.521 generation_context_budget generation_id=<cmd>-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1687 response_reserve_tokens=1024 max_tool_result_tokens=1889
+19:50:10.989 event_seq: tool_call name=run_intent argsLen=64 args={"intent_name":"set_timer"}
+19:50:10.999 event_seq: tool_result name=run_intent resultType=Success directReply=false deliveredToModel=true contentLen=24
+19:50:23.753 Generation complete: total=44227ms, TTFT=43946ms, visibleChunks=3 [backend=GPU]
+19:50:23.767 KernelOOM turn_context native_tokens=3926 app_estimate=3413 window=7000

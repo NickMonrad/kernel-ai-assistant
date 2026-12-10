@@ -256,8 +256,8 @@ class ChatViewModelRetryStateMachineTest {
         emit(GenerationResult.Complete(durationMs = 0))
     }
 
-    private fun createViewModel(): ChatViewModel = ChatViewModel(
-        savedStateHandle = SavedStateHandle(),
+    private fun createViewModel(savedState: SavedStateHandle = SavedStateHandle()): ChatViewModel = ChatViewModel(
+        savedStateHandle = savedState,
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
@@ -1960,6 +1960,119 @@ class ChatViewModelRetryStateMachineTest {
         verify(exactly = 0) { inferenceEngine.generate(match { it.contains(longText) }) }
         assertTrue(savedContents.last().contains("too long for this chat's context window"), savedContents.last())
     }
+
+    private fun setupPreSendShrinkScenario(ragText: String = "[RAG] " + "r".repeat(900)): MutableList<String> {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(4000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns productionNativeToolDeclarations()
+        setupLoadSkill()
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { ragRepository.getRelevantContext(any(), any(), any()) } returns ragText
+        coEvery { ragRepository.getCulturalContext(query = any()) } returns ragText
+        coEvery { conversationRepository.getMessagesOnce("conv-existing") } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m1",
+                conversationId = "conv-existing",
+                role = "user",
+                content = "Tell me about the kumara.",
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m2",
+                conversationId = "conv-existing",
+                role = "assistant",
+                content = "a".repeat(2400),
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns
+            flowOf(GenerationResult.Token("Saved."), GenerationResult.Complete(durationMs = 0))
+        return prompts
+    }
+
+    @Test
+    fun `pre-send shrink on a tool turn drops anaphora then tool rules, with history cut to zero first`() = runTest(dispatcher) {
+        // M5a (#2410): an anaphoric tool turn on a 4000 window with production-sized tool rules and replayed history. The
+        // history floor cannot fit beside the rules, so history goes straight to zero. Anaphora is then dropped, then the
+        // tool rules. The short tool instruction fits and is sent. RAG is never fetched for a tool turn.
+        val prompts = setupPreSendShrinkScenario()
+        val logs = mutableListOf<String>()
+        every { Log.i("KernelAI", capture(logs)) } returns 0
+
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Save that to my list")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val shrink = logs.single { it.startsWith("pre_send_shrink ") }
+        assertTrue(shrink.contains("history_shrunk=true"), shrink)
+        assertEquals(listOf("anaphora", "tool_rules"), droppedSections(shrink), shrink)
+        assertEquals(1, logs.count { it.startsWith("history_replay_selection reason=preSendShrink") }, logs.joinToString("\n"))
+        val sent = prompts.last()
+        assertFalse("[Context: previous exchange]" in sent, sent)
+        assertFalse("[Tool Use]" in sent, sent)
+        assertTrue("This is a follow-up tool turn" in sent, sent)
+        assertTrue(sent.endsWith("Save that to my list"), sent)
+    }
+
+    @Test
+    fun `pre-send shrink on a plain turn drops RAG then anaphora, and refuses a 4000 window that cannot fit the instructions`() = runTest(dispatcher) {
+        // M5a (#2410): an immediate-context follow-up with a New Zealand cue, so the cultural RAG block and the anaphora both
+        // reach the prompt. A FULL-identity plain turn's fixed prompt (system prompt and tool declarations, ~3257 tokens) is
+        // over the 2976-token budget of a 4000 window even with no history, so the chain runs to the end and the turn is
+        // refused as window_too_small. RAG is dropped before anaphora. Tool turns use MINIMAL identity and do fit (see the
+        // tool-turn test above), so the refusal is specific to plain turns on this window.
+        val prompts = setupPreSendShrinkScenario(ragText = "[RAG] " + "r".repeat(9000))
+        val logs = mutableListOf<String>()
+        val warns = mutableListOf<String>()
+        every { Log.i("KernelAI", capture(logs)) } returns 0
+        every { Log.w("KernelAI", capture(warns)) } returns 0
+
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("What is that called in New Zealand?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val shrink = logs.single { it.startsWith("pre_send_shrink ") }
+        assertTrue(shrink.contains("history_shrunk=true"), shrink)
+        assertEquals(listOf("rag", "anaphora"), droppedSections(shrink), shrink)
+        val refused = warns.single { it.startsWith("pre_send_window_refused ") }
+        assertTrue(refused.contains("reason=window_too_small"), refused)
+        assertTrue(prompts.isEmpty(), prompts.joinToString())
+        assertTrue(savedContents.last().contains("too small for the assistant's instructions"), savedContents.last())
+    }
+
+    @Test
+    fun `pre-send refusal on a 4000 window runs the whole shrink chain before refusing`() = runTest(dispatcher) {
+        // M5a (#2410): when the message alone cannot fit, the chain runs to the end. History is cut to zero, then
+        // anaphora, tool rules and the tool instruction are dropped in that order, and only then is the turn refused.
+        val prompts = setupPreSendShrinkScenario()
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Save that to my list " + "w ".repeat(6000))
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 1) {
+            Log.i("KernelAI", "pre_send_shrink dropped=anaphora|tool_rules|tool_instruction history_shrunk=true")
+        }
+        assertTrue(prompts.isEmpty(), prompts.joinToString())
+        assertTrue(savedContents.last().contains("too long for this chat's context window"), savedContents.last())
+    }
+
+    private fun droppedSections(shrinkLog: String): List<String> =
+        Regex("dropped=(\\S+)").find(shrinkLog)!!.groupValues[1].split("|").filter { it != "none" }
 
     @Test
     fun `tool turn that fits the window keeps the loaded tool-use rules`() = runTest(dispatcher) {

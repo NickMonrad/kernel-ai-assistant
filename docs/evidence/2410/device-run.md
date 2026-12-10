@@ -32,3 +32,29 @@ Summary of the reset point (7000 window): native 3414 with a 2522-token next tur
 ## Observation (not fixed here)
 - Turn 11: the model replied "I've canceled the fifteen-minute timers". Its `cancel_timer` call had no name and returned a clarification. Nothing was cancelled until the router's bulk cancel at 18:46:42. The reply claim was not backed by the tool result at the time.
 - `run_intent` emits unregistered `timer`/`alarm` on the first try (see PR body).
+
+## Round 3: safe_smoke subset, t01 at 7000, and the 4000 run blocked
+
+Excerpts: `safe-smoke-7000-subset.txt` (harness summaries), `t01-router-missed-timer-7000-excerpt.txt` (log lines, IDs redacted). Window 7000 throughout; the 4000 run did not happen (see Blocker).
+
+### safe_smoke subset (7000 window, `scripts/adb_skill_test.py --case`)
+- Group A (10 cases): 7 pass, 3 indeterminate (no fallthrough evidence): "What is the week's schedule" (routed `read_calendar_events`, read-only), "Is it Friday's episode tonight", "What's the best time of year to visit Japan".
+- Group B (9 cases): 5 pass, 3 indeterminate, 1 fail. "What's the weather like in Game of Thrones" routed to `get_weather` (false positive, `forbidden_intent_fired`). This is router/tool behaviour, not the window path. Not changed here.
+- Excluded (rules): `set_an_alarm_for_11pm`, `set_a_timer_for_2_hours` (2 h timer), `set_an_alarm` and `set_a_timer` slot-fill (7 am alarm, 5-minute timer), `set_a_5_minute_egg_timer` (5-minute timer), `send_a_calendar_invite_to_john` (send path), `dont_forget_to_add_milk` (list write), `remember_that_i_prefer_dark_mode` (memory write).
+- Harness note: contact fixture seeding failed (`failed to seed contact 'Mum'/'John'/'Sarah'`), so `fixture_missing` may apply. The harness sets `stay_on_while_plugged_in` to `usb`/`false` at exit (known bug #2423). Stay-on was restored to 15 after each run and at the end.
+
+### t01 router-missed set_timer (5 s), 7000 window
+- `ADB_ROUTE_DECISION result=fallthrough best_guess=set_timer confidence=0.66`, then the model called `run_intent set_timer` (Success). The 5-second timer fired and was dismissed on screen. Not cancelled through the model.
+- Also observed: native 3926 at turn end, `proactive_reset=false`, `CONV_REBUILD_TRIGGER reason=historyReplay`.
+
+### Blocker: 4000 window did not persist
+- Model settings (Gemma 4 E-4B, "Context window" EditText): typing 4000 showed "4000 tokens", but leaving the screen reverted it to 7000. Three attempts (tap-label commit, ENTER, reopen) all reverted. The next turn logged `app_context_window=7000`.
+- Not run: t02–t04 at 4000, the plain-turn 4000 refusal check on device, and the 4000 `pre_send_shrink` capture on device. The 4000 result stays unit-test-only (M5a).
+- Not run: a router-missed `load_skill` turn with a log check.
+
+### Incident (mine)
+- A mis-tap in Settings opened "Set up Jandal again" (the setup wizard re-ran and stopped at MAKE_JANDAL_YOURS). It was dismissed with "Skip setup". Its `completed=true` flag was already set. Persona file has no test text. Window was reset to 7000 by this path (not verified which step did it).
+
+### Cleanup
+- Lock released. Stay-on 15. `dumpsys alarm`: 8 Jandal alarm entries, the pre-existing set (count match; the Alarm object hashes differ from the earlier list because the app process restarted at 19:44). No timers left running.
+- Device temperature peaked at 44.2 °C during group B (pause gate ≥44). Cooled to 40.9 °C before the next turn.
