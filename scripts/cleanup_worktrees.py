@@ -3,12 +3,12 @@
 
 Dry run by default: nothing is deleted unless --apply is given.
 Managed roots (the only places this tool ever deletes from):
-  ~/.paseo/worktrees/2qmexue6/<name>
+  ~/.paseo/worktrees/<project>/<name>   (every Paseo project dir)
   ~/.omp/wt/<name>
   <main checkout>/.claude/worktrees/<name>
 
 Run through scripts/cleanup-worktrees.sh. `--self-test` runs the built-in tests
-against a temporary repo with a stub `gh` and a stub `paseo` on PATH.
+against a temporary repo with stub `gh` and `paseo` on PATH.
 """
 
 import argparse
@@ -24,10 +24,11 @@ import time
 
 GIB = 1024 ** 3
 PR_FIELDS = "number,state,headRefName,headRefOid"
-CACHE_DIRS = {".gradle", ".kotlin"}
-IGNORED_FILES = {"local.properties"}
 DONE_STATES = {"MERGED", "CLOSED"}
-NEVER_PRUNE = {"main", "self", "protected", "agent"}
+IGNORED_FILES = {"local.properties"}
+ROOT_CACHE_DIRS = {".gradle", ".kotlin", ".cxx"}
+# Only these KEEP reasons get their build output pruned (see scan/prune below).
+GRADLE_PRUNE_WHY = {"no-pr", "open-pr", "uncommitted", "unpushed", "no-branch"}
 
 
 def sh(cmd, cwd=None, timeout=None):
@@ -46,31 +47,32 @@ def inside(path, root):
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def parse_worktrees(porcelain):
+def parse_worktrees(porcelain_z):
+    """Parse `git worktree list --porcelain -z` (NUL-separated fields, empty field ends a record)."""
     wts, cur = [], None
-    for line in porcelain.splitlines():
-        if not line:
+    for field in porcelain_z.split("\0"):
+        if field == "":
             if cur:
                 wts.append(cur)
                 cur = None
             continue
-        if line.startswith("worktree "):
+        if field.startswith("worktree "):
             if cur:
                 wts.append(cur)
-            cur = {"path": line[len("worktree "):], "head": "", "branch": None,
+            cur = {"path": field[len("worktree "):], "head": "", "branch": None,
                    "bare": False, "detached": False, "locked": False}
         elif cur is None:
             continue
-        elif line.startswith("HEAD "):
-            cur["head"] = line[5:]
-        elif line.startswith("branch "):
-            ref = line[len("branch "):]
+        elif field.startswith("HEAD "):
+            cur["head"] = field[5:]
+        elif field.startswith("branch "):
+            ref = field[len("branch "):]
             cur["branch"] = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
-        elif line == "bare":
+        elif field == "bare":
             cur["bare"] = True
-        elif line == "detached":
+        elif field == "detached":
             cur["detached"] = True
-        elif line.startswith("locked"):
+        elif field.startswith("locked"):
             cur["locked"] = True
     if cur:
         wts.append(cur)
@@ -104,26 +106,51 @@ def find_paseo():
 
 
 def load_agents(paseo):
-    """Realpaths of cwd for every non-archived agent, or None if unknown (fail closed)."""
+    """Realpaths of the cwd of every non-archived agent. None if unknown (fail closed)."""
     if not paseo:
         return None
     rc, out, _ = sh([paseo, "ls", "-g", "--background", "--json"], timeout=120)
     data = extract_json(out) if rc == 0 else None
     if not isinstance(data, list):
         return None
-    return [rp(a["cwd"]) for a in data if isinstance(a, dict) and a.get("cwd")]
+    cwds = []
+    for a in data:
+        if not isinstance(a, dict) or not a.get("cwd"):
+            return None
+        cwds.append(rp(a["cwd"]))
+    return cwds
 
 
 def load_workspaces(paseo):
-    """{realpath(cwd): workspaceId} for Paseo workspaces, or None if unknown."""
+    """{realpath(cwd): [workspaceId, ...]}. None if unknown (fail closed)."""
     if not paseo:
         return None
     rc, out, _ = sh([paseo, "workspace", "ls", "--json"], timeout=120)
     data = extract_json(out) if rc == 0 else None
     if not isinstance(data, list):
         return None
-    return {rp(w["cwd"]): w["workspaceId"] for w in data
-            if isinstance(w, dict) and w.get("cwd") and w.get("workspaceId")}
+    ws = {}
+    for w in data:
+        if not isinstance(w, dict) or not w.get("cwd") or not w.get("workspaceId"):
+            return None
+        ws.setdefault(rp(w["cwd"]), []).append(w["workspaceId"])
+    return ws
+
+
+def live_cwds():
+    """Realpaths of every readable process's cwd. None if /proc cannot be listed (fail closed)."""
+    try:
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        return None
+    cwds = []
+    for pid in pids:
+        try:
+            cwds.append(rp(os.readlink(f"/proc/{pid}/cwd")))
+        except (FileNotFoundError, ProcessLookupError, PermissionError, OSError):
+            # The process exited mid-scan, or belongs to another user and cannot be read.
+            continue
+    return cwds
 
 
 def load_prs(main, limit):
@@ -135,51 +162,67 @@ def load_prs(main, limit):
         prs = json.loads(out)
     except ValueError:
         return None, "gh returned non-JSON output"
-    if len(prs) >= limit:
-        return None, f"gh returned {limit}+ PRs; raise --pr-limit"
+    if not isinstance(prs, list) or len(prs) >= limit:
+        return None, f"gh returned {limit}+ PRs or bad data; raise --pr-limit"
     return prs, ""
 
 
 def is_build_output(rel):
+    """True for paths that are build or tool cache output (allowlist; everything else is kept)."""
+    rel = rel.rstrip("/")
     parts = rel.split("/")
     if parts[-1] in IGNORED_FILES:
         return True
-    for i, part in enumerate(parts[:-1]):
-        if part in CACHE_DIRS:
-            return True
+    if parts[0] in ROOT_CACHE_DIRS:
+        return True
+    if "__pycache__" in parts:
+        return True
+    for i, part in enumerate(parts):
         if part == "build" and "src" not in parts[:i]:
             return True
     return False
 
 
-def dirty_paths(path):
-    """(ok, changed paths that are not build output). ok is False if git status fails."""
-    rc, out, _ = sh(["git", "-C", path, "status", "--porcelain", "-z", "--untracked-files=all"])
+def git_state(path):
+    """(ok, dirty, ignored). dirty: tracked changes or untracked files that are not build output.
+    ignored: gitignored files outside the build-output allowlist. ok is False if git fails."""
+    rc, out, _ = sh(["git", "-C", path, "status", "--porcelain", "-z",
+                     "--untracked-files=all", "--ignored=matching"])
     if rc != 0:
-        return False, []
-    recs, i, paths = out.split("\0"), 0, []
+        return False, [], []
+    recs, i = out.split("\0"), 0
+    dirty, ignored = [], []
     while i < len(recs):
         rec = recs[i]
         i += 1
         if len(rec) < 4:
             continue
-        if rec[0] in "RC" or rec[1] in "RC":
-            i += 1  # the rename/copy source path follows as its own record
-        paths.append(rec[3:])
-    return True, [p for p in paths if not is_build_output(p)]
+        xy, p = rec[:2], rec[3:]
+        if xy[0] in "RC" or xy[1] in "RC":
+            i += 1  # rename/copy source path follows as its own record
+        if xy == "!!":
+            if not is_build_output(p):
+                ignored.append(p)
+        elif xy == "??":
+            if not is_build_output(p):
+                dirty.append(p)
+        else:
+            dirty.append(p)  # any tracked change, even under build/ or tools/build/
+    return True, dirty, ignored
 
 
 class Ctx:
-    def __init__(self, main, prs, pr_error, agents, workspaces, roots, protect, cwd):
+    def __init__(self, main, prs, pr_error, agents, live, workspaces, roots, protect, cwd):
         self.main = main
         self.main_real = rp(main)
         self.pr_error = pr_error
         self.by_branch = {}
         for pr in prs or []:
             self.by_branch.setdefault(pr.get("headRefName"), []).append(pr)
-        self.agents = agents
-        self.workspaces = workspaces
-        self.roots = roots  # [(label, realpath)]
+        self.agents = agents        # list of realpaths, or None
+        self.live = live            # list of realpaths, or None
+        self.workspaces = workspaces  # {realpath: [id, ...]}, or None
+        self.roots = roots          # [(label, realpath)]
         self.protect = [rp(p) for p in protect]
         self.cwd = cwd
 
@@ -190,10 +233,23 @@ class Ctx:
         return None
 
 
+def discover_roots(main):
+    roots = [("paseo", rp(d)) for d in sorted(glob.glob(os.path.join(os.path.expanduser("~/.paseo/worktrees"), "*")))
+             if os.path.isdir(d)]
+    roots.append(("omp", rp("~/.omp/wt")))
+    roots.append(("claude", rp(os.path.join(main, ".claude", "worktrees"))))
+    return roots
+
+
+def build_context(main, args, paseo, cwd):
+    return Ctx(main, *load_prs(main, args.pr_limit), load_agents(paseo), live_cwds(),
+               load_workspaces(paseo), discover_roots(main), args.protect, cwd)
+
+
 def classify(wt, ctx):
     path = wt["path"]
     rpath = rp(path)
-    row = {"path": path, "rpath": rpath, "branch": wt["branch"] or "(detached)",
+    row = {"wt": wt, "path": path, "rpath": rpath, "branch": wt["branch"] or "(detached)",
            "head": wt["head"], "root": ctx.root_for(rpath), "pr": "-",
            "cls": "KEEP", "why": "", "reason": ""}
 
@@ -209,16 +265,20 @@ def classify(wt, ctx):
         return keep("missing", "directory missing (git worktree prune will drop it)")
     if inside(ctx.cwd, rpath):
         return keep("self", "the script runs from this worktree")
-    if any(inside(p, rpath) or rpath == p for p in ctx.protect):
-        return keep("protected", "path given with --protect")
-    if row["root"] is None:
+    if any(inside(rpath, p) or inside(p, rpath) for p in ctx.protect):
+        return keep("protected", "--protect")
+    if ctx.live is None:
+        return keep("busy", "cannot read /proc to rule out a running process here")
+    if any(inside(c, rpath) for c in ctx.live):
+        return keep("busy", "a running process has its cwd in this worktree")
+    if ctx.agents is None:
+        return keep("agent", "Paseo agent list unavailable; cannot rule out an active agent")
+    if any(inside(c, rpath) for c in ctx.agents):
+        return keep("agent", "a non-archived Paseo agent has this worktree as its cwd")
+    if ctx.root_for(rpath) is None:
         return keep("outside", "outside the managed roots")
     if wt["locked"]:
         return keep("locked", "worktree is locked")
-    if ctx.agents is None and row["root"] == "paseo":
-        return keep("agent", "Paseo CLI unavailable or failed; cannot rule out an active agent")
-    if ctx.agents and any(inside(c, rpath) for c in ctx.agents):
-        return keep("agent", "a non-archived Paseo agent has this worktree as its cwd")
     if wt["detached"] or not wt["branch"]:
         return keep("no-branch", "detached HEAD, no branch")
     if ctx.pr_error:
@@ -228,7 +288,7 @@ def classify(wt, ctx):
     prs = list(ctx.by_branch.get(branch, []))
     suffix = re.match(r"^(.+)-\d+$", branch)
     if not prs and suffix:
-        # Local name with a -N suffix counts as the PR's branch only if the SHA confirms it.
+        # A local -N suffix counts as the PR's branch only if the head SHA confirms it.
         prs = [p for p in ctx.by_branch.get(suffix.group(1), [])
                if p.get("headRefOid") == wt["head"]]
         if prs:
@@ -240,11 +300,14 @@ def classify(wt, ctx):
     if open_prs:
         return keep("open-pr", f"open PR {', '.join('#' + str(p['number']) for p in open_prs)}")
 
-    ok, dirty = dirty_paths(path)
+    ok, dirty, ignored = git_state(path)
     if not ok:
         return keep("git-error", "git status failed")
     if dirty:
-        return keep("uncommitted", f"uncommitted changes, e.g. {dirty[0]} ({len(dirty)} files)")
+        return keep("uncommitted", f"uncommitted changes, e.g. {dirty[0]} ({len(dirty)} entries)")
+    if ignored:
+        return keep("ignored", f"ignored files outside the build allowlist, e.g. {ignored[0]} "
+                    f"({len(ignored)} entries)")
 
     oids = [p.get("headRefOid") or "" for p in prs]
     if not all(oids):
@@ -275,7 +338,8 @@ def du_bytes(path):
 
 
 def scan_build_output(rpath, cutoff):
-    """Return (build dirs to prune, recent). recent means a source file changed after cutoff."""
+    """Return (build dirs to prune, recent). recent: a source file changed, or a build dir or any
+    directory under one changed, at or after cutoff (a build in progress)."""
     targets, recent = [], False
     for dirpath, dirnames, filenames in os.walk(rpath):
         descend = []
@@ -301,6 +365,16 @@ def scan_build_output(rpath, cutoff):
                         break
                 except OSError:
                     pass
+    for target in targets:
+        if recent:
+            break
+        for dirpath, _, _ in os.walk(target):
+            try:
+                if os.lstat(dirpath).st_mtime >= cutoff:
+                    recent = True
+                    break
+            except OSError:
+                pass
     return targets, recent
 
 
@@ -310,19 +384,20 @@ def safe_target(rpath, target):
 
 
 def remove_worktree(row, ctx, paseo):
-    path = row["path"]
-    if ctx.root_for(row["rpath"]) is None or row["rpath"] == ctx.main_real:
+    path, rpath = row["path"], row["rpath"]
+    if ctx.root_for(rpath) is None or rpath == ctx.main_real:
         return False, "refused: not under a managed root"
-    if row["root"] == "paseo" and paseo and ctx.workspaces:
-        wsid = ctx.workspaces.get(row["rpath"])
-        if wsid:
+    if row["root"] == "paseo":
+        if ctx.workspaces is None or not paseo:
+            return False, "Paseo workspace list unavailable; kept"
+        for wsid in ctx.workspaces.get(rpath, []):
             rc, _, err = sh([paseo, "workspace", "archive", wsid], timeout=600)
             if rc != 0:
-                print(f"  archive {wsid} failed, falling back to git: {err.strip()[:120]}")
+                return False, f"archive {wsid} failed; kept ({err.strip()[:100]})"
     if os.path.exists(path):
-        rc, _, err = sh(["git", "-C", ctx.main, "worktree", "remove", "--force", path], timeout=900)
+        rc, _, err = sh(["git", "-C", ctx.main, "worktree", "remove", path], timeout=900)
         if rc != 0:
-            return False, err.strip()[:200]
+            return False, "git worktree remove failed: " + err.strip()[:200]
     return True, "removed"
 
 
@@ -344,7 +419,7 @@ def run(argv):
     ap.add_argument("--stale-hours", type=float, default=24.0,
                     help="prune build output of kept worktrees untouched this long (default 24)")
     ap.add_argument("--protect", action="append", default=[], metavar="PATH",
-                    help="never touch this worktree path (repeatable)")
+                    help="never touch this path or any worktree under or over it (repeatable)")
     ap.add_argument("--main", help="main checkout (default: the repo containing the cwd)")
     ap.add_argument("--pr-limit", type=int, default=3000, help="PRs to load from gh (default 3000)")
     ap.add_argument("--json", action="store_true", help="print JSON instead of the table")
@@ -361,25 +436,20 @@ def run(argv):
             print(f"not inside a git repository: {err.strip()}", file=sys.stderr)
             return 2
         main = os.path.dirname(os.path.realpath(os.path.join(cwd, out.strip())))
-    rc, out, err = sh(["git", "-C", main, "worktree", "list", "--porcelain"])
+    rc, out, err = sh(["git", "-C", main, "worktree", "list", "--porcelain", "-z"])
     if rc != 0:
         print(f"git worktree list failed in {main}: {err.strip()}", file=sys.stderr)
         return 2
 
     say = (lambda *a, **k: None) if args.json else print
     paseo = find_paseo()
-    agents = load_agents(paseo)
-    workspaces = load_workspaces(paseo)
-    prs, pr_error = load_prs(main, args.pr_limit)
-    if agents is None:
-        say("WARNING: Paseo agent list unavailable; Paseo worktrees are kept.")
-    if pr_error:
-        say(f"WARNING: gh failed ({pr_error}); every worktree is kept.")
-
-    roots = [("paseo", rp("~/.paseo/worktrees/2qmexue6")),
-             ("omp", rp("~/.omp/wt")),
-             ("claude", rp(os.path.join(main, ".claude", "worktrees")))]
-    ctx = Ctx(main, prs, pr_error, agents, workspaces, roots, args.protect, cwd)
+    ctx = build_context(main, args, paseo, cwd)
+    if ctx.agents is None:
+        say("WARNING: Paseo agent list unavailable; every worktree is kept.")
+    if ctx.live is None:
+        say("WARNING: /proc unreadable; every worktree is kept.")
+    if ctx.pr_error:
+        say(f"WARNING: gh failed ({ctx.pr_error}); every worktree is kept.")
 
     if args.gradle_stop:
         gradlew = os.path.join(main, "gradlew")
@@ -392,10 +462,9 @@ def run(argv):
     rows = [classify(w, ctx) for w in parse_worktrees(out)]
     cutoff = time.time() - args.stale_hours * 3600
     for r in rows:
-        r["size"] = du_bytes(r["rpath"]) if os.path.isdir(r["path"]) else 0
-        r["size"] = r["size"] or 0
+        r["size"] = (du_bytes(r["rpath"]) if os.path.isdir(r["path"]) else 0) or 0
         r["gradle_targets"], r["gradle_bytes"] = [], 0
-        if r["cls"] == "KEEP" and r["why"] not in NEVER_PRUNE and os.path.isdir(r["path"]):
+        if r["cls"] == "KEEP" and r["why"] in GRADLE_PRUNE_WHY and r["root"] is not None:
             targets, recent = scan_build_output(r["rpath"], cutoff)
             if targets and not recent:
                 r["gradle_targets"] = targets
@@ -405,18 +474,39 @@ def run(argv):
     kept = [r for r in rows if r["cls"] == "KEEP"]
     prune_rows = [r for r in rows if r["gradle_targets"]]
     actions = []
+    reclaimed = 0
 
     if args.apply:
         for r in removable:
-            ok, msg = remove_worktree(r, ctx, paseo)
+            # Re-check right before each removal: agents, processes and PRs may have changed.
+            fresh = build_context(main, args, paseo, cwd)
+            again = classify(r["wt"], fresh)
+            if again["cls"] != "REMOVABLE":
+                msg = f"skipped, now {again['why']}: {again['reason']}"
+                actions.append({"path": r["path"], "action": "remove", "ok": False, "msg": msg})
+                say(f"skipped: {r['path']} ({msg})")
+                continue
+            ok, msg = remove_worktree(r, fresh, paseo)
             actions.append({"path": r["path"], "action": "remove", "ok": ok, "msg": msg})
             say(f"{'removed' if ok else 'FAILED'}: {r['path']} ({msg})")
-        for r in prune_rows:
-            for t in r["gradle_targets"]:
-                if safe_target(r["rpath"], t) and os.path.exists(t):
-                    shutil.rmtree(t, ignore_errors=True)
-                    actions.append({"path": t, "action": "gradle-prune", "ok": True, "msg": ""})
+            if ok:
+                reclaimed += r["size"]
         sh(["git", "-C", main, "worktree", "prune"])
+
+        fresh = build_context(main, args, paseo, cwd)
+        for r in prune_rows:
+            again = classify(r["wt"], fresh)
+            if again["cls"] != "KEEP" or again["why"] not in GRADLE_PRUNE_WHY or again["root"] is None:
+                continue
+            targets, recent = scan_build_output(r["rpath"], time.time() - args.stale_hours * 3600)
+            if recent:
+                continue
+            for t in targets:
+                if safe_target(r["rpath"], t) and os.path.exists(t):
+                    size = du_bytes(t) or 0
+                    shutil.rmtree(t, ignore_errors=True)
+                    reclaimed += size
+                    actions.append({"path": t, "action": "gradle-prune", "ok": True, "msg": ""})
 
     summary = {
         "mode": "apply" if args.apply else "dry-run",
@@ -430,7 +520,8 @@ def run(argv):
     summary["reclaimable_gib"] = summary["removable"]["gib"] + summary["prunable_build"]["gib"]
 
     if args.json:
-        print(json.dumps({"worktrees": rows, "summary": summary, "actions": actions}, indent=2))
+        public = [{k: v for k, v in r.items() if k not in ("wt",)} for r in rows]
+        print(json.dumps({"worktrees": public, "summary": summary, "actions": actions}, indent=2))
         return 0
 
     print_rows(rows)
@@ -445,9 +536,7 @@ def run(argv):
           f"{summary['prunable_build']['gib']:.2f} GiB in {summary['prunable_build']['count']} worktree(s)")
     print(f"Total reclaimable: {summary['reclaimable_gib']:.2f} GiB")
     if args.apply:
-        done = sum(r["size"] for r in removable if any(a["path"] == r["path"] and a["ok"] for a in actions))
-        pruned = sum(r["gradle_bytes"] for r in prune_rows)
-        print(f"Applied: about {(done + pruned) / GIB:.2f} GiB reclaimed")
+        print(f"Applied: about {reclaimed / GIB:.2f} GiB reclaimed")
     return 0
 
 
@@ -463,6 +552,7 @@ def self_test():
             failures.append(msg)
 
     tmp = tempfile.mkdtemp(prefix="cleanup-wt-test-")
+    procs = []
     try:
         home = os.path.join(tmp, "home")
         bindir = os.path.join(tmp, "bin")
@@ -475,8 +565,7 @@ def self_test():
 
         def g(cwd, *args):
             p = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=cwd,
-                               capture_output=True, text=True,
-                               env=dict(os.environ, **ident))
+                               capture_output=True, text=True, env=dict(os.environ, **ident))
             if p.returncode:
                 raise RuntimeError(f"git {' '.join(args)} failed: {p.stderr}")
             return p.stdout.strip()
@@ -486,19 +575,30 @@ def self_test():
             with open(path, "w") as fh:
                 fh.write(text)
 
+        def age(path, when, dirs=True):
+            for dp, dns, fns in os.walk(path):
+                dns[:] = [d for d in dns if d != ".git"]
+                for f in fns:
+                    if f != ".git":
+                        os.utime(os.path.join(dp, f), (when, when))
+                if dirs:
+                    os.utime(dp, (when, when))
+
         g(tmp, "init", "-q", "--bare", origin)
         g(tmp, "init", "-q", "-b", "main", main)
         write(os.path.join(main, "README.md"))
+        write(os.path.join(main, ".gitignore"),
+              "build/\n.gradle/\n.kotlin/\n.cxx/\nlocal.properties\n*.wav\n*.jks\n")
         g(main, "add", ".")
         g(main, "commit", "-q", "-m", "init")
         g(main, "remote", "add", "origin", origin)
         g(main, "push", "-q", "origin", "main")
         base = g(main, "rev-parse", "HEAD")
 
-        # Stubs on PATH: gh returns a JSON file (or fails); paseo ls/workspace ls read files.
         gh_json = os.path.join(tmp, "prs.json")
         agents_json = os.path.join(tmp, "agents.json")
         ws_json = os.path.join(tmp, "ws.json")
+        archive_log = os.path.join(tmp, "archive.log")
         gh_stub = os.path.join(bindir, "gh")
         paseo_stub = os.path.join(bindir, "paseo-stub")
         with open(gh_stub, "w") as fh:
@@ -507,14 +607,16 @@ def self_test():
         with open(paseo_stub, "w") as fh:
             fh.write('#!/bin/sh\ncase "$1 $2" in\n'
                      '  "workspace ls") cat "$FAKE_PASEO_WS" ;;\n'
-                     '  "workspace archive") echo "archived $3" ;;\n'
-                     '  "ls "*) cat "$FAKE_PASEO_AGENTS" ;;\n'
+                     '  "workspace archive") echo "$3" >> "$FAKE_ARCHIVE_LOG"; '
+                     '[ "$3" = "$FAKE_ARCHIVE_FAIL" ] && exit 1; exit 0 ;;\n'
+                     '  "ls "*) [ -n "$FAKE_PASEO_FAIL" ] && exit 1; cat "$FAKE_PASEO_AGENTS" ;;\n'
                      '  *) exit 1 ;;\nesac\n')
         for p in (gh_stub, paseo_stub):
             os.chmod(p, 0o755)
 
         omp = os.path.join(home, ".omp", "wt")
         paseo_root = os.path.join(home, ".paseo", "worktrees", "2qmexue6")
+        paseo_other = os.path.join(home, ".paseo", "worktrees", "other-proj")
         claude_root = os.path.join(main, ".claude", "worktrees")
         outside = os.path.join(tmp, "outside")
 
@@ -531,10 +633,22 @@ def self_test():
         heads["open-pr"] = add_wt(os.path.join(omp, "open-pr"), "fix/open-pr")
         heads["no-pr"] = add_wt(os.path.join(omp, "no-pr"), "feat/no-pr")
         heads["dirty"] = add_wt(os.path.join(omp, "dirty"), "chore/dirty")
-        write(os.path.join(omp, "dirty", "app", "src", "build", "Foo.kt"))
+        write(os.path.join(omp, "dirty", "app", "src", "main", "Foo.kt"))
         heads["buildonly"] = add_wt(os.path.join(omp, "buildonly"), "chore/buildonly")
         for rel in ("app/build/out.bin", "local.properties", ".gradle/x.txt"):
             write(os.path.join(omp, "buildonly", rel))
+        heads["ignored-private"] = add_wt(os.path.join(omp, "ignored-private"), "chore/ignored-private")
+        write(os.path.join(omp, "ignored-private", "scripts", "private-acoustic-fixtures", "clip.wav"))
+        write(os.path.join(omp, "ignored-private", "signing.jks"))
+        write(os.path.join(omp, "ignored-private", "app", "src", "build", "Foo.kt"))
+        heads["tracked-build"] = add_wt(os.path.join(omp, "tracked-build"), "chore/tracked-build")
+        tb = os.path.join(omp, "tracked-build")
+        write(os.path.join(tb, "tools", "build", "x.sh"), "echo 1\n")
+        g(tb, "add", "-f", "tools/build/x.sh")
+        g(tb, "commit", "-q", "-m", "tool")
+        heads["tracked-build"] = g(tb, "rev-parse", "HEAD")
+        write(os.path.join(tb, "tools", "build", "x.sh"), "echo 2\n")  # tracked, modified
+        heads["busy-live"] = add_wt(os.path.join(omp, "busy-live"), "chore/busy-live")
         heads["unpushed"] = add_wt(os.path.join(omp, "unpushed"), "chore/unpushed")
         unpushed_old = heads["unpushed"]
         write(os.path.join(omp, "unpushed", "g.txt"))
@@ -546,20 +660,31 @@ def self_test():
         heads["suffix-bad"] = add_wt(os.path.join(omp, "suffix-bad"), "feat/suffixbad-3")
         heads["space name"] = add_wt(os.path.join(omp, "space name"), "chore/space")
         heads["protected"] = add_wt(os.path.join(omp, "protected"), "chore/protected")
+        heads["reused"] = add_wt(os.path.join(omp, "reused"), "chore/reused")
         heads["paseo-clean"] = add_wt(os.path.join(paseo_root, "paseo-clean"), "chore/paseo-clean")
         heads["paseo-agent"] = add_wt(os.path.join(paseo_root, "paseo-agent"), "chore/paseo-agent")
+        heads["paseo-archfail"] = add_wt(os.path.join(paseo_root, "paseo-archfail"), "chore/paseo-archfail")
+        heads["paseo-other"] = add_wt(os.path.join(paseo_other, "paseo-other"), "chore/paseo-other")
         heads["claude-clean"] = add_wt(os.path.join(claude_root, "claude-clean"), "chore/claude-clean")
         heads["outside-wt"] = add_wt(os.path.join(outside, "outside-wt"), "chore/outside")
+        heads["locked-wt"] = add_wt(os.path.join(omp, "locked-wt"), "chore/locked")
+        g(main, "worktree", "lock", os.path.join(omp, "locked-wt"))
+        heads["build-active"] = add_wt(os.path.join(omp, "build-active"), "feat/build-active")
 
-        # no-pr is the Gradle prune target: old mtimes, build dirs present.
-        write(os.path.join(omp, "no-pr", "app", "build", "intermediates", "x.bin"))
-        write(os.path.join(omp, "no-pr", ".gradle", "cache.bin"))
-        old = time.time() - 3 * 86400
-        for dp, dns, fns in os.walk(os.path.join(omp, "no-pr")):
-            dns[:] = [d for d in dns if d != ".git"]
-            for f in fns:
-                if f != ".git":
-                    os.utime(os.path.join(dp, f), (old, old))
+        # Build output. no-pr is a prune target; build-active has an old file but a fresh dir (build
+        # in progress); outside-wt and locked-wt must never be pruned.
+        for name in ("no-pr", "outside-wt", "locked-wt"):
+            wt_path = os.path.join(omp, name) if name != "outside-wt" else os.path.join(outside, name)
+            write(os.path.join(wt_path, "app", "build", "intermediates", "x.bin"))
+            write(os.path.join(wt_path, ".gradle", "cache.bin"))
+            age(wt_path, time.time() - 3 * 86400, dirs=True)
+        write(os.path.join(omp, "build-active", "app", "build", "tmp", "x.bin"))
+        age(os.path.join(omp, "build-active"), time.time() - 3 * 86400, dirs=False)
+        os.utime(os.path.join(omp, "build-active", "app", "build", "tmp", "x.bin"),
+                 (time.time() - 3 * 86400,) * 2)
+
+        # Live process with its cwd in busy-live.
+        procs.append(subprocess.Popen(["sleep", "300"], cwd=os.path.join(omp, "busy-live")))
 
         prs = [
             {"number": 1, "state": "MERGED", "headRefName": "chore/merged-clean", "headRefOid": heads["merged-clean"]},
@@ -576,101 +701,170 @@ def self_test():
             {"number": 12, "state": "MERGED", "headRefName": "chore/paseo-agent", "headRefOid": heads["paseo-agent"]},
             {"number": 13, "state": "MERGED", "headRefName": "chore/claude-clean", "headRefOid": heads["claude-clean"]},
             {"number": 14, "state": "MERGED", "headRefName": "chore/outside", "headRefOid": heads["outside-wt"]},
+            {"number": 15, "state": "MERGED", "headRefName": "chore/ignored-private", "headRefOid": heads["ignored-private"]},
+            {"number": 16, "state": "MERGED", "headRefName": "chore/tracked-build", "headRefOid": heads["tracked-build"]},
+            {"number": 17, "state": "MERGED", "headRefName": "chore/busy-live", "headRefOid": heads["busy-live"]},
+            {"number": 18, "state": "MERGED", "headRefName": "chore/locked", "headRefOid": heads["locked-wt"]},
+            {"number": 19, "state": "MERGED", "headRefName": "chore/paseo-archfail", "headRefOid": heads["paseo-archfail"]},
+            {"number": 20, "state": "MERGED", "headRefName": "chore/paseo-other", "headRefOid": heads["paseo-other"]},
+            {"number": 21, "state": "CLOSED", "headRefName": "chore/reused", "headRefOid": heads["reused"]},
+            {"number": 22, "state": "OPEN", "headRefName": "chore/reused", "headRefOid": heads["reused"]},
         ]
         with open(gh_json, "w") as fh:
             json.dump(prs, fh)
         with open(agents_json, "w") as fh:
             json.dump([{"cwd": os.path.join(paseo_root, "paseo-agent")}], fh)
         with open(ws_json, "w") as fh:
-            json.dump([{"workspaceId": "wks_test", "cwd": os.path.join(paseo_root, "paseo-clean")}], fh)
+            json.dump([
+                {"workspaceId": "wks_test", "cwd": os.path.join(paseo_root, "paseo-clean")},
+                {"workspaceId": "wks_test2", "cwd": os.path.join(paseo_root, "paseo-clean")},
+                {"workspaceId": "wks_fail", "cwd": os.path.join(paseo_root, "paseo-archfail")},
+            ], fh)
 
         env = dict(os.environ, HOME=home, PATH=bindir + os.pathsep + os.environ.get("PATH", ""),
                    PASEO_BIN=paseo_stub, FAKE_GH_JSON=gh_json, FAKE_PASEO_AGENTS=agents_json,
-                   FAKE_PASEO_WS=ws_json)
-        env.pop("FAKE_GH_FAIL", None)
-        me = os.path.abspath(__file__)
+                   FAKE_PASEO_WS=ws_json, FAKE_ARCHIVE_LOG=archive_log, FAKE_ARCHIVE_FAIL="wks_fail")
+        for k in ("FAKE_GH_FAIL", "FAKE_PASEO_FAIL"):
+            env.pop(k, None)
+        me = os.environ.get("CLEANUP_UNDER_TEST", os.path.abspath(__file__))
 
         def run_script(args, cwd, extra_env=None):
-            e = dict(env, **(extra_env or {}))
-            p = subprocess.run([sys.executable, me, *args], cwd=cwd, env=e,
-                               capture_output=True, text=True)
-            return p
+            return subprocess.run([sys.executable, me, *args], cwd=cwd,
+                                  env=dict(env, **(extra_env or {})), capture_output=True, text=True)
 
         def by_name(rows):
-            out = {}
-            for r in rows:
-                out[os.path.basename(r["path"])] = r
-            return out
+            return {os.path.basename(r["path"]): r for r in rows}
+
+        def dry(extra_args=(), cwd=None, extra_env=None):
+            p = run_script(["--json", "--main", main, *extra_args], cwd or main, extra_env)
+            if p.returncode != 0:
+                failures.append(f"dry run exit {p.returncode}: {p.stderr[-300:]}")
+                return None
+            return json.loads(p.stdout)
 
         # 1. Dry run classification.
-        p = run_script(["--json", "--main", main, "--protect", os.path.join(omp, "protected")], main)
-        check(p.returncode == 0, f"dry run exit {p.returncode}: {p.stderr[-300:]}")
-        data = json.loads(p.stdout) if p.returncode == 0 else {"worktrees": [], "summary": {}}
-        rows = by_name(data["worktrees"])
+        data = dry(["--protect", os.path.join(omp, "protected")])
+        rows = by_name(data["worktrees"]) if data else {}
         expect = {
             "merged-clean": ("REMOVABLE", "done-pr"),
             "open-pr": ("KEEP", "open-pr"),
             "no-pr": ("KEEP", "no-pr"),
             "dirty": ("KEEP", "uncommitted"),
             "buildonly": ("REMOVABLE", "done-pr"),
+            "ignored-private": ("KEEP", "ignored"),
+            "tracked-build": ("KEEP", "uncommitted"),
+            "busy-live": ("KEEP", "busy"),
             "unpushed": ("KEEP", "unpushed"),
             "empty": ("KEEP", "no-pr"),
             "suffix-ok": ("REMOVABLE", "done-pr"),
             "suffix-bad": ("KEEP", "no-pr"),
             "space name": ("REMOVABLE", "done-pr"),
             "protected": ("KEEP", "protected"),
+            "reused": ("KEEP", "open-pr"),
             "paseo-clean": ("REMOVABLE", "done-pr"),
             "paseo-agent": ("KEEP", "agent"),
+            "paseo-other": ("REMOVABLE", "done-pr"),
             "claude-clean": ("REMOVABLE", "done-pr"),
             "outside-wt": ("KEEP", "outside"),
+            "locked-wt": ("KEEP", "locked"),
+            "build-active": ("KEEP", "no-pr"),
             os.path.basename(main): ("KEEP", "main"),
         }
         for name, (cls, why) in expect.items():
             r = rows.get(name)
             check(r is not None and r["cls"] == cls and r["why"] == why,
                   f"{name}: expected {cls}/{why}, got {r and (r['cls'], r['why'], r['reason'])}")
-        check(rows.get("suffix-ok", {}).get("reason", "").find("-N suffix") >= 0,
+        check("-N suffix" in rows.get("suffix-ok", {}).get("reason", ""),
               "suffix-ok reason should mention the -N suffix confirmation")
         check(rows.get("no-pr", {}).get("gradle_bytes", 0) > 0,
               "no-pr should report prunable build output")
+        check(rows.get("build-active", {}).get("gradle_bytes", 1) == 0,
+              "a build in progress (fresh dir under build/) must not be pruned")
+        check(rows.get("outside-wt", {}).get("gradle_bytes", 1) == 0,
+              "outside-root worktree must never be pruned")
+        check(rows.get("locked-wt", {}).get("gradle_bytes", 1) == 0,
+              "locked worktree must never be pruned")
         check(rows.get("open-pr", {}).get("gradle_bytes", 0) == 0,
-              "open-pr was modified recently: its build output must not be pruned")
-        check(rows.get("paseo-agent", {}).get("gradle_bytes", 0) == 0,
+              "open-pr worktree was modified recently: its build output must not be pruned")
+        check(rows.get("paseo-agent", {}).get("gradle_bytes", 1) == 0,
               "an agent-owned worktree must not be pruned")
-        check(data["summary"].get("mode") == "dry-run", "summary should say dry-run")
         check(os.path.isdir(os.path.join(omp, "merged-clean")), "dry run deleted a worktree")
+        check(data is not None and data["summary"].get("mode") == "dry-run", "summary should say dry-run")
 
-        # 2. Running from a worktree keeps it.
-        p = run_script(["--json", "--main", main], os.path.join(omp, "merged-clean"))
-        rows2 = by_name(json.loads(p.stdout)["worktrees"]) if p.returncode == 0 else {}
-        check(rows2.get("merged-clean", {}).get("why") == "self",
+        # 2. Running from a worktree keeps it (self).
+        d2 = dry(cwd=os.path.join(omp, "merged-clean"))
+        r2 = by_name(d2["worktrees"]) if d2 else {}
+        check(r2.get("merged-clean", {}).get("why") == "self",
               "worktree the script runs from must be kept (self)")
 
-        # 3. gh failure keeps everything.
-        p = run_script(["--json", "--main", main], main, {"FAKE_GH_FAIL": "1"})
-        rows3 = json.loads(p.stdout)["worktrees"] if p.returncode == 0 else []
-        check(rows3 and not any(r["cls"] == "REMOVABLE" for r in rows3),
+        # 3. --protect on a parent directory protects the worktrees under it.
+        d3 = dry(["--protect", omp])
+        r3 = by_name(d3["worktrees"]) if d3 else {}
+        check(r3.get("merged-clean", {}).get("why") == "protected",
+              "--protect on a parent dir must protect worktrees under it")
+
+        # 4. Paseo failure keeps worktrees on every root (omp included).
+        d4 = dry(extra_env={"FAKE_PASEO_FAIL": "1"})
+        r4 = by_name(d4["worktrees"]) if d4 else {}
+        check(r4.get("merged-clean", {}).get("why") == "agent",
+              "paseo failure must keep an omp worktree")
+        check(not any(r["cls"] == "REMOVABLE" for r in (d4["worktrees"] if d4 else [])),
+              "paseo failure must keep every worktree")
+
+        # 5. gh failure keeps everything.
+        d5 = dry(extra_env={"FAKE_GH_FAIL": "1"})
+        check(d5 is not None and d5["worktrees"] and not any(r["cls"] == "REMOVABLE" for r in d5["worktrees"]),
               "gh failure must keep every worktree")
 
-        # 4. Apply: removes REMOVABLE only, prunes stale build output only.
+        # 6. Apply: removes REMOVABLE only, prunes stale build output only.
         p = run_script(["--apply", "--main", main, "--protect", os.path.join(omp, "protected")], main)
         check(p.returncode == 0, f"apply exit {p.returncode}: {p.stderr[-300:]}")
-        for name in ("merged-clean", "buildonly", "suffix-ok", "space name", "paseo-clean", "claude-clean"):
-            path = {"paseo-clean": os.path.join(paseo_root, name), "claude-clean": os.path.join(claude_root, name)}.get(
-                name, os.path.join(omp, name))
+        removed = {
+            "merged-clean": os.path.join(omp, "merged-clean"),
+            "buildonly": os.path.join(omp, "buildonly"),
+            "suffix-ok": os.path.join(omp, "suffix-ok"),
+            "space name": os.path.join(omp, "space name"),
+            "paseo-clean": os.path.join(paseo_root, "paseo-clean"),
+            "paseo-other": os.path.join(paseo_other, "paseo-other"),
+            "claude-clean": os.path.join(claude_root, "claude-clean"),
+        }
+        for name, path in removed.items():
             check(not os.path.exists(path), f"apply should remove {name}")
-        for name in ("open-pr", "dirty", "unpushed", "no-pr", "protected"):
-            check(os.path.isdir(os.path.join(omp, name)), f"apply must keep {name}")
-        check(os.path.isdir(os.path.join(paseo_root, "paseo-agent")), "apply must keep paseo-agent")
-        check(os.path.isdir(os.path.join(outside, "outside-wt")), "apply must keep outside-wt")
+        kept_dirs = [os.path.join(omp, n) for n in (
+            "open-pr", "dirty", "unpushed", "no-pr", "protected", "ignored-private", "tracked-build",
+            "busy-live", "reused", "locked-wt", "build-active")]
+        kept_dirs += [os.path.join(paseo_root, "paseo-agent"), os.path.join(paseo_root, "paseo-archfail"),
+                      os.path.join(outside, "outside-wt")]
+        for path in kept_dirs:
+            check(os.path.isdir(path), f"apply must keep {os.path.relpath(path, tmp)}")
         check(not os.path.exists(os.path.join(omp, "no-pr", "app", "build")), "no-pr app/build should be pruned")
         check(not os.path.exists(os.path.join(omp, "no-pr", ".gradle")), "no-pr .gradle should be pruned")
+        check(os.path.isdir(os.path.join(omp, "build-active", "app", "build")), "build-active build must survive")
+        check(os.path.isdir(os.path.join(outside, "outside-wt", "app", "build")), "outside build must survive")
+        check(os.path.isdir(os.path.join(omp, "locked-wt", "app", "build")), "locked build must survive")
         check(os.path.exists(os.path.join(omp, "no-pr", ".git")), "no-pr must keep its git link")
-        check(os.path.isfile(os.path.join(omp, "dirty", "app", "src", "build", "Foo.kt")),
-              "uncommitted source under src/build must survive")
+        check(os.path.isfile(os.path.join(omp, "dirty", "app", "src", "main", "Foo.kt")),
+              "uncommitted source must survive")
+        check(os.path.isfile(os.path.join(omp, "ignored-private", "signing.jks")),
+              "ignored private file (.jks) must survive")
+        check(os.path.isfile(os.path.join(omp, "ignored-private", "scripts", "private-acoustic-fixtures", "clip.wav")),
+              "ignored private file (.wav) must survive")
+        check(os.path.isfile(os.path.join(omp, "tracked-build", "tools", "build", "x.sh")),
+              "modified tracked file under tools/build must survive")
+        archived = open(archive_log).read().split() if os.path.exists(archive_log) else []
+        check("wks_test" in archived and "wks_test2" in archived,
+              f"every workspace id for a cwd must be archived, got {archived}")
+        check("wks_fail" in archived and os.path.isdir(os.path.join(paseo_root, "paseo-archfail")),
+              "a failed archive must keep the worktree (no git remove fallback)")
         listing = g(main, "worktree", "list", "--porcelain")
-        check(os.path.join(omp, "merged-clean") not in listing, "git registration of removed worktree remains")
+        check(os.path.join(omp, "merged-clean") not in listing,
+              "git registration of removed worktree remains")
+        # Branches survive worktree removal.
+        check(g(main, "branch", "--list", "chore/merged-clean").strip() != "",
+              "removing a worktree must not delete its branch")
     finally:
+        for pr in procs:
+            pr.kill()
         shutil.rmtree(tmp, ignore_errors=True)
 
     if failures:
