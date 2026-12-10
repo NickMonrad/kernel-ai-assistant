@@ -7,6 +7,8 @@ data class ChatMessage(
     val thinkingText: String? = null,
     val isStreaming: Boolean = false,
     val toolCall: ToolCallInfo? = null,
+    /** Set on a reply cut at the context window. UI only: never persisted, indexed or spoken (#1703). */
+    val contextLimitNotice: Boolean = false,
 ) {
     enum class Role { USER, ASSISTANT }
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.InferenceException
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
@@ -282,6 +283,38 @@ class ChatViewModelSettingsApplyTest {
         coVerify(exactly = 2) { conversationRepository.createConversation() }
         coVerify(exactly = 1) { modelSettingsRepository.saveSettings(d) }
 
+        clearViewModel(viewModel)
+    }
+
+    @Test
+    fun `apply installs into the emptied chat and the first turn does not rebuild`() = runTest(dispatcher) {
+        // F5 (#1703): the apply installs the prompt into the emptied chat and bumps the engine epoch. The install is
+        // recorded, so the first turn does not replay and reinstall the same prompt.
+        setupInitPrerequisites()
+        val epoch = MutableStateFlow(0L)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        var installs = 0
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            installs++
+            epoch.value += 1
+        }
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Hi."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        isReadyFlow.value = true
+        advanceUntilIdle()
+        viewModel.applyModelSettingsAndStartNewChat(draft())
+        advanceUntilIdle()
+        val installsAfterApply = installs
+
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsAfterApply, installs)
         clearViewModel(viewModel)
     }
 

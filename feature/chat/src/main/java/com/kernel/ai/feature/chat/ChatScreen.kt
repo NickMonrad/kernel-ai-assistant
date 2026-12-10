@@ -1517,6 +1517,14 @@ internal fun MessageBubble(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 ToolLinkList(urls = surfacedFallbackLinks)
                             }
+                            if (message.contextLimitNotice) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "This reply reached the context limit and may be cut short.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (message.isStreaming) {
                                 val generatingMessage = remember { LoadingMessages.randomGenerating() }
                                 Row(

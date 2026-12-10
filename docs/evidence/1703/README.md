@@ -102,9 +102,46 @@ Debug build versionCode 5583, installed with `install -r` on S23U and S21. Drive
 
 - The post-trim replay is `mode=RARE` on both devices, as expected for `systemPromptInstall`.
 - Expectation, 3-pair version: with about 300-word replies the replay keeps the list. Met on S23U. On S21 the replies were 2.4–5× the target, so plain03 hit a proactive reset (TRIGGER, budget 1438) and dropped the list before the trim. RARE cannot restore a pair that was already dropped. This is the capacity limit from the review, not a replay bug: TRIGGER holds about 1.4–1.8k tokens of history between resets.
-- The probe on S21 logged `backend=CPU` 5 times and `backend=GPU` 0 times. Not investigated here.
+- The probe on S21 logged `backend=CPU` 5 times and `backend=GPU` 0 times. Cause, from the same run's log: `Available memory (1841 MB) below GPU minimum (2048 MB) — skipping GPU backend`. The engine's memory gate chose CPU, so the probe does not show a GPU defect. The F2 GPU run on the final head is in its own section below.
 - One run per device. Not repeated after the S21 result.
 - Heat: no pause fired on either device. S23U `stay_on_while_plugged_in` stayed 15. S21 was set to `usb` for the run and restored to 0.
+
+## Review round 4 (F1, F5, F6, F7)
+
+Code fixes after the round-3 review. Each has a test that failed before the fix and passes after it.
+
+- **F1, load_skill envelope only on likely skill turns.** The 1507-token load_skill envelope is reserved only when the user text matches `looksLikeLoadSkillRequest`. Other tool turns reserve only the tool-use rules. Boundaries on a 7000 window, from `ChatViewModelInitTest`: a skill-like tool turn resets at native 3400; a non-skill tool turn keeps at 4500 and resets at 4900. The load_skill result budget (`ContextBudgetExceeded`) bounds turns that skip the envelope. Mutation check: forcing the envelope on fails the native-4500 test.
+- **F5, install records the epoch on an empty reply.** The initGemma4 prompt install and the settings-apply install record the conversation epoch when no assistant reply exists, so the first turn does not rebuild for its own install. Before: 2 installs on the first turn. After: 1. Mutation check: removing the record in the settings-apply path fails `ChatViewModelSettingsApplyTest` (`apply installs into the emptied chat and the first turn does not rebuild`).
+- **F6, proactive and turn-count resets use TRIGGER.** A pending RARE reason no longer overrides them. Mutation check: restoring RARE-first fails the proactive-reset test.
+- **F7, context-limit notice is UI-only.** A reply that completes at the window after a streamed token keeps its text. The notice is a `ChatMessage.contextLimitNotice` flag: not persisted, not indexed, not spoken, not replayed. The flag is lost on reload. The next turn replays with `completionAtWindow`.
+
+Checks on the final source: `:feature:chat:testDebugUnitTest` (full, `--rerun-tasks`): 1345 tests, 0 failures. `:core:inference:testDebugUnitTest`: 363, 0 failures. `:feature:settings:testDebugUnitTest`: 709, 0 failures. `:app:assembleDebug -PversionCode=5584`: succeeded.
+
+## F2: S21 GPU run on the final source
+
+Debug build versionCode 5584, `install -r` on S21 (SM-G991B). Driver mode `gpu15` (`/tmp/evidence/ui_driver.py`, not committed): shopping list, 12 plain topics with no early break, 3 tool turns, unfiltered logcat. Heat guard and battery guard active; no pause fired. Memory gate: no `Available memory … below GPU minimum` line, so the engine chose GPU (`Engine path: backend=GPU activation=default`).
+
+| Check | Result |
+|---|---|
+| Turns sent / replies persisted | 16 / 16 (one conversation, 92 conversation ids in the DB overall) |
+| Turns that reached the LLM | 13 (12 plain, tool1). Shopping list (`create_list`), tool2 weather (`get_weather`), tool3 add oat milk (`add_to_list`) were intent-routed, no model call |
+| TTFT lines | 13, all `backend=GPU`. 0 CPU |
+| `backend=GPU` / `backend=CPU` log lines | 47 / 0 |
+| `Status Code 13` | 0 |
+| OpenCL errors (E or W level) | 0. 99 info-level lines mention OpenCL |
+| Generation retries scheduled | 0 |
+| `FATAL EXCEPTION` | 0 |
+| Peak native tokens (window 7000) | 5094 |
+| Rebuilds | `titleGeneration` RARE budget 3199, kept 2; `proactiveReset` TRIGGER 1456, kept 1, dropped 4; `proactiveReset` TRIGGER 1428, kept 3, dropped 7 |
+| Heat pauses | 0 (`pauses.jsonl` absent). Peak temperature not logged by the driver |
+
+Pass rule (0 `Status Code 13`, 0 OpenCL errors, every TTFT line `backend=GPU`): met.
+
+Answers: "Which item came third?" (tool1) → "I need more context to answer that. What are you referring to?" **Failed.** The two proactive resets dropped the shopping list before tool1 (`dropped=4`, then `dropped=7`). [INFERENCE] This is replay capacity, not GPU: the list turn was intent-routed and the TRIGGER budget held 1.4–1.5k tokens. "What's the weather like in Dunedin?" (tool2) and "Add oat milk to the shopping list." (tool3) answered correctly.
+
+Aborted first attempt, no turns sent: the app was on the Chats list, so the driver found no Send control. Not evidence. Second attempt is the run above.
+
+Owner question, F1 bounds: with the envelope on skill-like turns a tool turn resets at about native 3400; otherwise it resets between 4500 and 4900. Both sit on a 7000 window and are unit-test bounds, not device measurements.
 
 ## Waivers
 
@@ -113,7 +150,7 @@ Debug build versionCode 5583, installed with `install -r` on S23U and S21. Drive
 | Release build, signed | Debug build stands in for release; production signing needs approval. |
 | Overflow recovery on device | Not reached; the 7001 turn (flag 2) had no overflow marker. Covered by `ContextWindowManagerReplayBudgetTest` and ChatViewModel unit tests. |
 | Attribution of the 3 unattributed rebuilds | The soak build logged no per-site reason (flag 1). The PR head adds the tag; the soak was not rerun. |
-| Soak on the PR head | Not rerun for the final head. See the PR body for the device run on that head. |
+| Soak on the PR head | The soak was not rerun. Final-source device evidence is one S21 GPU run (section "F2: S21 GPU run on the final source"). No S23U run on the final head. |
 | CI run | Run on the PR. |
 
 ## Known limitations
