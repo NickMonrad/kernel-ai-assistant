@@ -187,11 +187,34 @@ class TapWindowTest(unittest.TestCase):
                 mock.patch.object(sw, "focus_is_jandal", return_value=True), \
                 mock.patch.object(sw, "adb") as adb, \
                 mock.patch.object(sw.time, "sleep", side_effect=retry_logs_during_wait):
-            start = tap_ptt("unused", lc)
+            start, _ = tap_ptt("unused", lc)
         self.assertEqual(start, 1 + len(stale))
         adb.assert_called_with("unused", "shell", "input", "tap", "100", "200")
         self.assertIsNone(mic_open_index(lc.lines, start, OUR_PIDS))
         self.assertIsNone(observed_route(lc.lines[start:]))
+
+    def test_focus_line_arriving_during_the_tap_gives_a_non_negative_listen_time(self):
+        # The tap itself takes 0.1 s on the fake clock, and the focus line lands 0.02 s into it. t0 must be the instant
+        # just before the tap, so the hit reads 0.02 s, not a negative time from a t0 taken after the tap returned.
+        clock = {"t": 5.0}
+        lc = fake_log(lines=[NOISE], at=0.0)
+
+        def tap_logs_focus_then_takes_time(*_args):
+            lc.add(FOCUS_APP, clock["t"] + 0.02)
+            clock["t"] += 0.1
+
+        with mock.patch.object(sw, "ptt_point", return_value=(100, 200)), \
+                mock.patch.object(sw, "focus_is_jandal", return_value=True), \
+                mock.patch.object(sw, "adb", side_effect=tap_logs_focus_then_takes_time), \
+                mock.patch.object(sw.time, "monotonic", side_effect=lambda: clock["t"]), \
+                mock.patch.object(sw.time, "sleep"), \
+                mock.patch.object(sw, "ui_dump", return_value=""):
+            start, t_tap = tap_ptt("unused", lc)
+            opened = wait_listening("unused", lc, start, t_tap, sw.LISTEN_TIMEOUT)
+        self.assertIsNotNone(opened)
+        listen_s, _ = opened
+        self.assertAlmostEqual(listen_s, 0.02, places=6)
+        self.assertGreaterEqual(listen_s, 0.0)
 
     def test_missing_ptt_returns_none_without_tapping(self):
         lc = SimpleNamespace(lines=[], pids=OUR_PIDS)

@@ -235,8 +235,9 @@ def tap(serial: str, point: tuple[int, int]) -> None:
     adb(serial, "shell", "input", "tap", str(point[0]), str(point[1]))
 
 
-def tap_ptt(serial: str, lc: Logcat) -> int | None:
-    """Tap PTT and return the log index just before that tap, or None when PTT never appears.
+def tap_ptt(serial: str, lc: Logcat) -> tuple[int, float] | None:
+    """Tap PTT and return (log index just before that tap, time.monotonic() just before that tap), or None when PTT never
+    appears. The time is the listen clock's t0: a focus line that arrives during the tap is then never before t0.
 
     The index is taken after any cancel and wait, so lines the previous trial logs while PTT is absent (a silent retry)
     fall before this trial's window. Every tap checks that Jandal has focus first."""
@@ -252,8 +253,9 @@ def tap_ptt(serial: str, lc: Logcat) -> int | None:
     if pt is None:
         return None
     start = len(lc.lines)
+    t_tap = time.monotonic()
     tap(serial, pt)
-    return start
+    return start, t_tap
 
 
 def play(player: str, remote_name: str) -> None:
@@ -414,8 +416,8 @@ def run(args: argparse.Namespace) -> None:
             if now_pids != lc.pids:
                 raise SystemExit(f"{PKG} pid changed {sorted(lc.pids)} -> {sorted(now_pids)} mid-session; results so far are "
                                  f"kept. Restart the run from a fresh session.")
-            start = tap_ptt(args.listener, lc)
-            if start is None:
+            tapped = tap_ptt(args.listener, lc)
+            if tapped is None:
                 rec["result"] = "NO_PTT_BUTTON"
                 rec["route"] = "none"
                 no_ptt_streak += 1
@@ -423,7 +425,7 @@ def run(args: argparse.Namespace) -> None:
                     ui_dump(args.listener))
             else:
                 no_ptt_streak = 0
-                t_tap = time.monotonic()
+                start, t_tap = tapped
                 opened = wait_listening(args.listener, lc, start, t_tap, LISTEN_TIMEOUT)
                 if opened is None:
                     rec["result"] = "MIC_NOT_OPEN"
