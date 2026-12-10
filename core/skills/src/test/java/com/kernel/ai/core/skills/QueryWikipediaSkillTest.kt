@@ -4,6 +4,7 @@ import com.kernel.ai.core.skills.js.JsSkillRendererGoneException
 import com.kernel.ai.core.skills.js.JsSkillRunner
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -350,5 +351,122 @@ class QueryWikipediaSkillTest {
         val thrown = runCatching { runQuery("Andy Samberg") }.exceptionOrNull()
 
         assertInstanceOf(CancellationException::class.java, thrown)
+    }
+
+    // #2437: a disambiguation page lists several topics. It must never be the reply.
+
+    private val queenstownListing = "Wikipedia disambiguation page for: Queenstown\n\n" +
+        "Queenstown is the name of several human settlements in New Zealand, Australia, the United States and Canada.\n\n" +
+        "Read more: https://en.wikipedia.org/wiki/Queenstown"
+
+    private val queenstownNz = WikipediaArticleEvidence(
+        title = "Queenstown, New Zealand",
+        url = "https://en.wikipedia.org/wiki/Queenstown,_New_Zealand",
+        summary = "Queenstown is a resort town in the Otago region of New Zealand's South Island.",
+        extract = "Queenstown is a resort town in the Otago region of New Zealand's South Island.",
+    )
+
+    private fun homeCountry(code: String?): HomeCountryProvider = mockk {
+        every { countryCode() } returns code
+    }
+
+    private fun disambiguationEvidenceJson(): String = org.json.JSONObject(
+        mapOf(
+            "title" to "Queenstown",
+            "url" to "https://en.wikipedia.org/wiki/Queenstown",
+            "summary" to "Queenstown is the name of several human settlements.",
+            "extract" to "Queenstown is the name of several human settlements.",
+            "disambiguation" to true,
+        ),
+    ).toString()
+
+    @Test
+    fun `disambiguation with a home country retries the qualified title and answers from that article`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand"))
+        } returns "Queenstown, New Zealand\n\n${queenstownNz.summary}\n\nRead more: ${queenstownNz.url}"
+        val skill = QueryWikipediaSkill(runner, homeCountry("nz"))
+
+        val result = skill.execute(SkillCall("query_wikipedia", mapOf("query" to "Queenstown")))
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result).content
+        assertTrue(reply.startsWith("Queenstown, New Zealand"))
+        assertFalse(reply.contains("several human settlements"))
+        coVerify(exactly = 1) { runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand")) }
+    }
+
+    @Test
+    fun `disambiguation without a home country never posts the listing and lets the model answer or ask`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
+
+        val result = QueryWikipediaSkill(runner, homeCountry(null)).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertFalse(success.content.contains("several human settlements"))
+        assertTrue(success.content.contains("Ask the user which \"Queenstown\" they mean"))
+        coVerify(exactly = 1) { runner.execute(any(), any()) }
+    }
+
+    @Test
+    fun `disambiguation whose qualified retry is also a listing falls back to the model`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns queenstownListing
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand"))
+        } returns queenstownListing
+
+        val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertFalse(success.content.contains("several human settlements"))
+    }
+
+    @Test
+    fun `factual question on a disambiguation page retries with the home country and answers from evidence`() = runTest {
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown", "mode" to "evidence"))
+        } returns disambiguationEvidenceJson()
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "mode" to "evidence"))
+        } returns org.json.JSONObject(
+            mapOf(
+                "title" to queenstownNz.title,
+                "url" to queenstownNz.url,
+                "summary" to queenstownNz.summary,
+                "extract" to queenstownNz.extract,
+            ),
+        ).toString()
+        val skill = QueryWikipediaSkill(runner, homeCountry("nz"))
+
+        val result = skill.execute(
+            SkillCall(
+                "query_wikipedia",
+                mapOf("query" to "Queenstown", QueryWikipediaSkill.QUESTION_ARGUMENT to "Is Queenstown in New Zealand?"),
+            ),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.contains("Article: Queenstown, New Zealand"))
+        assertFalse(success.content.contains("several human settlements"))
+    }
+
+    @Test
+    fun `normal article is not retried and keeps the direct summary`() = runTest {
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand"))
+        } returns "Queenstown, New Zealand\n\n${queenstownNz.summary}"
+        val skill = QueryWikipediaSkill(runner, homeCountry("nz"))
+
+        val result = skill.execute(SkillCall("query_wikipedia", mapOf("query" to "Queenstown, New Zealand")))
+
+        assertEquals(
+            "Queenstown, New Zealand\n\n${queenstownNz.summary}",
+            (result as SkillResult.DirectReply).content,
+        )
+        coVerify(exactly = 1) { runner.execute(any(), any()) }
     }
 }

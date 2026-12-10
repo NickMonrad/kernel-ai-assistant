@@ -3,13 +3,13 @@ package com.kernel.ai.core.skills.natives
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.LocationServices
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
+import com.kernel.ai.core.skills.HomeCountryProvider
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillParameter
@@ -1211,15 +1211,7 @@ class GetWeatherSkill @Inject constructor(
      * Home country for geocoding bias, resolved on-device: network country, then SIM country, then
      * the first app locale's region. No location is read and no network request is made (#1894).
      */
-    private fun homeCountryCode(): String? {
-        val network = runCatching { telephonyManager()?.networkCountryIso }.getOrNull()
-        val sim = runCatching { telephonyManager()?.simCountryIso }.getOrNull()
-        val locale = runCatching { context.resources.configuration.locales[0].country }.getOrNull()
-        return listOf(network, sim, locale).firstOrNull { !it.isNullOrBlank() }?.lowercase()
-    }
-
-    private fun telephonyManager(): TelephonyManager? =
-        runCatching { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }.getOrNull()
+    private fun homeCountryCode(): String? = HomeCountryProvider(context).countryCode()
 
     // ── Location ──────────────────────────────────────────────────────────────
 

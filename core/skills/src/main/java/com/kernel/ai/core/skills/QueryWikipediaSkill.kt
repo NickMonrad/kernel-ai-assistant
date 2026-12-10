@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.js.JsSkillRunner
+import com.kernel.ai.core.skills.natives.englishCountryName
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import javax.inject.Inject
@@ -267,6 +268,23 @@ internal fun wikipediaNoEvidenceResult(query: String, question: String): String 
         "Wikipedia did not provide evidence for the user's question: \"$question\". " +
         "Say that Wikipedia did not establish an answer; do not guess."
 
+/** First line of a plain-text result for a disambiguation page; set by the query-wikipedia JS skill (#2437). */
+internal const val WIKIPEDIA_DISAMBIGUATION_PREFIX = "Wikipedia disambiguation page for:"
+
+/**
+ * True when a query-wikipedia result is a disambiguation page (Wikipedia REST summary type "disambiguation"),
+ * in either plain-text or evidence-JSON form. Such a page is a list of topics, never an answer (#2437).
+ */
+internal fun isWikipediaDisambiguation(raw: String): Boolean {
+    if (raw.trimStart().startsWith("{")) {
+        return runCatching { JSONObject(raw).optBoolean("disambiguation") }.getOrDefault(false)
+    }
+    return raw.startsWith(WIKIPEDIA_DISAMBIGUATION_PREFIX)
+}
+
+private fun isWikipediaNoResult(raw: String): Boolean =
+    WIKIPEDIA_NO_RESULT_PREFIXES.any { raw.startsWith(it) }
+
 /**
  * Public skill surface for Wikipedia lookups.
  *
@@ -277,6 +295,7 @@ internal fun wikipediaNoEvidenceResult(query: String, question: String): String 
 @Singleton
 class QueryWikipediaSkill @Inject constructor(
     private val runner: JsSkillRunner,
+    private val homeCountry: HomeCountryProvider? = null,
 ) : Skill {
 
     override val name = "query_wikipedia"
@@ -338,16 +357,46 @@ class QueryWikipediaSkill @Inject constructor(
     }
 
     private suspend fun lookup(query: String, question: String?): SkillResult {
-        if (question == null) {
-            val result = runner.execute("query-wikipedia", mapOf("query" to query))
-            return SkillResult.DirectReply(filterWikipediaResult(query, result))
+        val first = fetch(query, question)
+        if (!isWikipediaDisambiguation(first)) return resultFor(query, first, question)
+        // #2437: a disambiguation page lists several topics, so it is not an answer. Retry once with the
+        // user's home country ("Queenstown, New Zealand"); otherwise let the model answer or ask which one.
+        val qualified = homeCountry?.countryCode()?.let(::englishCountryName)?.let { "$query, $it" }
+            ?: return disambiguationFallback(query, question)
+        val retry = fetch(qualified, question)
+        if (isWikipediaDisambiguation(retry) || isWikipediaNoResult(retry)) {
+            return disambiguationFallback(query, question)
         }
-        // Factual question: return bounded evidence so the model answers it in the same turn (#1689).
-        val raw = runner.execute("query-wikipedia", mapOf("query" to query, "mode" to "evidence"))
+        return resultFor(qualified, retry, question)
+    }
+
+    private suspend fun fetch(query: String, question: String?): String =
+        if (question == null) {
+            runner.execute("query-wikipedia", mapOf("query" to query))
+        } else {
+            // Factual question: bounded evidence so the model answers it in the same turn (#1689).
+            runner.execute("query-wikipedia", mapOf("query" to query, "mode" to "evidence"))
+        }
+
+    private fun resultFor(query: String, raw: String, question: String?): SkillResult {
+        if (question == null) return SkillResult.DirectReply(filterWikipediaResult(query, raw))
         val evidence = parseWikipediaArticleEvidence(raw)?.takeIf {
             !isIdentifierLikeWikipediaQuery(query) || hasConfidentWikipediaIdentifierMatch(query, it.title)
         } ?: return SkillResult.Success(wikipediaNoEvidenceResult(query, question))
         return SkillResult.Success(formatWikipediaEvidence(question, evidence))
+    }
+
+    /**
+     * Used when no single article can be chosen. Success (not DirectReply) so the model writes the reply;
+     * the disambiguation listing itself is never shown to the user.
+     */
+    private fun disambiguationFallback(query: String, question: String?): SkillResult {
+        val asked = question?.let { " The user's question was \"$it\"." }.orEmpty()
+        return SkillResult.Success(
+            "Wikipedia lists several topics named \"$query\" and does not single one out, so no article is quoted." +
+                asked + " Do not repeat the Wikipedia listing. Ask the user which \"$query\" they mean, or answer " +
+                "from your own knowledge and say which one you assumed.",
+        )
     }
 
     companion object {

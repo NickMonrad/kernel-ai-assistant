@@ -7,8 +7,9 @@
  * Compatible with Google AI Edge Gallery's ai_edge_gallery_get_result() contract.
  *
  * Args: { query: string, mode?: "evidence" }
- * Returns: A plain-text Wikipedia summary for the query. With mode="evidence", returns JSON
- * {title, url, summary, extract} where extract is the bounded plain-text article body (section
+ * Returns: A plain-text Wikipedia summary for the query. A disambiguation page is prefixed
+ * "Wikipedia disambiguation page for:" so the caller can retry with a qualified title (#2437).
+ * With mode="evidence", returns JSON {title, url, summary, extract, disambiguation} where extract is the bounded plain-text article body (section
  * headings as "== Heading ==") for question-targeted passage selection in QueryWikipediaSkill.
  *
  * Strategy:
@@ -33,6 +34,7 @@ async function ai_edge_gallery_get_result(data) {
         url: pageUrlOf(summary),
         summary: summary.extract,
         extract: await fetchPlainExtract(title),
+        disambiguation: isDisambiguation(summary),
     });
 }
 
@@ -84,6 +86,11 @@ async function fetchPlainExtract(title) {
     }
 }
 
+// REST summary type "disambiguation" marks a page that lists several topics sharing one name (#2437).
+function isDisambiguation(json) {
+    return json.type === "disambiguation";
+}
+
 function pageUrlOf(json) {
     return json.content_urls && json.content_urls.desktop
         ? json.content_urls.desktop.page : "";
@@ -96,6 +103,9 @@ function formatSummary(json) {
 
     if (!extract) return "Wikipedia has no summary for: " + title;
 
+    if (isDisambiguation(json)) {
+        return "Wikipedia disambiguation page for: " + title + "\n\n" + extract;
+    }
     return title + "\n\n" + extract + (pageUrl ? "\n\nRead more: " + pageUrl : "");
 }
 </script>
