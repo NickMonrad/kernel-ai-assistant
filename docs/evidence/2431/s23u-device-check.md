@@ -11,6 +11,6 @@ Build: debug APK from `fix/2431-weather-non-place-fallthrough` (debug versionCod
 | What's the weather like in Paris | get_weather, direct forecast card | Forecast card (226 characters) | No (API data) |
 | What's the weather like in Rupeo | get_weather, no match, NZ near miss | "Did you mean Ruapehu?" | n/a |
 | What's the weather like in Brisbne | get_weather, no match, `skill_fallthrough`, then Tier 3 | "I couldn't find weather information for Brisbne. It looks like a misspelling; perhaps you could check the spelling?" | No |
-| Airplane mode on, What's the weather like in Game of Thrones | Not run: airplane mode cut Wi-Fi adb before the reply could be read (see the PR body) | Pending | Pending |
+| Airplane mode on, What's the weather like in Game of Thrones | Not run. Airplane mode cut Wi-Fi adb; the device-side case did not complete. The coordinator ruled out a re-run. The offline path is covered by unit tests only | Not observed | Not observed |
 
-Phone state at the end of the run: the phone had airplane mode on, and Wi-Fi adb was unreachable, so the restore could not run from here. The S23U lock was still held by `claude-2431`.
+Phone state at the end of the run: airplane mode was switched on by this run, and the restore did not go through because Wi-Fi adb went offline. Airplane mode may still be on. The S23U lock is still held by `claude-2431` until the coordinator releases it.

@@ -179,6 +179,40 @@ class GetWeatherNonPlaceFallthroughTest {
     }
 
     @Test
+    fun `offline geocode gives the outage reply, is not memoised, and a later online lookup geocodes again`() = runTest {
+        // #2431 offline path (unit test only; the device airplane-mode case was not run).
+        var online = false
+        val offlineClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                urls.add(url)
+                if (!online && isGeocode(url)) throw java.io.IOException("offline")
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("test")
+                    .body((if (isGeocode(url)) gameOfThronesBuilding else "[]").toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+        val skill = GetWeatherSkill(context, offlineClient, suggester, PlaceQuestionOffers())
+
+        val offline = skill.execute(SkillCall(skill.name, mapOf("location" to "Game of Thrones")))
+
+        assertEquals(
+            SkillResult.DirectReply(weatherFailureMessage(WeatherLookupFailureReason.GEOCODE_UNAVAILABLE)),
+            offline,
+        )
+        val geocodesAfterOutage = urls.count { isGeocode(it) }
+        online = true
+        val later = skill.execute(SkillCall(skill.name, mapOf("location" to "Game of Thrones")))
+
+        assertTrue(later is SkillResult.Failure && later.fallThroughToModel, "later=$later")
+        assertTrue(urls.count { isGeocode(it) } > geocodesAfterOutage, "an outage must not be memoised as a no-match")
+    }
+
+    @Test
     fun `a repeat of a no-match place inside the window makes no second geocode`() = runTest {
         // Quick Actions or the widget runs the request, then chat runs it again: the second run must not geocode.
         val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to gameOfThronesBuilding) else (503 to "") }, suggester, PlaceQuestionOffers())
