@@ -3,13 +3,13 @@ package com.kernel.ai.core.skills.natives
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.LocationServices
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.datetime.DateTimeStyle
 import com.kernel.ai.core.datetime.JandalDateTimeFormat
+import com.kernel.ai.core.skills.HomeCountryProvider
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillParameter
@@ -356,13 +356,6 @@ internal fun rankGeocodeCandidates(
     return if (home != null && homeImportance >= topImportance * HOME_COUNTRY_IMPORTANCE_RATIO) home else top
 }
 
-/** English country name for an ISO code, locale-independent (#1894). Null if unknown. */
-internal fun englishCountryName(countryCode: String): String? {
-    val upper = countryCode.uppercase()
-    return java.util.Locale("", upper).getDisplayCountry(java.util.Locale.ENGLISH)
-        .takeIf { it.isNotBlank() && it != upper }
-}
-
 /** Append the English country name when the match is outside the home country (#1894). */
 internal fun weatherLocationLabel(
     query: String,
@@ -371,7 +364,7 @@ internal fun weatherLocationLabel(
 ): String {
     val code = candidate.countryCode ?: return query
     if (homeCountryCode == null || code.equals(homeCountryCode, ignoreCase = true)) return query
-    val name = englishCountryName(code) ?: return query
+    val name = HomeCountryProvider.englishCountryName(code) ?: return query
     return "$query, $name"
 }
 // ── Weather lookup mode and failure reason helpers ──────────────────────────
@@ -861,6 +854,7 @@ class GetWeatherSkill @Inject constructor(
     sharedHttpClient: OkHttpClient,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val homeCountry: HomeCountryProvider = HomeCountryProvider(context),
 ) : Skill {
     /**
      * #2431: a place the geocoder just found no match for, by normalised query and time. Quick Actions and the widget
@@ -1094,7 +1088,7 @@ class GetWeatherSkill @Inject constructor(
             Log.i(TAG, "Named-location weather geocode: recent no match, not repeated")
             return LiveFetchResult.Failed(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)
         }
-        val home = homeCountryCode()
+        val home = currentCountryCode()
         val candidate = when (val outcome = geocodeLocation(query, home)) {
             is GeocodeOutcome.Found -> outcome.candidate
             GeocodeOutcome.NotFound -> {
@@ -1208,18 +1202,10 @@ class GetWeatherSkill @Inject constructor(
         }
 
     /**
-     * Home country for geocoding bias, resolved on-device: network country, then SIM country, then
-     * the first app locale's region. No location is read and no network request is made (#1894).
+     * Current country for geocoding bias, resolved on-device: network country, then SIM country, then
+     * the first app locale's region. The order weather used before #2437. No location is read (#1894).
      */
-    private fun homeCountryCode(): String? {
-        val network = runCatching { telephonyManager()?.networkCountryIso }.getOrNull()
-        val sim = runCatching { telephonyManager()?.simCountryIso }.getOrNull()
-        val locale = runCatching { context.resources.configuration.locales[0].country }.getOrNull()
-        return listOf(network, sim, locale).firstOrNull { !it.isNullOrBlank() }?.lowercase()
-    }
-
-    private fun telephonyManager(): TelephonyManager? =
-        runCatching { context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager }.getOrNull()
+    private fun currentCountryCode(): String? = homeCountry.currentCountryCode()
 
     // ── Location ──────────────────────────────────────────────────────────────
 
