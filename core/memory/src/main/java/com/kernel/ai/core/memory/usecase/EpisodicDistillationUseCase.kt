@@ -6,7 +6,6 @@ import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.repository.MemoryRepository
-import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
@@ -34,17 +33,6 @@ class EpisodicDistillationUseCase @Inject constructor(
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
         private val LEADING_JUNK = Regex("""^[\s\d]+[.)]\s*|^[-•*]\s*""")
-
-        /**
-         * Skills whose results are ephemeral device/system state — distilled sentences about
-         * these pollute future RAG with stale facts like "The torch is on" (#614).
-         */
-        private val EPHEMERAL_SKILLS = setOf(
-            "run_intent", "toggle_flashlight_on", "toggle_flashlight_off",
-            "get_weather", "get_system_info", "get_time", "get_date",
-            "set_alarm", "set_timer", "set_volume", "set_brightness",
-            "toggle_dnd", "toggle_wifi", "toggle_bluetooth",
-        )
 
         /**
          * Sentence-level post-filter: returns true if the sentence describes transient device
@@ -95,31 +83,21 @@ class EpisodicDistillationUseCase @Inject constructor(
                 return
             }
 
-            // Strip device-action assistant turns from the transcript — they carry ephemeral
-            // device state ("Torch enabled", "smart_home_off failed") that would be misleading
-            // if surfaced as a memory in a future conversation (#614).
-            val filteredMessages = messages.filter { msg ->
-                if (msg.role != "assistant" || msg.toolCallJson == null) return@filter true
-                val skillName = runCatching {
-                    JSONObject(msg.toolCallJson).getString("skillName")
-                }.getOrNull() ?: return@filter true
-                skillName !in EPHEMERAL_SKILLS
-            }
-
-            if (filteredMessages.size < MIN_TURNS) {
-                Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${filteredMessages.size} non-ephemeral messages after filtering (min $MIN_TURNS)")
+            // Only user turns feed distillation (#1823). Assistant turns, tool results and
+            // tool-backed replies (Wikipedia, weather, email, ...) can state things the user never
+            // said, so they stay out until #1824's explicit user-confirmation flow exists.
+            val userTurns = messages.filter { it.role == "user" }
+            if (userTurns.isEmpty()) {
+                Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
                 return
             }
 
-            val transcript = filteredMessages.joinToString("\n") { msg ->
-                val label = if (msg.role == "user") "User" else "Assistant"
-                "$label: ${msg.content}"
-            }
+            val transcript = userTurns.joinToString("\n") { "User: ${it.content}" }
 
             val sentenceRange = when {
-                filteredMessages.size >= 17 -> "6–10 sentences"
-                filteredMessages.size >= 9  -> "5–8 sentences"
-                else                        -> "3–5 sentences"
+                userTurns.size >= 17 -> "6–10 sentences"
+                userTurns.size >= 9  -> "5–8 sentences"
+                else                 -> "3–5 sentences"
             }
 
             val prompt = """
