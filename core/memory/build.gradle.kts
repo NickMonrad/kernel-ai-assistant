@@ -84,4 +84,6 @@ dependencies {
     testImplementation(libs.mockk)
     testImplementation(libs.coroutines.test)
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    // Real org.json for JVM tests that parse toolCallJson (production uses the Android runtime).
+    testImplementation("org.json:json:20240303")
 }

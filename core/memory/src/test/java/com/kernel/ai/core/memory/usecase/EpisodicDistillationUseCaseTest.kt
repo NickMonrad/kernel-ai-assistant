@@ -134,6 +134,21 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
+    fun `two device commands with run_intent replies make no generateOnce call`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns listOf(
+            msg("d1", "user", "Turn on the torch."),
+            msg("d2", "assistant", "Torch enabled.", """{"skillName":"run_intent"}"""),
+            msg("d3", "user", "Set a five minute timer."),
+            msg("d4", "assistant", "Timer set for five minutes.", """{"skillName":"run_intent"}"""),
+        )
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 0) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    @Test
     fun `chat below the minimum turn count is skipped`() = runTest {
         coEvery { messageDao.getByConversation(conversationId) } returns listOf(
             msg("s1", "user", "My sister lives in Nelson."),

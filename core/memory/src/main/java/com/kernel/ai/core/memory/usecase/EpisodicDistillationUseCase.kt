@@ -6,6 +6,7 @@ import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
@@ -33,6 +34,17 @@ class EpisodicDistillationUseCase @Inject constructor(
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
         private val LEADING_JUNK = Regex("""^[\s\d]+[.)]\s*|^[-•*]\s*""")
+
+        /**
+         * Skills whose results are ephemeral device/system state — distilled sentences about
+         * these pollute future RAG with stale facts like "The torch is on" (#614).
+         */
+        private val EPHEMERAL_SKILLS = setOf(
+            "run_intent", "toggle_flashlight_on", "toggle_flashlight_off",
+            "get_weather", "get_system_info", "get_time", "get_date",
+            "set_alarm", "set_timer", "set_volume", "set_brightness",
+            "toggle_dnd", "toggle_wifi", "toggle_bluetooth",
+        )
 
         /**
          * Sentence-level post-filter: returns true if the sentence describes transient device
@@ -83,10 +95,21 @@ class EpisodicDistillationUseCase @Inject constructor(
                 return
             }
 
+            // Drop device-action assistant turns: they carry ephemeral device state ("Torch
+            // enabled") that would be misleading as a memory (#614).
+            val nonEphemeral = messages.filterNot { m ->
+                m.role == "assistant" && m.toolCallJson != null &&
+                    runCatching { JSONObject(m.toolCallJson).getString("skillName") }.getOrNull() in EPHEMERAL_SKILLS
+            }
+            if (nonEphemeral.size < MIN_TURNS) {
+                Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
+                return
+            }
+
             // Only user turns feed distillation (#1823). Assistant turns, tool results and
             // tool-backed replies (Wikipedia, weather, email, ...) can state things the user never
             // said, so they stay out until #1824's explicit user-confirmation flow exists.
-            val userTurns = messages.filter { it.role == "user" }
+            val userTurns = nonEphemeral.filter { it.role == "user" }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
                 return
