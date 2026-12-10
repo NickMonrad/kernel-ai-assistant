@@ -217,12 +217,57 @@ class MemoryRepositoryImplTest {
     // ─────────────────────────────── deleteCoreMemory ────────────────────────────────
 
     @Test
-    fun `deleteCoreMemory — delegates to coreDao`() = runTest {
-        coEvery { coreDao.delete(any()) } just Runs
+    fun `deleteCoreMemory — deletes Room row and its vec entry by rowId`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("core-memory-id-123") } returns 55L
+        every { vectorStore.delete(any(), any()) } just Runs
 
         repository.deleteCoreMemory("core-memory-id-123")
 
-        coVerify(exactly = 1) { coreDao.delete("core-memory-id-123") }
+        coVerify(exactly = 1) { coreDao.getRowIdAndDelete("core-memory-id-123") }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 55L) }
+    }
+
+    @Test
+    fun `deleteCoreMemory — no vec delete when no Room row matched`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("missing") } returns null
+
+        repository.deleteCoreMemory("missing")
+
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+    }
+
+    @Test
+    fun `deleteCoreMemory — skips vec delete while index is not current`() = runTest {
+        coEvery { indexMigration.ensureCurrent() } returns false
+        coEvery { coreDao.getRowIdAndDelete("core-1") } returns 9L
+
+        repository.deleteCoreMemory("core-1")
+
+        coVerify(exactly = 1) { coreDao.getRowIdAndDelete("core-1") }
+        verify(exactly = 0) { vectorStore.delete(any(), any()) }
+    }
+
+    @Test
+    fun `deleteCoreMemory — vec delete failure does not throw`() = runTest {
+        coEvery { coreDao.getRowIdAndDelete("core-2") } returns 10L
+        every { vectorStore.delete(any(), any()) } throws RuntimeException("vec gone")
+
+        repository.deleteCoreMemory("core-2")
+
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 10L) }
+    }
+
+    @Test
+    fun `deleteAllCoreMemoriesBySource — deletes every vec entry for the removed rows`() = runTest {
+        coEvery { coreDao.getRowIdsAndDeleteBySource("jandal_persona") } returns listOf(3L, 4L, 5L)
+        every { vectorStore.delete(any(), any()) } just Runs
+
+        repository.deleteAllCoreMemoriesBySource("jandal_persona")
+
+        coVerify(exactly = 1) { coreDao.getRowIdsAndDeleteBySource("jandal_persona") }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 3L) }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 4L) }
+        verify(exactly = 1) { vectorStore.delete("core_memories_vec", 5L) }
     }
 
     // ─────────────────────────────── clearEpisodicMemories ───────────────────────────

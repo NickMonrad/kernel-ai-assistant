@@ -33,6 +33,28 @@ interface CoreMemoryDao {
     @Query("SELECT rowId FROM core_memories WHERE source = :source")
     suspend fun getRowIdsBySource(source: String): List<Long>
 
+    /**
+     * Read the rowIds for [source] and delete those rows in one Room transaction, so the
+     * returned rowIds are exactly the rows removed. Callers use them to delete the vectors.
+     */
+    @Transaction
+    suspend fun getRowIdsAndDeleteBySource(source: String): List<Long> {
+        val rowIds = getRowIdsBySource(source)
+        deleteBySource(source)
+        return rowIds
+    }
+
+    /**
+     * Read the rowId for [id] and delete that row in one Room transaction. Returns null when
+     * no row matched. Callers use the rowId to delete the vector.
+     */
+    @Transaction
+    suspend fun getRowIdAndDelete(id: String): Long? {
+        val rowId = getRowIdById(id)
+        if (rowId != null) delete(id)
+        return rowId
+    }
+
     @Query("SELECT COUNT(*) FROM core_memories")
     suspend fun count(): Int
 

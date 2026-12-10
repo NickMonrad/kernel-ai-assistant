@@ -254,8 +254,13 @@ class MemoryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deleteCoreMemory(id: String) {
-        coreDao.delete(id)
-        Log.d(TAG, "Deleted core memory id=$id")
+        val indexCurrent = indexMigration.ensureCurrent()
+        val rowId = coreDao.getRowIdAndDelete(id)
+        if (indexCurrent && rowId != null) {
+            runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
+                .onFailure { Log.w(TAG, "core vec delete failed rowId=$rowId: ${it.message}") }
+        }
+        Log.d(TAG, "Deleted core memory id=$id rowId=$rowId")
     }
 
     override suspend fun updateCoreMemory(id: String, newContent: String, newVector: FloatArray?) {
@@ -384,9 +389,11 @@ class MemoryRepositoryImpl @Inject constructor(
 
     override suspend fun deleteAllCoreMemoriesBySource(source: String) {
         val indexCurrent = indexMigration.ensureCurrent()
-        val rowIds = coreDao.getRowIdsBySource(source)
-        if (indexCurrent) rowIds.forEach { vectorStore.delete(CORE_VEC_TABLE, it) }
-        coreDao.deleteBySource(source)
+        val rowIds = coreDao.getRowIdsAndDeleteBySource(source)
+        if (indexCurrent) rowIds.forEach { rowId ->
+            runCatching { vectorStore.delete(CORE_VEC_TABLE, rowId) }
+                .onFailure { Log.w(TAG, "core vec delete failed rowId=$rowId: ${it.message}") }
+        }
     }
 
     override suspend fun resetCoreVecTable() {
