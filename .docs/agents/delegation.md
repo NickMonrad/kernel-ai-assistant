@@ -6,30 +6,33 @@ How a coordinating session in this repo hands a self-contained task to a separat
 
 This guide covers how to delegate. For when, follow `.omp/AGENTS.md`, "Agent working model". In addition, the owner has asked that a coordinating session working with them directly (for example, Claude Code acting as an orchestrator) hand self-contained changes (an issue, a fix, a PR) to subagents rather than doing them inline, so the coordinating conversation stays focused. Quick reads, single edits, and decisions the owner still has to make are not delegated.
 
+OMP or Codex sessions that coordinate work have no `Agent` tool. They use their own task tool (OMP: the `task` rule in `.omp/AGENTS.md`) and keep the same model split.
+
 ## Use Claude Code subagents
 
 New work uses Claude Code's own subagents (the `Agent` tool), not OMP agents through Paseo. The owner decided this on 10 Dec 2026: OMP added a lot of token overhead for the same work, and the owner follows sessions from Claude Code on mobile.
 
-**Model rule (owner's standing instruction).** Always pass `model` explicitly. Without it, a subagent inherits the coordinator's model.
+**Model rule (owner's standing instruction).** Always pass `model` explicitly. Without it, a subagent gets its agent definition's model or a configured default, and otherwise the coordinator's model.
 
 | Work | `model` | Notes |
 |---|---|---|
 | Coding, fixes, device runs, research, reading code, summarising logs | `"haiku"` (Claude Haiku 5.5) | The default for nearly all delegated work. |
-| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (Claude Opus 5.5) | Reviews are read-only. Fixes from a review go back to a Haiku agent, not to the Opus reviewer. |
+| Every code review, security review or verification of another agent's work; design questions; hard debugging where Haiku already failed | `"opus"` (Claude Opus 5.5) | Reviews are read-only. Fixes from a review go back to a Haiku agent, not to the Opus reviewer. Pass `effort: "high"` for reviews. |
 
-Never use Haiku 4.5 or older. Don't use the coordinator's own model for subagents unless the owner asks.
+Never use Haiku 4.5 or older. Never use Fable for subagents unless the owner asks.
+Don't use `subagent_type: "fork"` for delegated work: a fork ignores `model` and runs on the coordinator's model.
 
 **Isolation.**
 - Any agent that edits files gets `isolation: "worktree"`, so it never touches another agent's checkout. Tell it to branch from `origin/main` (local `main` can be stale) as `<type>/<issue>-<short-name>`.
 - For an existing PR, tell it to fetch the PR head into its worktree. Push with `git push origin HEAD:<pr-branch>`, where `<pr-branch>` comes from `gh pr view <N> --json headRefName -q .headRefName`. Never create a new remote branch.
-- Read-only reviewers and investigators may share a worktree, but they still must not edit, commit or push.
+- Read-only reviewers and investigators may skip isolation only if they read the PR with `gh pr diff`, `gh pr view` and `git show <sha>:<path>`, and never check out a branch. A reviewer that needs the PR tree checked out gets `isolation: "worktree"`.
 
 **Running and steering.**
 - Subagents run in the background and report back when they finish. Don't poll them.
 - Send a follow-up or correction with `SendMessage` to the agent's ID. A message reaches the agent at its next step, not mid-command.
 - Stop a runaway agent with `TaskStop`.
 - A subagent lives inside the coordinator's session. If that session or the host restarts, the agent is gone; only what it committed or left in its worktree survives. So every brief must tell the agent to commit and push at each milestone (code done, tests green, device evidence in), and to keep the PR body current. A replacement agent then restarts from the branch, not from scratch.
-- Device work: the agent takes the device lock itself (`mkdir /tmp/jandal-<device>.lock`, `rmdir` to release) and follows the device rules in `.docs/agents/risk-based-evidence-policy.md`. Paste those rules into the brief, because a subagent does not load the on-demand docs by itself.
+- Device work: the agent takes and releases the phone lock exactly as the Device lock protocol in `.docs/agents/risk-based-evidence-policy.md` says, and follows the other device rules there. Paste those rules into the brief, because a subagent does not load the on-demand docs by itself.
 
 **Separate sessions.** For a long job the owner wants to open, watch or steer directly (a multi-hour soak, for example), start it as its own Claude Code session instead of a subagent, with the same model rule.
 
@@ -40,7 +43,7 @@ The agent knows only what the brief says. Include:
 1. The issue number, or the goal and acceptance criteria.
 2. The files or area to start from, and anything already ruled out.
 3. What "done" looks like: tests to run, and whether to open a draft PR and against which base.
-4. A pointer to `.omp/AGENTS.md` for commit, PR and review conventions, rather than restating them. Tell the agent to read it first.
+4. A pointer to `.omp/AGENTS.md` for commit, PR and review conventions, rather than restating them. Subagents load it through `CLAUDE.md`; point at it rather than restating it.
 5. Devices: the device lock, battery and heat limits, stay-awake setting and install rules from `.docs/agents/risk-based-evidence-policy.md`, pasted into the brief.
 6. Secrets: never read, print or copy `keystore.properties`, the upload keystore or the Play service-account key.
 7. Scope boundaries: what the agent must not touch.
@@ -85,7 +88,7 @@ Gate key (name → section of `.docs/agents/review-gates.md`; what the diff touc
 
 ## Legacy: OMP agents through Paseo
 
-Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo archive <id>`). Don't start new OMP agents unless the owner asks. When you do, pass the model explicitly (`--provider omp/anthropic/claude-haiku-5-5` for work, `omp/anthropic/claude-opus-5-5 --thinking high` for reviews), give each agent its own worktree, and tell it to poll in waits of 300 s or less (OMP's idle deadline is 10 minutes). A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
+Agents started through Paseo before 10 Dec 2026 may still be finishing their PRs. Manage them with the `paseo` CLI until they are done (`paseo ls`, `paseo logs <id> --tail N`, `paseo send <id> "<message>"`, `paseo stop <id>`, `paseo archive <id>`). Don't start new OMP agents unless the owner asks. When you do, use `paseo run --provider omp/anthropic/claude-haiku-5-5 --new-workspace worktree --base origin/main --new-branch <branch> --mode full --title "<title>" --no-wait "<brief>"`. For reviews, use `--provider omp/anthropic/claude-opus-5-5 --thinking high --worktree-mode checkout-pr --pr-number <N>`. Tell OMP agents to poll in waits of 300 s or less: in practice an OMP agent that waits about 10 minutes without output fails with "OMP provider idle deadline exceeded". A Paseo session listed as `closed` may only be asleep: send a harmless ping and read the transcript before reusing it.
 
 ## After merge: clean up
 
@@ -97,7 +100,7 @@ Abandoned worktrees filled the disk on 2 Dec 2026 (225+ worktrees, about 240 GB)
 - Non-Paseo worktrees: `git -C <main checkout> worktree remove <path>`, then `git -C <main checkout> worktree prune`.
 - Closed, unmerged PRs: the same cleanup, once the owner has closed the PR.
 
-**Only a merged or closed PR makes a worktree removable.** A branch contained in `origin/main`, a clean tree, or no commits does not: a new branch with no commits looks exactly like that. Never remove a worktree that has uncommitted changes other than build output, commits not on the PR's remote branch, no PR yet, an open PR, or any agent that isn't archived (idle agents count). Report it instead.
+**Only a merged or closed PR makes a worktree removable.** A branch contained in `origin/main`, a clean tree, or no commits does not: a new branch with no commits looks exactly like that. Never remove a worktree that has uncommitted changes other than build output, commits not on the PR's remote branch, no PR yet, an open PR, or any agent that isn't archived (Paseo; idle agents count) or is still running (Claude Code subagent). Report it instead.
 
 **Each agent, when its task finishes.**
 - Delete the temporary copies you made: worktrees you added with `git worktree add` (under `~/.omp/wt/` or `/tmp`, removed with `git worktree remove` then `git worktree prune`), APK copies, and scratch builds.

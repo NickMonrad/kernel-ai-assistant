@@ -40,7 +40,7 @@ Start from the issue, its acceptance criteria and the existing code; make the sm
 
 Work inline by default. Delegate when the user asks, or when two or more workstreams can progress independently under a contract you have already defined. The active agent owns scope, design, integration, final validation, full-diff review and the PR. Delegate to Claude Code subagents (Haiku 5.5 for work, Opus 5.5 for reviews): `.docs/agents/delegation.md`. Task briefs carry the objective and source issue/PR, scope, acceptance criteria, tests and device checks, and `Do not merge — wait for review.` Point at this file; don't restate it.
 
-OMP `task`: leave `effort` and model selection to configured agent definitions and `task.agentModelOverrides`; pass no per-call `model`; no nested delegation by default. If isolated-task integration fails, recover from the retained patch or branch (`.docs/agents/failure-handling.md`).
+OMP sessions only (OMP's own `task` tool; Claude Code's Agent tool always takes an explicit `model`, see `delegation.md`): leave `effort` and model selection to configured agent definitions and `task.agentModelOverrides`; pass no per-call `model`; no nested delegation by default. If isolated-task integration fails, recover from the retained patch or branch (`.docs/agents/failure-handling.md`).
 
 ## Branches, commits, PRs
 
