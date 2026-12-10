@@ -71,6 +71,20 @@ class SpeakableCardTextTest {
     }
 
     @Test
+    fun `host-only source line is not spoken`() {
+        val spoken = SpeechCardText.speakable("Otago is in the south.\n\nSource: en.wikipedia.org")
+        assertFalse(spoken.contains("wikipedia"), spoken)
+        assertTrue(spoken.contains("Otago is in the south."), spoken)
+    }
+
+    @Test
+    fun `prose that starts like a source line is still spoken`() {
+        assertTrue(SpeechCardText.speakable("Sources: the Ministry of Health and Stats NZ.").contains("the Ministry of Health and Stats NZ"))
+        assertTrue(SpeechCardText.speakable("Source: Stats NZ, 2023/24 figures.").contains("Stats NZ, 2023/24 figures"))
+        assertTrue(SpeechCardText.speakable("Read more about Queenstown below.").contains("Read more about Queenstown below"))
+    }
+
+    @Test
     fun `scheme-less source line is not spoken`() {
         val spoken = SpeechCardText.speakable(
             "Cambridge\n\nA city in England.\n\nSource: en.wikipedia.wikipedia.org/wiki/Cambridge",

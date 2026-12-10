@@ -1088,7 +1088,7 @@ class GetWeatherSkill @Inject constructor(
             Log.i(TAG, "Named-location weather geocode: recent no match, not repeated")
             return LiveFetchResult.Failed(WeatherLookupFailureReason.NAMED_LOCATION_NOT_FOUND)
         }
-        val home = homeCountryCode()
+        val home = currentCountryCode()
         val candidate = when (val outcome = geocodeLocation(query, home)) {
             is GeocodeOutcome.Found -> outcome.candidate
             GeocodeOutcome.NotFound -> {
@@ -1205,7 +1205,7 @@ class GetWeatherSkill @Inject constructor(
      * Current country for geocoding bias, resolved on-device: network country, then SIM country, then
      * the first app locale's region. The order weather used before #2437. No location is read (#1894).
      */
-    private fun homeCountryCode(): String? = homeCountry.currentCountryCode()
+    private fun currentCountryCode(): String? = homeCountry.currentCountryCode()
 
     // ── Location ──────────────────────────────────────────────────────────────
 

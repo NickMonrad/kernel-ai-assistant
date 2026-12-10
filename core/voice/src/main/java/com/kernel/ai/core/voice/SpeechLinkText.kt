@@ -23,7 +23,7 @@ object SpeechLinkText {
      * A scheme-less host and path, such as "en.wikipedia.wikipedia.org/wiki/X". Used only inside [linkLine], where
      * the line starts with a link label, so ordinary prose with dots is not affected.
      */
-    private const val SCHEMELESS_URL = """(?:[\p{L}\d-]+\.)+[\p{L}]{2,}/\S*"""
+    private const val SCHEMELESS_URL = """(?:[\p{L}\d-]+\.)+[\p{L}]{2,}(?:/\S*)?"""
 
     /** A whole line that only points at a page: "Read more: <url>", "Source: <url>", "Link: [title](<url>)". */
     private val linkLine = Regex(
