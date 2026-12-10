@@ -64,6 +64,17 @@ adb -s "$SERIAL" shell am instrument -w \
 
 A broader local `./gradlew test`, `lint`, or `assembleDebug` run is appropriate when the scope warrants it, but it is not a universal pre-PR prerequisite.
 
+## Disk and worktree clean-up
+
+Worktrees and Gradle output fill the disk fast (2 Dec: the disk filled and crashed agents). Run the dry run before any build when free space is below about 100 GB, and `--apply` after merges:
+
+```sh
+scripts/cleanup-worktrees.sh               # dry run: classes, sizes, reasons, totals
+scripts/cleanup-worktrees.sh --apply       # removes merged/closed, clean worktrees; prunes stale build output
+```
+
+It only removes worktrees whose PR is MERGED or CLOSED with no uncommitted source and no unpushed commits. Open PRs, no-PR branches, and active Paseo agents are kept. Options: `--gradle-stop`, `--protect PATH`, `--stale-hours N`; `--help` lists them.
+
 ## Output and search tools
 
 - `rtk` (`rtk test|lint|log|err|summary <cmd>`, `rtk git diff`) for output-heavy commands. Do not wrap short or interactive commands. Use raw output when filtering hides a failure.
