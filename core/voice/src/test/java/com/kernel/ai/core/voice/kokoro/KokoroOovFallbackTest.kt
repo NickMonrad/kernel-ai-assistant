@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice.kokoro
 
 import com.kernel.ai.core.voice.PronunciationLexicon
+import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -219,24 +220,28 @@ class KokoroOovFallbackTest {
     }
 
     @Test
-    fun te_reo_phoneme_overrides_replace_phonemis_segments_in_the_gb_scope() {
-        // #2361: whānau and koutou had Kokoro phoneme entries but fell back to English G2P in the debug render. The
-        // lookup and the splice both work here: an override for a located word replaces phonemis's segment.
+    fun shipped_te_reo_phonemes_splice_in_for_both_accents_through_phonemizerInput() {
+        // #2361: whānau, tēnā and koutou have shipped Kokoro phoneme entries for GB and US. Run the real shipped asset
+        // through the same path the voice uses (phonemizerInput, then the OOV splice) and check each accent's phonemes.
         val before = PronunciationLexicon.installed()
         try {
             PronunciationLexicon.install(
-                listOf(
-                    PronunciationLexicon.Entry("whānau", "Far-noe", verify = false, accent = PronunciationLexicon.Accent.GB, phonemes = "fˈɑːnQ"),
-                    PronunciationLexicon.Entry("koutou", "koh-toh", verify = false, accent = PronunciationLexicon.Accent.GB, phonemes = "kˈQtQ"),
-                ),
+                PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()),
             )
-            val known = mapOf("whanau" to "wˈænaʊ", "koutou" to "kˈuːtuː")
-            val result = KokoroOovFallback.phonemize(
-                DroppingPhonemis(known),
-                "whanau koutou.",
-                phonemeOverride = { PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, PronunciationLexicon.Accent.GB) },
+            val known = mapOf("tena" to "tˈɛnə", "koutou" to "kˈuːtuː", "whanau" to "wˈænaʊ")
+            val cases = listOf(
+                Triple(NativeKokoroPhonemizer.LOCALE_EN_GB, PronunciationLexicon.Accent.GB, "tˈenɑː kˈQtQ, fˈɑːnQ."),
+                Triple(NativeKokoroPhonemizer.LOCALE_EN_US, PronunciationLexicon.Accent.US, "tˈenɑː kˈOtO, fˈɑːnoʊ."),
             )
-            assertEquals("fˈɑːnQ kˈQtQ.", result)
+            for ((locale, accent, expected) in cases) {
+                val input = KokoroTextFrontend.phonemizerInput("Tēnā koutou, whānau.", locale, false)
+                val result = KokoroOovFallback.phonemize(
+                    DroppingPhonemis(known),
+                    input,
+                    phonemeOverride = { PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, accent) },
+                )
+                assertEquals(expected, result, "locale=$locale input=$input")
+            }
         } finally {
             PronunciationLexicon.install(before)
         }

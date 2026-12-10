@@ -102,6 +102,9 @@ class Logcat:
     def __init__(self, serial: str, since_epoch: float) -> None:
         self.serial = serial
         self.lines: list[str] = []
+        # time.monotonic() when each line was read, index-aligned with lines (arrivals is appended first, so a
+        # reader never sees a line without its arrival time).
+        self.arrivals: list[float] = []
         self.pids: set[int] = set()
         self.proc = subprocess.Popen(
             ["adb", "-s", serial, "logcat", "-v", "epoch", "-T", f"{since_epoch:.3f}",
@@ -112,6 +115,7 @@ class Logcat:
 
     def _read(self) -> None:
         for line in self.proc.stdout:
+            self.arrivals.append(time.monotonic())
             self.lines.append(line.rstrip("\n"))
 
     def _ours(self, line: str) -> bool:
@@ -189,8 +193,11 @@ def wait_listening(serial: str, lc: Logcat, start: int, t0: float, timeout: floa
         if idx is not None:
             # Native's own focus request is logged before its start line, and a poll can land in that gap. A focus hit
             # counts only if native is still silent after a short wait and the hit has not moved.
-            # The hit time is taken before the recheck, so a hit just before the deadline does not return after it.
-            hit_s = time.monotonic() - t0
+            # listen_ms is when the line arrived, not when this poll noticed it. The recheck below therefore cannot push a
+            # hit past the deadline, and a hit that arrived after the deadline is a miss.
+            hit_s = lc.arrivals[idx] - t0
+            if hit_s > timeout:
+                return None
             if _focus_request(lc.lines[idx], lc.pids) and not native_started(lc.lines, start, lc.pids):
                 time.sleep(0.2)
                 if mic_open_index(lc.lines, start, lc.pids) != idx or native_started(lc.lines, start, lc.pids):
@@ -215,24 +222,37 @@ def cancel_point(serial: str) -> tuple[int, int] | None:
     return (a + c) // 2, (b + d) // 2
 
 
+def focus_is_jandal(serial: str) -> bool:
+    """True when the window in front is the debug Jandal app (mCurrentFocus names its package)."""
+    dump = adb(serial, "shell", "dumpsys", "window").stdout
+    return any("mCurrentFocus" in line and PKG in line for line in dump.splitlines())
+
+
+def tap(serial: str, point: tuple[int, int]) -> None:
+    """One adb tap, refused unless Jandal has focus. A tap into another app (the Play Store, once) must not happen."""
+    if not focus_is_jandal(serial):
+        raise SystemExit(f"focus is not {PKG} on {serial}; not tapping. Bring the chat screen to the front and rerun.")
+    adb(serial, "shell", "input", "tap", str(point[0]), str(point[1]))
+
+
 def tap_ptt(serial: str, lc: Logcat) -> int | None:
     """Tap PTT and return the log index just before that tap, or None when PTT never appears.
 
     The index is taken after any cancel and wait, so lines the previous trial logs while PTT is absent (a silent retry)
-    fall before this trial's window."""
+    fall before this trial's window. Every tap checks that Jandal has focus first."""
     # PTT is absent while a reply is streaming; cancel the running turn, then wait for PTT to return.
     t0 = time.time()
     pt = ptt_point(serial)
     while pt is None and time.time() - t0 < 20:
         cp = cancel_point(serial)
         if cp:
-            adb(serial, "shell", "input", "tap", str(cp[0]), str(cp[1]))
+            tap(serial, cp)
         time.sleep(0.5)
         pt = ptt_point(serial)
     if pt is None:
         return None
     start = len(lc.lines)
-    adb(serial, "shell", "input", "tap", str(pt[0]), str(pt[1]))
+    tap(serial, pt)
     return start
 
 
@@ -399,7 +419,7 @@ def run(args: argparse.Namespace) -> None:
                 rec["result"] = "NO_PTT_BUTTON"
                 rec["route"] = "none"
                 no_ptt_streak += 1
-                (out / f"ui_{args.label}_{clip['word_id']}_{clip['voice'].split()[-1]}.xml").write_text(
+                (out / f"ui_{args.label}_{clip['file'].replace('/', '_')}.xml").write_text(
                     ui_dump(args.listener))
             else:
                 no_ptt_streak = 0
@@ -458,10 +478,26 @@ def is_valid_trial(rec: dict) -> bool:
     return rec["result"] not in INVALID_RESULTS
 
 
+ALONE, CARRIER = "alone", "carrier"
+
+
+def variant_of(rec: dict) -> str:
+    return rec.get("variant", ALONE)
+
+
 def score(rec: dict) -> tuple[bool, bool]:
-    """(exact, overlap) for a trial with a transcript. exact: equal after normalise; overlap: any shared word."""
+    """(exact, overlap) for a trial with a transcript. overlap: any shared word.
+
+    exact for an alone clip: equal after normalise. A carrier clip says "I said <word>", so it is exact when the last
+    tokens of the transcript are the target words. Without this a correct carrier could never score exact."""
     target, corrected = normalise(rec["target"]), normalise(rec["corrected"])
-    return target == corrected, bool(set(target.split()) & set(corrected.split()))
+    overlap = bool(set(target.split()) & set(corrected.split()))
+    if rec.get("variant") == CARRIER:
+        want = target.split()
+        exact = bool(want) and corrected.split()[-len(want):] == want
+    else:
+        exact = target == corrected
+    return exact, overlap
 
 
 def report(args: argparse.Namespace) -> None:
@@ -470,40 +506,43 @@ def report(args: argparse.Namespace) -> None:
     for path in sorted(Path(args.out).glob("results_*.jsonl")):
         rows += [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     meta: dict[str, tuple] = {}
-    invalid: dict = defaultdict(Counter)  # excluded trials per label, so an all-invalid session still shows
+    invalid: dict = defaultdict(Counter)  # excluded trials per (label, variant), so an all-invalid session still shows
     valid_rows = []
     for r in rows:
         meta.setdefault(r["label"], (r["engine"], r["size"]))
         if is_valid_trial(r):
             valid_rows.append(r)
         else:
-            invalid[r["label"]][r["result"]] += 1
-    by_label: dict = defaultdict(Counter)
+            invalid[(r["label"], variant_of(r))][r["result"]] += 1
+    # Alone and carrier clips score differently, so every count is keyed by variant as well as label.
+    by_key: dict = defaultdict(Counter)
     per_word: dict = defaultdict(Counter)
     for r in valid_rows:
-        for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
+        key = (r["label"], variant_of(r))
+        for c in (by_key[key], per_word[(r["label"], variant_of(r), r["word_id"])]):
             c["valid"] += 1
-        by_label[r["label"]][f"route:{r.get('route', 'none')}"] += 1
+        by_key[key][f"route:{r.get('route', 'none')}"] += 1
         if r["result"] != "OK":
-            by_label[r["label"]]["no_transcript"] += 1
+            by_key[key]["no_transcript"] += 1
             continue
         exact, overlap = score(r)
-        for c in (by_label[r["label"]], per_word[(r["label"], r["word_id"])]):
+        for c in (by_key[key], per_word[(r["label"], variant_of(r), r["word_id"])]):
             c["transcript"] += 1
             c["exact"] += exact
             c["overlap"] += overlap
-    print("label | engine | size | valid N | transcript | exact | overlap | no transcript | routes | invalid")
-    for label in sorted(set(by_label) | set(invalid)):
-        c = by_label[label]
+    print("label | variant | engine | size | valid N | transcript | exact | overlap | no transcript | routes | invalid")
+    for key in sorted(set(by_key) | set(invalid)):
+        label, variant = key
+        c = by_key[key]
         engine, size = meta[label]
         routes = ", ".join(f"{k.removeprefix('route:')}={v}" for k, v in sorted(c.items()) if k.startswith("route:"))
-        excluded = ", ".join(f"{k}={v}" for k, v in sorted(invalid[label].items())) or "-"
-        print(f"{label} | {engine} | {size or '-'} | {c['valid']} | {c['transcript']} | "
+        excluded = ", ".join(f"{k}={v}" for k, v in sorted(invalid[key].items())) or "-"
+        print(f"{label} | {variant} | {engine} | {size or '-'} | {c['valid']} | {c['transcript']} | "
               f"{c['exact']}/{c['transcript']} | {c['overlap']}/{c['transcript']} | {c['no_transcript']} | {routes} | "
               f"{excluded}")
-    print("\nlabel | word | target | valid N | exact | overlap")
-    for (label, wid), c in sorted(per_word.items()):
-        print(f"{label} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
+    print("\nlabel | variant | word | target | valid N | exact | overlap")
+    for (label, variant, wid), c in sorted(per_word.items()):
+        print(f"{label} | {variant} | {wid} | {words[wid]['text']} | {c['valid']} | {c['exact']} | {c['overlap']}")
 
 
 def manifest_cmd(args: argparse.Namespace) -> None:

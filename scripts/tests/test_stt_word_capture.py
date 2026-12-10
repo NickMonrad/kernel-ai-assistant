@@ -52,6 +52,19 @@ NATIVE_READY_LINE = ("1796435120.100 29726 7441 I NativeVoiceInput: STT_START_TI
                      "backend=OnDevice startToReadyMs=6096")
 
 
+class FakeLog(SimpleNamespace):
+    """Stand-in for Logcat: lines plus the time each one arrived, which is what wait_listening reads."""
+
+    def add(self, line: str, at: float) -> None:
+        self.arrivals.append(at)
+        self.lines.append(line)
+
+
+def fake_log(lines=(), at: float = 0.0) -> FakeLog:
+    lines = list(lines)
+    return FakeLog(lines=lines, arrivals=[at] * len(lines), pids=OUR_PIDS)
+
+
 class ScoreTest(unittest.TestCase):
     def test_normalise_drops_macrons_case_and_punctuation(self):
         self.assertEqual(normalise("Whānau!"), "whanau")
@@ -132,29 +145,29 @@ class MicOpenTest(unittest.TestCase):
         self.assertIsNone(mic_open_index(lines, 2, OUR_PIDS))
 
     def test_wait_listening_native_without_ready_gives_no_mic(self):
-        lc = SimpleNamespace(lines=[FOCUS_APP, NATIVE_START_LINE], pids=OUR_PIDS)
+        lc = fake_log([FOCUS_APP, NATIVE_START_LINE])
         # Timeout under 1 s, so the UI fallback (which needs a device) is never reached.
         self.assertIsNone(wait_listening("unused", lc, 0, time.monotonic(), 0.2))
 
     def test_wait_listening_native_ready_returns_seconds_and_index(self):
-        lc = SimpleNamespace(lines=[FOCUS_APP, NATIVE_START_LINE, NATIVE_READY_LINE], pids=OUR_PIDS)
+        lc = fake_log([FOCUS_APP, NATIVE_START_LINE, NATIVE_READY_LINE])
         seconds, idx = wait_listening("unused", lc, 0, time.monotonic(), 0.2)
         self.assertEqual(idx, 2)
         self.assertLess(seconds, 0.2)
 
     def test_focus_hit_is_rejected_when_native_start_arrives_during_recheck(self):
         # Native's focus request is logged before its start line. The start line lands during the 0.2 s recheck.
-        lc = SimpleNamespace(lines=[FOCUS_APP], pids=OUR_PIDS)
+        lc = fake_log([FOCUS_APP])
 
         def start_arrives(_):
             if NATIVE_START_LINE not in lc.lines:
-                lc.lines.append(NATIVE_START_LINE)
+                lc.add(NATIVE_START_LINE, 0.0)
 
         with mock.patch.object(sw.time, "sleep", side_effect=start_arrives):
             self.assertIsNone(wait_listening("unused", lc, 0, time.monotonic(), 0.5))
 
     def test_focus_hit_is_kept_when_native_stays_silent(self):
-        lc = SimpleNamespace(lines=[FOCUS_APP], pids=OUR_PIDS)
+        lc = fake_log([FOCUS_APP])
         _, idx = wait_listening("unused", lc, 0, time.monotonic(), 2.0)
         self.assertEqual(idx, 0)
 
@@ -171,6 +184,7 @@ class TapWindowTest(unittest.TestCase):
 
         with mock.patch.object(sw, "ptt_point", side_effect=[None, (100, 200)]), \
                 mock.patch.object(sw, "cancel_point", return_value=None), \
+                mock.patch.object(sw, "focus_is_jandal", return_value=True), \
                 mock.patch.object(sw, "adb") as adb, \
                 mock.patch.object(sw.time, "sleep", side_effect=retry_logs_during_wait):
             start = tap_ptt("unused", lc)
@@ -188,6 +202,24 @@ class TapWindowTest(unittest.TestCase):
                 mock.patch.object(sw.time, "time", side_effect=[0.0, 0.0, 25.0]):
             self.assertIsNone(tap_ptt("unused", lc))
         adb.assert_not_called()
+
+    def test_tap_is_refused_when_jandal_does_not_have_focus(self):
+        # Every tap checks mCurrentFocus first: a tap into another app (the Play Store, once) must never happen.
+        lc = SimpleNamespace(lines=[], pids=OUR_PIDS)
+        with mock.patch.object(sw, "ptt_point", return_value=(100, 200)), \
+                mock.patch.object(sw, "focus_is_jandal", return_value=False), \
+                mock.patch.object(sw, "adb") as adb:
+            with self.assertRaises(SystemExit):
+                tap_ptt("unused", lc)
+        adb.assert_not_called()
+
+    def test_focus_check_reads_mcurrentfocus_for_the_app_package(self):
+        dump = f"  mCurrentFocus=Window{{1 u0 {sw.PKG}/.MainActivity}}\n"
+        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=dump)):
+            self.assertTrue(sw.focus_is_jandal("unused"))
+        other = "  mCurrentFocus=Window{1 u0 com.android.vending/.AssetBrowser}\n"
+        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=other)):
+            self.assertFalse(sw.focus_is_jandal("unused"))
 
 
 class ValidTrialTest(unittest.TestCase):
@@ -247,20 +279,33 @@ class NoPttAbortTest(unittest.TestCase):
 
 
 class ListenDeadlineTest(unittest.TestCase):
-    def test_focus_hit_before_the_recheck_reports_the_hit_time(self):
-        # A focus hit at 7.5 s is confirmed after a 0.2 s recheck. listen_ms must stay 7.5 s, not 7.7 s.
+    def _run_with_hit_at(self, hit_s: float) -> tuple[float, int] | None:
+        """The focus line arrives at `hit_s` on a fake clock; the poll loop and the 0.2 s recheck advance that clock."""
         clock = {"t": 0.0}
-        lc = SimpleNamespace(lines=[], pids=OUR_PIDS)
+        lc = fake_log()
 
         def fake_sleep(seconds):
             clock["t"] += seconds
-            if clock["t"] >= 7.5 and not lc.lines:
-                lc.lines.append(FOCUS_APP)
+            if not lc.lines and clock["t"] >= hit_s:
+                lc.add(FOCUS_APP, hit_s)
 
         with mock.patch.object(sw.time, "monotonic", side_effect=lambda: clock["t"]), \
                 mock.patch.object(sw.time, "sleep", side_effect=fake_sleep), \
                 mock.patch.object(sw, "ui_dump", return_value=""):
-            seconds, idx = wait_listening("unused", lc, 0, 0.0, sw.LISTEN_TIMEOUT)
+            return wait_listening("unused", lc, 0, 0.0, sw.LISTEN_TIMEOUT)
+
+    def test_focus_hit_just_before_the_deadline_reports_its_arrival_time(self):
+        # Arrives at 7.9 s; the poll notices it at 8.0 s and the recheck ends at 8.2 s. listen_ms must be 7.9 s.
+        seconds, idx = self._run_with_hit_at(7.9)
+        self.assertEqual(idx, 0)
+        self.assertAlmostEqual(seconds, 7.9)
+
+    def test_focus_hit_after_the_deadline_is_a_miss(self):
+        self.assertIsNone(self._run_with_hit_at(8.1))
+
+    def test_focus_hit_before_the_recheck_reports_the_hit_time(self):
+        # A focus hit at 7.5 s is confirmed after a 0.2 s recheck. listen_ms must stay 7.5 s, not 7.7 s.
+        seconds, idx = self._run_with_hit_at(7.5)
         self.assertEqual(idx, 0)
         self.assertAlmostEqual(seconds, 7.5)
 
@@ -337,7 +382,7 @@ class ReportTest(unittest.TestCase):
         rows = [{"label": "L", "engine": "AndroidNative", "size": None, "word_id": "W01", "target": "kia ora",
                  "result": "ROUTE_MISMATCH", "route": "asr4all"} for _ in range(2)]
         out = self._report(rows)
-        self.assertIn("L | AndroidNative | - | 0 | 0 |", out)
+        self.assertIn("L | alone | AndroidNative | - | 0 | 0 |", out)
         self.assertIn("invalid", out.splitlines()[0])
         self.assertIn("ROUTE_MISMATCH=2", out)
 
@@ -349,7 +394,65 @@ class ReportTest(unittest.TestCase):
              "result": "MIC_NOT_OPEN", "route": "none"},
         ]
         out = self._report(rows)
-        self.assertIn("L | Asr4all | M | 1 | 1 | 1/1 | 1/1 | 0 | asr4all=1 | MIC_NOT_OPEN=1", out)
+        self.assertIn("L | alone | Asr4all | M | 1 | 1 | 1/1 | 1/1 | 0 | asr4all=1 | MIC_NOT_OPEN=1", out)
+
+    def test_carrier_and_alone_clips_are_reported_as_separate_rows(self):
+        rows = [
+            {"label": "L", "engine": "Asr4all", "size": "M", "word_id": "W01", "target": "tēnā koe",
+             "variant": "alone", "result": "OK", "route": "asr4all", "raw": "tena koe", "corrected": "tena koe"},
+            {"label": "L", "engine": "Asr4all", "size": "M", "word_id": "W01", "target": "tēnā koe",
+             "variant": "carrier", "result": "OK", "route": "asr4all", "raw": "I said tena koe",
+             "corrected": "I said tena koe"},
+        ]
+        out = self._report(rows)
+        self.assertIn("L | alone | Asr4all | M | 1 | 1 | 1/1 | 1/1 | 0 | asr4all=1 | -", out)
+        self.assertIn("L | carrier | Asr4all | M | 1 | 1 | 1/1 | 1/1 | 0 | asr4all=1 | -", out)
+        self.assertIn("L | carrier | W01 | tēnā koe | 1 | 1 | 1", out)
+
+
+class CarrierScoreTest(unittest.TestCase):
+    def test_carrier_is_exact_when_the_last_tokens_are_the_word(self):
+        self.assertEqual(score({"target": "tēnā koe", "corrected": "I said tena koe", "variant": "carrier"}), (True, True))
+
+    def test_carrier_with_a_wrong_word_is_not_exact(self):
+        self.assertEqual(score({"target": "tēnā koe", "corrected": "I said kia ora", "variant": "carrier"}), (False, False))
+
+    def test_carrier_word_not_at_the_end_is_not_exact(self):
+        self.assertEqual(score({"target": "tēnā koe", "corrected": "tena koe I said", "variant": "carrier"}), (False, True))
+
+    def test_alone_clip_still_needs_the_whole_transcript(self):
+        self.assertEqual(score({"target": "tēnā koe", "corrected": "I said tena koe", "variant": "alone"}), (False, True))
+        self.assertEqual(score({"target": "tēnā koe", "corrected": "tena koe"}), (True, True))
+
+
+class RunAbortTest(unittest.TestCase):
+    def test_three_consecutive_no_ptt_stops_the_run_and_still_restores_the_probe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            clips = tmp / "clips"
+            (clips / "owner").mkdir(parents=True)
+            manifest = {"schema_version": 1, "clips": []}
+            for k in range(1, 6):
+                name = f"owner/W0{k}.wav"
+                (clips / name).write_bytes(b"")
+                manifest["clips"].append({"file": name, "word_id": f"W0{k}", "text": "kia ora", "voice": "owner"})
+            (clips / "manifest.json").write_text(json.dumps(manifest))
+            args = argparse.Namespace(listener="L", player="P", engine="Asr4all", size=None, label="t",
+                                      clips=str(clips), voices="owner", out=str(tmp / "out"), timeout=1.0, gap=0.0)
+            with mock.patch.object(sw, "probe", return_value=("Auto", None)) as probe, \
+                    mock.patch.object(sw, "device_epoch", return_value=0.0), \
+                    mock.patch.object(sw, "Logcat") as logcat, \
+                    mock.patch.object(sw, "pids", return_value={1}), \
+                    mock.patch.object(sw, "tap_ptt", return_value=None) as tap, \
+                    mock.patch.object(sw, "ui_dump", return_value=""), \
+                    mock.patch.object(sw, "adb"):
+                logcat.return_value.lines = []
+                with self.assertRaises(SystemExit):
+                    sw.run(args)
+            self.assertEqual(tap.call_count, sw.NO_PTT_ABORT_STREAK)
+            self.assertEqual(probe.call_args_list[-1], mock.call("L", "Auto", None))  # restore in the finally block
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(len((tmp / "out" / "results_t.jsonl").read_text().splitlines()), sw.NO_PTT_ABORT_STREAK)
 
 
 if __name__ == "__main__":
