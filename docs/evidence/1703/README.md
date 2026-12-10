@@ -131,7 +131,29 @@ Review `/tmp/review_2422_r4.md` on `5bc52cb4e8`: verdict "fix first".
 
 Checks on the round-5 head: see the PR body, "Checks on head" section.
 
-Device check (S23U, debug build, round-5 head): pending the run in `/tmp/evidence/n1-s23u-r5b/`.
+Device check, S23U (SM-S918B), debug build versionCode 5585 on `e04672b3a0`, `install -r` over 5583. Driver `ui_driver_n1.py` (outside the repo), modes `n1` and `n1b`, one conversation. Shopping list, then plain turns to native ≥ 3,500, then a device action the router misses ("Could you possibly toggle the phone's hotspot for me?"). Battery 79 → 76%; max 42.8 °C; no heat pause.
+
+| # | Turn | Native before → after | Rebuild | Result |
+|---|---|---|---|---|
+| 1 | Shopping list | - | none | 29-char reply |
+| 2 | plain01 | 3179 | none | 1820-char reply |
+| 3 | plain02 | 4270 | titleGeneration | 616-char reply |
+| 4 | action1 (hotspot) | 4270 → 3310 | proactiveReset (projected 7438) | fallthrough, `run_intent toggle_hotspot`, Success, `deliveredToModel=true`; reply "OK." |
+| 5 | plain03 | 3333 | minimalReplay | 1942-char reply |
+| 6 | plain04 | 4516 | none | 1996-char reply |
+| 7 | action2 (hotspot) | 4516 → 3430 | proactiveReset (projected 7684) | fallthrough, `run_intent toggle_system_setting`, unregistered, Failure; reply "I couldn't do that one. Try asking another way." |
+| 8 | plain05 | 3609 | minimalReplay | 1662-char reply |
+| 9 | action3 (hotspot) | 3609 → 5035 | proactiveReset (projected 6777) | fallthrough, four unregistered intents (`toggle_wifi_hotspot`, `toggle_mobile_hotspot`, `toggle_system_hotspot`, `open_app`), Failure; reply "Could not find app: Settings" |
+
+- Backend: GPU on every turn that logged a backend (3–7 `backend=GPU` lines per turn; the list turn logged none), 0 CPU, 0 `Status Code 13`.
+- Reset rule: each tool turn reset because projected + `TOOL_REPLY_RESERVE` (512) > 7000. The `threshold=5250` in the `KernelOOM` line is the plain-turn trigger; tool turns do not use it.
+- Hotspot state: `toggle_hotspot` routes to `NativeIntentHandler`, which only opens wireless settings. `dumpsys wifi` showed `SoftApManagers:0` in its records, so no SoftAp manager was active and nothing was restored.
+
+What this shows: the tool-turn reset fires before a router-missed action at native 3,600–4,500, and the action dispatch works (action1). What it does not show: the N1 path in the unit test, where `load_skill` returns a result over budget. No action called `load_skill`; the model went straight to `run_intent`. So the device run does not confirm the N1 fix end to end.
+
+Residual, separate from N1: two of three actions failed because the model invented intent names. Carried as a residual. It is not caused by the envelope change [INFERENCE], and it was not checked against main.
+
+Log markers, per turn: `ADB_ROUTE_DECISION`, `KernelOOM` (`native_tokens`, `projected`, `proactive_reset`), `history_replay_selection`, `CONV_REBUILD_TRIGGER`, `llm_tools_skill_result`, `NativeIntentHandler` (unregistered intent). Raw logs: `/tmp/evidence/n1-s23u-r5b/`.
 
 ## F2: S21 GPU run on the final source
 
