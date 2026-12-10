@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -1965,7 +1966,7 @@ class ChatViewModelRetryStateMachineTest {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(4000)
         every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
-        every { skillRegistry.buildNativeDeclarations() } returns productionNativeToolDeclarations()
+        every { skillRegistry.buildNativeDeclarations() } returns productionSkillListing()
         setupLoadSkill()
         setupRunIntent()
         every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
@@ -1998,9 +1999,9 @@ class ChatViewModelRetryStateMachineTest {
 
     @Test
     fun `pre-send shrink on a tool turn drops anaphora then tool rules, with history cut to zero first`() = runTest(dispatcher) {
-        // M5a (#2410): an anaphoric tool turn on a 4000 window with production-sized tool rules and replayed history. The
-        // history floor cannot fit beside the rules, so history goes straight to zero. Anaphora is then dropped, then the
-        // tool rules. The short tool instruction fits and is sent. RAG is never fetched for a tool turn.
+        // M5a (#2410): an anaphoric tool turn on a 4000 window with the production skill listing and replayed history. History
+        // is cut first, then anaphora and the tool rules are dropped. The short tool instruction fits and is sent. RAG is never
+        // fetched for a tool turn.
         val prompts = setupPreSendShrinkScenario()
         val logs = mutableListOf<String>()
         every { Log.i("KernelAI", capture(logs)) } returns 0
@@ -2024,12 +2025,10 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `pre-send shrink on a plain turn drops RAG then anaphora, and refuses a 4000 window that cannot fit the instructions`() = runTest(dispatcher) {
+    fun `pre-send shrink on a plain turn drops RAG then anaphora, and sends the turn on a 4000 window`() = runTest(dispatcher) {
         // M5a (#2410): an immediate-context follow-up with a New Zealand cue, so the cultural RAG block and the anaphora both
-        // reach the prompt. A FULL-identity plain turn's fixed prompt (system prompt and tool declarations, ~3257 tokens) is
-        // over the 2976-token budget of a 4000 window even with no history, so the chain runs to the end and the turn is
-        // refused as window_too_small. RAG is dropped before anaphora. Tool turns use MINIMAL identity and do fit (see the
-        // tool-turn test above), so the refusal is specific to plain turns on this window.
+        // reach the prompt. With the production skill listing, the plain turn's fixed prompt leaves room for the short turn
+        // only once RAG and then anaphora are dropped. The turn is sent, not refused: refusal is covered by the test below.
         val prompts = setupPreSendShrinkScenario(ragText = "[RAG] " + "r".repeat(9000))
         val logs = mutableListOf<String>()
         val warns = mutableListOf<String>()
@@ -2046,10 +2045,10 @@ class ChatViewModelRetryStateMachineTest {
         val shrink = logs.single { it.startsWith("pre_send_shrink ") }
         assertTrue(shrink.contains("history_shrunk=true"), shrink)
         assertEquals(listOf("rag", "anaphora"), droppedSections(shrink), shrink)
-        val refused = warns.single { it.startsWith("pre_send_window_refused ") }
-        assertTrue(refused.contains("reason=window_too_small"), refused)
-        assertTrue(prompts.isEmpty(), prompts.joinToString())
-        assertTrue(savedContents.last().contains("too small for the assistant's instructions"), savedContents.last())
+        assertTrue(warns.none { it.startsWith("pre_send_window_refused ") }, warns.joinToString())
+        assertFalse("[Context: previous exchange]" in prompts.last(), prompts.last().take(300))
+        assertFalse("[RAG]" in prompts.last(), prompts.last().take(300))
+        assertTrue(prompts.last().endsWith("What is that called in New Zealand?"), prompts.last().takeLast(300))
     }
 
     @Test
@@ -2073,6 +2072,94 @@ class ChatViewModelRetryStateMachineTest {
 
     private fun droppedSections(shrinkLog: String): List<String> =
         Regex("dropped=(\\S+)").find(shrinkLog)!!.groupValues[1].split("|").filter { it != "none" }
+
+    /**
+     * A plain turn that reports [nativeTokens] on a 7000 window, then [toolText] as a tool turn. The plain turn's reply is
+     * [priorReply], so an anaphoric tool turn carries that exchange. Returns the tool turn's projection log and the prompt it sent.
+     */
+    private fun TestScope.toolTurnAfterNativeCount(nativeTokens: Int, toolText: String, priorReply: String): Pair<String, String> {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns productionSkillListing()
+        setupLoadSkill()
+        setupRunIntent()
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val prompts = mutableListOf<String>()
+        every { inferenceEngine.generate(capture(prompts)) } returns
+            flowOf(
+                GenerationResult.Token(priorReply),
+                GenerationResult.Complete(durationMs = 0, contextTokenCount = nativeTokens),
+            )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a story about a bakery.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged(toolText)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        return debugLogMessages.last { it.startsWith("native_tokens=") } to prompts.last()
+    }
+
+    /**
+     * The native count at which the tool turn's load_skill envelope has exactly 878 tokens left in the 7000 window:
+     * window − prompt − envelope − reply reserve = 0, where the prompt is the one the turn sends (#2410, F2).
+     */
+    private fun TestScope.envelopeBoundaryNative(toolText: String, priorReply: String): Pair<Int, String> {
+        val (_, probePrompt) = toolTurnAfterNativeCount(nativeTokens = 1000, toolText = toolText, priorReply = priorReply)
+        val boundary = 7000 - ContextWindowManager.RESPONSE_RESERVE - ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS -
+            ContextWindowManager().estimateTokens(probePrompt)
+        return boundary to probePrompt
+    }
+
+    @Test
+    fun `tool turn at the envelope boundary keeps the native conversation`() = runTest(dispatcher) {
+        // #2410, F2: the reset projection is the prompt the pre-send gate sends plus the load_skill envelope. At the
+        // boundary the envelope has exactly its 878 tokens left, so the native conversation is kept.
+        val toolText = "Save a note to buy milk."
+        val priorReply = "b".repeat(600)
+        val (boundary, _) = envelopeBoundaryNative(toolText, priorReply)
+        val (projection, _) = toolTurnAfterNativeCount(boundary, toolText, priorReply)
+        assertTrue(projection.endsWith("proactive_reset=false"), projection)
+    }
+
+    @Test
+    fun `tool turn one token past the envelope boundary resets the native conversation`() = runTest(dispatcher) {
+        // #2410, F2: one token more native context leaves the envelope 1 token short, so the projection resets.
+        val toolText = "Save a note to buy milk."
+        val priorReply = "b".repeat(600)
+        val (boundary, _) = envelopeBoundaryNative(toolText, priorReply)
+        val (projection, _) = toolTurnAfterNativeCount(boundary + 1, toolText, priorReply)
+        assertTrue(projection.endsWith("proactive_reset=true"), projection)
+    }
+
+    @Test
+    fun `anaphoric tool turn at the envelope boundary keeps the native conversation`() = runTest(dispatcher) {
+        // #2410, F2: "save that" carries the previous exchange, so the projected prompt includes it. The boundary is taken from
+        // the prompt the turn sends, and at the boundary the envelope has exactly its 878 tokens left.
+        val toolText = "Save that to my notes"
+        val priorReply = "b".repeat(600)
+        val (boundary, probePrompt) = envelopeBoundaryNative(toolText, priorReply)
+        assertTrue("[Context: previous exchange]" in probePrompt, probePrompt.take(300))
+        val (projection, _) = toolTurnAfterNativeCount(boundary, toolText, priorReply)
+        assertTrue(projection.endsWith("proactive_reset=false"), projection)
+    }
+
+    @Test
+    fun `anaphoric tool turn one token past the envelope boundary resets the native conversation`() = runTest(dispatcher) {
+        // #2410, F2: one native token past the boundary resets, with the previous exchange in the projection. A projection that
+        // omits the exchange would keep here, because the envelope would look about 200 tokens roomier than it is.
+        val toolText = "Save that to my notes"
+        val priorReply = "b".repeat(600)
+        val (boundary, _) = envelopeBoundaryNative(toolText, priorReply)
+        val (projection, _) = toolTurnAfterNativeCount(boundary + 1, toolText, priorReply)
+        assertTrue(projection.endsWith("proactive_reset=true"), projection)
+    }
 
     @Test
     fun `tool turn that fits the window keeps the loaded tool-use rules`() = runTest(dispatcher) {

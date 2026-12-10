@@ -49,11 +49,11 @@ Excerpts: `safe-smoke-7000-subset.txt` (harness summaries), `t01-router-missed-t
 
 ### Blocker: 4000 window did not persist
 - Model settings (Gemma 4 E-4B, "Context window" EditText): typing 4000 showed "4000 tokens", but leaving the screen reverted it to 7000. Three attempts (tap-label commit, ENTER, reopen) all reverted. The next turn logged `app_context_window=7000`.
-- Not run: t02–t04 at 4000, the plain-turn 4000 refusal check on device, and the 4000 `pre_send_shrink` capture on device. The 4000 result stays unit-test-only (M5a).
-- Not run: a router-missed `load_skill` turn with a log check.
+- Cause: the edit is a draft. `ModelSettingsViewModel` and `ModelSettingsScreen` save it only on "Save & Restart App". The run never used that action, so the saved value stayed 7000.
+- Not run: t02–t04 at 4000, the plain-turn 4000 refusal check on device, the 4000 `pre_send_shrink` capture on device, and a router-missed `load_skill` turn. The 4000 result stays unit-test-only (M5a).
 
 ### Incident (mine)
-- A mis-tap in Settings opened "Set up Jandal again" (the setup wizard re-ran and stopped at MAKE_JANDAL_YOURS). It was dismissed with "Skip setup". Its `completed=true` flag was already set. Persona file has no test text. Window was reset to 7000 by this path (not verified which step did it).
+- A mis-tap in Settings opened "Set up Jandal again" (the setup wizard re-ran and stopped at MAKE_JANDAL_YOURS). It was dismissed with "Skip setup". Its `completed=true` flag was already set. Persona file has no test text. Whether the wizard touched the window setting was not verified; the saved window was 7000 throughout.
 
 ### Cleanup
 - Lock released. Stay-on 15. `dumpsys alarm`: 8 Jandal alarm entries, the pre-existing set (count match; the Alarm object hashes differ from the earlier list because the app process restarted at 19:44). No timers left running.

@@ -303,7 +303,7 @@ class ChatViewModelToolUsePromptTest {
         val fixedToolPath = MINIMAL_SYSTEM_PROMPT +
             createViewModel().buildToolUsePrompt() +
             toolTurnInstruction(isFirstReply = true).orEmpty()
-        val required = ContextWindowManager().estimateTokens(fixedToolPath + productionNativeToolDeclarations()) +
+        val required = ContextWindowManager().estimateTokens(fixedToolPath + productionNativeToolDeclarations) +
             ContextWindowManager.RESPONSE_RESERVE
         val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE, KernelModel.GEMMA_4_E2B)
         assertTrue(required <= window,
@@ -322,7 +322,7 @@ class ChatViewModelToolUsePromptTest {
         val compactRunIntent = RunIntentSkill(mockk(relaxed = true)).compactInstructions
         val loadSkillEnvelope = JSONObject(mapOf("result" to compactRunIntent)).toString()
         val estimator = ContextWindowManager()
-        val required = estimator.estimateTokens(fixedToolPath + productionNativeToolDeclarations()) +
+        val required = estimator.estimateTokens(fixedToolPath + productionNativeToolDeclarations) +
             ContextWindowManager.RESPONSE_RESERVE +
             estimator.estimateTokens(loadSkillEnvelope)
         val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE, KernelModel.GEMMA_4_E2B)

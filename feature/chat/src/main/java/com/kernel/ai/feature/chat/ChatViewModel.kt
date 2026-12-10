@@ -3793,10 +3793,57 @@ class ChatViewModel @Inject constructor(
             } else {
                 0
             }
+            // The user prompt is built from optional sections. The pre-send check below rebuilds it with sections dropped (#2410).
+            fun composePrompt(
+                ragText: String,
+                anaphoraText: String,
+                includeToolRules: Boolean,
+                includeToolInstruction: Boolean,
+            ): String = buildString {
+                if (ragText.isNotBlank()) append("$ragText\n\n")
+                if (anaphoraText.isNotBlank()) append("$anaphoraText\n\n")
+                if (systemContext != null) append("$systemContext\n\n")
+                if (isCurrentConversationRecall) {
+                    append(
+                        "[System: The user is asking about this conversation's history. Answer from " +
+                            "the prior conversation messages; do not call any tools. If the history " +
+                            "does not answer the question, say so.]\n\n",
+                    )
+                }
+                if (includeToolRules) toolUsePrompt.takeIf { it.isNotBlank() }?.let { append("$it\n\n") }
+                if (includeToolInstruction) toolTurnInstruction(isFirstReply)?.let { append("[System: $it]\n\n") }
+                // Greeting instruction injected per-turn so turn 1 says "Kia ora" and
+                // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
+                // Suppressed entirely for tool queries to keep the prompt focused.
+                if (!isToolQuery) {
+                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode)}]\n\n")
+                    append("[System: ${nonToolTurnInstruction()}]\n\n")
+                }
+                append(text)
+            }
+            // Anaphora handling (#491): tool queries with "save that", "look it up", etc. need
+            // the previous turn to resolve what "that/it/this" refers to. Inject the last
+            // user+assistant pair as a lightweight context block — still no RAG or personality.
+            val anaphoraContext: String = if (safeRunIntentTest) {
+                ""
+            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext) {
+                val lastPair = priorMessages.takeLast(2)
+                if (lastPair.isEmpty()) "" else buildString {
+                    append("[Context: previous exchange]\n")
+                    for (msg in lastPair) {
+                        val speaker = if (msg.role == ChatMessage.Role.USER) "User" else "Jandal"
+                        append("$speaker: ${msg.content}\n")
+                    }
+                }.trimEnd()
+            } else ""
+
             val nextTurnTokens = maxOf(
                 lastNativeTurnGrowth ?: 0,
                 if (isToolQuery) {
-                    contextWindowManager.estimateTokens(text) + effectiveRagTokenCost + toolPromptTokens
+                    // The prompt the pre-send gate sends this turn, plus the load_skill envelope the turn reserves (#2410, F2).
+                    contextWindowManager.estimateTokens(
+                        composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules),
+                    ) + ContextWindowManager.COMPACT_RUN_INTENT_ENVELOPE_TOKENS
                 } else {
                     contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost
                 },
@@ -3821,22 +3868,6 @@ class ChatViewModel @Inject constructor(
             )
 
             logTurnStage("rag_done")
-
-            // Anaphora handling (#491): tool queries with "save that", "look it up", etc. need
-            // the previous turn to resolve what "that/it/this" refers to. Inject the last
-            // user+assistant pair as a lightweight context block — still no RAG or personality.
-            val anaphoraContext: String = if (safeRunIntentTest) {
-                ""
-            } else if ((isToolQuery && (looksLikeAnaphora(text) || isToolFollowUp)) || preferImmediateContext) {
-                val lastPair = priorMessages.takeLast(2)
-                if (lastPair.isEmpty()) "" else buildString {
-                    append("[Context: previous exchange]\n")
-                    for (msg in lastPair) {
-                        val speaker = if (msg.role == ChatMessage.Role.USER) "User" else "Jandal"
-                        append("$speaker: ${msg.content}\n")
-                    }
-                }.trimEnd()
-            } else ""
 
             // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
             val currentPromptTokens = contextWindowManager.conservativeTokenEstimate(text) +
@@ -3979,34 +4010,6 @@ class ChatViewModel @Inject constructor(
 
             recordConversationEpoch()
 
-            // The user prompt is built from optional sections. The pre-send check below rebuilds it with sections dropped (#2410).
-            fun composePrompt(
-                ragText: String,
-                anaphoraText: String,
-                includeToolRules: Boolean,
-                includeToolInstruction: Boolean,
-            ): String = buildString {
-                if (ragText.isNotBlank()) append("$ragText\n\n")
-                if (anaphoraText.isNotBlank()) append("$anaphoraText\n\n")
-                if (systemContext != null) append("$systemContext\n\n")
-                if (isCurrentConversationRecall) {
-                    append(
-                        "[System: The user is asking about this conversation's history. Answer from " +
-                            "the prior conversation messages; do not call any tools. If the history " +
-                            "does not answer the question, say so.]\n\n",
-                    )
-                }
-                if (includeToolRules) toolUsePrompt.takeIf { it.isNotBlank() }?.let { append("$it\n\n") }
-                if (includeToolInstruction) toolTurnInstruction(isFirstReply)?.let { append("[System: $it]\n\n") }
-                // Greeting instruction injected per-turn so turn 1 says "Kia ora" and
-                // subsequent turns explicitly suppress greetings — without invalidating the KV cache.
-                // Suppressed entirely for tool queries to keep the prompt focused.
-                if (!isToolQuery) {
-                    append("[System: ${jandalPersona.buildGreetingInstruction(isFirstReply, jandalPersona.currentPersonaMode)}]\n\n")
-                    append("[System: ${nonToolTurnInstruction()}]\n\n")
-                }
-                append(text)
-            }
             prompt = composePrompt(effectiveRagContext, anaphoraContext, includeToolUseRules, includeToolUseRules)
             // Pre-send window check (#2410). The fixed prompt, the prompt this turn sends and the reply reserve must fit the
             // window before generation starts. Shrink order: replayed history, RAG, anaphora, tool-use rules, then the short
@@ -4440,7 +4443,10 @@ class ChatViewModel @Inject constructor(
                                     if (systemContext != null) append("$systemContext\n\n")
                                     append(text)
                                 }
-                                if (!blankResponseRetryAttempted && retryFitsWindow(blankRetryPrompt)) {
+                                // The retry runs on a conversation reset to empty (resetConversationBeforeRetry), and its prompt
+                                // is the system context plus the text: a subset of the prompt the pre-send gate passed. It is not
+                                // gated on the pre-reset size. #2404 gates it on the rebuilt size.
+                                if (!blankResponseRetryAttempted) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
                                     // and may produce no thinking tokens, which would overwrite a valid
@@ -4458,11 +4464,7 @@ class ChatViewModel @Inject constructor(
                                     }
                                     needsHallucinationRetry = true
                                 } else {
-                                    if (!blankResponseRetryAttempted) {
-                                        Log.w("KernelAI", "blank_response_retry_skipped_window")
-                                    } else {
-                                        Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
-                                    }
+                                    Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
                                     val fallback = "I lost my train of thought there — could you say that again?"
                                     _messages.update { msgs ->
                                         msgs.map {
