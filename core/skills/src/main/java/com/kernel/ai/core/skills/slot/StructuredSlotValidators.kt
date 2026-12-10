@@ -1,46 +1,58 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.natives.parseImportantDateInput
+import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
+import java.time.Clock
+
 /**
  * Validators for the structured slots that had none (#2414). A reply the slot's skill cannot use is an invalid value,
  * so it counts against the shared miss cap and re-asks, instead of failing the action on the first reply.
  *
- * Every validator returns valid without a corrected value, so the skill still parses the whole reply. For example,
- * "Sunday at 3:00 p.m." stays intact for the calendar handler to read the time from.
+ * Validators never change a reply to make it pass. Name replies may lose a trailing "?" (speech recognition adds one),
+ * and that is the only correction. Dates are read by the same parsers the handlers use at dispatch.
  */
 
-/** Replies that open like a request or chit-chat, not a name, list, app or place: "Tell me a joke", "Can you help". */
-private val NON_ANSWER_OPENER = Regex(
-    """^(?:tell\s+me|can\s+you|could\s+you|would\s+you|will\s+you|do\s+you|are\s+you|sorry|hello|hi\s+there|""" +
-        """thank\s+you|thanks|yes|yeah|yep|nope|nah|i\s+don'?t|i\s+do\s+not)\b""",
+/** Courtesy replies that answer nothing on their own. Only the whole reply counts: "Yes Mum" is a name. */
+private val COURTESY_REPLY = Regex(
+    """^(?:yes|yeah|yep|nope|nah|sorry|hello|hi\s+there|thanks|thank\s+you)[.!?]?$""",
     RegexOption.IGNORE_CASE,
 )
 
-/** Words that make a reply a date: weekdays, relative days, month names, a number, or a named occasion. */
-private val DATE_CUE = Regex(
-    """\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thurs?|fri|sat|sun|""" +
-        """today|tomorrow|tonight|next|this|weekend|week|month|year|""" +
-        """january|february|march|april|may|june|july|august|september|october|november|december|""" +
-        """jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|""" +
-        """christmas|easter|new\s+year|boxing\s+day|waitangi|anzac|halloween|valentine'?s)\b|\d""",
+/** Requests and chit-chat that open a reply: "Tell me a joke", "I don't know". Matched at the start only. */
+private val REQUEST_OPENER = Regex(
+    """^(?:tell\s+me|can\s+you|could\s+you|would\s+you|will\s+you|do\s+you|are\s+you|i\s+don['’]?t|i\s+do\s+not)\b""",
     RegexOption.IGNORE_CASE,
 )
+
+/** Separators a typed or spoken phone number carries: "021 555 1234", "+64 21-555 (1234)". */
+private val PHONE_SEPARATORS = Regex("[\\s\\-().+]")
 
 /**
- * A name, list, app or place. Blank, a question, a request, or a reply with no letters is not an answer. More words
- * than [maxWords] is a sentence, not a name. Unknown names still pass: the skill reports a name it cannot find.
+ * A contact, list, app or place. A contact may also be a phone number, including an emergency number such as "111"
+ * ([acceptsPhoneNumber], the same test the call and SMS handlers use). Otherwise a reply is blank, a courtesy word, a
+ * request, a question, a reply with no letters, or longer than [maxWords] of a name. Unknown names still pass: the skill
+ * reports a name it cannot find.
  */
 class NameSlotValidator(
     private val maxWords: Int,
     private val question: String,
+    private val acceptsPhoneNumber: Boolean = false,
 ) : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult {
-        val trimmed = value.trim()
-        val isAnswer = trimmed.any { it.isLetter() } &&
-            !trimmed.endsWith("?") &&
-            !NON_ANSWER_OPENER.containsMatchIn(trimmed) &&
-            trimmed.split(Regex("\\s+")).size <= maxWords
+        val raw = value.trim()
+        // Speech recognition often adds a question mark: "Mum?" is "Mum".
+        val reply = raw.removeSuffix("?").trim()
+        val corrected = reply.takeIf { it != raw }
+        val digits = reply.replace(PHONE_SEPARATORS, "")
+        if (acceptsPhoneNumber && digits.isNotEmpty() && digits.all { it.isDigit() }) {
+            return SlotValidationResult.valid(corrected)
+        }
+        val isAnswer = reply.any { it.isLetter() } &&
+            !COURTESY_REPLY.containsMatchIn(reply) &&
+            !REQUEST_OPENER.containsMatchIn(reply) &&
+            reply.split(Regex("\\s+")).size <= maxWords
         return if (isAnswer) {
-            SlotValidationResult.valid()
+            SlotValidationResult.valid(corrected)
         } else {
             SlotValidationResult.invalid("Sorry, I didn't catch that. $question")
         }
@@ -48,12 +60,28 @@ class NameSlotValidator(
 }
 
 /**
- * A calendar or important-date day. A reply is a date when it names a weekday, a relative day, a month, a number,
- * or a named occasion. Anything else, such as "Tell me a joke" or "banana", is not a date.
+ * A calendar day for create_calendar_event. Valid when [resolveCalendarDateReply] reads a date from the reply, the same
+ * path the handler takes. A time in the reply ("Sunday at 3:00 p.m.") is left for the handler to read.
  */
-class DateSlotValidator(private val question: String) : SlotValidator {
+class CalendarDateValidator(
+    private val question: String,
+    private val clock: Clock = Clock.systemDefaultZone(),
+) : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult =
-        if (DATE_CUE.containsMatchIn(value.trim())) {
+        if (resolveCalendarDateReply(value.trim(), clock) != null) {
+            SlotValidationResult.valid()
+        } else {
+            SlotValidationResult.invalid("Sorry, I didn't catch that. $question")
+        }
+}
+
+/**
+ * An important date for save_important_date. Valid when [parseImportantDateInput] reads it, the same parser the
+ * handler uses at dispatch.
+ */
+class ImportantDateValidator(private val question: String) : SlotValidator {
+    override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult =
+        if (parseImportantDateInput(value.trim()) != null) {
             SlotValidationResult.valid()
         } else {
             SlotValidationResult.invalid("Sorry, I didn't catch that. $question")

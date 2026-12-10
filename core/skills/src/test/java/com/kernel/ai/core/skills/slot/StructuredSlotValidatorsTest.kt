@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.slot
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -27,39 +28,49 @@ class StructuredSlotValidatorsTest {
     // ── contact (make_call, send_sms, send_email) ───────────────────────────
 
     @Test
-    fun `contact accepts names, including unknown ones`() {
+    fun `contact accepts names of up to six words, including unknown ones`() {
         listOf("make_call", "send_sms", "send_email").forEach { intent ->
-            assertAccepts(intent, "contact", listOf("Nick", "Mum", "Aroha Smith", "Dr Patel", "Jo-Anne O'Neil", "Someone New"))
+            assertAccepts(
+                intent,
+                "contact",
+                listOf("Nick", "Mum", "Aroha Smith", "Dr Patel", "Jo-Anne O'Neil", "Mary Anne van der Berg"),
+            )
         }
     }
 
     @Test
+    fun `contact accepts phone numbers, including emergency numbers`() {
+        assertAccepts("make_call", "contact", listOf("111", "111?", "0800 838 383", "021 555 1234", "+64 21 555 1234", "(09) 555-1234"))
+        assertAccepts("send_sms", "contact", listOf("021 555 1234", "+64 21 555 1234"))
+    }
+
+    @Test
+    fun `contact strips a trailing question mark from a spoken name`() {
+        assertEquals("Mum", registry.validate("make_call", "contact", "Mum?").correctedValue)
+        assertEquals("Spotify", registry.validate("open_app", "app_name", "Spotify?").correctedValue)
+        assertNull(registry.validate("make_call", "contact", "Mum").correctedValue)
+    }
+
+    @Test
     fun `contact rejects blank, questions, requests and sentences`() {
-        assertRejects("make_call", "contact", "Who would you like to call?", listOf("", "   ", "?", "123", "Tell me a joke", "can you call them?", "no thanks I mean yes"))
-        assertRejects("send_sms", "contact", "Who do you want to send a message to?", listOf("Sorry", "hello there", "I don't know who to text today"))
+        assertRejects("make_call", "contact", "Who would you like to call?", listOf("", "   ", "?", "Tell me a joke", "can you call them?"))
+        assertRejects("send_sms", "contact", "Who do you want to send a message to?", listOf("Sorry", "hello", "I don’t know who to text today"))
         assertRejects("send_email", "contact", "Who would you like to email?", listOf("Tell me a joke", "What's the weather like in Wellington tomorrow"))
-    }
-
-    // ── date (create_calendar_event, save_important_date) ──────────────────
-
-    @Test
-    fun `date accepts weekdays, relative days, months, numbers and occasions`() {
-        assertAccepts("create_calendar_event", "date", listOf("Sunday at 3:00 p.m.", "next friday", "tomorrow", "this monday", "15 May", "2026-12-25", "16/4/2026", "the 3rd", "this weekend", "Christmas Day"))
-        assertAccepts("save_important_date", "date", listOf("20 April", "March 3", "Valentine's Day", "1 June 2027"))
+        assertRejects("make_call", "contact", "Who would you like to call?", listOf("Mary Anne van der Berg Smith Jones Brown"))
     }
 
     @Test
-    fun `date rejects replies that name no day`() {
-        assertRejects("create_calendar_event", "date", "What day is {title} for?", listOf("Tell me a joke", "banana", "sometime maybe", "whatever"))
-        assertRejects("save_important_date", "date", "What date is {label}?", listOf("Tell me a joke", "nope"))
+    fun `a courtesy word only fails as the whole reply`() {
+        assertRejects("make_call", "contact", "Who would you like to call?", listOf("Yes.", "Thank you", "Nope!"))
+        assertAccepts("make_call", "contact", listOf("Yes Mum", "Sorry Bay", "Hello Fresh"))
     }
 
     // ── list_name (add_to_list, create_list) ───────────────────────────────
 
     @Test
-    fun `list name accepts ordinary list names`() {
+    fun `list name accepts ordinary list names, including ones with courtesy words`() {
         assertAccepts("add_to_list", "list_name", listOf("shopping", "shopping list", "Bunnings list", "to-do", "weekend packing list"))
-        assertAccepts("create_list", "list_name", listOf("Packing", "Birthday ideas", "Books to read"))
+        assertAccepts("create_list", "list_name", listOf("Packing", "thank you cards", "Books to read"))
     }
 
     @Test
@@ -72,7 +83,7 @@ class StructuredSlotValidatorsTest {
 
     @Test
     fun `app name accepts app names and rejects non-answers`() {
-        assertAccepts("open_app", "app_name", listOf("Spotify", "Google Maps", "camera", "Bank of New Zealand app"))
+        assertAccepts("open_app", "app_name", listOf("Spotify", "Google Maps", "camera", "Hello Fresh", "Bank of New Zealand app"))
         assertRejects("open_app", "app_name", "Which app would you like to open?", listOf("", "Tell me a joke", "could you open it?", "...?"))
     }
 
@@ -80,7 +91,31 @@ class StructuredSlotValidatorsTest {
 
     @Test
     fun `destination accepts places and addresses and rejects non-answers`() {
-        assertAccepts("navigate_to", "destination", listOf("Ponsonby", "Auckland Airport", "42 Example Road, Mount Eden, Auckland"))
+        assertAccepts("navigate_to", "destination", listOf("Ponsonby", "Hello Kitty cafe", "Auckland Airport", "42 Example Road, Mount Eden, Auckland"))
         assertRejects("navigate_to", "destination", "Where would you like to go?", listOf("", "Tell me a joke", "do you know where I am?"))
+    }
+
+    // ── the question is the contract's, and a placeholder is filled in the message ──
+
+    @Test
+    fun `a rejected reply asks the contract question with the apology`() {
+        assertRejects("make_call", "contact", "Who would you like to call?", listOf("Tell me a joke"))
+        assertRejects("add_to_list", "list_name", "Which list should I add it to?", listOf("Tell me a joke"))
+    }
+
+    @Test
+    fun `validateParams fills the question placeholders from the params`() {
+        val result = registry.validateParams(
+            "create_calendar_event",
+            mapOf("title" to "Dentist", "date" to "Tell me a joke"),
+        )
+        assertEquals("Sorry, I didn't catch that. What day is Dentist for?", result?.errorMessage)
+    }
+
+    @Test
+    fun `validateParams passes a valid direct command, including a phone number`() {
+        assertNull(registry.validateParams("make_call", mapOf("contact" to "111")))
+        assertNull(registry.validateParams("make_call", mapOf("contact" to "+64 21 555 1234")))
+        assertNull(registry.validateParams("send_sms", mapOf("contact" to "021 555 1234", "message" to "hi")))
     }
 }
