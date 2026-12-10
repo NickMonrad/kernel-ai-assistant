@@ -324,6 +324,33 @@ class LiteRtInferenceEngineRebuildTest {
     }
 
     @Test
+    fun `silent native cancel still closes the conversation and frees the mutex`() = runBlocking {
+        // cancelProcess is a no-op here: no terminal callback ever arrives, so the bounded settle must expire (#2418).
+        val silent = mockk<Conversation>(relaxed = true)
+        every {
+            silent.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+        }
+        every { engineFake.createConversation(any()) } returns silent
+
+        val distillation = async(Dispatchers.Default) {
+            runCatching { inferenceEngine.generateOnce("distil", systemPrompt = PROMPT_DISTILL) }
+        }
+        withTimeout(3_000) { callbacks.receive() }
+        withTimeout(15_000) { distillation.cancelAndJoin() }
+
+        verify { silent.close() }
+        // The mutex was released after the bound: a later send on a fresh conversation still runs.
+        every { engineFake.createConversation(any()) } answers { fakeConversation() }
+        val next = async { inferenceEngine.generate("next send").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { next.await() }
+        // Last statement must be Unit: a List result makes JUnit skip the method silently.
+        verify(atLeast = 2) { engineFake.createConversation(any()) }
+    }
+
+    @Test
     fun `cancelled one-shot stops native decode before its conversation is closed`() = runBlocking {
         val conversation = fakeConversation()
         every { engineFake.createConversation(any()) } returns conversation

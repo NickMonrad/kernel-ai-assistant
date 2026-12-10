@@ -2416,7 +2416,7 @@ class LiteRtInferenceEngine @Inject constructor(
         val resetStartedAt = System.currentTimeMillis()
         generationMutex.withLock {
             val lockWaitMs = System.currentTimeMillis() - resetStartedAt
-            if (!conversationDirty && conversation != null && config == installedConfig) {
+            if (!conversationDirty && conversation != null && !conversationPoisoned && config == installedConfig) {
                 // A one-shot restore installed this config while the reset waited for the mutex (#2418).
                 Log.d(TAG, "resetConversationForConfig reason=$reason: installed while waiting; no rebuild")
                 return@withLock
@@ -2692,7 +2692,9 @@ class LiteRtInferenceEngine @Inject constructor(
         try {
             cancelConversation(conv)
         } catch (e: Exception) {
+            // cancelProcess threw, so no terminal callback is coming; waiting would only add the full bound.
             Log.w(TAG, "$label: cancelProcess failed before close", e)
+            return
         }
         if (withTimeoutOrNull(NATIVE_SETTLE_TIMEOUT_MS) { settled.await() } == null) {
             Log.w(TAG, "$label: native work did not settle within ${NATIVE_SETTLE_TIMEOUT_MS}ms — closing anyway")
