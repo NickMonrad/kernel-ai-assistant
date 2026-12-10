@@ -31,6 +31,7 @@ import com.kernel.ai.core.permissions.APP_PERMISSIONS_DESTINATION
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.js.JsSkillRunner
+import com.kernel.ai.core.skills.HomeCountryProvider
 import com.kernel.ai.core.skills.QueryWikipediaSkill
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
@@ -64,6 +65,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.clearMocks
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkStatic
@@ -921,7 +923,10 @@ class ChatViewModelQuickIntentRouterTest {
         val jsRunner: JsSkillRunner = mockk()
         coEvery { jsRunner.execute("query-wikipedia", mapOf("query" to "Flight of the Conchords")) } throws
             Exception("The JS renderer was interrupted; please try again.")
-        every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(jsRunner)
+        every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
+            jsRunner,
+            mockk { every { homeCountryCode() } returns null },
+        )
         // E4B not ready: the failure is shown directly rather than handed to the model.
         every { inferenceEngine.isReady } returns MutableStateFlow(false)
 
@@ -936,6 +941,79 @@ class ChatViewModelQuickIntentRouterTest {
                 "Wikipedia lookup failed for 'Flight of the Conchords': The JS renderer was interrupted; please try again.",
             ),
         )
+    }
+
+    @Test
+    fun `explicit wikipedia lookup on a disambiguation page asks which one, not the listing, when the model is not loaded`() = runTest(dispatcher) {
+        // #2437: with E4B not ready the explicit path shows the result directly; it must not show the listing.
+        val jsRunner: JsSkillRunner = mockk()
+        coEvery { jsRunner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns
+            "Wikipedia disambiguation page for: Queenstown\n\nQueenstown is the name of several human settlements."
+        every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
+            jsRunner,
+            mockk { every { homeCountryCode() } returns null },
+        )
+        every { inferenceEngine.isReady } returns MutableStateFlow(false)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("look up Queenstown on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val conversation = viewModel.getConversationAsText()
+        assertTrue(conversation.contains("Wikipedia lists several topics called Queenstown. Which one did you mean?"))
+        assertFalse(conversation.contains("several human settlements"))
+        assertFalse(conversation.contains("Do not repeat"))
+    }
+
+    @Test
+    fun `explicit wikipedia lookup with the model not loaded falls back to the summary and source when Gemma cannot load`() = runTest(dispatcher) {
+        // #2437: a Wikipedia turn waits for Gemma; if the load fails, the user still gets the article with its source.
+        val jsRunner: JsSkillRunner = mockk()
+        coEvery { jsRunner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
+            "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
+        every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
+            jsRunner,
+            mockk { every { homeCountryCode() } returns null },
+        )
+        every { inferenceEngine.isReady } returns MutableStateFlow(false)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("look up Andy Samberg on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val conversation = viewModel.getConversationAsText()
+        assertTrue(conversation.contains("Source: https://en.wikipedia.org/wiki/Andy_Samberg"))
+        assertFalse(conversation.contains("Answer the user from this article"))
+        assertFalse(conversation.contains("Read more:"))
+    }
+
+    @Test
+    fun `explicit wikipedia lookup with the model ready sends the article to Gemma, not the screen`() = runTest(dispatcher) {
+        // #2437 owner decision: an ordinary article is model input; Gemma writes the reply.
+        val jsRunner: JsSkillRunner = mockk()
+        coEvery { jsRunner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
+            "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
+        every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
+            jsRunner,
+            mockk { every { homeCountryCode() } returns null },
+        )
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        val prompt = slot<String>()
+        every { inferenceEngine.generate(capture(prompt)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("look up Andy Samberg on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(prompt.isCaptured)
+        assertTrue(prompt.captured.contains("Answer the user from this article in your own words"))
+        assertTrue(prompt.captured.contains("Source: https://en.wikipedia.org/wiki/Andy_Samberg"))
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(
