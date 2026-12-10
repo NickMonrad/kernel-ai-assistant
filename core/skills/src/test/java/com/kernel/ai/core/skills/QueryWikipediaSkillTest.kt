@@ -536,4 +536,53 @@ class QueryWikipediaSkillTest {
             wikipediaModelFallback(context),
         )
     }
+
+    @Test
+    fun `home country article wins even when the plain lookup returns a far-away namesake`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns
+            "Queenstown\n\nA historic mining town in the West Coast region of Tasmania, Australia."
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
+        } returns "Queenstown, New Zealand\n\nA resort town in the Otago region of New Zealand."
+
+        val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.startsWith("Queenstown, New Zealand"))
+        assertFalse(success.content.contains("Tasmania"))
+    }
+
+    @Test
+    fun `no home country article for the query keeps the plain result`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Mercury")) } returns
+            "Mercury\n\nMercury is the smallest planet in the Solar System."
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Mercury, New Zealand", "exact" to "true"))
+        } returns "No Wikipedia results found for: Mercury, New Zealand"
+
+        val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Mercury")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.startsWith("Mercury\n\nMercury is the smallest planet"))
+    }
+
+    @Test
+    fun `home country lookup that times out keeps the plain result`() = runTest {
+        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Queenstown")) } returns
+            "Queenstown\n\nA historic mining town in Tasmania, Australia."
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Queenstown, New Zealand", "exact" to "true"))
+        } throws Exception("JS skill 'query-wikipedia' timed out after 15s")
+
+        val result = QueryWikipediaSkill(runner, homeCountry("nz")).execute(
+            SkillCall("query_wikipedia", mapOf("query" to "Queenstown")),
+        )
+
+        val success = assertInstanceOf(SkillResult.Success::class.java, result)
+        assertTrue(success.content.startsWith("Queenstown\n\nA historic mining town in Tasmania"))
+    }
 }

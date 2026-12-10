@@ -4,6 +4,8 @@ import android.util.Log
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.js.JsSkillRunner
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -385,30 +387,46 @@ class QueryWikipediaSkill @Inject constructor(
         }
     }
 
-    private suspend fun lookup(query: String, question: String?): SkillResult {
-        val first = fetch(query, question)
-        if (!isWikipediaDisambiguation(first)) return resultFor(query, first, question)
-        // #2437: a disambiguation page lists several topics, so it is not an answer. Retry once with the
-        // user's home country ("Queenstown, New Zealand"); otherwise let the model answer or ask which one.
-        val qualified = homeCountry.countryCode()?.let { code -> HomeCountryProvider.englishCountryName(code) }
-            ?.let { "$query, $it" }
-            ?: return disambiguationFallback(query, question)
-        val retry = try {
-            fetch(qualified, question, exact = true)
+    private suspend fun lookup(query: String, question: String?): SkillResult = coroutineScope {
+        // #2437: a plain title can resolve to a far-away namesake ("Queenstown" is Tasmania on the live API). When a
+        // home country is set, the exact "<query>, <country>" article runs alongside the plain lookup and wins if it
+        // exists. Both use the runner's own timeout.
+        val homeQuery = homeQualifiedQuery(query)
+        val homeProbe = homeQuery?.let { async { exactHomeArticle(query, it, question) } }
+        val plain = fetch(query, question)
+        val homeRaw = homeProbe?.await()
+        if (homeQuery != null && homeRaw != null) return@coroutineScope resultFor(homeQuery, homeRaw, question)
+        plainLookup(query, plain, question)
+    }
+
+    /** "<query>, <home country>" when a home country is set and the query does not already name a place or country. */
+    private fun homeQualifiedQuery(query: String): String? {
+        if (query.contains(',')) return null
+        val country = homeCountry.countryCode()?.let { HomeCountryProvider.englishCountryName(it) } ?: return null
+        if (query.contains(country, ignoreCase = true)) return null
+        return "$query, $country"
+    }
+
+    /** The exact home-country article when it exists and its title starts with the requested place; otherwise null. */
+    private suspend fun exactHomeArticle(query: String, qualified: String, question: String?): String? =
+        try {
+            val raw = fetch(qualified, question, exact = true)
+            val title = parseWikipediaArticleEvidence(raw)?.title ?: extractWikipediaTitle(raw)
+            raw.takeIf {
+                !isWikipediaDisambiguation(it) && !isWikipediaNoResult(it) &&
+                    title.startsWith("$query,", ignoreCase = true)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return disambiguationFallback(query, question)
+            null
         }
-        // The exact lookup has no search step, but a redirect can still land elsewhere: accept only a title
-        // that starts with the requested place ("Queenstown, ...") so "Mercury NZ" or "Australasia" never pass.
-        val retryTitle = parseWikipediaArticleEvidence(retry)?.title ?: extractWikipediaTitle(retry)
-        if (isWikipediaDisambiguation(retry) || isWikipediaNoResult(retry) ||
-            !retryTitle.startsWith("$query,", ignoreCase = true)
-        ) {
-            return disambiguationFallback(query, question)
-        }
-        return resultFor(qualified, retry, question)
+
+    private fun plainLookup(query: String, first: String, question: String?): SkillResult {
+        // #2437: a disambiguation page lists several topics, so it is not an answer. The home-country probe above
+        // already tried the qualified title; with no article found, the model answers or asks which one.
+        if (isWikipediaDisambiguation(first)) return disambiguationFallback(query, question)
+        return resultFor(query, first, question)
     }
 
     private suspend fun fetch(query: String, question: String?, exact: Boolean = false): String {
