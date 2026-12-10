@@ -1168,6 +1168,147 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `rare eviction replay keeps the list turn behind three long replies`() = runTest(dispatcher) {
+        // #1703 review N4: a list turn plus three ~1200-character replies (about 2.2k conservative tokens) must survive
+        // an eviction. The eviction replay is RARE (full-window budget), so the list must not drop.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions, contextWindowSize = 7000)
+        var reply = "Noted."
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L))
+        }
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        reply = "word ".repeat(240)
+        for (city in listOf("Lyon", "Paris", "Nice")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        reply = "Noted."
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(
+            systemPrompts.drop(installsBeforeProbe).any { it.contains("milk") },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
+    }
+
+    @Test
+    fun `rare replay causes one proactive reset and then no rebuild streak`() = runTest(dispatcher) {
+        // Streak bound (#1703): the RARE replay turn reports native 6000, so the next turn projects over the trigger and
+        // replays once with TRIGGER (the list is dropped). That turn reports 4300, and the turn after does not rebuild.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions, contextWindowSize = 7000)
+        var reply = "Noted."
+        var nativeTokens: Int? = null
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, contextTokenCount = nativeTokens))
+        }
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        reply = "word ".repeat(240)
+        for (city in listOf("Lyon", "Paris", "Nice")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        reply = "Noted."
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        nativeTokens = 6000
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterProbe = systemPrompts.size
+        assertTrue(systemPrompts.drop(installsBeforeProbe).any { it.contains("milk") }, systemPrompts.joinToString(separator = "\n---\n"))
+
+        nativeTokens = 4300
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterStreakTurn = systemPrompts.size
+        assertEquals(installsAfterProbe + 1, installsAfterStreakTurn, systemPrompts.joinToString(separator = "\n---\n"))
+        assertFalse(systemPrompts.last().contains("milk"))
+
+        viewModel.onInputChanged("Tell me a short fact about Oslo.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        assertEquals(installsAfterStreakTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `proactive replay of the same history uses the trigger budget and drops the list`() = runTest(dispatcher) {
+        // Depth tradeoff (#1703): the same four turns replayed by a proactive reset get the TRIGGER budget, so the list
+        // drops. This documents the capacity cost of TRIGGER; RARE is the mode that keeps the list.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions, contextWindowSize = 7000)
+        var reply = "Noted."
+        var nativeTokens: Int? = null
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, contextTokenCount = nativeTokens))
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        reply = "word ".repeat(240)
+        for (city in listOf("Lyon", "Paris")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        nativeTokens = 6000
+        viewModel.onInputChanged("Tell me a short fact about Nice.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        nativeTokens = 4300
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val replayed = systemPrompts.drop(installsBeforeProbe)
+        assertTrue(replayed.any { it.contains("word word") }, systemPrompts.joinToString(separator = "\n---\n"))
+        assertFalse(replayed.any { it.contains("milk") }, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
     fun `one-shot generation by another feature replays the chat history on the next turn`() = runTest(dispatcher) {
         // H1 (#1703): a foreign generateOnce writes into the shared native conversation, so the next turn must replay.
         val systemPrompts = mutableListOf<String>()

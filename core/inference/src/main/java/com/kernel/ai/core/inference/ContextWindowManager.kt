@@ -5,6 +5,11 @@ import com.kernel.ai.core.inference.hardware.TOOL_USE_PROMPT_TOKENS
 import com.kernel.ai.core.inference.hardware.safeTokenCount
 
 /**
+ * Budget mode for a native history replay. See [ContextWindowManager.turnReplayBudget].
+ */
+enum class ReplayBudgetMode { RARE, TRIGGER, OVERFLOW_RECOVERY }
+
+/**
  * Manages context window budget for LiteRT-LM conversations.
  *
  * After a reset (cancel, restore from Room), prior conversation turns must be re-injected
@@ -69,8 +74,16 @@ class ContextWindowManager {
 
         /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
-         * sent after the replay, so it is reserved too (#2409). [overflowRecovery] always uses the trigger-sized
-         * budget halved, because an overflow means the estimate was wrong.
+         * sent after the replay, so it is reserved too (#2409). [mode] selects the budget:
+         *
+         * - [ReplayBudgetMode.RARE]: rebuilds not caused by the context filling up (eviction, reopen, prompt
+         *   install, Stop, title generation). Full window minus the reply reserve and the fixed prompt, the same
+         *   budget current main uses on GPU. The conservative cost is above the measured 1.7x token overcount
+         *   (#2409), so the replay leaves room for the next turn. Its count can pass the reset trigger, which
+         *   causes one proactive reset; that reset is TRIGGER-sized, so RARE never repeats in a streak.
+         * - [ReplayBudgetMode.TRIGGER]: replays that recur (proactive or turn-count reset, tool and recall turns).
+         *   Sized to the reset trigger, so the next turn does not reset again.
+         * - [ReplayBudgetMode.OVERFLOW_RECOVERY]: TRIGGER halved, because an overflow means the estimate was wrong.
          *
          * The tool-turn prefix is reserved by the caller through [currentPromptTokens] (see [toolTurnPromptTokens]).
          * Not yet reserved: the greeting and turn instructions ChatViewModel sends after the replay. #2410 owns them.
@@ -79,13 +92,13 @@ class ContextWindowManager {
             contextWindowSize: Int,
             fixedPromptTokens: Int = SYSTEM_OVERHEAD,
             currentPromptTokens: Int = 0,
-            overflowRecovery: Boolean,
+            mode: ReplayBudgetMode,
         ): Int {
             val reserved = fixedPromptTokens.coerceAtLeast(0) + currentPromptTokens.coerceAtLeast(0)
-            return if (overflowRecovery) {
-                replayHistoryBudget(contextWindowSize, reserved) / 2
-            } else {
-                replayHistoryBudget(contextWindowSize, reserved)
+            return when (mode) {
+                ReplayBudgetMode.RARE -> historyBudget(contextWindowSize, reserved).coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
+                ReplayBudgetMode.TRIGGER -> replayHistoryBudget(contextWindowSize, reserved)
+                ReplayBudgetMode.OVERFLOW_RECOVERY -> replayHistoryBudget(contextWindowSize, reserved) / 2
             }
         }
 

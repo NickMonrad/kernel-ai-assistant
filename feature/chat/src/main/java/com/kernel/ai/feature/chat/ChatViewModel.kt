@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.ReplayBudgetMode
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.GenerationOutcome
 import com.kernel.ai.core.inference.diagnostics.GenerationStage
@@ -3800,9 +3801,10 @@ class ChatViewModel @Inject constructor(
                 requestHistoryReplay("safeRunIntentTest")
             }
 
-            // Rebuilds the native conversation with budgeted history. Overflow recovery takes half the replay
-            // budget so its retry has room for the prompt and response (#2409).
-            suspend fun rebuildConversationWithHistory(overflowRecovery: Boolean, replayReason: String = "overflowRecovery") {
+            // Rebuilds the native conversation with budgeted history. The mode picks the budget: RARE for rebuilds
+            // not caused by the context filling up, TRIGGER for recurring ones, OVERFLOW_RECOVERY after an overflow
+            // (#1703, #2409).
+            suspend fun rebuildConversationWithHistory(mode: ReplayBudgetMode, replayReason: String) {
                 // Independent commands (conversation_reset) must NOT see previous independent
                 // commands' history — the injected tool calls bias the model toward the
                 // previously used tool (#1190).
@@ -3836,9 +3838,10 @@ class ChatViewModel @Inject constructor(
                     contextWindowSize = activeContextWindowSize,
                     fixedPromptTokens = fixedPromptTokens,
                     currentPromptTokens = currentPromptTokens,
-                    overflowRecovery = overflowRecovery,
+                    mode = mode,
                 )
                 val selected = contextWindowManager.selectHistory(turns, replayBudget, conservative = true)
+                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
                     selected,
@@ -3870,7 +3873,12 @@ class ChatViewModel @Inject constructor(
                 nativeContextTokens = null
                 lastNativeTurnGrowth = null
             }
-            rebuildForOverflowRecovery = { rebuildConversationWithHistory(overflowRecovery = overflowRecoveryTrimsHistory) }
+            rebuildForOverflowRecovery = {
+                rebuildConversationWithHistory(
+                    mode = if (overflowRecoveryTrimsHistory) ReplayBudgetMode.OVERFLOW_RECOVERY else ReplayBudgetMode.TRIGGER,
+                    replayReason = "overflowRecovery",
+                )
+            }
             val seenEpoch = conversationEpochSeen
             if (seenEpoch != null && !needsHistoryReplay && inferenceEngine.conversationEpoch.value != seenEpoch) {
                 requestHistoryReplay("externalRebuild")
@@ -3878,7 +3886,10 @@ class ChatViewModel @Inject constructor(
             if (needsHistoryReplay || proactiveReset || turnCountReset) {
                 val replayReason = historyReplayReason ?: if (proactiveReset) "proactiveReset" else "turnCountReset"
                 historyReplayReason = null
-                rebuildConversationWithHistory(overflowRecovery = false, replayReason = replayReason)
+                rebuildConversationWithHistory(
+                    mode = if (replayReason in RARE_REPLAY_REASONS) ReplayBudgetMode.RARE else ReplayBudgetMode.TRIGGER,
+                    replayReason = replayReason,
+                )
                 if (effectiveIdentityTier == IdentityTier.MINIMAL) {
                     // This replay installed the MINIMAL persona on a tool turn; the next turn replays FULL (#1703).
                     afterTurnReplayReason = "minimalReplay"
@@ -5791,6 +5802,12 @@ class ChatViewModel @Inject constructor(
         return true
     }
 }
+
+/** Replay reasons for rebuilds not caused by the context filling up. They use the RARE budget (#1703). */
+private val RARE_REPLAY_REASONS = setOf(
+    "restoredChat", "externalRebuild", "systemPromptInstall", "fullPromptInstall", "userStop",
+    "blankResponseRetry", "loadSkillAbort", "mealPlanner", "titleGeneration",
+)
 
 /** C2 correction prepended to the prompt when a hallucination retry is attempted (#487). */
 private const val HALLUCINATION_RETRY_CORRECTION =

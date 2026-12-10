@@ -91,6 +91,21 @@ Installed over 5581 with `install -r`. Battery 73–80% during the run. Thermal 
   - Known: the first send after app launch logs `replay_reason=externalRebuild` on an empty chat. The engine was already ready at 10:16:13 (`kai-turn-excerpt-s23u-5582.txt:3`), 12 s before the send at 10:16:25, so engine init during the send is not the cause and this log does not establish the trigger. One extra reset with empty history; not fixed here.
   - Not reached: peak native tokens were 3281 of a 7000 window, so the >4500 native-context target and the overflow path were not exercised on device.
 
+## Resized N4 with replay budget modes (`ReplayBudgetMode`, review round 3)
+
+Debug build versionCode 5583, installed with `install -r` on S23U and S21. Driver `ui_driver.py`, mode `rare`, trim (not committed; it lives outside the repo). One chat per device. Scenario: list turn ("Make a shopping list with milk, eggs, bread and butter."), three "Write about 300 words on …" turns, `am send-trim-memory RUNNING_CRITICAL`, then "Which item came third?". Log lines: `n4-resized-selection.txt`.
+
+| Device | Plain replies (words) | Max native tokens | Proactive reset before trim | Replay selections (mode, budget, kept, dropped) | Probe answer | List kept |
+|---|---|---|---|---|---|---|
+| S23U | 268 / 323 / 312 | 4594 | none | `titleGeneration` RARE 3270, 2, 0; `systemPromptInstall` RARE 3402, 4, 0 | "Bread came third on your shopping list." | yes |
+| S21 | 732 / 1600 / 965 | 5687 | plain03 (native 5687 > 5250) | `titleGeneration` RARE 3199, 2, 0; `proactiveReset` TRIGGER 1438, 1, 2; `systemPromptInstall` RARE 3395, 1, 3 | "I need more information to tell you which item came third…" | no |
+
+- The post-trim replay is `mode=RARE` on both devices, as expected for `systemPromptInstall`.
+- Expectation, 3-pair version: with about 300-word replies the replay keeps the list. Met on S23U. On S21 the replies were 2.4–5× the target, so plain03 hit a proactive reset (TRIGGER, budget 1438) and dropped the list before the trim. RARE cannot restore a pair that was already dropped. This is the capacity limit from the review, not a replay bug: TRIGGER holds about 1.4–1.8k tokens of history between resets.
+- The probe on S21 logged `backend=CPU` 5 times and `backend=GPU` 0 times. Not investigated here.
+- One run per device. Not repeated after the S21 result.
+- Heat: no pause fired on either device. S23U `stay_on_while_plugged_in` stayed 15. S21 was set to `usb` for the run and restored to 0.
+
 ## Waivers
 
 | Waived item | Rationale |
