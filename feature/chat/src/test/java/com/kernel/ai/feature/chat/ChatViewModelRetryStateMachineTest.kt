@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -2281,4 +2282,183 @@ class ChatViewModelRetryStateMachineTest {
             verify(exactly = 0) { inferenceEngine.generate(any()) }
             assertTrue(savedContents.last().contains("context window is too small"), savedContents.last())
         }
+
+    // -----------------------------------------------------------------------
+    // #2404 — the blank-response retry runs on a conversation rebuilt with turn history
+    // -----------------------------------------------------------------------
+
+    private val blankRetryEpoch = MutableStateFlow(0L)
+    private val infoLogs = mutableListOf<String>()
+
+    /**
+     * Turn 1 states a list. Turn 2 is the probe: its first pass is blank. Every system-prompt install bumps the epoch,
+     * as the real engine does. Returns the captured system prompts in install order.
+     */
+    private fun setUpBlankRetryScenario(): MutableList<String> {
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { inferenceEngine.conversationEpoch } returns blankRetryEpoch
+        every { Log.i(any<String>(), any<String>()) } answers {
+            infoLogs += secondArg<String>()
+            0
+        }
+        // A titled conversation skips title generation, which would otherwise request its own replay on turn 3.
+        coEvery { conversationRepository.getConversation(any()) } answers {
+            ConversationEntity(id = firstArg(), title = "Lists", createdAt = 1L, updatedAt = 1L)
+        }
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(capture(systemPrompts)) } answers {
+            blankRetryEpoch.update { it + 1 }
+        }
+        return systemPrompts
+    }
+
+    private suspend fun TestScope.sendBlankRetryTurns(
+        firstTurnPrompt: String = "Remember this list: apple, banana, kiwi.",
+        probePrompt: String = "What is the third item?",
+    ) {
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged(firstTurnPrompt)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged(probePrompt)
+        viewModel.sendMessage()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `blank first pass on turn 2 retries on a conversation rebuilt with turn 1 history`() = runTest(dispatcher) {
+        val systemPrompts = setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: blank
+            flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0)), // retry
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 3) { inferenceEngine.generate(any()) }
+        assertTrue(systemPrompts.last().contains("Remember this list: apple, banana, kiwi."), systemPrompts.last())
+        assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+        assertEquals(1, infoLogs.count { it.contains("history_replay_selection reason=blankResponseRetry") })
+    }
+
+    @Test
+    fun `blank retry records the conversation epoch and leaves no deferred replay for turn 3`() = runTest(dispatcher) {
+        val systemPrompts = setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0)),
+            flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: blank
+            flowOf(GenerationResult.Token("Kiwi."), GenerationResult.Complete(durationMs = 0)), // retry
+            flowOf(GenerationResult.Token("You're welcome."), GenerationResult.Complete(durationMs = 0)), // turn 3
+        )
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        for (turn in listOf("Remember this list: apple, banana, kiwi.", "What is the third item?")) {
+            viewModel.onInputChanged(turn)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        val installsBeforeTurn3 = systemPrompts.size
+
+        viewModel.onInputChanged("Thanks.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // No install on turn 3: the rebuild recorded the epoch, so turn 3 does not see an external rebuild.
+        assertEquals(installsBeforeTurn3, systemPrompts.size)
+        assertTrue(infoLogs.none { it.contains("replay_reason=externalRebuild") }, infoLogs.toString())
+        // Only the direct rebuild replays the retry's history. A deferred blankResponseRetry replay would add a second line.
+        assertEquals(1, infoLogs.count { it.contains("history_replay_selection reason=blankResponseRetry") })
+    }
+
+    @Test
+    fun `second blank after the history rebuild still shows the fallback`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0)),
+            flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: blank
+            flowOf(GenerationResult.Complete(durationMs = 0)), // retry: blank again
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 3) { inferenceEngine.generate(any()) }
+        assertTrue(savedContents.last().contains("I lost my train of thought"), savedContents.last())
+    }
+
+    @Test
+    fun `blank first pass on a tool turn replays FULL on the next turn`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0)), // turn 1: plain
+            flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: blank on a tool turn
+            flowOf(GenerationResult.Token("Timer set."), GenerationResult.Complete(durationMs = 0)), // retry
+            flowOf(GenerationResult.Token("You're welcome."), GenerationResult.Complete(durationMs = 0)), // turn 3: plain
+        )
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        for (turn in listOf("Remember this list: apple, banana, kiwi.", "Set a timer for ten minutes.", "Thanks.")) {
+            viewModel.onInputChanged(turn)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+
+        // The tool-turn rebuild left the MINIMAL persona in place, so turn 3 replays FULL.
+        assertEquals(1, infoLogs.count { it.contains("history_replay_selection reason=blankResponseRetry") }, infoLogs.toString())
+        assertTrue(
+            infoLogs.any { it.contains("history_replay_selection reason=minimalReplay") && it.contains("tier=FULL") },
+            infoLogs.toString(),
+        )
+    }
+
+    @Test
+    fun `blank retry on a near-full window shrinks history to zero before refusing`() = runTest(dispatcher) {
+        // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
+        setUpBlankRetryScenario()
+        every { skillRegistry.buildNativeDeclarations() } returns "d".repeat(7500)
+        coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m1",
+                conversationId = "conv-restored",
+                role = "user",
+                content = "u".repeat(2400),
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m2",
+                conversationId = "conv-restored",
+                role = "assistant",
+                content = "a".repeat(2400),
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Complete(durationMs = 0)), // first pass: blank
+            flowOf(GenerationResult.Token("Here is the explanation."), GenerationResult.Complete(durationMs = 0)), // retry
+        )
+
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(2600))
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertTrue(
+            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetryShrink") && it.contains("kept=0") },
+            infoLogs.toString(),
+        )
+        assertTrue(savedContents.last().contains("Here is the explanation."), savedContents.last())
+    }
 }

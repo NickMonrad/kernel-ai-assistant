@@ -2693,7 +2693,8 @@ class ChatViewModel @Inject constructor(
             var savedUserMsgId = ""
 
             // Overflow-recovery rebuild, assigned inside the pre-inference block that owns the history locals (#2409).
-            var rebuildForOverflowRecovery: (suspend () -> Unit)? = null
+            // Returns whether the blank-response retry fits beside the rebuilt conversation (#2404). Other rebuilds return true.
+            var rebuildForOverflowRecovery: (suspend (Int) -> Boolean)? = null
             // Set when the failure is a context overflow: only then does the retry halve the replayed history (#1703, N7).
             var overflowRecoveryTrimsHistory = false
             // Honest-failure persistence, shared by the pre-send window check and the generation paths (#2410).
@@ -3896,6 +3897,7 @@ class ChatViewModel @Inject constructor(
                 mode: ReplayBudgetMode,
                 replayReason: String,
                 maxHistoryTokens: Int = Int.MAX_VALUE,
+                reservedPromptTokens: Int = currentPromptTokens,
             ) {
                 // Independent commands (conversation_reset) must NOT see previous independent
                 // commands' history — the injected tool calls bias the model toward the
@@ -3929,7 +3931,7 @@ class ChatViewModel @Inject constructor(
                 val replayBudget = ContextWindowManager.turnReplayBudget(
                     contextWindowSize = activeContextWindowSize,
                     fixedPromptTokens = fixedPromptTokens,
-                    currentPromptTokens = currentPromptTokens,
+                    currentPromptTokens = reservedPromptTokens,
                     mode = mode,
                 )
                 val selected = contextWindowManager.selectHistory(turns, minOf(replayBudget, maxHistoryTokens), conservative = true)
@@ -3965,11 +3967,46 @@ class ChatViewModel @Inject constructor(
                 nativeContextTokens = null
                 lastNativeTurnGrowth = null
             }
-            rebuildForOverflowRecovery = {
+            // The argument is the blank-response retry's prompt size, or -1 for an overflow rebuild (#2404).
+            rebuildForOverflowRecovery = { retryPromptTokens ->
+                val blankRetry = retryPromptTokens >= 0
+                // The blank-response retry rebuilds with the RARE budget and turn history (#2404). Its reserve covers the retry
+                // prompt, so history shrinks before the prompt would be cut.
                 rebuildConversationWithHistory(
-                    mode = if (overflowRecoveryTrimsHistory) ReplayBudgetMode.OVERFLOW_RECOVERY else ReplayBudgetMode.TRIGGER,
-                    replayReason = "overflowRecovery",
+                    mode = when {
+                        blankRetry -> ReplayBudgetMode.RARE
+                        overflowRecoveryTrimsHistory -> ReplayBudgetMode.OVERFLOW_RECOVERY
+                        else -> ReplayBudgetMode.TRIGGER
+                    },
+                    replayReason = if (blankRetry) "blankResponseRetry" else "overflowRecovery",
+                    reservedPromptTokens = maxOf(currentPromptTokens, retryPromptTokens),
                 )
+                // The rebuild installed the MINIMAL persona on a tool turn: the next turn replays FULL (#1703, #2404).
+                if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = "minimalReplay"
+                // The blank-response retry is sent only if it fits beside the rebuilt conversation (#2404). When it does not, the
+                // history shrinks to zero once before the refusal: a zero-history retry may still fit. A refusal is persisted here,
+                // so the turn body gains no suspension point.
+                if (blankRetry &&
+                    ContextWindowManager.promptFitHeadroom(activeContextWindowSize, estimatedTokensUsed, retryPromptTokens) < 0
+                ) {
+                    rebuildConversationWithHistory(
+                        mode = ReplayBudgetMode.RARE,
+                        replayReason = "blankResponseRetryShrink",
+                        maxHistoryTokens = 0,
+                        reservedPromptTokens = maxOf(currentPromptTokens, retryPromptTokens),
+                    )
+                    requestHistoryReplay("blankResponseRetryShrink")
+                }
+                if (blankRetry &&
+                    ContextWindowManager.promptFitHeadroom(activeContextWindowSize, estimatedTokensUsed, retryPromptTokens) < 0
+                ) {
+                    logBlankRetryRefused(estimatedTokensUsed)
+                    persistHonestActionFailure(null, CONTEXT_TOO_LARGE_REPLY)
+                    exitVoiceModeAfterFailure()
+                    false
+                } else {
+                    true
+                }
             }
             val seenEpoch = conversationEpochSeen
             if (seenEpoch != null && !needsHistoryReplay && inferenceEngine.conversationEpoch.value != seenEpoch) {
@@ -4230,10 +4267,14 @@ class ChatViewModel @Inject constructor(
                 if (overflowRecoveryPending) {
                     overflowRecoveryPending = false
                     conversationTokens = null
-                    rebuildForOverflowRecovery?.invoke()
+                    // A blank-response retry rebuild is the one that follows a blank pass, not an overflow (see overflowRecoveryTrimsHistory).
+                    val blankRetry = blankResponseRetryAttempted && !overflowRecoveryTrimsHistory
+                    val retryFits = rebuildForOverflowRecovery?.invoke(
+                        if (blankRetry) contextWindowManager.estimateTokens(currentPrompt) else -1,
+                    ) ?: true
                     recordConversationEpoch()
-                    // A Stop tapped while the rebuild ran ends the turn without the retry (#2409).
-                    if (turnCancellationRequest.get()) break
+                    // A Stop tapped while the rebuild ran ends the turn without the retry (#2409). A refused blank retry ends it too.
+                    if (turnCancellationRequest.get() || !retryFits) break
                 }
                 kernelAIToolSet.resetAttemptState()
                 var generationResultReceived = false
@@ -4264,16 +4305,8 @@ class ChatViewModel @Inject constructor(
                     ).coerceAtLeast(0)
                 }
                 if (BuildConfig.DEBUG) {
-                    Log.d(
-                        "KernelAI",
-                        "generation_context_budget generation_id=${debugGenerationId.orEmpty()} " +
-                            "attempt=$debugGenerationAttempt source=app_estimate " +
-                            "resolved_token_cap=${inferenceEngine.resolvedMaxTokens.value} " +
-                            "app_context_window=$activeContextWindowSize " +
-                            "estimated_prior_fixed_tokens=$passFixedTokens " +
-                            "current_prompt_excluding_rag_tokens=$passPromptTokens " +
-                            "response_reserve_tokens=${ContextWindowManager.RESPONSE_RESERVE} " +
-                            "max_tool_result_tokens=$loadSkillToolResultTokenBudget",
+                    logGenerationContextBudget(
+                        debugGenerationId.orEmpty(), debugGenerationAttempt, passFixedTokens, passPromptTokens, loadSkillToolResultTokenBudget,
                     )
                 }
                 kernelAIToolSet.setLoadSkillToolResultTokenBudget(
@@ -4453,9 +4486,9 @@ class ChatViewModel @Inject constructor(
                                     if (systemContext != null) append("$systemContext\n\n")
                                     append(text)
                                 }
-                                // The retry runs on a conversation reset to empty (resetConversationBeforeRetry), and its prompt
-                                // is the system context plus the text: a subset of the prompt the pre-send gate passed. It is not
-                                // gated on the pre-reset size. #2404 gates it on the rebuilt size.
+                                // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
+                                // Its prompt is the system context plus the text, and the rebuild gate checks it against the
+                                // rebuilt size before the retry is sent.
                                 if (!blankResponseRetryAttempted) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
@@ -4473,6 +4506,9 @@ class ChatViewModel @Inject constructor(
                                         msgs.map { if (it.id == assistantMsgId) it.copy(content = "", isStreaming = true) else it }
                                     }
                                     needsHallucinationRetry = true
+                                    // The next pass rebuilds the conversation with turn history, then gates the retry on the rebuilt
+                                    // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
+                                    overflowRecoveryPending = true
                                 } else {
                                     Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
                                     val fallback = "I lost my train of thought there — could you say that again?"
@@ -4895,19 +4931,6 @@ class ChatViewModel @Inject constructor(
                             needsHallucinationRetry = false
                         }
                     }
-                }
-                if (needsHallucinationRetry && blankResponseRetryAttempted) {
-                    // KV cache was corrupted (model emitted EOS immediately).
-                    // Reset conversation so the retry gets a clean cache.
-                    // Flag needsHistoryReplay so the next user turn re-injects full context.
-                    // Defensive: a hold exists only on pass 1 (retry() disables holding), and this branch is reached
-                    // only after a blank pass 1, which opens none. The discard is a no-op today; keep it so no reset path leaks.
-                    if (!resetInferenceConversation("resetConversationBeforeRetry")) {
-                        voicePresynthesis.discard()
-                        return@launch
-                    }
-                    conversationTokens = null
-                    requestHistoryReplay("blankResponseRetry")
                 }
             } while (needsHallucinationRetry)
 
@@ -5360,6 +5383,32 @@ class ChatViewModel @Inject constructor(
     }
 
 
+
+    /** Debug-only budget log for one generation pass. A method, not a block in sendMessage, keeps that coroutine under the JVM limit. */
+    private fun logGenerationContextBudget(
+        generationId: String,
+        attempt: Int,
+        fixedTokens: Int,
+        promptTokens: Int,
+        toolResultBudget: Int,
+    ) {
+        Log.d(
+            "KernelAI",
+            "generation_context_budget generation_id=$generationId " +
+                "attempt=$attempt source=app_estimate " +
+                "resolved_token_cap=${inferenceEngine.resolvedMaxTokens.value} " +
+                "app_context_window=$activeContextWindowSize " +
+                "estimated_prior_fixed_tokens=$fixedTokens " +
+                "current_prompt_excluding_rag_tokens=$promptTokens " +
+                "response_reserve_tokens=${ContextWindowManager.RESPONSE_RESERVE} " +
+                "max_tool_result_tokens=$toolResultBudget",
+        )
+    }
+
+    /** A blank-response retry whose rebuilt conversation still cannot hold it (#2404). */
+    private fun logBlankRetryRefused(fixedTokens: Int) {
+        Log.w("KernelAI", "blank_response_retry_refused window=$activeContextWindowSize fixed=$fixedTokens")
+    }
 
     /** Conversation messages before the newest [dropLast]. The interrupted-reply notice is not conversation content (#2389). */
     private fun conversationMessages(dropLast: Int): List<ChatMessage> =
