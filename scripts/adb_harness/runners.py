@@ -46,6 +46,8 @@ from adb_harness.model_readiness import (
 )
 from adb_harness.device import (
     capture_fresh_logcat,
+    restore_run_stayon,
+    set_run_stayon,
     _keep_foreground_until_inference_starts,
     harness_token_extras,
     _filter_lines_after_boundary,
@@ -974,7 +976,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
             print(f"  [preflight]    Initial state was: {evidence.initial_state}")
             print(f"  [preflight]    Evidence: {evidence.to_dict()}")
             stop_keepalive()
-            run_adb("shell", "svc", "power", "stayon", "false")
+            restore_run_stayon()
             run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
             return EXIT_MODEL_NOT_READY
 
@@ -993,7 +995,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
     # svc stayon usb only works when actively charging; background keepalive thread
     # sends KEYCODE_WAKEUP every 25 s as the primary mechanism, with max timeout as fallback.
     run_adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-    run_adb("shell", "svc", "power", "stayon", "usb")
+    set_run_stayon()
     run_adb("shell", "settings", "put", "system", "screen_off_timeout", "2147483647")
     start_keepalive()
 
@@ -1083,7 +1085,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
         print("  [oracle] Fix the logcat pipeline and re-run.")
         print("=" * 70)
         stop_keepalive()
-        run_adb("shell", "svc", "power", "stayon", "false")
+        restore_run_stayon()
         run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
         return 42  # ORACLE_UNHEALTHY exit code
 
@@ -1100,7 +1102,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
         print("  [stream] Aborting test suite to avoid false NO_MATCH evidence.")
         print("=" * 70)
         stop_keepalive()
-        run_adb("shell", "svc", "power", "stayon", "false")
+        restore_run_stayon()
         run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
         return 43  # STREAM_UNHEALTHY exit code
     print("ready" if warmed_ml else "timeout (proceeding anyway)")
@@ -1558,7 +1560,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
     print("done")
     print("  [cleanup] Restoring screen-timeout behaviour ...", end=" ", flush=True)
     stop_keepalive()
-    run_adb("shell", "svc", "power", "stayon", "false")
+    restore_run_stayon()
     run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")  # restore 60s
     print("done")
 
@@ -1763,7 +1765,7 @@ def _isolated_warmup(serial: str | None = None, model_readiness: bool = False,
 
     # Keep screen awake
     run_adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-    run_adb("shell", "svc", "power", "stayon", "usb")
+    set_run_stayon()
     run_adb("shell", "settings", "put", "system", "screen_off_timeout", "2147483647")
     start_keepalive()
 
@@ -1853,13 +1855,13 @@ def _isolated_warmup(serial: str | None = None, model_readiness: bool = False,
             else:
                 print("FAILED — aborting")
                 stop_keepalive()
-                run_adb("shell", "svc", "power", "stayon", "false")
+                restore_run_stayon()
                 run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
                 return _STREAM_UNHEALTHY
         else:
             print("FAILED — aborting")
             stop_keepalive()
-            run_adb("shell", "svc", "power", "stayon", "false")
+            restore_run_stayon()
             run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
             return _STREAM_UNHEALTHY
 
@@ -1869,7 +1871,7 @@ def _isolated_warmup(serial: str | None = None, model_readiness: bool = False,
         print()
         print("  [oracle] ORACLE_UNHEALTHY — aborting (logcat stream was healthy)")
         stop_keepalive()
-        run_adb("shell", "svc", "power", "stayon", "false")
+        restore_run_stayon()
         run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
         return _ORACLE_UNHEALTHY
 
@@ -1887,7 +1889,7 @@ def _isolated_warmup(serial: str | None = None, model_readiness: bool = False,
 def _isolated_teardown() -> None:
     """Restore device settings and stop keepalive after an isolated phase."""
     stop_keepalive()
-    run_adb("shell", "svc", "power", "stayon", "false")
+    restore_run_stayon()
     run_adb("shell", "settings", "put", "system", "screen_off_timeout", "60000")
 
 

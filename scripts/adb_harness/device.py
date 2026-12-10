@@ -83,6 +83,26 @@ def run_adb(*args: str) -> str:
     return result.stdout.strip()
 
 
+# Samsung Galaxy S23 Ultra. Its stay-awake setting is `svc power stayon true`
+# (reads back as stay_on_while_plugged_in=15); every other device uses `usb`/`false`.
+S23U_MODEL = "SM-S918B"
+
+
+def _is_s23u() -> bool:
+    """True when the selected device reports the S23 Ultra model."""
+    return run_adb("shell", "getprop", "ro.product.model") == S23U_MODEL
+
+
+def set_run_stayon() -> None:
+    """Keep the device awake while plugged in for the duration of a test run."""
+    run_adb("shell", "svc", "power", "stayon", "true" if _is_s23u() else "usb")
+
+
+def restore_run_stayon() -> None:
+    """Restore the post-run stay-awake setting. The S23U is left at ``true``."""
+    run_adb("shell", "svc", "power", "stayon", "true" if _is_s23u() else "false")
+
+
 def run_adb_checked(*args: str, timeout: float = 10.0) -> tuple[bool, str]:
     """Run an ADB command and return (success, output_or_error).
 
