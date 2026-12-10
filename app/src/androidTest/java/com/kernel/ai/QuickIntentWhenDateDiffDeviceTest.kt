@@ -49,6 +49,13 @@ class QuickIntentWhenDateDiffDeviceTest {
     }
 
     @Test
+    fun whenIsChristmas_carriesTheEventAsTarget() {
+        // The target must be the event itself, so the handler can resolve it.
+        val result = router.route("when is Christmas") as QuickIntentRouter.RouteResult.RegexMatch
+        assertEquals("Christmas", result.intent.params["target_date"])
+    }
+
+    @Test
     fun existingDateDiffPhrases_stillRoute() {
         assertDateDiff("how many days until August 22")
         assertDateDiff("how long until my birthday")

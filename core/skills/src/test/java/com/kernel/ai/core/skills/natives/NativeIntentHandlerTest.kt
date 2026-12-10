@@ -3971,6 +3971,16 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `get_date_diff resolves Christmas with no stored dates`() {
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Christmas"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+    }
+
+    @Test
     fun `get_date_diff with an unparseable target falls through to the model without the developer string`() {
         // #2436: "When's the best time to visit" reached get_date_diff with a non-date target. Hand it to Gemma.
         // No stored important dates: the relaxed mock would return a blank date (month 0) for these lookups.
