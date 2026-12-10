@@ -112,6 +112,16 @@ class KernelAIToolSetUnknownIntentHintTest {
     }
 
     @Test
+    fun `an invented send_message from a hotspot request gets no misleading suggestion`() = runTest {
+        // Seen on LOW_POWER (#2440): "sharing internet" became send_message. It must not suggest send_sms or send_email.
+        assertTrue(KernelAIToolSet.closestRunIntentNames("send_message").isEmpty())
+
+        val error = toolSet.runIntent("send_message", "{}")["error"].orEmpty()
+
+        assertEquals("unknown intent 'send_message'; call load_skill(skill_name=\"run_intent\") to see the valid intent names.", error)
+    }
+
+    @Test
     fun `a hint leaves the turn as an honest failure with no terminal call`() = runTest {
         toolSet.resetTurnState("turn on the hotspot")
 
