@@ -3497,6 +3497,7 @@ class ChatViewModel @Inject constructor(
                                     val target = callParams["target_date"].orEmpty()
                                     systemContext = "[System: \"$target\" is not a date the date tool can resolve. " +
                                         "Answer the question as asked; do not call get_date_diff for it.]"
+                                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_date_diff")
                                 }
                             } else {
                                 val missingListReply = if (
