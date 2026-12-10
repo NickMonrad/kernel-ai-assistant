@@ -6,27 +6,36 @@ signed 16-bit PCM wav.
 
 Modes
   wake   One "Hey Jandal" per utterance. Writes <out>/wake/<recording>_<n>.wav and <out>/wake/manifest.json. Clips
-         shorter than 0.4 s or longer than 2.5 s go to <out>/wake/rejected/ and are left out of the manifest. Lengths
-         are the written clip lengths, padding included.
+         shorter than 0.6 s or longer than 2.0 s go to <out>/wake/rejected/ and are left out of the manifest. Lengths are
+         the written clip lengths, padding included. --expect N (per recording) checks the utterance count before anything
+         is written; a mismatch prints the timings and exits 2.
   tereo  One recording that follows scripts/stt_te_reo_words.json in order, each word said twice: first alone, then in
-         the carrier "I said <word>". The recording must hold exactly 2 x 34 = 68 utterances. Utterance 2k is word k
-         alone, utterance 2k+1 is word k in the carrier. Writes <out>/owner/<id>.wav (alone),
-         <out>/owner/<id>_carrier.wav (carrier) and the manifest <out>/manifest.json. The manifest is the #2361 schema
-         that `stt_word_capture.py run --voices owner` reads, with `variant` and `spoken` added. If the count is not 68,
-         the script prints every utterance's timings and exits 2 without writing a clip, so a person can fix the mapping.
+         the carrier "I said <word>". The recording must hold exactly 2 x 34 = 68 utterances after edits. Utterance 2k is
+         word k alone, utterance 2k+1 is word k in the carrier. Writes <out>/owner/<id>.wav (alone),
+         <out>/owner/<id>_carrier.wav (carrier) and <out>/manifest.json, the #2361 schema that
+         `stt_word_capture.py run --voices owner` reads, with `variant` and `spoken` added.
+         Hand fixes, applied to the detected utterances (indices are the table printed on a mismatch):
+           --merge 17+18   join utterances 17 through 18 into one (repeatable; ranges, not single pairs);
+           --drop 12,40    remove utterances (comma list); merges are applied first, then drops, then the count check.
+         Pair check: every carrier must be at least 0.2 s longer than its alone clip. Otherwise the table is printed and
+         the script exits 2; --force writes anyway.
+         If the count is still not 68, the script prints every utterance's timings and exits 2 without writing a clip.
 
 Segmentation: energy-based voice activity, standard library only
-  Frames are 30 ms. A frame is speech when its level is 12 dB above the recording's quiet floor (the 10th percentile of
-  frame levels, and at least -55 dBFS). Speech runs separated by less than --min-silence (0.3 s) form one utterance.
-  Each utterance is padded by 0.1 s on both sides, and runs shorter than 0.1 s are dropped as noise. A recording with
-  little silence has a high floor and splits badly: the tereo count check catches that.
+  Frames are 30 ms. A span starts at a frame above max(floor + 12 dB, -62 dBFS), where floor is the 10th percentile of
+  frame levels. It extends backward and forward while frames stay above max(floor + 6 dB, -68 dBFS), so a soft onset or
+  tail is kept. Spans separated by less than --min-silence (default 0.5 s) are one utterance; 13 of the te reo items are
+  multi-word phrases, so the gap must not split them. A span needs at least 0.15 s of voiced frames (zero-crossing rate
+  below 0.25 and above the lower threshold), which drops breaths, TV bursts and other broadband noise. Each utterance is
+  padded by 0.1 s on both sides; runs shorter than 0.1 s are dropped.
 
 Usage
-  split_owner_recordings.py wake  --out <dir> <recording> [<recording> ...]
-  split_owner_recordings.py tereo --out <dir> <recording>
+  split_owner_recordings.py wake  --out <dir> [--expect 10] <recording> [<recording> ...]
+  split_owner_recordings.py tereo --out <dir> [--merge 17+18] [--drop 12,40] [--force] <recording>
 
-Keep <dir> under ~/private-acoustic-fixtures. Clips, manifests and timings hold owner speech: never commit them, and never
-paste them into an issue, PR or comment. Test with synthetic audio only (scripts/tests/test_split_owner_recordings.py).
+--out must be outside the repository, or inside it and git-ignored; the script refuses anything else. Keep <dir> under
+~/private-acoustic-fixtures. Clips, manifests and timings hold owner speech: never commit them, and never paste them into
+an issue, PR or comment. Tests use synthetic audio only (scripts/tests/test_split_owner_recordings.py).
 """
 from __future__ import annotations
 
@@ -45,17 +54,23 @@ from pathlib import Path
 
 RATE = 16_000
 FRAME_S = 0.03
-FLOOR_MARGIN_DB = 12.0
-MIN_LEVEL_DB = -55.0
+START_MARGIN_DB = 12.0
+CONT_MARGIN_DB = 6.0
+MIN_START_DB = -62.0
+MIN_CONT_DB = -68.0
+ZCR_VOICED = 0.25
+VOICED_MIN_S = 0.15
 PAD_S = 0.1
 MIN_SPEECH_S = 0.1
-MIN_SILENCE_S = 0.3
-WAKE_MIN_S = 0.4
-WAKE_MAX_S = 2.5
+MIN_SILENCE_S = 0.5
+WAKE_MIN_S = 0.6
+WAKE_MAX_S = 2.0
+PAIR_MIN_GAP_S = 0.2
 WAKE_TEXT = "Hey Jandal"
 VOICE = "owner"
 ALONE, CARRIER = "alone", "carrier"
-WORDS = Path(__file__).with_name("stt_te_reo_words.json")
+SCRIPT_DIR = Path(__file__).resolve().parent
+WORDS = SCRIPT_DIR / "stt_te_reo_words.json"
 
 Span = tuple[float, float]  # seconds in the source recording: (start, end)
 
@@ -86,46 +101,78 @@ def load_pcm(source: Path, work: Path) -> array.array:
     if shutil.which("ffmpeg") is None:
         raise SystemExit(f"ffmpeg is needed to read {source}")
     converted = work / "converted.wav"
+    # Absolute path: a relative name containing a colon would be read by ffmpeg as a protocol.
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
+        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source.resolve()),
          "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", str(converted)],
         check=True,
     )
     return _read_pcm(converted)
 
 
-def _level_db(pcm: array.array, start: int, n: int) -> float:
-    ms = sum(x * x for x in pcm[start:start + n]) / n
-    return 10.0 * math.log10(ms / (32768.0 ** 2) + 1e-12)
-
-
-def find_utterances(pcm: array.array, rate: int = RATE, min_silence: float = MIN_SILENCE_S) -> list[Span]:
-    """Utterance spans in seconds, in order, after energy-based detection, merging, padding and noise removal."""
+def frame_stats(pcm: array.array, rate: int = RATE) -> tuple[list[float], list[float]]:
+    """Per 30 ms frame: level in dBFS and zero-crossing rate (crossings per sample)."""
     n = int(FRAME_S * rate)
-    levels = [_level_db(pcm, i, n) for i in range(0, len(pcm) - n + 1, n)]
+    levels: list[float] = []
+    zcrs: list[float] = []
+    for i in range(0, len(pcm) - n + 1, n):
+        seg = pcm[i:i + n]
+        ms = sum(x * x for x in seg) / n
+        levels.append(10.0 * math.log10(ms / (32768.0 ** 2) + 1e-12))
+        crossings = sum(1 for a, b in zip(seg, seg[1:]) if (a < 0) != (b < 0))
+        zcrs.append(crossings / n)
+    return levels, zcrs
+
+
+def find_frame_runs(pcm: array.array, rate: int = RATE, min_silence: float = MIN_SILENCE_S) -> list[tuple[int, int]]:
+    """Merged runs as [first, end) frame indices, before the voiced and length checks."""
+    levels, _ = frame_stats(pcm, rate)
     if not levels:
         return []
     floor = sorted(levels)[len(levels) // 10]
-    threshold = max(floor + FLOOR_MARGIN_DB, MIN_LEVEL_DB)
-    runs: list[tuple[int, int]] = []
-    start: int | None = None
-    for i, db in enumerate(levels):
-        if db > threshold and start is None:
-            start = i
-        elif db <= threshold and start is not None:
-            runs.append((start, i))
-            start = None
-    if start is not None:
-        runs.append((start, len(levels)))
-    merged: list[list[float]] = []
+    start_thr = max(floor + START_MARGIN_DB, MIN_START_DB)
+    cont_thr = max(floor + CONT_MARGIN_DB, MIN_CONT_DB)
+    above = [db > cont_thr for db in levels]
+    runs: list[list[int]] = []
+    covered = -1
+    for seed, db in enumerate(levels):
+        if db <= start_thr or seed <= covered:
+            continue
+        a = seed
+        while a > 0 and above[a - 1]:
+            a -= 1
+        b = seed
+        while b + 1 < len(levels) and above[b + 1]:
+            b += 1
+        runs.append([a, b + 1])
+        covered = b
+    merged: list[list[int]] = []
     for a, b in runs:
-        s, e = a * FRAME_S, b * FRAME_S
-        if merged and s - merged[-1][1] < min_silence:
-            merged[-1][1] = e
+        if merged and (a - merged[-1][1]) * FRAME_S < min_silence:
+            merged[-1][1] = b
         else:
-            merged.append([s, e])
+            merged.append([a, b])
+    return [(a, b) for a, b in merged]
+
+
+def find_utterances(pcm: array.array, rate: int = RATE, min_silence: float = MIN_SILENCE_S) -> list[Span]:
+    """Utterance spans in seconds, in order, after hysteresis, merging, the voiced check, padding and noise removal."""
+    levels, zcrs = frame_stats(pcm, rate)
+    if not levels:
+        return []
+    floor = sorted(levels)[len(levels) // 10]
+    cont_thr = max(floor + CONT_MARGIN_DB, MIN_CONT_DB)
+    voiced_frames_min = round(VOICED_MIN_S / FRAME_S)
     total = len(pcm) / rate
-    return [(max(0.0, s - PAD_S), min(total, e + PAD_S)) for s, e in merged if e - s >= MIN_SPEECH_S]
+    spans: list[Span] = []
+    for a, b in find_frame_runs(pcm, rate, min_silence):
+        if (b - a) * FRAME_S < MIN_SPEECH_S:
+            continue
+        voiced = sum(1 for k in range(a, b) if zcrs[k] < ZCR_VOICED and levels[k] > cont_thr)
+        if voiced < voiced_frames_min:
+            continue
+        spans.append((max(0.0, a * FRAME_S - PAD_S), min(total, b * FRAME_S + PAD_S)))
+    return spans
 
 
 def _sample_bounds(span: Span, rate: int = RATE) -> tuple[int, int]:
@@ -157,22 +204,67 @@ def safe_stem(path: Path) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "-", path.stem)
 
 
-def _print_timings(spans: list[Span]) -> None:
+def check_stems_unique(recordings: list[Path]) -> None:
+    seen: dict[str, Path] = {}
+    for rec in recordings:
+        stem = safe_stem(rec)
+        if stem in seen:
+            raise SystemExit(f"{rec} and {seen[stem]} both map to the name '{stem}'; rename one of them")
+        seen[stem] = rec
+
+
+def remove_stale(folder: Path, stem: str) -> None:
+    """Delete this recording's earlier clips (<stem>_<n>.wav), so a rerun leaves no old utterance behind."""
+    if not folder.is_dir():
+        return
+    pattern = re.compile(re.escape(stem) + r"_\d+\.wav")
+    for p in folder.iterdir():
+        if p.is_file() and pattern.fullmatch(p.name):
+            p.unlink()
+
+
+def check_out_location(out: Path) -> None:
+    """Refuse an --out inside the repository unless git ignores it. Outside the repository is always fine."""
+    top = subprocess.run(["git", "-C", str(SCRIPT_DIR), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if top.returncode != 0:
+        return
+    repo = Path(top.stdout.strip()).resolve()
+    target = out.resolve()
+    if not target.is_relative_to(repo):
+        return
+    ignored = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", "--", str(target)])
+    if ignored.returncode != 0:
+        raise SystemExit(f"--out {target} is inside the repository and not git-ignored. Use a path under "
+                         f"~/private-acoustic-fixtures, or add the path to .gitignore first.")
+
+
+def print_timings(spans: list[Span]) -> None:
     print("index  start_s   end_s     length_s")
     for i, span in enumerate(spans, 1):
         print(f"{i:>5}  {span[0]:8.2f}  {span[1]:8.2f}  {span_duration(span):9.2f}")
 
 
-def split_wake(recordings: list[Path], out: Path, min_silence: float) -> dict:
+def split_wake(recordings: list[Path], out: Path, min_silence: float, expect: int | None) -> dict:
+    check_stems_unique(recordings)
+    analysed = []
+    for rec in recordings:
+        with tempfile.TemporaryDirectory(dir=out) as work:
+            pcm = load_pcm(rec, Path(work))
+        spans = find_utterances(pcm, min_silence=min_silence)
+        if expect is not None and len(spans) != expect:
+            print(f"{rec.name}: found {len(spans)} utterances, expected {expect}. Nothing written.")
+            print_timings(spans)
+            raise SystemExit(2)
+        analysed.append((safe_stem(rec), pcm, spans))
+
     wake = out / "wake"
     rejected_dir = wake / "rejected"
     clips: list[dict] = []
     counts: Counter = Counter()
-    for recording in recordings:
-        stem = safe_stem(recording)
-        with tempfile.TemporaryDirectory() as work:
-            pcm = load_pcm(recording, Path(work))
-        spans = find_utterances(pcm, min_silence=min_silence)
+    for stem, pcm, spans in analysed:
+        remove_stale(wake, stem)
+        remove_stale(rejected_dir, stem)
         counts["utterances"] += len(spans)
         for n, span in enumerate(spans, 1):
             name = f"{stem}_{n}.wav"
@@ -192,24 +284,94 @@ def split_wake(recordings: list[Path], out: Path, min_silence: float) -> dict:
     manifest = {"schema_version": 1, "mode": "wake", "counts": dict(counts), "clips": clips}
     wake.mkdir(parents=True, exist_ok=True)
     (wake / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
-    print(f"wake: {counts['utterances']} utterances; kept {counts['kept']}, rejected short (<{WAKE_MIN_S} s) "
-          f"{counts['rejected_short']}, rejected long (>{WAKE_MAX_S} s) {counts['rejected_long']}")
+    print(f"wake: {counts['utterances']} utterances; kept {counts['kept']}, rejected short "
+          f"(<{WAKE_MIN_S} s) {counts['rejected_short']}, rejected long (>{WAKE_MAX_S} s) {counts['rejected_long']}")
     return manifest
 
 
-def split_tereo(recording: Path, out: Path, words_path: Path, min_silence: float) -> int:
+def parse_merge(text: str) -> tuple[int, int]:
+    m = re.fullmatch(r"\s*(\d+)\s*\+\s*(\d+)\s*", text)
+    if not m or int(m.group(2)) <= int(m.group(1)):
+        raise SystemExit(f"--merge {text!r}: use a range such as 17+18 (first+last, last greater than first)")
+    return int(m.group(1)), int(m.group(2))
+
+
+def parse_drop(text: str) -> list[int]:
+    try:
+        return [int(x) for x in text.split(",") if x.strip()]
+    except ValueError:
+        raise SystemExit(f"--drop {text!r}: use a comma list of utterance numbers such as 12,40")
+
+
+def apply_edits(spans: list[Span], merges: list[tuple[int, int]], drops: list[int]) -> list[tuple[Span, tuple[int, ...]]]:
+    """Apply merges, then drops, to the detected spans (1-based indices). Returns (span, source indices) per output."""
+    n = len(spans)
+    head: dict[int, int] = {}
+    for a, b in merges:
+        if not (1 <= a < b <= n):
+            raise SystemExit(f"--merge {a}+{b}: utterances run 1..{n}")
+        for k in range(a, b + 1):
+            if k in head:
+                raise SystemExit(f"--merge ranges overlap at utterance {k}")
+            head[k] = a
+    for k in drops:
+        if not (1 <= k <= n):
+            raise SystemExit(f"--drop {k}: utterances run 1..{n}")
+        if k in head:
+            raise SystemExit(f"utterance {k} is both merged and dropped")
+    dropped = set(drops)
+    out: list[tuple[Span, tuple[int, ...]]] = []
+    k = 1
+    while k <= n:
+        if k in dropped:
+            k += 1
+            continue
+        if head.get(k) == k:
+            end = max(j for j, h in head.items() if h == k)
+            out.append(((spans[k - 1][0], spans[end - 1][1]), tuple(range(k, end + 1))))
+            k = end + 1
+            continue
+        out.append((spans[k - 1], (k,)))
+        k += 1
+    return out
+
+
+def _source(indices: tuple[int, ...]) -> str:
+    return f"{indices[0]}-{indices[-1]}" if len(indices) > 1 else str(indices[0])
+
+
+def split_tereo(recording: Path, out: Path, words_path: Path, min_silence: float,
+                merges: list[tuple[int, int]], drops: list[int], force: bool) -> int:
     words = json.loads(words_path.read_text())["words"]
     expected = 2 * len(words)
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(dir=out) as work:
         pcm = load_pcm(recording, Path(work))
-    spans = find_utterances(pcm, min_silence=min_silence)
-    if len(spans) != expected:
-        _print_timings(spans)
-        print(f"tereo: found {len(spans)} utterances, expected {expected} ({len(words)} words, each alone and in the "
-              f"carrier). Nothing written. Fix the recording or the mapping, then rerun.", file=sys.stderr)
+    detected = find_utterances(pcm, min_silence=min_silence)
+    edited = apply_edits(detected, merges, drops)
+    if len(edited) != expected:
+        print("Detected utterances (the numbers --merge and --drop use):")
+        print_timings(detected)
+        print(f"tereo: {len(edited)} utterances after --merge/--drop, expected {expected} "
+              f"({len(words)} words, each alone and in the carrier). Nothing written.", file=sys.stderr)
         return 2
+    short_pairs = []
+    for k in range(len(words)):
+        alone, carrier = edited[2 * k], edited[2 * k + 1]
+        if span_duration(carrier[0]) < span_duration(alone[0]) + PAIR_MIN_GAP_S:
+            short_pairs.append(k)
+    if short_pairs:
+        print("Pair check failed: the carrier is not at least 0.2 s longer than its alone clip for these words:")
+        print("word  alone(src)  alone_s  carrier(src)  carrier_s")
+        for k in short_pairs:
+            a, c = edited[2 * k], edited[2 * k + 1]
+            print(f"{words[k]['id']}    {_source(a[1]):>10}  {span_duration(a[0]):7.2f}  "
+                  f"{_source(c[1]):>12}  {span_duration(c[0]):9.2f}")
+        if not force:
+            print("Nothing written. Fix the edits (--merge, --drop) or pass --force to keep these pairs.", file=sys.stderr)
+            return 2
+        print("--force: writing anyway.", file=sys.stderr)
     clips: list[dict] = []
-    for i, span in enumerate(spans):
+    for i, (span, _) in enumerate(edited):
         word = words[i // 2]
         variant = ALONE if i % 2 == 0 else CARRIER
         file = f"{VOICE}/{word['id']}.wav" if variant == ALONE else f"{VOICE}/{word['id']}_carrier.wav"
@@ -238,18 +400,29 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("recordings", nargs="+", type=Path)
         p.add_argument("--min-silence", type=float, default=MIN_SILENCE_S,
                        help="silence in seconds that ends an utterance (default %(default)s)")
-        if name == "tereo":
+        if name == "wake":
+            p.add_argument("--expect", type=int, default=None,
+                           help="utterances expected in each recording; a mismatch prints timings and exits 2")
+        else:
             p.add_argument("--words", type=Path, default=WORDS)
+            p.add_argument("--merge", action="append", default=[], metavar="A+B",
+                           help="join detected utterances A through B (repeatable)")
+            p.add_argument("--drop", default="", metavar="N,N", help="remove detected utterances by number")
+            p.add_argument("--force", action="store_true", help="write even when a carrier is not 0.2 s longer")
     args = ap.parse_args(argv)
     for rec in args.recordings:
         if not rec.is_file():
             raise SystemExit(f"no such recording: {rec}")
+    check_out_location(args.out)
+    args.out.mkdir(parents=True, exist_ok=True)
     if args.mode == "wake":
-        split_wake(args.recordings, args.out, args.min_silence)
+        split_wake(args.recordings, args.out, args.min_silence, args.expect)
         return 0
     if len(args.recordings) != 1:
         raise SystemExit("tereo takes exactly one recording: the in-order te reo run")
-    return split_tereo(args.recordings[0], args.out, args.words, args.min_silence)
+    merges = [parse_merge(m) for m in args.merge]
+    drops = parse_drop(args.drop)
+    return split_tereo(args.recordings[0], args.out, args.words, args.min_silence, merges, drops, args.force)
 
 
 if __name__ == "__main__":
