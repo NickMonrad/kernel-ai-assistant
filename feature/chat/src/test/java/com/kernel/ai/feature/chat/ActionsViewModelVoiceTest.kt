@@ -3777,6 +3777,64 @@ class ActionsViewModelVoiceTest {
         verify(atLeast = 1) { startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND) }
     }
 
+    // ── #2416: one apology per silent re-ask of the am/pm question ───────────
+
+    @Test
+    fun `silence after an am or pm non-answer speaks the apology once`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("set an alarm") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
+                missingSlot = SlotSpec(
+                    name = "time",
+                    promptTemplate = "What time would you like the alarm set for?",
+                ),
+            )
+        // A bare hour leaves the morning or evening question open (time_of_day, #2132).
+        every { quickIntentRouter.nextMissingSlot("set_alarm", match { it.containsKey("bare_time") }) } returns
+            SlotSpec(name = "time_of_day", promptTemplate = "Morning or evening?")
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("set an alarm", InputMode.Voice)
+        advanceTimeBy(200)
+        // A bare hour asks morning or evening; "banana" is a non-answer to that question.
+        viewModel.onSlotReply("6")
+        advanceTimeBy(200)
+        viewModel.onSlotReply("banana")
+        advanceTimeBy(200)
+        assertEquals(
+            "Sorry, I didn't catch that. Morning or evening?",
+            viewModel.pendingSlot.value?.request?.promptMessage,
+        )
+
+        // Then silence on the same question: the spoken re-ask carries one apology, not two.
+        viewModel.startVoiceSlotReply()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.SlotReply,
+                "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        advanceTimeBy(200)
+
+        assertNotNull(viewModel.pendingSlot.value)
+        coVerify(atLeast = 1) {
+            voiceOutputController.speak(
+                match<VoiceSpeakRequest> { it.text.contains("Morning or evening") },
+            )
+        }
+        coVerify(exactly = 0) {
+            voiceOutputController.speak(
+                match<VoiceSpeakRequest> { it.text.split("Sorry").size > 2 },
+            )
+        }
+    }
+
     // ── #790: Slot-fill retry on no-speech + cancel phrase abort ─────────────
 
     @Test
