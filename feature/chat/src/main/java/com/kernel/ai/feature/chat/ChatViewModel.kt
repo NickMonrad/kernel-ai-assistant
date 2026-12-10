@@ -3971,13 +3971,28 @@ class ChatViewModel @Inject constructor(
                     replayReason = if (blankRetry) "blankResponseRetry" else "overflowRecovery",
                     reservedPromptTokens = maxOf(currentPromptTokens, retryPromptTokens),
                 )
-                // The blank-response retry is sent only if it fits beside the rebuilt conversation (#2404). A refusal is persisted here,
+                // The rebuild installed the MINIMAL persona on a tool turn: the next turn replays FULL (#1703, #2404).
+                if (effectiveIdentityTier == IdentityTier.MINIMAL) afterTurnReplayReason = "minimalReplay"
+                // The blank-response retry is sent only if it fits beside the rebuilt conversation (#2404). When it does not, the
+                // history shrinks to zero once before the refusal: a zero-history retry may still fit. A refusal is persisted here,
                 // so the turn body gains no suspension point.
+                if (blankRetry &&
+                    ContextWindowManager.promptFitHeadroom(activeContextWindowSize, estimatedTokensUsed, retryPromptTokens) < 0
+                ) {
+                    rebuildConversationWithHistory(
+                        mode = ReplayBudgetMode.RARE,
+                        replayReason = "blankResponseRetryShrink",
+                        maxHistoryTokens = 0,
+                        reservedPromptTokens = maxOf(currentPromptTokens, retryPromptTokens),
+                    )
+                    requestHistoryReplay("blankResponseRetryShrink")
+                }
                 if (blankRetry &&
                     ContextWindowManager.promptFitHeadroom(activeContextWindowSize, estimatedTokensUsed, retryPromptTokens) < 0
                 ) {
                     logBlankRetryRefused(estimatedTokensUsed)
                     persistHonestActionFailure(null, CONTEXT_TOO_LARGE_REPLY)
+                    exitVoiceModeAfterFailure()
                     false
                 } else {
                     true
@@ -4461,9 +4476,9 @@ class ChatViewModel @Inject constructor(
                                     if (systemContext != null) append("$systemContext\n\n")
                                     append(text)
                                 }
-                                // The retry runs on a conversation reset to empty (resetConversationBeforeRetry), and its prompt
-                                // is the system context plus the text: a subset of the prompt the pre-send gate passed. It is not
-                                // gated on the pre-reset size. #2404 gates it on the rebuilt size.
+                                // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
+                                // Its prompt is the system context plus the text, and the rebuild gate checks it against the
+                                // rebuilt size before the retry is sent.
                                 if (!blankResponseRetryAttempted) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
@@ -4481,6 +4496,9 @@ class ChatViewModel @Inject constructor(
                                         msgs.map { if (it.id == assistantMsgId) it.copy(content = "", isStreaming = true) else it }
                                     }
                                     needsHallucinationRetry = true
+                                    // The next pass rebuilds the conversation with turn history, then gates the retry on the rebuilt
+                                    // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
+                                    overflowRecoveryPending = true
                                 } else {
                                     Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
                                     val fallback = "I lost my train of thought there — could you say that again?"
@@ -4903,11 +4921,6 @@ class ChatViewModel @Inject constructor(
                             needsHallucinationRetry = false
                         }
                     }
-                }
-                if (needsHallucinationRetry && blankResponseRetryAttempted) {
-                    // A blank first pass can leave the native KV without the earlier turns (model emitted EOS immediately,
-                    // #2404). The next pass rebuilds the conversation with turn history, then gates the retry on the rebuilt size.
-                    overflowRecoveryPending = true
                 }
             } while (needsHallucinationRetry)
 

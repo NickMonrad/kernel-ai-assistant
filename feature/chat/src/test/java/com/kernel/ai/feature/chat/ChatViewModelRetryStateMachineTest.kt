@@ -2392,4 +2392,73 @@ class ChatViewModelRetryStateMachineTest {
         coVerify(exactly = 3) { inferenceEngine.generate(any()) }
         assertTrue(savedContents.last().contains("I lost my train of thought"), savedContents.last())
     }
+
+    @Test
+    fun `blank first pass on a tool turn replays FULL on the next turn`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0)), // turn 1: plain
+            flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: blank on a tool turn
+            flowOf(GenerationResult.Token("Timer set."), GenerationResult.Complete(durationMs = 0)), // retry
+            flowOf(GenerationResult.Token("You're welcome."), GenerationResult.Complete(durationMs = 0)), // turn 3: plain
+        )
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        for (turn in listOf("Remember this list: apple, banana, kiwi.", "Set a timer for ten minutes.", "Thanks.")) {
+            viewModel.onInputChanged(turn)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+
+        // The tool-turn rebuild left the MINIMAL persona in place, so turn 3 replays FULL.
+        assertEquals(1, infoLogs.count { it.contains("history_replay_selection reason=blankResponseRetry") }, infoLogs.toString())
+        assertTrue(
+            infoLogs.any { it.contains("history_replay_selection reason=minimalReplay") && it.contains("tier=FULL") },
+            infoLogs.toString(),
+        )
+    }
+
+    @Test
+    fun `blank retry on a near-full window shrinks history to zero before refusing`() = runTest(dispatcher) {
+        // #2404 review: RARE keeps a 512-token floor, so a long prompt could be refused although a zero-history retry fits.
+        setUpBlankRetryScenario()
+        every { skillRegistry.buildNativeDeclarations() } returns "d".repeat(7500)
+        coEvery { conversationRepository.getMessagesOnce("conv-restored") } returns listOf(
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m1",
+                conversationId = "conv-restored",
+                role = "user",
+                content = "u".repeat(2400),
+                thinkingText = null,
+                timestamp = 1L,
+            ),
+            com.kernel.ai.core.memory.entity.MessageEntity(
+                id = "m2",
+                conversationId = "conv-restored",
+                role = "assistant",
+                content = "a".repeat(2400),
+                thinkingText = null,
+                timestamp = 2L,
+            ),
+        )
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Complete(durationMs = 0)), // first pass: blank
+            flowOf(GenerationResult.Token("Here is the explanation."), GenerationResult.Complete(durationMs = 0)), // retry
+        )
+
+        val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-restored")))
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Please explain this text " + "w ".repeat(2600))
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertTrue(
+            infoLogs.any { it.contains("history_replay_selection reason=blankResponseRetryShrink") && it.contains("kept=0") },
+            infoLogs.toString(),
+        )
+        assertTrue(savedContents.last().contains("Here is the explanation."), savedContents.last())
+    }
 }
