@@ -89,6 +89,16 @@ class SlotValidationRegistry @Inject constructor() {
             Triple("add_reminder", "time", ReminderTimeValidator),
             Triple("set_alarm", "day", AlarmDayValidator),
             Triple("get_weather", "location", WeatherLocationValidator),
+            // Structured slots with no validator before #2414: a reply the skill cannot use re-asks.
+            Triple("make_call", "contact", NameSlotValidator(maxWords = 4, question = "Who would you like to call?")),
+            Triple("send_sms", "contact", NameSlotValidator(maxWords = 4, question = "Who do you want to send a message to?")),
+            Triple("send_email", "contact", NameSlotValidator(maxWords = 4, question = "Who would you like to email?")),
+            Triple("create_calendar_event", "date", DateSlotValidator(question = "What day is {title} for?")),
+            Triple("save_important_date", "date", DateSlotValidator(question = "What date is {label}?")),
+            Triple("add_to_list", "list_name", NameSlotValidator(maxWords = 6, question = "Which list should I add it to?")),
+            Triple("create_list", "list_name", NameSlotValidator(maxWords = 6, question = "What would you like to call the list?")),
+            Triple("open_app", "app_name", NameSlotValidator(maxWords = 5, question = "Which app would you like to open?")),
+            Triple("navigate_to", "destination", NameSlotValidator(maxWords = 12, question = "Where would you like to go?")),
         )
     }
 
