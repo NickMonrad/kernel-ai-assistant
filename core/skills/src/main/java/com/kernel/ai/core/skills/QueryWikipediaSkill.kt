@@ -286,17 +286,15 @@ internal fun articleContext(query: String, raw: String): String {
 }
 
 /**
- * Line shown on the explicit fast path when the model is not loaded, instead of model-facing text (#2437).
- * Null when the content is already user-facing.
+ * What the user sees if the model cannot answer a Wikipedia turn (#2437): the topic-list line for a disambiguation
+ * fallback, or the article summary with its source. Null for any other content.
  */
-fun wikipediaFastPathLine(content: String): String? {
+fun wikipediaModelFallback(content: String): String? {
     WIKIPEDIA_DISAMBIGUATION_FALLBACK_REGEX.find(content)?.let { match ->
-        return "Wikipedia lists several places called ${match.groupValues[1]}. Which one did you mean?"
+        return "Wikipedia lists several topics called ${match.groupValues[1]}. Which one did you mean?"
     }
-    if (!content.endsWith("\n\n" + WIKIPEDIA_ARTICLE_ANSWER_RULE)) return null
-    val title = content.lineSequence().firstOrNull()?.trim().orEmpty()
-    return "I found a Wikipedia article on $title, but the assistant model is still loading, " +
-        "so I can't summarise it yet. Try again in a moment."
+    val suffix = "\n\n" + WIKIPEDIA_ARTICLE_ANSWER_RULE
+    return if (content.endsWith(suffix)) content.removeSuffix(suffix) else null
 }
 
 /** First line of a plain-text result for a disambiguation page; set by the query-wikipedia JS skill (#2437). */

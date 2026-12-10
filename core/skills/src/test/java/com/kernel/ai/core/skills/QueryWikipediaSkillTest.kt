@@ -518,20 +518,22 @@ class QueryWikipediaSkillTest {
             ).content
 
         assertEquals(
-            "Wikipedia lists several places called Queenstown. Which one did you mean?",
-            wikipediaFastPathLine(fallback),
+            "Wikipedia lists several topics called Queenstown. Which one did you mean?",
+            wikipediaModelFallback(fallback),
         )
-        assertEquals(null, wikipediaFastPathLine("Queenstown\n\nA resort town."))
+        assertEquals(null, wikipediaModelFallback("Queenstown\n\nA resort town."))
     }
 
     @Test
-    fun `fast-path line for an article hides the model instruction and the raw text`() = runTest {
-        coEvery { runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns "Andy Samberg\n\nAn American comedian."
+    fun `model fallback for an article is the summary with its source and no model instruction`() = runTest {
+        coEvery {
+            runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg"))
+        } returns "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
         val context = (runQuery("Andy Samberg") as SkillResult.Success).content
 
         assertEquals(
-            "I found a Wikipedia article on Andy Samberg, but the assistant model is still loading, so I can't summarise it yet. Try again in a moment.",
-            wikipediaFastPathLine(context),
+            "Andy Samberg\n\nAn American comedian.\n\nSource: https://en.wikipedia.org/wiki/Andy_Samberg",
+            wikipediaModelFallback(context),
         )
     }
 }

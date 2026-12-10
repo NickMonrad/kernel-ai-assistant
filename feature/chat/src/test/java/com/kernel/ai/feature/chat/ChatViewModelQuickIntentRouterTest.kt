@@ -65,6 +65,7 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.clearMocks
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkStatic
@@ -961,14 +962,14 @@ class ChatViewModelQuickIntentRouterTest {
         advanceUntilIdle()
 
         val conversation = viewModel.getConversationAsText()
-        assertTrue(conversation.contains("Wikipedia lists several places called Queenstown. Which one did you mean?"))
+        assertTrue(conversation.contains("Wikipedia lists several topics called Queenstown. Which one did you mean?"))
         assertFalse(conversation.contains("several human settlements"))
         assertFalse(conversation.contains("Do not repeat"))
     }
 
     @Test
-    fun `explicit wikipedia article lookup shows a short line, not the model instruction, when the model is not loaded`() = runTest(dispatcher) {
-        // #2437 owner decision: an ordinary article is model input; the fast path must not post it.
+    fun `explicit wikipedia lookup with the model not loaded falls back to the summary and source when Gemma cannot load`() = runTest(dispatcher) {
+        // #2437: a Wikipedia turn waits for Gemma; if the load fails, the user still gets the article with its source.
         val jsRunner: JsSkillRunner = mockk()
         coEvery { jsRunner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
             "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
@@ -985,9 +986,34 @@ class ChatViewModelQuickIntentRouterTest {
         advanceUntilIdle()
 
         val conversation = viewModel.getConversationAsText()
-        assertTrue(conversation.contains("I found a Wikipedia article on Andy Samberg"))
+        assertTrue(conversation.contains("Source: https://en.wikipedia.org/wiki/Andy_Samberg"))
         assertFalse(conversation.contains("Answer the user from this article"))
         assertFalse(conversation.contains("Read more:"))
+    }
+
+    @Test
+    fun `explicit wikipedia lookup with the model ready sends the article to Gemma, not the screen`() = runTest(dispatcher) {
+        // #2437 owner decision: an ordinary article is model input; Gemma writes the reply.
+        val jsRunner: JsSkillRunner = mockk()
+        coEvery { jsRunner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
+            "Andy Samberg\n\nAn American comedian.\n\nRead more: https://en.wikipedia.org/wiki/Andy_Samberg"
+        every { skillRegistry.get("query_wikipedia") } returns QueryWikipediaSkill(
+            jsRunner,
+            mockk { every { countryCode() } returns null },
+        )
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        val prompt = slot<String>()
+        every { inferenceEngine.generate(capture(prompt)) } returns flowOf(GenerationResult.Complete(durationMs = 1L))
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("look up Andy Samberg on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(prompt.isCaptured)
+        assertTrue(prompt.captured.contains("Answer the user from this article in your own words"))
+        assertTrue(prompt.captured.contains("Source: https://en.wikipedia.org/wiki/Andy_Samberg"))
     }
 
     private fun createViewModel(router: QuickIntentRouter = realRouter): ChatViewModel = ChatViewModel(

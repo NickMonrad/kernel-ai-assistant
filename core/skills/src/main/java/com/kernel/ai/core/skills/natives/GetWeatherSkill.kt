@@ -854,7 +854,7 @@ class GetWeatherSkill @Inject constructor(
     sharedHttpClient: OkHttpClient,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
-    private val homeCountry: HomeCountryProvider? = null,
+    private val homeCountry: HomeCountryProvider = HomeCountryProvider(context),
 ) : Skill {
     /**
      * #2431: a place the geocoder just found no match for, by normalised query and time. Quick Actions and the widget
@@ -1205,7 +1205,7 @@ class GetWeatherSkill @Inject constructor(
      * Home country for geocoding bias, resolved on-device: network country, then SIM country, then
      * the first app locale's region. No location is read and no network request is made (#1894).
      */
-    private fun homeCountryCode(): String? = homeCountry?.countryCode()
+    private fun homeCountryCode(): String? = homeCountry.countryCode()
 
     // ── Location ──────────────────────────────────────────────────────────────
 
