@@ -88,19 +88,48 @@ def run_adb(*args: str) -> str:
 S23U_MODEL = "SM-S918B"
 
 
-def _is_s23u() -> bool:
-    """True when the selected device reports the S23 Ultra model."""
-    return run_adb("shell", "getprop", "ro.product.model") == S23U_MODEL
+# Cached device model per selected serial (key: ANDROID_SERIAL / ADB_SERIAL, or "").
+# Only non-empty results are cached, so a transient getprop failure is retried.
+_MODEL_CACHE: dict[str, str] = {}
+
+
+def _device_model() -> str:
+    """Return the selected device's model, or "" if it cannot be read."""
+    serial = os.environ.get("ANDROID_SERIAL", "") or os.environ.get("ADB_SERIAL", "")
+    cached = _MODEL_CACHE.get(serial)
+    if cached:
+        return cached
+    model = run_adb("shell", "getprop", "ro.product.model")
+    if model:
+        _MODEL_CACHE[serial] = model
+    return model
+
+
+def _write_stayon(s23u_value: str, other_value: str) -> None:
+    """Write ``svc power stayon`` for the selected device.
+
+    When the model is unknown, nothing is written: a failed getprop must never
+    fall through to ``false`` on the S23U.
+    """
+    model = _device_model()
+    if not model:
+        print(
+            "  [stayon] WARNING: device model unknown; stay-awake left unchanged",
+            file=sys.stderr,
+        )
+        return
+    value = s23u_value if model == S23U_MODEL else other_value
+    run_adb("shell", "svc", "power", "stayon", value)
 
 
 def set_run_stayon() -> None:
     """Keep the device awake while plugged in for the duration of a test run."""
-    run_adb("shell", "svc", "power", "stayon", "true" if _is_s23u() else "usb")
+    _write_stayon("true", "usb")
 
 
 def restore_run_stayon() -> None:
     """Restore the post-run stay-awake setting. The S23U is left at ``true``."""
-    run_adb("shell", "svc", "power", "stayon", "true" if _is_s23u() else "false")
+    _write_stayon("true", "false")
 
 
 def run_adb_checked(*args: str, timeout: float = 10.0) -> tuple[bool, str]:

@@ -992,7 +992,8 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
     print()
 
     # Keep screen awake for the duration of the test run (restored on exit).
-    # svc stayon usb only works when actively charging; background keepalive thread
+    # set_run_stayon(): S23U uses stayon true (any charger, incl. wireless pad); other devices use usb, which only works on USB charging;
+    # background keepalive thread
     # sends KEYCODE_WAKEUP every 25 s as the primary mechanism, with max timeout as fallback.
     run_adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     set_run_stayon()

@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPT_DIR = HERE.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from adb_harness import runners
+from adb_harness import device, runners
 from adb_harness.device import (
     S23U_MODEL,
     restore_run_stayon,
@@ -50,6 +50,9 @@ class _FakeAdb:
 
 
 class StayonPolicyTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        device._MODEL_CACHE.clear()
 
     def _run(self, model: str, fn) -> list[list[str]]:
         fake = _FakeAdb(model)
@@ -98,6 +101,28 @@ class StayonPolicyTest(unittest.TestCase):
             ["svc", "power", "stayon", "false"],
             ["settings", "put", "system", "screen_off_timeout", "60000"],
         ])
+
+    def test_unknown_model_writes_no_stayon(self) -> None:
+        """(a) A failed getprop (empty output) must not write any stayon value."""
+        fake = _FakeAdb("")
+        with patch("adb_harness.device.subprocess.run", side_effect=fake):
+            set_run_stayon()
+            restore_run_stayon()
+        self.assertEqual(fake.stayon_values(), [])
+
+    def test_unknown_model_after_s23u_keeps_true(self) -> None:
+        """(b) S23U is cached by set_run_stayon; a later restore with getprop failing still writes true."""
+        self._run(S23U_MODEL, set_run_stayon)
+        fake = _FakeAdb("")
+        with patch("adb_harness.device.subprocess.run", side_effect=fake):
+            restore_run_stayon()
+        self.assertEqual(fake.stayon_values(), ["true"])
+
+    def test_runners_has_no_raw_stayon_literal(self) -> None:
+        """(c) runners.py must not write stayon directly; all writes go through device helpers."""
+        source = Path(runners.__file__).read_text()
+        self.assertNotIn('"stayon"', source)
+        self.assertNotIn("'stayon'", source)
 
 
 if __name__ == "__main__":
