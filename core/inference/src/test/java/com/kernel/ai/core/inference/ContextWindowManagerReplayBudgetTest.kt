@@ -88,4 +88,41 @@ class ContextWindowManagerReplayBudgetTest {
         assertTrue(conservative.first.length < turn.first.length)
         assertTrue(conservative.second.length < turn.second.length)
     }
+
+    // Tool turn reserve: the compact run_intent envelope (878) plus the built tool-use rules, or the envelope alone.
+    @Test
+    fun toolTurnPromptTokens_followsBuiltRules() {
+        assertEquals(2478, ContextWindowManager.toolTurnPromptTokens(toolUseRulesTokens = 1600, includeToolUseRules = true))
+        assertEquals(878, ContextWindowManager.toolTurnPromptTokens(toolUseRulesTokens = 1600, includeToolUseRules = false))
+    }
+
+    // 4000 window, fixed prompt 2601, plain prompt 316: 4000 - 2601 - 316 - 1024 = 59 fits.
+    // With the tool-use rules sent (1767 tokens) the turn is over by 1392, so the gate drops them.
+    @Test
+    fun promptFitHeadroom_4000window_fitsPlainPromptAndRejectsToolRules() {
+        assertEquals(59, ContextWindowManager.promptFitHeadroom(4000, fixedPromptTokens = 2601, promptTokens = 316))
+        assertEquals(-1392, ContextWindowManager.promptFitHeadroom(4000, fixedPromptTokens = 2601, promptTokens = 1767))
+    }
+
+    // Keep/reset boundary at 7000: the TRIGGER history budget (1114) leaves zero headroom in the reset-trigger window,
+    // and one more history token does not fit. The reset projection and the pre-send check use the same formula.
+    @Test
+    fun promptFitHeadroom_triggerHistoryBudget_isExactlyTheBoundary() {
+        val history = ContextWindowManager.turnReplayBudget(
+            7000, fixedPromptTokens = 2612, currentPromptTokens = 500, mode = ReplayBudgetMode.TRIGGER,
+        )
+        val window = ContextWindowManager.resetTriggerTokens(7000)
+        assertEquals(0, ContextWindowManager.promptFitHeadroom(window, 2612 + history, 500))
+        assertEquals(-1, ContextWindowManager.promptFitHeadroom(window, 2612 + history + 1, 500))
+    }
+
+    // 4000 window: the history floor (512) does not fit beside the fixed prompt and plain prompt, so the gate
+    // drops history to zero. With zero history the plain turn fits.
+    @Test
+    fun promptFitHeadroom_4000window_historyFloorDoesNotFit_zeroHistoryDoes() {
+        val floor = ContextWindowManager.replayHistoryBudget(4000, fixedPromptTokens = 2601)
+        assertEquals(ContextWindowManager.MIN_REPLAY_HISTORY_TOKENS, floor)
+        assertTrue(ContextWindowManager.promptFitHeadroom(4000, 2601 + floor, 316) < 0)
+        assertTrue(ContextWindowManager.promptFitHeadroom(4000, 2601, 316) >= 0)
+    }
 }

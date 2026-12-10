@@ -1094,21 +1094,24 @@ class ChatViewModelVoiceTest {
     fun `a stale stop from a cancelled held sentence leaves the replacement reply speaking with the mic closed`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me a story") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
-        // A 16-token window fails the 75% budget, so the claim is not retried and the final text is the C1 failure
-        // line. That line does not start with the streamed first sentence, so the ViewModel cancels the held session
-        // through dropHeld (voicePresynthesis::cancelTaken), which flags its late stop (#2265, M-a).
-        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(16)
+        // The model claims the timer without a tool call, so the hallucination guard fires. The retry claims it again, and
+        // the guard replaces the final text with the C1 failure line. That line does not start with the streamed first
+        // sentence, so the ViewModel cancels the held session through dropHeld (voicePresynthesis::cancelTaken), which
+        // flags its late stop (#2265, M-a). The default window keeps the retry within budget.
         coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
         every { voiceHeldSession.playbackStarted } returns true
         every { voiceHeldSession.playbackEnded } returns false
         val gate = CompletableDeferred<Unit>()
-        every { inferenceEngine.generate(any()) } returns flow {
-            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
-            gate.await()
-            // No sentence end follows the claim, so the streamed prefix is not re-checked and the hold is not discarded.
-            emit(GenerationResult.Token("I've set the timer"))
-            emit(GenerationResult.Complete(durationMs = 1L))
-        }
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flow {
+                emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
+                gate.await()
+                // No sentence end follows the claim, so the streamed prefix is not re-checked and the hold is not discarded.
+                emit(GenerationResult.Token("I've set the timer"))
+                emit(GenerationResult.Complete(durationMs = 1L))
+            },
+            flowOf(GenerationResult.Token("I've set the timer"), GenerationResult.Complete(durationMs = 1L)),
+        )
 
         val viewModel = createViewModel()
         advanceUntilIdle()

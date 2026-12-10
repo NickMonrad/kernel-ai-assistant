@@ -64,6 +64,10 @@ adb -s "$SERIAL" shell am instrument -w \
 
 A broader local `./gradlew test`, `lint`, or `assembleDebug` run is appropriate when the scope warrants it, but it is not a universal pre-PR prerequisite.
 
+## Disk and worktree clean-up
+
+Below about 100 GB free, run `scripts/cleanup-worktrees.sh` (dry run) before any build. Stop rule below 50 GB: see the disk check in `.omp/AGENTS.md`. Clean-up details: `delegation.md`, "After merge: clean up".
+
 ## Output and search tools
 
 - `rtk` (`rtk test|lint|log|err|summary <cmd>`, `rtk git diff`) for output-heavy commands. Do not wrap short or interactive commands. Use raw output when filtering hides a failure.

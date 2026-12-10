@@ -1,0 +1,28 @@
+# safe_smoke subset, S23U, 7000 window, round 3 (redacted; serial, paths and report files omitted)
+# Group A (10 cases)
+  [  1/10] "what time is it" ... ✓
+  [  2/10] "what's my battery level" ... ✓
+  [  3/10] "how many weeks until 31 October" ... ✓
+  [  4/10] "how many weeks until the 31 October" ... ✓
+  [reset] between phases → false_positives — returning HOME, dismissing overlays, force-stopping app
+  [  5/10] "What year is this movie set in" ... ✓
+  [  6/10] "What month is this charge for" ... ✓
+  [  7/10] "What is the week's schedule" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [  8/10] "Is it Friday's episode tonight" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [  9/10] "What time should I leave" ... ✓
+  [ 10/10] "What's the best time of year to visit Japan" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  → false_positives: 3 pass  0 fail  0 xfail  3 indeterminate  (384.5s)
+  PASSED: 7/10  INDETERMINATE: 3/10
+# Group B (9 cases)
+  [  1/9] "List all the capitals of Europe" ... ✓
+  [  2/9] "Create a plan for my week" ... ✓
+  [  3/9] "Add some detail to your explanation" ... ✓
+  [  4/9] "I remember when we talked about this" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [  5/9] "How hot was the summer of '69" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [  6/9] "Is it going to be a long winter" ... ✓
+  [  7/9] "What's the weather like in Game of Thrones" ... ✗ (got get_weather) [forbidden_intent_fired]
+  [  8/9] "How hot will it be this afternoon" ... ? (indeterminate — no fallthrough evidence) [false_positive_no_fallthrough]
+  [  9/9] "How cold will it be this evening" ... ✓
+  → false_positives: 5 pass  1 fail  0 xfail  3 indeterminate  (571.4s)
+  PASSED: 5/9  INDETERMINATE: 3/9  FAILED: 1/9
+    → routed as 'get_weather' instead of ['']:
