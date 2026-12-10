@@ -1,0 +1,17 @@
+# Resized N4, versionCode 5583 (`history_replay_selection` and `CONV_REBUILD_TRIGGER` lines, from the driver's logcat)
+
+## S23U (SM-S918B), run dir n4r-s23u-r1
+history_replay_selection reason=titleGeneration mode=RARE budget=3270 kept=2 dropped=0
+history_replay_selection reason=systemPromptInstall mode=RARE budget=3402 kept=4 dropped=0
+CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=titleGeneration
+CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=systemPromptInstall
+Replies (words): plain01 268, plain02 323, plain03 312. Max native tokens 4594. Probe reply: "Bread came third on your shopping list."
+
+## S21 (SM-G991B), run dir n4r-s21-r1
+history_replay_selection reason=titleGeneration mode=RARE budget=3199 kept=2 dropped=0
+history_replay_selection reason=proactiveReset mode=TRIGGER budget=1438 kept=1 dropped=2
+history_replay_selection reason=systemPromptInstall mode=RARE budget=3395 kept=1 dropped=3
+CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=titleGeneration
+CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=proactiveReset
+CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=systemPromptInstall
+Replies (words): plain01 732, plain02 1600, plain03 965. Max native tokens 5687 (plain02 turn, proactive_reset=true on the plain03 send). Probe reply: "I need more information to tell you which item came third. Could you please provide the list or context you are referring to?"

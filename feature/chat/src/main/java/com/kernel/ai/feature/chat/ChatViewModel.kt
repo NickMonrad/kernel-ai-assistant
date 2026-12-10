@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kernel.ai.core.inference.ContextWindowManager
+import com.kernel.ai.core.inference.ReplayBudgetMode
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.diagnostics.GenerationOutcome
 import com.kernel.ai.core.inference.diagnostics.GenerationStage
@@ -25,6 +26,7 @@ import com.kernel.ai.core.inference.HALF_JANDAL_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.IdentityTier
 import com.kernel.ai.core.inference.Gemma4InitLock
 import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.InferenceException
 import com.kernel.ai.core.inference.JandalPersona
 import com.kernel.ai.core.inference.LlmDispatcher
 import com.kernel.ai.core.inference.MINIMAL_SYSTEM_PROMPT
@@ -180,11 +182,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 private const val TAG = "KernelAI"
-internal fun shouldForceGpuConversationResetEachTurn(
-    backend: BackendType?,
-    isDebugBuild: Boolean,
-    debugForceReset: Boolean,
-): Boolean = backend == BackendType.GPU && (!isDebugBuild || debugForceReset)
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
@@ -472,10 +469,25 @@ class ChatViewModel @Inject constructor(
     private val _isSpeakingResponse = MutableStateFlow(false)
 
     /**
-     * When true, the next [sendMessage] will re-inject conversation history into the
-     * system prompt before sending, restoring context after a reset (cancel or session restore).
+     * Why the next [sendMessage] must re-inject conversation history into the system prompt, restoring
+     * context after a reset (cancel, session restore, external rebuild). Null when no replay is pending.
+     * The first request since the last replay wins, so the logged cause is the root one (#1703).
      */
-    private var needsHistoryReplay = false
+    private var historyReplayReason: String? = null
+
+    private val needsHistoryReplay: Boolean
+        get() = historyReplayReason != null
+
+    private fun requestHistoryReplay(reason: String) {
+        historyReplayReason = historyReplayReason ?: reason
+    }
+
+    /**
+     * Engine conversation epoch seen at the last turn decision (#1703). An epoch change that this
+     * VM did not cause (engine re-init after eviction, a foreign one-shot generation) means the
+     * native conversation no longer holds the chat history, so the next turn must replay it.
+     */
+    private var conversationEpochSeen: Long? = null
 
     /** Conversation waiting for the exact safe follow-up to the DEBUG abort/replay probe. */
     private var pendingLoadSkillAbortProbeFollowUpConversationId: String? = null
@@ -520,7 +532,6 @@ class ChatViewModel @Inject constructor(
     /** True while Gemma-4 is being lazily initialised in response to a [sendMessage] call. */
     private val _isLoadingModel = MutableStateFlow(false)
     private val _isPreparingResponse = MutableStateFlow(false)
-    private val _debugForceGpuConversationReset = MutableStateFlow(false)
     private var activeTurnAcceptedAtNanos = 0L
     private var firstVisibleFeedbackLogged = false
     private var activeTurnCommandId = ""
@@ -696,7 +707,6 @@ class ChatViewModel @Inject constructor(
         val conversationInitialized: Boolean,
         val activeBackend: BackendType?,
         val isPreparingResponse: Boolean,
-        val debugForceGpuConversationReset: Boolean,
     )
     private data class InputState(
         val messages: List<ChatMessage>,
@@ -720,8 +730,7 @@ class ChatViewModel @Inject constructor(
     private val engineState = combine(
         engineCoreState,
         _isPreparingResponse,
-        _debugForceGpuConversationReset,
-    ) { core, isPreparingResponse, debugForceGpuConversationReset ->
+    ) { core, isPreparingResponse ->
         EngineState(
             core.isReady,
             core.isGenerating,
@@ -729,7 +738,6 @@ class ChatViewModel @Inject constructor(
             core.conversationInitialized,
             core.activeBackend,
             isPreparingResponse,
-            debugForceGpuConversationReset,
         )
     }
 
@@ -839,7 +847,6 @@ class ChatViewModel @Inject constructor(
                 errorRecovery = input.errorRecovery,
                 isLoadingModel = engine.isLoadingModel,
                 isPreparingResponse = engine.isPreparingResponse,
-                debugForceGpuConversationReset = engine.debugForceGpuConversationReset,
                 showThinkingProcess = showThinking,
                 modelCapabilities = activeModel?.capabilities,
                 temperature = activeModelSettings?.temperature ?: 0.7f,
@@ -1321,11 +1328,14 @@ class ChatViewModel @Inject constructor(
      */
     private suspend fun installFullSystemPrompt() {
         if (deferPromptInstallToFirstTurn) {
-            needsHistoryReplay = true
+            requestHistoryReplay("fullPromptInstall")
             Log.d(TAG, "CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true")
             return
         }
         inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+        // The install rebuilds the native conversation without history. An empty chat has nothing to replay, so the
+        // install is recorded; a chat with messages replays on its next turn (#1703, N5).
+        if (_messages.value.isNotEmpty()) requestHistoryReplay("systemPromptInstall") else recordConversationEpoch()
     }
 
     private suspend fun resetInferenceForFreshConversation(): Boolean {
@@ -1333,7 +1343,7 @@ class ChatViewModel @Inject constructor(
         // or a stripped-down temporary prompt from the previous conversation.
         clearContextEstimates()
         turnsSinceReset = 0
-        needsHistoryReplay = false
+        historyReplayReason = null
         pendingConfirmationIntent = null
         return try {
             if (deferPromptInstallToFirstTurn) {
@@ -1343,6 +1353,7 @@ class ChatViewModel @Inject constructor(
             } else {
                 inferenceEngine.resetConversation()
             }
+            recordConversationEpoch()
             true
         } catch (error: CancellationException) {
             throw error
@@ -1355,6 +1366,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun resetInferenceConversation(operation: String): Boolean =
         try {
             inferenceEngine.resetConversation()
+            recordConversationEpoch()
             true
         } catch (error: CancellationException) {
             throw error
@@ -1362,6 +1374,10 @@ class ChatViewModel @Inject constructor(
             reportModelInitializationFailure(operation, error)
             false
         }
+
+    private fun recordConversationEpoch() {
+        conversationEpochSeen = inferenceEngine.conversationEpoch.value
+    }
 
     private suspend fun initializeConversation() {
         try {
@@ -1403,7 +1419,7 @@ class ChatViewModel @Inject constructor(
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
-                needsHistoryReplay = true
+                requestHistoryReplay("restoredChat")
             }
 
             // Determine whether smart-title generation should still fire on this restored session.
@@ -1633,6 +1649,9 @@ class ChatViewModel @Inject constructor(
                             includeProfile = !safeModelTest,
                         ),
                     )
+                    // A chat with no completed reply has no history to replay, so the install is recorded. The pending user
+                    // message does not count (#1703, F5).
+                    if (_messages.value.none { it.role == ChatMessage.Role.ASSISTANT }) recordConversationEpoch()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -2491,9 +2510,6 @@ class ChatViewModel @Inject constructor(
     fun sendMessage() {
         sendMessage(SubmitMode.Text)
     }
-    fun setDebugForceGpuConversationResetEachTurn(enabled: Boolean) {
-        if (BuildConfig.DEBUG) _debugForceGpuConversationReset.value = enabled
-    }
 
     fun logFirstVisibleResponseFeedback() {
         if (!BuildConfig.DEBUG || firstVisibleFeedbackLogged || !_isPreparingResponse.value) return
@@ -2623,7 +2639,7 @@ class ChatViewModel @Inject constructor(
             // to prevent stale KV-cache carryover between invocations (#1190).
             // Also clear all ViewModel-level mutable state that could leak:
             // - pendingConfirmationIntent (#621 classifier confirmation)
-            // - needsHistoryReplay (GPU backend set-this flag per-turn)
+            // - needsHistoryReplay (pending history replay from the prior turn)
             // - estimatedTokensUsed / turnsSinceReset (token tracking from prior command)
             if (needsConversationReset || safeRunIntentTest) {
                 needsConversationReset = false
@@ -2634,14 +2650,12 @@ class ChatViewModel @Inject constructor(
                     slotFillerManager.cancel()
                     pendingConfirmationIntent = null
                 }
-                // GPU turns replay history through updateSystemPrompt (a rebuild), so resetting here
-                // as well would rebuild twice per command. The replay below covers the reset (#1920).
-                val gpuReplayThisTurn = shouldForceGpuConversationResetEachTurn(
-                    backend = inferenceEngine.activeBackend.value,
-                    isDebugBuild = BuildConfig.DEBUG,
-                    debugForceReset = _debugForceGpuConversationReset.value,
-                )
-                needsHistoryReplay = safeRunIntentTest || gpuReplayThisTurn
+                // A safe-run intent test replays history, and that rebuild is its reset (#1920).
+                if (safeRunIntentTest) {
+                    requestHistoryReplay("safeRunIntentTest")
+                } else {
+                    historyReplayReason = null
+                }
                 clearContextEstimates()
                 turnsSinceReset = 0
                 // A replay this turn rebuilds the conversation, so it is the reset. Otherwise a fresh
@@ -2662,16 +2676,17 @@ class ChatViewModel @Inject constructor(
             var isDeviceActionExchange = false
             // Actions-tab fallthroughs and safe debug probes temporarily use a MINIMAL prompt;
             // mark the next turn for replay so normal chat restores the full prompt safely.
-            var restoreFullPromptAfterTurn = safeRunIntentTest
+            var afterTurnReplayReason: String? = if (safeRunIntentTest) "safeRunIntent" else null
             // Suppressed system-only tool leaks also require a replay so the next turn does not
             // inherit hidden retry/correction state that was never persisted to Room.
-            var forceHistoryReplayAfterTurn = false
             // Hoisted so the Complete handler can index the user message after knowing whether
             // any device-action tools were called during LLM inference.
             var savedUserMsgId = ""
 
             // Overflow-recovery rebuild, assigned inside the pre-inference block that owns the history locals (#2409).
             var rebuildForOverflowRecovery: (suspend () -> Unit)? = null
+            // Set when the failure is a context overflow: only then does the retry halve the replayed history (#1703, N7).
+            var overflowRecoveryTrimsHistory = false
             try {
             _isPreparingResponse.value = true
             val userMsgId = UUID.randomUUID().toString()
@@ -2763,7 +2778,7 @@ class ChatViewModel @Inject constructor(
                         return@launch
                     }
                 }
-                needsHistoryReplay = true
+                requestHistoryReplay("mealPlanner")
                 val plannerReply = if (explicitMealPlannerStart) {
                     mealPlannerCoordinator.startOrResume(convId)
                 } else {
@@ -3087,7 +3102,7 @@ class ChatViewModel @Inject constructor(
             if (isCurrentConversationRecall) {
                 // The "answer from history, do not call tools" instruction is part of this turn
                 // only; on CPU the KV cache would keep it, so rebuild from real messages after.
-                restoreFullPromptAfterTurn = true
+                afterTurnReplayReason = "currentConversationRecall"
             }
             val isPersonalMemoryRecall =
                 !safeRunIntentTest &&
@@ -3129,8 +3144,8 @@ class ChatViewModel @Inject constructor(
                             "say you do not have that information.]\n${result.content}"
                         // Replay this recall with a clean prompt, then restore full identity/history
                         // before the next normal turn without resetting the native engine.
-                        needsHistoryReplay = true
-                        restoreFullPromptAfterTurn = true
+                        requestHistoryReplay("personalMemoryRecall")
+                        afterTurnReplayReason = "personalMemoryRecall"
                         clearContextEstimates()
                         turnsSinceReset = 0
                     }
@@ -3733,12 +3748,28 @@ class ChatViewModel @Inject constructor(
             // Proactive reset (#2409): project the native context after this turn's prompt so the reset fires
             // before the prefill overflows. Turns without a native count fall back to the app estimate.
             val replayTriggerTokens = ContextWindowManager.resetTriggerTokens(activeContextWindowSize)
+            // Tool turns send the tool-use rules and the load_skill envelope. Any tool turn may call load_skill (device
+            // actions do, through the gateway; #1703, N1), so every tool turn reserves the envelope.
+            val toolPromptTokens = if (isToolQuery) {
+                ContextWindowManager.toolTurnPromptTokens(
+                    includeToolUseRules = !isPersonalMemoryRecall && !isCurrentConversationRecall,
+                )
+            } else {
+                0
+            }
             val nextTurnTokens = maxOf(
                 lastNativeTurnGrowth ?: 0,
-                contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost,
+                contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost + toolPromptTokens,
             )
+            // Reset before the prefill overflows (#2409, #1703). Plain turns reset when the projection passes the 0.75
+            // trigger. Tool turns send the tool prompt and the load_skill envelope on top of the history, so they reset only
+            // when the projection plus a short tool reply would not fit the window (N1, #1703).
             val projectedContextTokens = (nativeContextTokens ?: estimatedTokensUsed) + nextTurnTokens
-            val proactiveReset = projectedContextTokens > replayTriggerTokens
+            val replyReserve = if (isToolQuery) ContextWindowManager.TOOL_REPLY_RESERVE else ContextWindowManager.RESPONSE_RESERVE
+            // With no history there is nothing to drop, so a reset cannot shrink the prompt (#1920).
+            val proactiveReset = priorMessages.isNotEmpty() &&
+                ((!isToolQuery && projectedContextTokens > replayTriggerTokens) ||
+                    projectedContextTokens + replyReserve > activeContextWindowSize)
             Log.d(
                 "KernelOOM",
                 "native_tokens=${nativeContextTokens ?: "none"} app_estimate=$estimatedTokensUsed " +
@@ -3767,24 +3798,17 @@ class ChatViewModel @Inject constructor(
             // The current prompt is sent after any replayed history, so the replay budget leaves room for it (#2409).
             val currentPromptTokens = contextWindowManager.conservativeTokenEstimate(text) +
                 contextWindowManager.conservativeTokenEstimate(anaphoraContext) +
-                contextWindowManager.conservativeTokenEstimate(effectiveRagContext)
+                contextWindowManager.conservativeTokenEstimate(effectiveRagContext) +
+                toolPromptTokens
 
-            // GPU backends (e.g. Mali Exynos 2100) can corrupt tensor buffers between
-            // turns, causing Status Code 13 on subsequent generations (#684, #1089).
-            // Release keeps the per-turn fresh Conversation workaround. Debug builds expose
-            // a default-off switch for testing shared conversation/KV-cache stability.
-            val perTurnGpuReset = shouldForceGpuConversationResetEachTurn(
-                backend = inferenceEngine.activeBackend.value,
-                isDebugBuild = BuildConfig.DEBUG,
-                debugForceReset = _debugForceGpuConversationReset.value,
-            )
-            if (safeRunIntentTest || perTurnGpuReset) {
-                needsHistoryReplay = true
+            if (safeRunIntentTest) {
+                requestHistoryReplay("safeRunIntentTest")
             }
 
-            // Rebuilds the native conversation with budgeted history. Overflow recovery takes half the replay
-            // budget so its retry has room for the prompt and response (#2409).
-            suspend fun rebuildConversationWithHistory(overflowRecovery: Boolean) {
+            // Rebuilds the native conversation with budgeted history. The mode picks the budget: RARE for rebuilds
+            // not caused by the context filling up, TRIGGER for recurring ones, OVERFLOW_RECOVERY after an overflow
+            // (#1703, #2409).
+            suspend fun rebuildConversationWithHistory(mode: ReplayBudgetMode, replayReason: String) {
                 // Independent commands (conversation_reset) must NOT see previous independent
                 // commands' history — the injected tool calls bias the model toward the
                 // previously used tool (#1190).
@@ -3818,10 +3842,10 @@ class ChatViewModel @Inject constructor(
                     contextWindowSize = activeContextWindowSize,
                     fixedPromptTokens = fixedPromptTokens,
                     currentPromptTokens = currentPromptTokens,
-                    perTurnReset = perTurnGpuReset,
-                    overflowRecovery = overflowRecovery,
+                    mode = mode,
                 )
                 val selected = contextWindowManager.selectHistory(turns, replayBudget, conservative = true)
+                Log.i("KernelAI", "history_replay_selection reason=$replayReason mode=$mode tier=$effectiveIdentityTier budget=$replayBudget kept=${selected.size} dropped=${rawTurns.size - selected.size}")
                 // Inject history into the system prompt so Gemma treats it as background context.
                 val systemPromptWithHistory = buildSystemPrompt(
                     selected,
@@ -3833,7 +3857,7 @@ class ChatViewModel @Inject constructor(
                 systemPromptForPrefill = systemPromptWithHistory
                 shouldMeasureToolDeclarations = true
                 logTurnStage("prompt_reset_start")
-                Log.i("KernelAI", "CONV_REBUILD_TRIGGER reason=historyReplay")
+                Log.i("KernelAI", "CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=$replayReason")
                 deferPromptInstallToFirstTurn = false
                 inferenceEngine.updateSystemPrompt(systemPromptWithHistory)
                 logTurnStage("prompt_reset_done")
@@ -3853,10 +3877,33 @@ class ChatViewModel @Inject constructor(
                 nativeContextTokens = null
                 lastNativeTurnGrowth = null
             }
-            rebuildForOverflowRecovery = { rebuildConversationWithHistory(overflowRecovery = true) }
+            rebuildForOverflowRecovery = {
+                rebuildConversationWithHistory(
+                    mode = if (overflowRecoveryTrimsHistory) ReplayBudgetMode.OVERFLOW_RECOVERY else ReplayBudgetMode.TRIGGER,
+                    replayReason = "overflowRecovery",
+                )
+            }
+            val seenEpoch = conversationEpochSeen
+            if (seenEpoch != null && !needsHistoryReplay && inferenceEngine.conversationEpoch.value != seenEpoch) {
+                requestHistoryReplay("externalRebuild")
+            }
             if (needsHistoryReplay || proactiveReset || turnCountReset) {
-                needsHistoryReplay = false
-                rebuildConversationWithHistory(overflowRecovery = false)
+                val replayReason = historyReplayReason ?: if (proactiveReset) "proactiveReset" else "turnCountReset"
+                historyReplayReason = null
+                rebuildConversationWithHistory(
+                    // A same-turn proactive or turn-count reset sizes the replay to the trigger, so the next turn does not
+                    // reset again (#1703, F6). RARE would size it to the full window.
+                    mode = when {
+                        proactiveReset || turnCountReset -> ReplayBudgetMode.TRIGGER
+                        replayReason in RARE_REPLAY_REASONS -> ReplayBudgetMode.RARE
+                        else -> ReplayBudgetMode.TRIGGER
+                    },
+                    replayReason = replayReason,
+                )
+                if (effectiveIdentityTier == IdentityTier.MINIMAL) {
+                    // This replay installed the MINIMAL persona on a tool turn; the next turn replays FULL (#1703).
+                    afterTurnReplayReason = "minimalReplay"
+                }
             } else {
                 if (forceMinimalContext) {
                     val minimalSystemPrompt = buildSystemPrompt(
@@ -3869,7 +3916,7 @@ class ChatViewModel @Inject constructor(
                     shouldMeasureToolDeclarations = true
                     inferenceEngine.updateSystemPrompt(minimalSystemPrompt)
                     estimatedTokensUsed = estimateSystemAndToolPromptTokens(minimalSystemPrompt)
-                    restoreFullPromptAfterTurn = true
+                    afterTurnReplayReason = "forcedMinimal"
                 } else if (estimatedTokensUsed == 0) {
                     // First turn after initialization/reset: include the already-installed fixed
                     // prompt in the baseline estimate instead of counting only message text.
@@ -3882,6 +3929,8 @@ class ChatViewModel @Inject constructor(
                 }
                 estimatedTokensUsed += effectiveRagTokenCost
             }
+
+            recordConversationEpoch()
 
             prompt = buildString {
                 if (effectiveRagContext.isNotBlank()) append("$effectiveRagContext\n\n")
@@ -3999,6 +4048,7 @@ class ChatViewModel @Inject constructor(
                 if (overflowRecoveryPending) {
                     overflowRecoveryPending = false
                     rebuildForOverflowRecovery?.invoke()
+                    recordConversationEpoch()
                     // A Stop tapped while the rebuild ran ends the turn without the retry (#2409).
                     if (turnCancellationRequest.get()) break
                 }
@@ -4061,7 +4111,17 @@ class ChatViewModel @Inject constructor(
                 else -> inferenceEngine.generate(currentPrompt)
             }
             // END is recorded however the flow ends: normal, error or cancel (#2389).
-            generation.onCompletion { cause ->
+            // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed
+            // token the reply already reached the user, so the Complete branch keeps it with a notice (#1703, N9).
+            generation.map { result ->
+                val completedTokens = (result as? GenerationResult.Complete)?.contextTokenCount
+                if (completedTokens != null && completedTokens >= activeContextWindowSize && !firstTokenLogged) {
+                    throw ContextOverflowException(
+                        "Completed at $completedTokens tokens on a $activeContextWindowSize-token window",
+                    )
+                }
+                result
+            }.onCompletion { cause ->
                 val outcome = when {
                     cause is CancellationException -> GenerationOutcome.CANCELLED
                     cause != null || generationErrored -> GenerationOutcome.ERROR
@@ -4070,15 +4130,24 @@ class ChatViewModel @Inject constructor(
                 }
                 JandalEvents.record("generation", "stage", "stage" to GenerationStage.END, "outcome" to outcome)
             }.catch { cause ->
-                // One retry after a native prefill overflow with no output yet, on a rebuilt shorter history (#2409).
-                if (cause !is ContextOverflowException || overflowRecoveryAttempted ||
-                    firstTokenLogged || kernelAIToolSet.wasToolCalled()
-                ) {
+                // One retry on a rebuilt shorter history after a prefill overflow, or after a GPU failure before any
+                // output (#2409, #1703 M4). Nothing streamed and no tool ran, so the retry cannot duplicate output.
+                // A background start the OS refused never ran the model, so there is nothing to retry (#1703, N7).
+                val retryable = cause !is BackgroundStartRefusedException &&
+                    (cause is ContextOverflowException || (cause is InferenceException && inferenceEngine.activeBackend.value == BackendType.GPU))
+                if (!retryable || overflowRecoveryAttempted || firstTokenLogged || kernelAIToolSet.wasToolCalled()) {
                     throw cause
                 }
                 overflowRecoveryAttempted = true
+                overflowRecoveryTrimsHistory = cause is ContextOverflowException
                 overflowRecoveryPending = true
-                Log.w("KernelAI", "context_overflow_retry_scheduled")
+                // Thinking streamed by the failed attempt is not part of the retry's reply (#1703, N8).
+                accumulatedThinking = StringBuilder()
+                activeStreamingThinking = accumulatedThinking
+                _messages.update { msgs ->
+                    msgs.map { msg -> if (msg.id == assistantMsgId) msg.copy(thinkingText = null) else msg }
+                }
+                Log.w("KernelAI", "generation_retry_scheduled")
             }.collect { result ->
                     when (result) {
                         is GenerationResult.Token -> {
@@ -4127,6 +4196,9 @@ class ChatViewModel @Inject constructor(
                             generationResultReceived = true
                             val shouldCalibrateToolDeclarations = shouldMeasureToolDeclarations
                             if (shouldCalibrateToolDeclarations) shouldMeasureToolDeclarations = false
+                            // A reply that reached the window after streaming keeps its text and is flagged for the UI only; the next turn rebuilds (N9, F7).
+                            val cutAtWindow = result.contextTokenCount?.let { it >= activeContextWindowSize } == true
+                            if (cutAtWindow) requestHistoryReplay("completionAtWindow")
                             val fullContent = accumulatedContent.toString()
                             if (kernelAIToolSet.wasToolCalled()) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
@@ -4295,7 +4367,7 @@ class ChatViewModel @Inject constructor(
                                 val leakedSystemToolContent = isSystemOnlyTool && looksLikeRawToolCall(fullContent)
                                 if (leakedSystemToolContent) {
                                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
-                                    forceHistoryReplayAfterTurn = true
+                                    afterTurnReplayReason = "systemToolLeak"
                                     val budgetOk = estimatedTokensUsed <= (activeContextWindowSize * 0.75).toInt()
                                     if (!systemOnlyToolRetryAttempted && budgetOk) {
                                         systemOnlyToolRetryAttempted = true
@@ -4349,6 +4421,7 @@ class ChatViewModel @Inject constructor(
                                             content = resultContent,
                                             isStreaming = false,
                                             toolCall = toolCall,
+                                            contextLimitNotice = cutAtWindow,
                                         ) else msg
                                     }
                                 }
@@ -4504,7 +4577,7 @@ class ChatViewModel @Inject constructor(
                                     fullContent
                                 }
                                 _messages.update { msgs ->
-                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false) else it }
+                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow) else it }
                                 }
                                 // Speak before persisting: displayContent is final here, so speech does not wait on the database write.
                                 finalizeVoicePlaybackForResponse(withModelCalendarReply(displayContent))
@@ -4640,7 +4713,7 @@ class ChatViewModel @Inject constructor(
                         voicePresynthesis.discard()
                         return@launch
                     }
-                    needsHistoryReplay = true
+                    requestHistoryReplay("blankResponseRetry")
                 }
             } while (needsHallucinationRetry)
 
@@ -4655,7 +4728,7 @@ class ChatViewModel @Inject constructor(
                 }
 
                 Log.e("KernelAI", "Inference exception in sendMessage — generation failed", e)
-                needsHistoryReplay = true
+                requestHistoryReplay("generationException")
                 // LiteRT can fail while continuing after load_skill, before Complete schedules a
                 // separate incomplete-chain retry; an aborted tool result also terminates here.
                 if (!turnCancellationRequest.get() &&
@@ -4692,6 +4765,18 @@ class ChatViewModel @Inject constructor(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
                         if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else CONTEXT_OVERFLOW_REPLY,
                     )
+                } else if (e !is CancellationException && !turnCancellationRequest.get()) {
+                    // A failure the user did not cause is not a cancel: say what happened and persist it (#1703, review M4).
+                    // After a tool ran, "try again" would invite a duplicate action, so say the action ran (review L2).
+                    persistHonestActionFailure(
+                        accumulatedThinking.toString().takeIf { it.isNotBlank() },
+                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
+                    )
+                    // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
+                    _voiceMode.value = null
+                    pendingVoiceReply = false
+                    _voiceCaptureState.value = VoiceCaptureState.Idle
+                    stopVoicePlayback()
                 } else {
                     _voiceMode.value = null
                     pendingVoiceReply = false
@@ -4712,15 +4797,13 @@ class ChatViewModel @Inject constructor(
                 _isPreparingResponse.value = false
                 kernelAIToolSet.setLoadSkillToolResultTokenBudget(null, null)
                 safeModelTestScope?.close()
-                if (restoreFullPromptAfterTurn || forceHistoryReplayAfterTurn) {
-                    needsHistoryReplay = true
-                }
+                afterTurnReplayReason?.let { requestHistoryReplay(it) }
                 val loadSkillResultAborted = kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt()
                 if (loadSkillResultAborted) {
                     // The inference engine discards the poisoned native conversation and waits
                     // for it to settle before releasing the generation mutex. Replay the saved
                     // chat history on the next turn without cancelling this honest failure.
-                    needsHistoryReplay = true
+                    requestHistoryReplay("loadSkillAbort")
                     clearContextEstimates()
                     turnsSinceReset = 0
                 }
@@ -4808,7 +4891,7 @@ class ChatViewModel @Inject constructor(
 
         // Reset LiteRT conversation — cancelProcess() leaves it in a partial state.
         // Mark needsHistoryReplay so the next message re-injects prior context.
-        needsHistoryReplay = true
+        requestHistoryReplay("userStop")
         clearContextEstimates()
         turnsSinceReset = 0
         viewModelScope.launch {
@@ -4977,7 +5060,7 @@ class ChatViewModel @Inject constructor(
         // prompt + response into the live LiteRT session. Setting the flag early ensures any
         // concurrent sendMessage() that slips past the isGenerating guard will still trigger
         // a history replay and flush the title artefacts before the next generation (#172).
-        needsHistoryReplay = true
+        requestHistoryReplay("titleGeneration")
         try {
             // generateOnce() reuses the existing conversation session (LiteRT only supports
             // one session at a time) and acquires generationMutex so it waits if engine is busy.
@@ -5526,11 +5609,13 @@ class ChatViewModel @Inject constructor(
                 // 8. Reset token/context counters and replay flags
                 clearContextEstimates()
                 turnsSinceReset = 0
-                needsHistoryReplay = false
+                historyReplayReason = null
                 pendingConfirmationIntent = null
 
                 // 9. Rebuild system prompt now that backend + settings are resolved
                 inferenceEngine.updateSystemPrompt(buildSystemPrompt())
+                // The chat is empty after the reset above, so nothing replays and the install is recorded (#1703, F5).
+                recordConversationEpoch()
 
                 Log.i(TAG, "Settings applied and new conversation started for ${model.modelId}")
                 _settingsApplyCompleted.emit(true)
@@ -5732,6 +5817,12 @@ class ChatViewModel @Inject constructor(
     }
 }
 
+/** Replay reasons for rebuilds not caused by the context filling up. They use the RARE budget (#1703). */
+private val RARE_REPLAY_REASONS = setOf(
+    "restoredChat", "externalRebuild", "systemPromptInstall", "fullPromptInstall", "userStop",
+    "blankResponseRetry", "loadSkillAbort", "mealPlanner", "titleGeneration",
+)
+
 /** C2 correction prepended to the prompt when a hallucination retry is attempted (#487). */
 private const val HALLUCINATION_RETRY_CORRECTION =
     "[System: Your previous response was blocked. It appeared to describe performing an action " +
@@ -5773,6 +5864,9 @@ private const val CONTEXT_OVERFLOW_REPLY =
 
 /** Wording when a native context overflow ends a reply after a tool already ran (#2409). */
 private const val TOOL_RAN_REPLY_UNFINISHED = "The action ran, but I couldn't finish the reply."
+
+/** Wording when generation fails for a reason the user did not cause, before any output (#1703, review M4). */
+private const val GENERATION_FAILED_REPLY = "I couldn't finish that reply. Please try again."
 
 /** Wording when the OS refuses the reply's background start: no model output exists (#2000, #2293). */
 private const val BACKGROUND_START_REFUSED_REPLY =

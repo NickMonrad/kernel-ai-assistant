@@ -37,6 +37,13 @@ interface InferenceEngine {
     val activeBackend: StateFlow<BackendType?>
 
     /**
+     * Bumped whenever the native conversation is replaced or foreign turns are written into it: engine
+     * re-init after eviction, rebuilds, and one-shot generation on the shared conversation. ChatViewModel
+     * compares it with the value it last saw to notice a change it did not request (H1, #1703).
+     */
+    val conversationEpoch: StateFlow<Long>
+
+    /**
      * The actual KV-cache capacity passed to LiteRT after [safeTokenCount] clamping and
      * hardware-tier [coerceAtMost]. Zero before [initialize] completes.
      *

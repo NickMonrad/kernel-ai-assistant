@@ -1,0 +1,15 @@
+total CONV_REBUILD_TRIGGER: 10
+by reason: {'historyReplay': 10}
+proactive_reset at rebuild: {'false': 4, 'true': 6}
+title-gen just before: 2
+no proactive reset and no title gen (candidates to flag): 2
+{'line': 84, 'time': '12-09 23:42:49.', 'reason': 'historyReplay', 'turn': '94cdbf26-4', 'proactive': 'false', 'after_title': True}
+{'line': 175, 'time': '12-09 23:44:44.', 'reason': 'historyReplay', 'turn': 'bdf1313b-8', 'proactive': 'true', 'after_title': False}
+{'line': 358, 'time': '12-09 23:46:34.', 'reason': 'historyReplay', 'turn': '32315259-16', 'proactive': 'true', 'after_title': False}
+{'line': 492, 'time': '12-10 00:04:38.', 'reason': 'historyReplay', 'turn': '47ceef4c-6', 'proactive': 'false', 'after_title': False}
+{'line': 584, 'time': '12-10 00:09:38.', 'reason': 'historyReplay', 'turn': 'e134f364-10', 'proactive': 'false', 'after_title': False}
+{'line': 718, 'time': '12-10 00:11:44.', 'reason': 'historyReplay', 'turn': '50ea3366-3', 'proactive': 'false', 'after_title': True}
+{'line': 767, 'time': '12-10 00:15:51.', 'reason': 'historyReplay', 'turn': 'ed9806d1-5', 'proactive': 'true', 'after_title': False}
+{'line': 938, 'time': '12-10 00:18:32.', 'reason': 'historyReplay', 'turn': '65769fc3-12', 'proactive': 'true', 'after_title': False}
+{'line': 1033, 'time': '12-10 00:22:49.', 'reason': 'historyReplay', 'turn': 'a995c729-16', 'proactive': 'true', 'after_title': False}
+{'line': 1196, 'time': '12-10 00:29:05.', 'reason': 'historyReplay', 'turn': 'ab1aa2c4-19', 'proactive': 'true', 'after_title': False}

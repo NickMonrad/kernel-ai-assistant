@@ -29,8 +29,9 @@ the app started (PR #5). No runtime comparison was recorded at that time. The
 - "Resident" holds in normal use only. The engine is released on critical memory pressure or in the background
   (`KernelAIApplication.onTrimMemory`, #557, #609), so a cold start can still happen.
 - Token counts go through `safeTokenCount()` to avoid GPU alignment faults (PR #221).
-- Each turn re-sends the conversation as a prompt. App-visible time to first token was 34–104 s against 5.6–9 s
-  for the engine itself (#1618). The prompt size is the cost to watch.
+- Until #1703 each turn re-sent the conversation as a prompt, so app-visible time to first token was 34–104 s
+  against 5.6–9 s for the engine itself (#1618). Since #1703 the conversation is re-sent only after a reset, and
+  the replay is sized to the reset trigger. The prompt size at a reset is the cost to watch.
 - Model files: E4B about 3.7 GB, E2B about 2.6 GB (`KernelModel.approxSizeBytes`).
 
 ## References

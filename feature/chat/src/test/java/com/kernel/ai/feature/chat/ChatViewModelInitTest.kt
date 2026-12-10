@@ -9,10 +9,13 @@ import androidx.lifecycle.SavedStateHandle
 import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.core.inference.BackgroundStartRefusedException
+import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.DEFAULT_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
 import com.kernel.ai.core.inference.Gemma4InitLock
+import com.kernel.ai.core.inference.InferenceException
 import com.kernel.ai.core.inference.InferenceGenerationService
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
@@ -79,6 +82,7 @@ import io.mockk.clearMocks
 import io.mockk.verify
 import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
@@ -86,6 +90,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -153,6 +158,7 @@ class ChatViewModelInitTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
@@ -174,6 +180,7 @@ class ChatViewModelInitTest {
         every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(null)
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(0)
         every { inferenceEngine.evictionEvents } returns emptyFlow()
+        every { inferenceEngine.conversationEpoch } returns MutableStateFlow(0L)
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
         coEvery { inferenceEngine.resetConversation() } just runs
@@ -1040,7 +1047,7 @@ class ChatViewModelInitTest {
         every { slotValidationRegistry.validateParams(any(), any()) } returns null
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
         coEvery { inferenceEngine.resetConversation() } just runs
-        // CPU keeps the explicit reset path; on GPU the reset is folded into the history replay (#1920).
+        // Independent commands reset the conversation explicitly.
         every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.CPU)
         coEvery { slotFillerManager.cancel() } just runs
 
@@ -1051,21 +1058,15 @@ class ChatViewModelInitTest {
         coVerify(atLeast = 1) { inferenceEngine.resetConversation() }
     }
 
-    @ParameterizedTest(name = "{0} releaseGpuPath={1}")
+    @ParameterizedTest(name = "{0}")
     @CsvSource(
-        "Look up the weather in Apia, true, true",
-        "Tell me a short story about a dog, true, false",
-        "Look up the weather in Apia, false, false",
-        "Tell me a short story about a dog, false, false",
+        "Look up the weather in Apia",
+        "Tell me a short story about a dog",
     )
-    fun `GPU voice command installs one prompt from chat open to generation`(
-        query: String,
-        releaseGpuPath: Boolean,
-        expectMinimalPrompt: Boolean,
-    ) = runTest(dispatcher) {
+    fun `GPU voice command installs one prompt from chat open to generation`(query: String) = runTest(dispatcher) {
         // #1920: each engine prompt install or reset is a native conversation rebuild. Counted from
         // ViewModel creation, an Actions-to-chat voice command must install exactly one prompt: the
-        // replay's (MINIMAL for tool queries on the release GPU path) or the deferred FULL prompt.
+        // deferred FULL prompt.
         val systemPrompts = mutableListOf<String>()
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
@@ -1083,16 +1084,819 @@ class ChatViewModelInitTest {
         val viewModel = createViewModel(
             SavedStateHandle(mapOf("initialQuery" to query, "minimalContext" to true)),
         )
-        viewModel.setDebugForceGpuConversationResetEachTurn(releaseGpuPath)
         advanceUntilIdle()
         viewModel.submitInitialQueryIfNeeded(query, speakResponse = true)
         advanceUntilIdle()
 
         coVerify(exactly = 0) { inferenceEngine.resetConversation() }
         assertEquals(1, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
-        val expectedIdentity = if (expectMinimalPrompt) MINIMAL_SYSTEM_PROMPT else DEFAULT_SYSTEM_PROMPT
-        assertTrue(systemPrompts.single().contains(expectedIdentity), systemPrompts.single())
+        assertTrue(systemPrompts.single().contains(DEFAULT_SYSTEM_PROMPT), systemPrompts.single())
         verify(exactly = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `GPU plain chat turns keep the conversation instead of rebuilding per turn`() = runTest(dispatcher) {
+        // #1703: GPU turns no longer rebuild the native conversation or replay history on every turn.
+        val systemPrompts = mutableListOf<String>()
+        var resets = 0
+        every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Done."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        coEvery { inferenceEngine.resetConversation() } answers { resets++ }
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+        every { slotValidationRegistry.validateParams(any(), any()) } returns null
+        every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+            listOf("user-1", "assistant-1", "user-2", "assistant-2")
+
+        // The engine's allocated MID_RANGE window (7000), synced by the ready path; 4096 is only the pre-init default.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("What is the capital of France?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterFirstTurn = systemPrompts.size
+        val resetsAfterFirstTurn = resets
+        viewModel.onInputChanged("Tell me a short fact about Lyon.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsAfterFirstTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+        assertEquals(resetsAfterFirstTurn, resets)
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `engine re-init after eviction replays the chat history on the next turn`() = runTest(dispatcher) {
+        // H1 (#1703): re-init builds a fresh native conversation with no history, so the next turn must replay it.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions)
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        // Three turns first: the first exchanges set and spend the title-generation replay, so the
+        // probe turn only replays if the eviction itself lost the native history.
+        listOf("My name is Sam.", "Tell me a short fact about Lyon.", "Tell me a short fact about Paris.").forEach { text ->
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.initialize(any()) }
+        assertTrue(systemPrompts.drop(installsBeforeProbe).any { it.contains("My name is Sam.") }, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `rare eviction replay keeps the list turn behind three long replies`() = runTest(dispatcher) {
+        // #1703 review N4: a list turn plus three ~1200-character replies (about 2.2k conservative tokens) must survive
+        // an eviction. The eviction replay is RARE (full-window budget), so the list must not drop.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions, contextWindowSize = 7000)
+        var reply = "Noted."
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L))
+        }
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        reply = "word ".repeat(240)
+        for (city in listOf("Lyon", "Paris", "Nice")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        reply = "Noted."
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(
+            systemPrompts.drop(installsBeforeProbe).any { it.contains("milk") },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
+    }
+
+    @Test
+    fun `rare replay causes one proactive reset and then no rebuild streak`() = runTest(dispatcher) {
+        // Streak bound (#1703): the RARE replay turn reports native 6000, so the next turn projects over the trigger and
+        // replays once with TRIGGER (the list is dropped). That turn reports 4300, and the turn after does not rebuild.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions, contextWindowSize = 7000)
+        var reply = "Noted."
+        var nativeTokens: Int? = null
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, contextTokenCount = nativeTokens))
+        }
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        reply = "word ".repeat(240)
+        for (city in listOf("Lyon", "Paris", "Nice")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        reply = "Noted."
+        ready.value = false
+        evictions.emit(Unit)
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        nativeTokens = 6000
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterProbe = systemPrompts.size
+        assertTrue(systemPrompts.drop(installsBeforeProbe).any { it.contains("milk") }, systemPrompts.joinToString(separator = "\n---\n"))
+
+        nativeTokens = 4300
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterStreakTurn = systemPrompts.size
+        assertEquals(installsAfterProbe + 1, installsAfterStreakTurn, systemPrompts.joinToString(separator = "\n---\n"))
+        assertFalse(systemPrompts.last().contains("milk"))
+
+        viewModel.onInputChanged("Tell me a short fact about Oslo.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        assertEquals(installsAfterStreakTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `proactive replay of the same history uses the trigger budget and drops the list`() = runTest(dispatcher) {
+        // Depth tradeoff (#1703): the same four turns replayed by a proactive reset get the TRIGGER budget, so the list
+        // drops. This documents the capacity cost of TRIGGER; RARE is the mode that keeps the list.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(true)
+        val epoch = MutableStateFlow(0L)
+        val evictions = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        stubEpochChat(systemPrompts, ready, epoch, evictions, contextWindowSize = 7000)
+        var reply = "Noted."
+        var nativeTokens: Int? = null
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token(reply), GenerationResult.Complete(durationMs = 1L, contextTokenCount = nativeTokens))
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My shopping items are milk, eggs, bread and butter.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        reply = "word ".repeat(240)
+        for (city in listOf("Lyon", "Paris")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        nativeTokens = 6000
+        viewModel.onInputChanged("Tell me a short fact about Nice.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeProbe = systemPrompts.size
+        nativeTokens = 4300
+        viewModel.onInputChanged("Which item came third?")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val replayed = systemPrompts.drop(installsBeforeProbe)
+        assertTrue(replayed.any { it.contains("word word") }, systemPrompts.joinToString(separator = "\n---\n"))
+        assertFalse(replayed.any { it.contains("milk") }, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `one-shot generation by another feature replays the chat history on the next turn`() = runTest(dispatcher) {
+        // H1 (#1703): a foreign generateOnce writes into the shared native conversation, so the next turn must replay.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        listOf("My name is Sam.", "Tell me a short fact about Lyon.", "Tell me a short fact about Paris.").forEach { text ->
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        epoch.value += 1
+        val installsBeforeProbe = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(systemPrompts.drop(installsBeforeProbe).any { it.contains("My name is Sam.") }, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `history replay on a tool turn keeps the full persona for the next plain turn`() = runTest(dispatcher) {
+        // H2 (#1703): a replay on a MINIMAL tool turn must not leave the MINIMAL persona installed for later plain turns.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        // Keep smart-title generation out of this probe: it also sets the replay flag.
+        val titled = { id: String -> ConversationEntity(id = id, title = "Notes about Sam", createdAt = 1L, updatedAt = 1L) }
+        coEvery { conversationRepository.getConversation(any()) } answers { titled(firstArg()) }
+        every { conversationRepository.observeConversationById(any()) } answers { flowOf(titled(firstArg())) }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        epoch.value += 1
+        viewModel.onInputChanged("Save a note to buy milk.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforePlainTurn = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(
+            systemPrompts.drop(installsBeforePlainTurn).any {
+                it.contains(com.kernel.ai.core.inference.DEFAULT_SYSTEM_PROMPT) && it.contains("My name is Sam.")
+            },
+            systemPrompts.joinToString(separator = "\n---\n"),
+        )
+    }
+
+    @Test
+    fun `tool turn at native 3000 on a 7000 window keeps the live conversation`() = runTest(dispatcher) {
+        // N1 (#1703): tool turns are checked against the window, not the 0.75 trigger. Native 3000 plus the tool
+        // prompt and load_skill envelope fits 7000, so the chat does not reset.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(
+            systemPrompts,
+            MutableStateFlow(true),
+            MutableStateFlow(0L),
+            MutableSharedFlow(extraBufferCapacity = 1),
+            contextWindowSize = 7000,
+        )
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 3000))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeToolTurn = systemPrompts.size
+        viewModel.onInputChanged("Save a note to buy milk.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsBeforeToolTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `tool turn at native 4900 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
+        // N1 (#1703): past the tool headroom (about 3,330 native on a 7000 window, envelope included) the tool prompt
+        // no longer fits beside the live history, so it resets.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(
+            systemPrompts,
+            MutableStateFlow(true),
+            MutableStateFlow(0L),
+            MutableSharedFlow(extraBufferCapacity = 1),
+            contextWindowSize = 7000,
+        )
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 4900))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeToolTurn = systemPrompts.size
+        viewModel.onInputChanged("Save a note to buy milk.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(systemPrompts.size > installsBeforeToolTurn, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `tool turn at native 3400 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
+        // N1 (#1703): every tool turn reserves the load_skill envelope, so native 3400 plus the tool rules, the envelope
+        // and the reply reserve passes 7000.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(
+            systemPrompts,
+            MutableStateFlow(true),
+            MutableStateFlow(0L),
+            MutableSharedFlow(extraBufferCapacity = 1),
+            contextWindowSize = 7000,
+        )
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 3400))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeToolTurn = systemPrompts.size
+        viewModel.onInputChanged("Save a note to buy milk.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(systemPrompts.size > installsBeforeToolTurn, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `first turn after the lazy engine load does not rebuild for its own prompt install`() = runTest(dispatcher) {
+        // F5 (#1703): the chat-open load fails, so the first send runs initGemma4, which loads the engine and installs the
+        // prompt into an empty chat. The engine bumps its epoch for both; the install is recorded, so the turn does not rebuild.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(false)
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, ready, epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        var initAttempts = 0
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            if (++initAttempts == 1) throw InferenceException("model not ready at chat open")
+            ready.value = true
+            epoch.value += 1
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            systemPrompts += firstArg<String>()
+            epoch.value += 1
+        }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Hi."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Say hi.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(1, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `proactive reset with a pending external rebuild replays at the trigger budget`() = runTest(dispatcher) {
+        // F6 (#1703): a same-turn proactive reset sizes its replay to the trigger even when a RARE reason is pending.
+        // The Kestrel pair fits the RARE budget but not the trigger budget, so only the trigger replay drops it.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1), contextWindowSize = 7000)
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+            flowOf(GenerationResult.Token("alpha ".repeat(760)), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 3300)),
+            flowOf(GenerationResult.Token("Bergen."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 3300)),
+        )
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("The code word is Kestrel.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me about the Oslo harbour.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        epoch.value += 1
+        val installsBeforeTurn = systemPrompts.size
+        viewModel.onInputChanged("Tell me about Bergen.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(systemPrompts.size > installsBeforeTurn, systemPrompts.joinToString(separator = "\n---\n"))
+        assertTrue(!systemPrompts.last().contains("Kestrel"), systemPrompts.last())
+    }
+
+    @Test
+    fun `replay on turn two is not repeated over three more turns at native 4500 on a 7000 window`() = runTest(dispatcher) {
+        // N2 (#1703): plain turns project native plus their text against the 0.75 trigger, and the response reserve
+        // against the window only. Before, the reserve pushed every turn at native 4500 over the trigger.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(
+            systemPrompts,
+            MutableStateFlow(true),
+            MutableStateFlow(0L),
+            MutableSharedFlow(extraBufferCapacity = 1),
+            contextWindowSize = 7000,
+        )
+        var nativeTokens = 5600
+        every { inferenceEngine.generate(any()) } answers {
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = nativeTokens))
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        // Turn two projects 5600 plus its text over the trigger, so it replays; the replayed chat then reports 4500.
+        val installsBeforeReplay = systemPrompts.size
+        nativeTokens = 4500
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterReplay = systemPrompts.size
+        assertTrue(installsAfterReplay > installsBeforeReplay, systemPrompts.joinToString(separator = "\n---\n"))
+        // Title generation is a one-shot write into the native conversation, so its replay lands on a later turn. Spend
+        // those turns first, as the H1 tests do, so the measured turns show only the native-4500 projection.
+        for (text in listOf("Tell me a short fact about Lyon.", "Tell me a short fact about Nice.")) {
+            viewModel.onInputChanged(text)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        val installsBeforeCities = systemPrompts.size
+        for (city in listOf("Paris", "Berlin", "Madrid")) {
+            viewModel.onInputChanged("Tell me a short fact about $city.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+
+        assertEquals(installsBeforeCities, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `overflow recovery rebuild is recorded so the next turn does not replay`() = runTest(dispatcher) {
+        // N6 (#1703): the rebuild inside the overflow retry advances the conversation epoch. The turn must record it,
+        // or the next turn sees an external rebuild and replays the history again.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        // As in the engine, every native rebuild advances the epoch.
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            systemPrompts += firstArg<String>()
+            epoch.value += 1
+        }
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Complete(durationMs = 1L, contextTokenCount = 4096)),
+            flowOf(GenerationResult.Token("Here."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+            flowOf(GenerationResult.Token("Next."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+        )
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsAfterRetry = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Paris.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsAfterRetry, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `background start refusal is not retried`() = runTest(dispatcher) {
+        // N7 (#1703): the OS refused the background start, so the model never ran. A retry would only rebuild the
+        // native conversation in the background.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+        every { inferenceEngine.generate(any()) } returns flow<GenerationResult> { throw BackgroundStartRefusedException() }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 1) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `retry after a GPU failure keeps more history than a retry after a context overflow`() = runTest(dispatcher) {
+        // N7 (#1703): a GPU failure is not a size problem, so its retry must keep the history an overflow retry would
+        // halve. Compared as prompt lengths, since the replay budget depends on the fixed prompt size.
+        val gpuRetry = runHistoryThenFailingTurn(InferenceException("GPU status 13")).last()
+        val overflowRetry = runHistoryThenFailingTurn(ContextOverflowException("context full")).last()
+        assertTrue(gpuRetry.length > overflowRetry.length)
+    }
+
+    // Three completed turns of about 1000 chars each, then a fourth that fails with [failure] and retries. Returns the
+    // system prompts installed during the run.
+    private fun kotlinx.coroutines.test.TestScope.runHistoryThenFailingTurn(failure: Throwable): List<String> {
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("EARLY-MARKER " + "alpha ".repeat(170)), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+            flowOf(GenerationResult.Token("beta ".repeat(200)), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+            flowOf(GenerationResult.Token("beta ".repeat(200)), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+            flow<GenerationResult> { throw failure },
+            flowOf(GenerationResult.Token("Here."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+        )
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        listOf("Question one.", "Question two.", "Question three.", "Question four.").forEach { question ->
+            viewModel.onInputChanged(question)
+            viewModel.sendMessage()
+            advanceUntilIdle()
+        }
+        return systemPrompts
+    }
+
+    @Test
+    fun `retry after a GPU failure does not repeat the thinking of the failed attempt`() = runTest(dispatcher) {
+        // N8 (#1703): thinking streamed before the failure belongs to the failed attempt; the retry keeps only its own.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flow<GenerationResult> {
+                emit(GenerationResult.Thinking("THINK-A"))
+                throw InferenceException("GPU status 13")
+            },
+            flowOf(GenerationResult.Token("Here."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+        )
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) {
+            conversationRepository.addMessage(any(), "assistant", "Here.", match { it != null && it.contains("THINK-A") }, any())
+        }
+    }
+
+    @Test
+    fun `tool follow-up turn keeps the live conversation at native 3000 on a 7000 window`() = runTest(dispatcher) {
+        // Acceptance criterion 2 (#1703): a tool follow-up takes the normal path with its history. At native 3000 on a
+        // 7000 window it must not rebuild, so the native conversation keeps the list.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(
+            systemPrompts,
+            MutableStateFlow(true),
+            MutableStateFlow(0L),
+            MutableSharedFlow(extraBufferCapacity = 1),
+            contextWindowSize = 7000,
+        )
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Added."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 3000))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Add milk, eggs and bread to my shopping list.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforeFollowUp = systemPrompts.size
+        viewModel.onInputChanged("ok do it")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsBeforeFollowUp, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `first send after a cold engine start on an empty chat does not replay`() = runTest(dispatcher) {
+        // N5 (#1703): the prompt install after a cold start rebuilds the native conversation. The chat is empty, so the
+        // first send has nothing to replay and must not treat that install as an external rebuild.
+        val systemPrompts = mutableListOf<String>()
+        val ready = MutableStateFlow(false)
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, ready, epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        coEvery { inferenceEngine.initialize(any()) } answers {
+            ready.value = true
+            epoch.value += 1
+        }
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers {
+            systemPrompts += firstArg<String>()
+            epoch.value += 1
+        }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Rome is old."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        val installsBeforeFirstSend = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsBeforeFirstSend, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `a reply that fails for a reason the user did not cause ends voice mode`() = runTest(dispatcher) {
+        // N10 (#1703): the failure branch ends voice mode, as the generic failure path did, so capture does not keep running.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+        every { inferenceEngine.generate(any()) } returns flow<GenerationResult> { throw IllegalStateException("generation broke") }
+
+        coEvery { voiceInputController.startListening(any()) } coAnswers { awaitCancellation() }
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        assertTrue(viewModel.voiceMode.value != null, "voice mode must be active before the failing turn")
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(null, viewModel.voiceMode.value)
+    }
+
+    @Test
+    fun `plain turn at the same native count does not trigger a proactive reset`() = runTest(dispatcher) {
+        // Control for the tool-turn projection: same native count, no tool prompt.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 2000))
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("My name is Sam.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        val installsBeforePlainTurn = systemPrompts.size
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(installsBeforePlainTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `completion at the context window retries once when nothing has streamed`() = runTest(dispatcher) {
+        // M3 (#1703): Complete at or past the window means the prefill overflowed; retry before any token shows.
+        val systemPrompts = mutableListOf<String>()
+        stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Complete(durationMs = 1L, contextTokenCount = 4096)),
+            flowOf(GenerationResult.Token("Here."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+        )
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify { conversationRepository.addMessage(any(), "assistant", "Here.", any(), any()) }
+    }
+
+    @Test
+    fun `completion at the context window after a streamed token keeps the reply with a notice and rebuilds next turn`() =
+        runTest(dispatcher) {
+            // N9 (#1703): tokens already reached the user, so the reply is kept. It is flagged for the UI only, and the
+            // next turn rebuilds the history without the notice.
+            val systemPrompts = mutableListOf<String>()
+            stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow(extraBufferCapacity = 1))
+            every { inferenceEngine.generate(any()) } returnsMany listOf(
+                flowOf(GenerationResult.Token("Partial reply."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 4096)),
+                flowOf(GenerationResult.Token("Next."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 1000)),
+            )
+
+            val viewModel = createViewModel(SavedStateHandle())
+            advanceUntilIdle()
+            viewModel.onInputChanged("Tell me a short fact about Rome.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+            val installsAfterFirstTurn = systemPrompts.size
+            assertTrue(visibleMessages(viewModel).any { it.role == ChatMessage.Role.ASSISTANT && it.contextLimitNotice })
+            viewModel.onInputChanged("Tell me a short fact about Paris.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            verify(exactly = 2) { inferenceEngine.generate(any()) }
+            coVerify { conversationRepository.addMessage(any(), "assistant", "Partial reply.", any(), any()) }
+            assertTrue(
+                visibleMessages(viewModel).any {
+                    it.role == ChatMessage.Role.ASSISTANT && it.content == "Partial reply." && it.contextLimitNotice
+                },
+            )
+            assertTrue(systemPrompts.size > installsAfterFirstTurn, systemPrompts.joinToString(separator = "\n---\n"))
+            assertTrue(
+                systemPrompts.drop(installsAfterFirstTurn).none { it.contains("reached the context limit") },
+                systemPrompts.joinToString(separator = "\n---\n"),
+            )
+        }
+
+    @Test
+    fun `GPU failure before the first token retries once and recovers`() =
+        runTest(dispatcher) {
+            // M4 (#1703): a GPU failure with no output yet gets one retry on a rebuilt conversation.
+            val systemPrompts = mutableListOf<String>()
+            stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow())
+            every { inferenceEngine.generate(any()) } returnsMany listOf(
+                flow<GenerationResult> { throw InferenceException("Generation failed: Status Code: 13") },
+                flowOf(GenerationResult.Token("Recovered."), GenerationResult.Complete(durationMs = 1L)),
+            )
+
+            val viewModel = createViewModel(SavedStateHandle())
+            advanceUntilIdle()
+            viewModel.onInputChanged("Tell me a short fact about Rome.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            verify(exactly = 2) { inferenceEngine.generate(any()) }
+            coVerify { conversationRepository.addMessage(any(), "assistant", "Recovered.", any(), any()) }
+        }
+
+    @Test
+    fun `GPU failure that repeats before the first token shows the failure reply, not a cancel`() =
+        runTest(dispatcher) {
+            // M4 (#1703): after the one retry also fails, the user gets an honest failure reply, not "cancelled".
+            val systemPrompts = mutableListOf<String>()
+            stubEpochChat(systemPrompts, MutableStateFlow(true), MutableStateFlow(0L), MutableSharedFlow())
+            every { inferenceEngine.generate(any()) } answers {
+                flow<GenerationResult> { throw InferenceException("Generation failed: Status Code: 13") }
+            }
+
+            val viewModel = createViewModel(SavedStateHandle())
+            advanceUntilIdle()
+            viewModel.onInputChanged("Tell me a short fact about Rome.")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            verify(exactly = 2) { inferenceEngine.generate(any()) }
+            coVerify {
+                conversationRepository.addMessage(
+                    any(),
+                    "assistant",
+                    "I couldn't finish that reply. Please try again.",
+                    any(),
+                    any(),
+                )
+            }
+        }
+
+    private fun stubEpochChat(
+        systemPrompts: MutableList<String>,
+        ready: MutableStateFlow<Boolean>,
+        epoch: MutableStateFlow<Long>,
+        evictions: MutableSharedFlow<Unit>,
+        contextWindowSize: Int = 4096,
+    ) {
+        every { inferenceEngine.isReady } returns ready
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(contextWindowSize)
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow(BackendType.GPU)
+        every { inferenceEngine.conversationEpoch } returns epoch
+        every { inferenceEngine.evictionEvents } returns evictions
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        coEvery { modelSettingsRepository.getSettings(any()) } returns ModelSettingsEntity(
+            modelId = "gemma_4_e4b",
+            contextWindowSize = contextWindowSize,
+            temperature = 0.7f,
+            topP = 0.9f,
+            topK = 64,
+            showThinkingProcess = false,
+            speculativeDecodingEnabled = false,
+            updatedAt = 1L,
+        )
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L))
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        every { quickIntentRouter.route(any()) } answers {
+            QuickIntentRouter.RouteResult.FallThrough(input = firstArg())
+        }
+        every { slotValidationRegistry.validateParams(any(), any()) } returns null
+        every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
+        coEvery { conversationRepository.addMessage(any(), any(), any(), any(), any()) } returnsMany
+            listOf("user-1", "assistant-1", "user-2", "assistant-2")
     }
 
     @Test
@@ -1116,7 +1920,6 @@ class ChatViewModelInitTest {
             listOf("user-msg", "assistant-msg")
 
         val viewModel = createViewModel(SavedStateHandle(mapOf("initialQuery" to query)))
-        viewModel.setDebugForceGpuConversationResetEachTurn(true)
         advanceUntilIdle()
         every { jandalPersona.currentPersonaMode } returns PersonaMode.BORING
         personaMode.value = PersonaMode.BORING
@@ -1247,7 +2050,6 @@ class ChatViewModelInitTest {
             QuickIntentRouter.RouteResult.FallThrough(input = query)
 
         val viewModel = createViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
-        viewModel.setDebugForceGpuConversationResetEachTurn(true)
         advanceUntilIdle()
         viewModel.onInputChanged(query)
         viewModel.sendMessage()

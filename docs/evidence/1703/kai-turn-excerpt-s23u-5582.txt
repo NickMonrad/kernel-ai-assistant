@@ -1,0 +1,50 @@
+ 12-10 10:15:59.776 I/KernelAI(20057): Eager inference initialization waiting for app foreground
+ 12-10 10:15:59.776 I/KernelAI(20057): Eager inference initialization permitted at lifecycle state=RESUMED
+ 12-10 10:16:13.871 I/KernelAI(20057): Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP
+ 12-10 10:16:25.659 D/KernelAI(20057): ADB_INTENT_TRACE commandId=3f9d2048-1 input=redacted submitMode=Text
+ 12-10 10:16:25.828 D/KernelAI(20057): ADB_ROUTE_DECISION commandId=3f9d2048-1 result=fallthrough best_guess=null confidence=0.0
+ 12-10 10:16:26.793 I/KernelAI(20057): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=externalRebuild
+ 12-10 10:16:26.794 D/KernelAI(20057): generation_context_budget generation_id=3f9d2048-1-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2401 current_prompt_excluding_
+ 12-10 10:16:42.726 D/KernelAI(20057): event_seq: tool_call name=query_wikipedia argsLen=27 args={}
+ 12-10 10:16:49.217 D/KernelAI(20057): event_seq: tool_result name=query_wikipedia resultType=Success directReply=false deliveredToModel=true contentLen=1099
+ 12-10 10:17:00.065 D/KernelAI(20057): llm_tools_assistant_reply: len=36
+ 12-10 10:17:00.910 D/KernelOOM(20057): turn_context native_tokens=3017 app_estimate=2921 window=7000
+ 12-10 10:17:13.292 D/KernelAI(20057): ADB_INTENT_TRACE commandId=0dcb82c1-2 input=redacted submitMode=Text
+ 12-10 10:17:13.306 D/KernelAI(20057): ADB_ROUTE_DECISION commandId=0dcb82c1-2 result=fallthrough best_guess=null confidence=0.0
+ 12-10 10:17:13.307 D/KernelAI(20057): ADB_INTENT_TRACE commandId=0dcb82c1-2 history_replay_skipped=true
+ 12-10 10:17:13.307 I/KernelAI(20057): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=safeRunIntentTest
+ 12-10 10:17:15.102 D/KernelAI(20057): generation_context_budget generation_id=0dcb82c1-2-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_
+ 12-10 10:17:15.116 D/KernelAI(20057): event_seq: tool_call name=load_skill argsLen=27 args={"skill_name":"run_intent"}
+ 12-10 10:17:15.116 D/KernelAI(20057): event_seq: tool_result name=load_skill resultType=Success directReply=false deliveredToModel=true content="run_intent: Execute a supported native Android action or local calculation.\nParamet
+ 12-10 10:17:29.606 D/KernelAI(20057): llm_tools_assistant_reply: len=392
+ 12-10 10:17:29.611 D/KernelOOM(20057): turn_context native_tokens=3281 app_estimate=2650 window=7000
+ 12-10 10:17:41.908 D/KernelAI(20057): ADB_INTENT_TRACE commandId=6404b258-3 input=redacted submitMode=Text
+ 12-10 10:17:41.928 D/KernelAI(20057): ADB_ROUTE_DECISION commandId=6404b258-3 result=fallthrough best_guess=null confidence=0.0
+ 12-10 10:17:41.930 D/KernelAI(20057): ADB_INTENT_TRACE commandId=6404b258-3 history_replay_skipped=true
+ 12-10 10:17:41.930 I/KernelAI(20057): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=afterTurnRestore
+ 12-10 10:17:43.535 D/KernelAI(20057): generation_context_budget generation_id=6404b258-3-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_
+ 12-10 10:17:43.537 D/KernelAI(20057): event_seq: tool_call name=load_skill argsLen=27 args={"skill_name":"run_intent"}
+ 12-10 10:17:43.538 D/KernelAI(20057): event_seq: tool_result name=load_skill resultType=ContextBudgetExceeded directReply=false deliveredToModel=false content="Insufficient context to load run_intent instructions; do not continue
+ 12-10 10:17:43.538 W/KernelAI(20057): load_skill_tool_result_context_abort resultTokens=27 budget=0
+ 12-10 10:17:45.202 W/KernelAI(20057): load_skill_tool_result_context_abort
+ 12-10 10:17:45.259 I/KernelAI(20057): debug_load_skill_abort_probe=honest_failure_persisted
+ 12-10 10:17:45.260 I/KernelAI(20057): debug_load_skill_abort_probe=follow_up_injected same_conversation=true
+ 12-10 10:17:45.260 D/KernelAI(20057): ADB_INTENT_TRACE commandId=b099d5d6-4 input=redacted submitMode=Text
+ 12-10 10:17:45.298 D/KernelAI(20057): ADB_ROUTE_DECISION commandId=b099d5d6-4 result=fallthrough best_guess=null confidence=0.0
+ 12-10 10:17:45.982 I/KernelAI(20057): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=afterTurnRestore
+ 12-10 10:17:47.631 I/KernelAI(20057): debug_load_skill_abort_probe=history_replayed probe=true honest_failure=true
+ 12-10 10:17:47.631 D/KernelAI(20057): generation_context_budget generation_id=b099d5d6-4-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2603 current_prompt_excluding_
+ 12-10 10:17:47.631 I/KernelAI(20057): debug_load_skill_abort_probe=follow_up_generation sandbox=active
+ 12-10 10:18:03.863 D/KernelAI(20057): llm_tools_assistant_reply: len=118
+ 12-10 10:18:03.934 D/KernelOOM(20057): turn_context native_tokens=2951 app_estimate=3083 window=7000
+ 12-10 10:18:03.934 I/KernelAI(20057): debug_load_skill_abort_probe=follow_up_flow_settled
+ 12-10 10:18:06.491 W/KernelAI(20057): onTrimMemory level=15 — releasing inference session
+ 12-10 10:18:06.508 I/KernelAI(20057): Eager inference initialization waiting for app foreground
+ 12-10 10:18:06.508 I/KernelAI(20057): Eager inference initialization permitted at lifecycle state=RESUMED
+ 12-10 10:18:22.736 I/KernelAI(20057): Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP
+ 12-10 10:19:03.037 D/KernelAI(20057): ADB_INTENT_TRACE commandId=f8676e1c-5 input=redacted submitMode=Text
+ 12-10 10:19:03.150 D/KernelAI(20057): ADB_ROUTE_DECISION commandId=f8676e1c-5 result=fallthrough best_guess=null confidence=0.0
+ 12-10 10:19:03.805 I/KernelAI(20057): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=externalRebuild
+ 12-10 10:19:05.359 D/KernelAI(20057): generation_context_budget generation_id=f8676e1c-5-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2707 current_prompt_excluding_
+ 12-10 10:19:25.091 D/KernelAI(20057): llm_tools_assistant_reply: len=57
+ 12-10 10:19:26.425 D/KernelOOM(20057): turn_context native_tokens=3046 app_estimate=3184 window=7000
