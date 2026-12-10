@@ -1393,37 +1393,9 @@ class ChatViewModelInitTest {
     }
 
     @Test
-    fun `tool turn at native 4500 on a 7000 window keeps the live conversation when no load_skill envelope is reserved`() = runTest(dispatcher) {
-        // N1 (#1703, F1): a turn that does not ask for a skill reserves only the tool-use rules, so native 4500 plus
-        // 1631 tool tokens and the 512 reply reserve stays under 7000.
-        val systemPrompts = mutableListOf<String>()
-        stubEpochChat(
-            systemPrompts,
-            MutableStateFlow(true),
-            MutableStateFlow(0L),
-            MutableSharedFlow(extraBufferCapacity = 1),
-            contextWindowSize = 7000,
-        )
-        every { inferenceEngine.generate(any()) } returns
-            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 1L, contextTokenCount = 4500))
-
-        val viewModel = createViewModel(SavedStateHandle())
-        advanceUntilIdle()
-        viewModel.onInputChanged("My name is Sam.")
-        viewModel.sendMessage()
-        advanceUntilIdle()
-        val installsBeforeToolTurn = systemPrompts.size
-        viewModel.onInputChanged("Save a note to buy milk.")
-        viewModel.sendMessage()
-        advanceUntilIdle()
-
-        assertEquals(installsBeforeToolTurn, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
-    }
-
-    @Test
     fun `tool turn at native 4900 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
-        // N1 (#1703, F1): past the tool-rules headroom (about 4,844 native on a 7000 window) the tool prompt no longer
-        // fits beside the live history, so it resets.
+        // N1 (#1703): past the tool headroom (about 3,330 native on a 7000 window, envelope included) the tool prompt
+        // no longer fits beside the live history, so it resets.
         val systemPrompts = mutableListOf<String>()
         stubEpochChat(
             systemPrompts,
@@ -1449,9 +1421,9 @@ class ChatViewModelInitTest {
     }
 
     @Test
-    fun `skill request on a tool turn at native 3400 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
-        // N1 (#1703, F1): a turn that may call load_skill reserves the envelope, so native 3400 plus the tool rules,
-        // the envelope and the reply reserve passes 7000.
+    fun `tool turn at native 3400 on a 7000 window resets the native conversation`() = runTest(dispatcher) {
+        // N1 (#1703): every tool turn reserves the load_skill envelope, so native 3400 plus the tool rules, the envelope
+        // and the reply reserve passes 7000.
         val systemPrompts = mutableListOf<String>()
         stubEpochChat(
             systemPrompts,
@@ -1469,7 +1441,7 @@ class ChatViewModelInitTest {
         viewModel.sendMessage()
         advanceUntilIdle()
         val installsBeforeToolTurn = systemPrompts.size
-        viewModel.onInputChanged("Save a note: show me the skill instructions.")
+        viewModel.onInputChanged("Save a note to buy milk.")
         viewModel.sendMessage()
         advanceUntilIdle()
 

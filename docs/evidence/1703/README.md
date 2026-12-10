@@ -110,12 +110,28 @@ Debug build versionCode 5583, installed with `install -r` on S23U and S21. Drive
 
 Code fixes after the round-3 review. Each has a test that failed before the fix and passes after it.
 
-- **F1, load_skill envelope only on likely skill turns.** The 1507-token load_skill envelope is reserved only when the user text matches `looksLikeLoadSkillRequest`. Other tool turns reserve only the tool-use rules. Boundaries on a 7000 window, from `ChatViewModelInitTest`: a skill-like tool turn resets at native 3400; a non-skill tool turn keeps at 4500 and resets at 4900. The load_skill result budget (`ContextBudgetExceeded`) bounds turns that skip the envelope. Mutation check: forcing the envelope on fails the native-4500 test.
+- **F1, load_skill envelope on tool turns.** Superseded in part by round 5 (N1): the text predictor `looksLikeLoadSkillRequest` is removed, and every tool turn reserves the 1507-token load_skill envelope. The tool-use rules (1631) are reserved unless the turn is personal-memory or conversation recall. `ContextWindowManager.toolTurnPromptTokens(includeToolUseRules)`. Boundaries on a 7000 window, from `ChatViewModelInitTest`: a tool turn keeps at native 3000 and resets at native 3400. The round-4 mutation check (envelope forced on, native-4500 test) no longer applies.
 - **F5, install records the epoch on an empty reply.** The initGemma4 prompt install and the settings-apply install record the conversation epoch when no assistant reply exists, so the first turn does not rebuild for its own install. Before: 2 installs on the first turn. After: 1. Mutation check: removing the record in the settings-apply path fails `ChatViewModelSettingsApplyTest` (`apply installs into the emptied chat and the first turn does not rebuild`).
 - **F6, proactive and turn-count resets use TRIGGER.** A pending RARE reason no longer overrides them. Mutation check: restoring RARE-first fails the proactive-reset test.
 - **F7, context-limit notice is UI-only.** A reply that completes at the window after a streamed token keeps its text. The notice is a `ChatMessage.contextLimitNotice` flag: not persisted, not indexed, not spoken, not replayed. The flag is lost on reload. The next turn replays with `completionAtWindow`.
 
 Checks on the final source: `:feature:chat:testDebugUnitTest` (full, `--rerun-tasks`): 1345 tests, 0 failures. `:core:inference:testDebugUnitTest`: 363, 0 failures. `:feature:settings:testDebugUnitTest`: 709, 0 failures. `:app:assembleDebug -PversionCode=5584`: succeeded.
+
+## Review round 5 (N1, N2, N3)
+
+Review `/tmp/review_2422_r4.md` on `5bc52cb4e8`: verdict "fix first".
+
+- **N1 (High), device action fails after history builds up.** The reviewer's probe: native 3800 on a 7000 window, then a device action the router misses. The load_skill result hit the budget and the action reported HONEST_ACTION_FAILURE. Cause: the envelope was reserved only when `looksLikeLoadSkillRequest` matched the user text, and that regex misses device-action wording. Fix: every tool turn reserves the envelope (see round-4 F1 above).
+  - Red on `5bc52cb4e8`: the new test `device action the router misses at native 3800 on a 7000 window succeeds after one rebuild` fails with `one rebuild before the action: 0 expected 1`. Log: `/tmp/evidence/n1_red.log`. The test asserts the rebuild count before the abort, so the reviewer's abort is not observed in this test on the old head.
+  - Green: the same test passes on the fixed head (install count 1, no abort, reply "Hotspot on."). Its stub reply was first "Alarm set" from a default; the stub now returns "Hotspot on.".
+- **N2 (Low), PR body.** Stale `externalRebuild` first-send bullet removed. The S21 tool-turn wording now matches the README: 13 turns reached the model, the shopping list, weather and add-to-list were intent-routed.
+- **N3 (Low), regex.** `looksLikeLoadSkillRequest` and `LOAD_SKILL_REQUEST_REGEX` are deleted. `grep` finds no references outside the README history. The envelope no longer depends on text matching.
+- **Not done (optional refinement).** Aligning the envelope size with the `RESPONSE_RESERVE` / `TOOL_REPLY_RESERVE` budgets would move the reset threshold and the load_skill budget. It needs its own device proof, so it is left out of this round.
+- **Owner decisions (10 Dec).** Depth accepted: ~1.8–2.9k tokens of history between resets, with summarisation (#1594) and the memory system as the long-term fix; there is already some episodic summarisation. Release: the Play internal build after merge is the release-behaviour soak, not a local release build.
+
+Checks on the round-5 head: see the PR body, "Checks on head" section.
+
+Device check (S23U, debug build, round-5 head): pending the run in `/tmp/evidence/n1-s23u-r5b/`.
 
 ## F2: S21 GPU run on the final source
 

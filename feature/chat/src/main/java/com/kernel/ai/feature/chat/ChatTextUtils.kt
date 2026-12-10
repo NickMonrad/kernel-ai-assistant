@@ -609,19 +609,6 @@ internal fun looksLikeToolQuery(query: String): Boolean {
 }
 
 /**
- * Returns true if [query] may make the model call load_skill: it asks for a skill's instructions or for steps on a
- * task. Errs wide. A false positive reserves the load_skill envelope early, so the tool-turn reset comes at about
- * 3,330 native tokens instead of about 4,850. A miss is bounded by the load_skill result budget and its
- * ContextBudgetExceeded abort (#1703).
- */
-internal fun looksLikeLoadSkillRequest(query: String): Boolean = LOAD_SKILL_REQUEST_REGEX.containsMatchIn(query)
-
-private val LOAD_SKILL_REQUEST_REGEX = Regex(
-    """\b(?:skills?|instructions?|walk\s+me\s+through|step[\s-]by[\s-]step|how\s+(?:do|does|to)\b)""",
-    RegexOption.IGNORE_CASE,
-)
-
-/**
  * Returns true if [text] contains an anaphoric reference — i.e. the user says "that",
  * "this", "it", "the above", or similar, implying they need the previous turn's content
  * to resolve the referent.

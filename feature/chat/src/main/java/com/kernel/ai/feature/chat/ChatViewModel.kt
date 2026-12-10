@@ -3748,12 +3748,11 @@ class ChatViewModel @Inject constructor(
             // Proactive reset (#2409): project the native context after this turn's prompt so the reset fires
             // before the prefill overflows. Turns without a native count fall back to the app estimate.
             val replayTriggerTokens = ContextWindowManager.resetTriggerTokens(activeContextWindowSize)
-            // Tool turns send the tool-use rules. A turn that may call load_skill also reserves the load_skill envelope
-            // (#1703). A turn that does not is bounded by the load_skill result budget and its ContextBudgetExceeded abort.
+            // Tool turns send the tool-use rules and the load_skill envelope. Any tool turn may call load_skill (device
+            // actions do, through the gateway; #1703, N1), so every tool turn reserves the envelope.
             val toolPromptTokens = if (isToolQuery) {
                 ContextWindowManager.toolTurnPromptTokens(
                     includeToolUseRules = !isPersonalMemoryRecall && !isCurrentConversationRecall,
-                    includeLoadSkillEnvelope = looksLikeLoadSkillRequest(text),
                 )
             } else {
                 0
@@ -3763,7 +3762,7 @@ class ChatViewModel @Inject constructor(
                 contextWindowManager.conservativeTokenEstimate(text) + effectiveRagTokenCost + toolPromptTokens,
             )
             // Reset before the prefill overflows (#2409, #1703). Plain turns reset when the projection passes the 0.75
-            // trigger. Tool turns send the tool prompt on top of the history, plus the load_skill envelope when the turn may call it, so they reset only
+            // trigger. Tool turns send the tool prompt and the load_skill envelope on top of the history, so they reset only
             // when the projection plus a short tool reply would not fit the window (N1, #1703).
             val projectedContextTokens = (nativeContextTokens ?: estimatedTokensUsed) + nextTurnTokens
             val replyReserve = if (isToolQuery) ContextWindowManager.TOOL_REPLY_RESERVE else ContextWindowManager.RESPONSE_RESERVE

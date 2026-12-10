@@ -1197,6 +1197,50 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `device action the router misses at native 3800 on a 7000 window succeeds after one rebuild`() = runTest(dispatcher) {
+        // N1 (#1703): "Turn on the hotspot" falls through to the model, which calls load_skill then run_intent. Native
+        // 3800 leaves no room for the load_skill envelope beside the live history, so the chat must reset first; the
+        // action then runs on the replayed history and does not abort.
+        every { downloadManager.areRequiredModelsDownloaded() } returns true
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(7000)
+        every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(BackendType.GPU)
+        every { skillRegistry.buildNativeDeclarations() } returns (1..10).joinToString("\n") { "  - skill_$it: " + "x".repeat(70) }
+        // The compact run_intent catalogue, about 878 app tokens.
+        setupLoadSkill(SkillResult.Success("c".repeat(2599)))
+        setupRunIntent(SkillResult.DirectReply("Hotspot on."))
+        every { quickIntentRouter.route(any()) } answers { QuickIntentRouter.RouteResult.FallThrough(input = firstArg()) }
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        val installs = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { installs += firstArg<String>() }
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Sure."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 3800)),
+            toolChainFlow(
+                tokens = listOf("Hotspot on."),
+                chain = {
+                    val loaded = realToolSet.loadSkill("run_intent")
+                    if (loaded.isNotEmpty()) realToolSet.runIntent("toggle_hotspot", "{}")
+                },
+            ),
+        )
+
+        val viewModel = createViewModel()
+        viewModel.uiState.launchIn(backgroundScope)
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me about trains")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        installs.clear()
+
+        viewModel.onInputChanged("Turn on the hotspot")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(1, installs.size, "one rebuild before the action: ${installs.size}")
+        assertFalse(realToolSet.loadSkillResultAbortedInCurrentAttempt())
+        assertEquals("Hotspot on.", savedContents.last())
+     }
+
+    @Test
     fun `missing native context count keeps the app estimate and does not reset a short conversation`() =
         runTest(dispatcher) {
             every { downloadManager.areRequiredModelsDownloaded() } returns true

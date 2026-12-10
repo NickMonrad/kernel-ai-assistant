@@ -65,14 +65,12 @@ class ContextWindowManager {
             .coerceAtLeast(MIN_REPLAY_HISTORY_TOKENS)
 
         /**
-         * Prompt tokens a tool turn adds on top of the user text: the tool-use rules unless the turn is a personal-memory
-         * or conversation recall, and the load_skill envelope only when [includeLoadSkillEnvelope] (#1703). A turn that
-         * skips the envelope and still calls load_skill is bounded by the load_skill result budget; an oversized result
-         * aborts with ContextBudgetExceeded.
+         * Prompt tokens a tool turn adds on top of the user text: the load_skill envelope, because any tool turn may call
+         * load_skill (device actions do, through the gateway; #1703, N1), and the tool-use rules unless the turn is a
+         * personal-memory or conversation recall. An oversized load_skill result aborts with ContextBudgetExceeded.
          */
-        fun toolTurnPromptTokens(includeToolUseRules: Boolean, includeLoadSkillEnvelope: Boolean): Int = safeTokenCount(
-            (if (includeLoadSkillEnvelope) LOAD_SKILL_ENVELOPE_TOKENS else 0) +
-                (if (includeToolUseRules) TOOL_USE_PROMPT_TOKENS else 0),
+        fun toolTurnPromptTokens(includeToolUseRules: Boolean): Int = safeTokenCount(
+            LOAD_SKILL_ENVELOPE_TOKENS + (if (includeToolUseRules) TOOL_USE_PROMPT_TOKENS else 0),
         )
 
         /**
