@@ -14,8 +14,6 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.KernelModel
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.inference.hardware.HardwareTier
-import com.google.ai.edge.litertlm.InternalJsonTool
-import com.google.ai.edge.litertlm.tool
 import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.rag.RagRepository
 import com.kernel.ai.core.memory.repository.ConversationRepository
@@ -305,7 +303,7 @@ class ChatViewModelToolUsePromptTest {
         val fixedToolPath = MINIMAL_SYSTEM_PROMPT +
             createViewModel().buildToolUsePrompt() +
             toolTurnInstruction(isFirstReply = true).orEmpty()
-        val required = ContextWindowManager().estimateTokens(fixedToolPath + nativeToolDeclarations()) +
+        val required = ContextWindowManager().estimateTokens(fixedToolPath + productionNativeToolDeclarations) +
             ContextWindowManager.RESPONSE_RESERVE
         val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE, KernelModel.GEMMA_4_E2B)
         assertTrue(required <= window,
@@ -324,20 +322,12 @@ class ChatViewModelToolUsePromptTest {
         val compactRunIntent = RunIntentSkill(mockk(relaxed = true)).compactInstructions
         val loadSkillEnvelope = JSONObject(mapOf("result" to compactRunIntent)).toString()
         val estimator = ContextWindowManager()
-        val required = estimator.estimateTokens(fixedToolPath + nativeToolDeclarations()) +
+        val required = estimator.estimateTokens(fixedToolPath + productionNativeToolDeclarations) +
             ContextWindowManager.RESPONSE_RESERVE +
             estimator.estimateTokens(loadSkillEnvelope)
         val window = recommendedMaxTokensFor(HardwareTier.MID_RANGE, KernelModel.GEMMA_4_E2B)
         assertTrue(required <= window,
             "Tool-path prompt + declarations + reserve + compact run_intent envelope needs $required tokens, " +
                 "MID_RANGE window is $window\n")
-    }
-
-    private fun nativeToolDeclarations(): String {
-        val provider = tool(KernelAIToolSet(dagger.Lazy { mockk<SkillRegistry>(relaxed = true) }))
-        val provideTools = provider.javaClass.methods.single { it.name.startsWith("provideTools") }
-        @Suppress("UNCHECKED_CAST")
-        val tools = provideTools.invoke(provider) as Map<String, InternalJsonTool>
-        return tools.toSortedMap().values.joinToString("\n") { it.getToolDescription().toString() }
     }
 }

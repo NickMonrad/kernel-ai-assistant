@@ -1,0 +1,79 @@
+12-10 18:31:58.879 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:31:59.815 D/KernelOOM( 4922): native_tokens=none app_estimate=0 next_turn_tokens=615 projected=615 threshold=5250 proactive_reset=false
+12-10 18:31:59.821 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2601 current_prompt_excluding_rag_tokens=471 response_reserve_tokens
+12-10 18:32:42.260 I/LiteRtInferenceEngine( 4922): Generation complete: total=42428ms, TTFT=31433ms, visibleChunks=82 [backend=GPU]
+12-10 18:32:42.289 D/KernelAI( 4922): llm_tools_assistant_reply: len=834
+12-10 18:32:43.769 D/KernelOOM( 4922): turn_context native_tokens=3390 app_estimate=4417 window=7000
+12-10 18:33:06.202 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:33:06.903 D/KernelOOM( 4922): native_tokens=3390 app_estimate=3390 next_turn_tokens=841 projected=4231 threshold=5250 proactive_reset=false
+12-10 18:33:06.903 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=3489 current_prompt_excluding_rag_tokens=584 response_reserve_tokens
+12-10 18:34:21.742 I/LiteRtInferenceEngine( 4922): Generation complete: total=74838ms, TTFT=66601ms, visibleChunks=42 [backend=GPU]
+12-10 18:34:21.743 D/KernelAI( 4922): llm_tools_assistant_reply: len=528
+12-10 18:34:22.904 D/KernelOOM( 4922): turn_context native_tokens=4839 app_estimate=6826 window=7000
+12-10 18:35:56.512 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:35:57.200 D/KernelOOM( 4922): native_tokens=4839 app_estimate=4839 next_turn_tokens=1449 projected=6288 threshold=5250 proactive_reset=true
+12-10 18:35:57.208 I/KernelAI( 4922): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=titleGeneration
+12-10 18:35:58.748 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2792 current_prompt_excluding_rag_tokens=605 response_reserve_tokens
+12-10 18:36:55.746 I/LiteRtInferenceEngine( 4922): Generation complete: total=56996ms, TTFT=47132ms, visibleChunks=44 [backend=GPU]
+12-10 18:36:55.750 D/KernelAI( 4922): llm_tools_assistant_reply: len=597
+12-10 18:36:56.899 D/KernelOOM( 4922): turn_context native_tokens=3989 app_estimate=5517 window=7000
+12-10 18:38:57.774 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:38:58.497 D/KernelOOM( 4922): native_tokens=3989 app_estimate=3989 next_turn_tokens=1034 projected=5023 threshold=5250 proactive_reset=false
+12-10 18:38:58.499 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=4183 current_prompt_excluding_rag_tokens=641 response_reserve_tokens
+12-10 18:39:42.279 I/LiteRtInferenceEngine( 4922): Generation complete: total=43776ms, TTFT=36717ms, visibleChunks=49 [backend=GPU]
+12-10 18:39:42.281 D/KernelAI( 4922): llm_tools_assistant_reply: len=593
+12-10 18:39:44.046 D/KernelOOM( 4922): turn_context native_tokens=5347 app_estimate=7239 window=7000
+12-10 18:42:11.943 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:42:12.714 D/KernelOOM( 4922): native_tokens=5347 app_estimate=5347 next_turn_tokens=1358 projected=6705 threshold=5250 proactive_reset=true
+12-10 18:42:12.720 I/KernelAI( 4922): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=proactiveReset
+12-10 18:42:14.460 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2728 current_prompt_excluding_rag_tokens=343 response_reserve_tokens
+12-10 18:42:54.852 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=65 args={"intent_name":"set_timer"}
+12-10 18:42:54.859 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=Failure directReply=false deliveredToModel=true contentLen=52
+12-10 18:43:00.494 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=66 args={"intent_name":"set_timer"}
+12-10 18:43:00.517 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=Success directReply=false deliveredToModel=true contentLen=25
+12-10 18:43:01.704 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=66 args={"intent_name":"set_timer"}
+12-10 18:43:01.711 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=Success directReply=false deliveredToModel=true contentLen=25
+12-10 18:43:18.639 I/LiteRtInferenceEngine( 4922): Generation complete: total=64170ms, TTFT=54515ms, visibleChunks=55 [backend=GPU]
+12-10 18:43:18.640 D/KernelAI( 4922): llm_tools_assistant_reply: len=624
+12-10 18:43:18.698 D/KernelOOM( 4922): turn_context native_tokens=3972 app_estimate=4850 window=7000
+12-10 18:44:22.262 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:44:23.132 D/KernelOOM( 4922): native_tokens=3972 app_estimate=3972 next_turn_tokens=337 projected=4309 threshold=5250 proactive_reset=false
+12-10 18:44:23.133 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=4205 current_prompt_excluding_rag_tokens=212 response_reserve_tokens
+12-10 18:45:48.210 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=46 args={"intent_name":"cancel_timer"}
+12-10 18:45:48.219 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=DirectReply directReply=true deliveredToModel=true contentLen=220
+12-10 18:45:50.326 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=83 args={"intent_name":"set_alarm"}
+12-10 18:45:50.355 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=Success directReply=false deliveredToModel=true contentLen=40
+12-10 18:45:58.162 I/LiteRtInferenceEngine( 4922): Generation complete: total=95023ms, TTFT=88339ms, visibleChunks=32 [backend=GPU]
+12-10 18:45:58.187 D/KernelAI( 4922): llm_tools_assistant_reply: len=243
+12-10 18:45:58.248 D/KernelOOM( 4922): turn_context native_tokens=5466 app_estimate=6596 window=7000
+12-10 18:46:42.469 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=classified intent=cancel_timer
+12-10 18:51:37.396 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=null confidence=0.0
+12-10 18:51:38.238 D/KernelOOM( 4922): native_tokens=5466 app_estimate=5466 next_turn_tokens=1494 projected=6960 threshold=5250 proactive_reset=true
+12-10 18:51:38.243 I/KernelAI( 4922): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=proactiveReset
+12-10 18:51:40.041 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2752 current_prompt_excluding_rag_tokens=166 response_reserve_tokens
+12-10 18:52:01.228 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=83 args={"intent_name":"cancel_alarm"}
+12-10 18:52:01.256 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=Success directReply=false deliveredToModel=true contentLen=29
+12-10 18:52:03.069 I/LiteRtInferenceEngine( 4922): Generation complete: total=23027ms, TTFT=21957ms, visibleChunks=9 [backend=GPU]
+12-10 18:52:03.070 D/KernelAI( 4922): llm_tools_assistant_reply: len=64
+12-10 18:52:03.129 D/KernelOOM( 4922): turn_context native_tokens=3414 app_estimate=3271 window=7000
+12-10 18:52:27.885 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=classified intent=set_timer
+12-10 18:53:56.657 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=classified intent=cancel_timer_named
+12-10 18:58:40.221 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=set_timer confidence=0.6561364
+12-10 18:58:40.238 D/KernelOOM( 4922): native_tokens=3414 app_estimate=3414 next_turn_tokens=2522 projected=5936 threshold=5250 proactive_reset=false
+12-10 18:58:40.239 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=3414 current_prompt_excluding_rag_tokens=1687 response_reserve_token
+12-10 18:58:51.345 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=64 args={"intent_name":"set_timer"}
+12-10 18:58:51.357 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=Success directReply=false deliveredToModel=true contentLen=24
+12-10 18:58:58.000 I/LiteRtInferenceEngine( 4922): Generation complete: total=17755ms, TTFT=17333ms, visibleChunks=4 [backend=GPU]
+12-10 18:58:58.024 D/KernelAI( 4922): llm_tools_assistant_reply: len=34
+12-10 18:58:58.080 D/KernelOOM( 4922): turn_context native_tokens=4774 app_estimate=3668 window=7000
+12-10 18:59:17.224 D/KernelAI( 4922): ADB_ROUTE_DECISION commandId=<id> result=fallthrough best_guess=set_timer confidence=0.7186874
+12-10 18:59:17.249 D/KernelOOM( 4922): native_tokens=4774 app_estimate=4774 next_turn_tokens=2496 projected=7270 threshold=5250 proactive_reset=true
+12-10 18:59:17.253 I/KernelAI( 4922): CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=proactiveReset
+12-10 18:59:19.493 D/KernelAI( 4922): generation_context_budget generation_id=<id>g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1660 response_reserve_token
+12-10 19:00:31.370 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=46 args={"intent_name":"cancel_timer"}
+12-10 19:00:31.384 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=DirectReply directReply=true deliveredToModel=true contentLen=18
+12-10 19:00:33.406 D/KernelAI( 4922): event_seq: tool_call name=run_intent argsLen=46 args={"intent_name":"cancel_timer"}
+12-10 19:00:33.411 D/KernelAI( 4922): event_seq: tool_result name=run_intent resultType=DirectReply directReply=true deliveredToModel=true contentLen=18
+12-10 19:01:08.258 I/LiteRtInferenceEngine( 4922): Generation complete: total=108759ms, TTFT=108552ms, visibleChunks=2 [backend=GPU]
+12-10 19:01:08.276 D/KernelAI( 4922): llm_tools_assistant_reply: len=18
+12-10 19:01:08.404 D/KernelOOM( 4922): turn_context native_tokens=4801 app_estimate=5504 window=7000
