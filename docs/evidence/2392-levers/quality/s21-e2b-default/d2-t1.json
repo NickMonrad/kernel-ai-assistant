@@ -1,0 +1,33 @@
+{
+  "id": "d2-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "List three native New Zealand birds as a bulleted list, nothing else.",
+  "expected": null,
+  "reply": "zealand birds as a bulleted\nNo items yet.\ncreate_list",
+  "ui_nodes": [
+    "List three native New Zealand birds as a bulleted list, nothing else.",
+    "zealand birds as a bulleted",
+    "No items yet.",
+    "create_list",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "List three native New Zealand birds as a…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 17.5,
+  "logcat": [
+    "12-06 20:08:32.607 10433 10433 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:08:43.301 10433 10550 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
+  ],
+  "events": [
+    "1796551713447|engine|init_stage|stage=START",
+    "1796551713480|chat|turn_accepted|held=true",
+    "1796551713561|service|generation_fg|outcome=STARTED",
+    "1796551713664|intent|create_list|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796551719300|service|generation_fg|outcome=STOPPED",
+    "1796551726507|engine|init_stage|stage=READY"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "u03-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "prompt": "What's three and a half cups in millilitres?",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 175.1,
+  "logcat": [
+    "12-07 04:17:05.832  3517  3517 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 04:17:24.500  3517  4161 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-07 04:18:55.578  3517  4349 I LiteRtInferenceEngine: LiteRT benchmark: init=37.939829464s, TTFT=8.83295304125s, prefill=24 tokens @ 20.726264885321694 tokens/s, decode=145 tokens @ 7.62712732553069 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796581026375|engine|init_stage|stage=START",
+    "1796581026422|chat|turn_accepted|held=true",
+    "1796581026514|service|generation_fg|outcome=STARTED",
+    "1796581047459|engine|init_stage|stage=READY",
+    "1796581048585|generation|stage|stage=START",
+    "1796581115380|intent|convert_units|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796581134500|generation|stage|stage=FIRST_TOKEN",
+    "1796581135761|generation|stage|stage=END|outcome=COMPLETE",
+    "1796581135807|service|generation_fg|outcome=STOPPED"
+  ]
+}

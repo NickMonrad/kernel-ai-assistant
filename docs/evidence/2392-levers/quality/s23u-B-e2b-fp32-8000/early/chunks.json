@@ -1,0 +1,32 @@
+{
+  "chunks": [
+    {
+      "label": "s23u-B-e2b-fp32-8000",
+      "mode": "early",
+      "started": "2026-12-07T09:15:30+1000",
+      "battery_start_pct": 48,
+      "temp_start_c": 38.3
+    },
+    {
+      "label": "s23u-B-e2b-fp32-8000",
+      "mode": "early",
+      "started": "2026-12-07T09:37:18+1000",
+      "battery_start_pct": 46,
+      "temp_start_c": 41.8
+    },
+    {
+      "label": "s23u-B-e2b-fp32-8000",
+      "mode": "early",
+      "started": "2026-12-07T09:59:52+1000",
+      "battery_start_pct": 46,
+      "temp_start_c": 38.6
+    },
+    {
+      "label": "s23u-B-e2b-fp32-8000",
+      "mode": "early",
+      "started": "2026-12-07T10:22:26+1000",
+      "battery_start_pct": 43,
+      "temp_start_c": 42.1
+    }
+  ]
+}

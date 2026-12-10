@@ -1,0 +1,36 @@
+{
+  "id": "prefill-7",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the rota draft for a volunteer library on Mill Street (session 7). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "The user is asking for a summary of working notes from session 7 concerning a rota draft for a volunteer library on Mill Street, requiring a breakdown into three parts: decisions, owners, and open questions.\n\n1.  **Identify Core Facts:**\n    *   Milestone deadline: five weeks.\n    *   Decision 1: Maro owns the supplier list.\n    *   Decision 2: Ilse checks costs vs. last quarter.\n    *   Decision 3: No stock ordering until the draft is signed.\n    *   Open Question 1: Delivery window (mornings).\n    *   Open Question 2: Saturday volunteers.\n    *   Open Question 3: Review frequency.\n    *   Risks: Late permit, price changes, storage shortage, each with an owner/check date.\n\n2.  **Structure the Output:** Format the information into three clear bullet points as requested.\n\n3.  **Apply Tone:** Keep the tone direct and clear, fitting the Jandal persona. I will acknowledge the information without excessive flourish.No worries, I can sort that over for you. Here's the rundown of the rota draft notes:\n\n*   **Decisions Made:** The first milestone is set for five weeks. Maro is responsible for the supplier list, Ilse will verify the costs against last quarter's figures, and stock ordering will be held back until the draft plan is signed.\n*   **Owners & Responsibilities:** Maro owns the supplier list, and Ilse owns the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n*   **Open Questions:** The group needs to decide on whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "• Owners & Responsibilities: Maro owns the supplier list, and Ilse owns the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.",
+    "• Open Questions: The group needs to decide on whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Plan Notes"
+  ],
+  "generation_stopped": true,
+  "wall_s": 53.9,
+  "logcat": [
+    "12-08 11:23:22.448 25385 26002 I LiteRtInferenceEngine: LiteRT benchmark: init=15.640501087s, TTFT=7.1537094555s, prefill=4991 tokens @ 702.0686092166583 tokens/s, decode=859 tokens @ 22.36254186570083 tokens/s [backend=GPU]",
+    "12-08 11:22:34.748 25385 25385 D KernelOOM: tokens_in_use=7175 budget=8000 threshold=6000 proactive_reset=true",
+    "12-08 11:22:35.187 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 11:22:36.903 25385 25385 D KernelAI: generation_context_budget generation_id=e2c4c7cf-7-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=5548 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=1002"
+  ],
+  "events": [
+    "1796692954660|chat|turn_accepted|held=true",
+    "1796692954666|service|generation_fg|outcome=STARTED",
+    "1796692956903|generation|stage|stage=START",
+    "1796692985307|generation|stage|stage=FIRST_TOKEN",
+    "1796693003537|generation|stage|stage=END|outcome=COMPLETE",
+    "1796693003540|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "• Owners & Responsibilities: Maro owns the supplier list, and Ilse owns the cost verification. Various owners have been assigned to monitor the identified risks, each with a scheduled follow-up date for checking.\n• Open Questions: The group needs to decide on whether the delivery window should change to mornings, if two volunteers can cover Saturdays, and how often the group should review progress.",
+  "reply_status": "corrected"
+}

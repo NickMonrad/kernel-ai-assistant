@@ -1,0 +1,33 @@
+{
+  "id": "e1-t3",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Remind me which city I'm going to, and repeat one activity you suggested.",
+  "expected": null,
+  "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+  "ui_nodes": [
+    "Remind me which city I'm going to, and repeat one activity you suggested.",
+    "run_intent",
+    "I couldn't do that one. Try asking another way.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Remind me which city I'm going to, and r…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.0,
+  "logcat": [
+    "12-06 20:13:47.841 12566 12566 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:14:16.972 12566 12897 I LiteRtInferenceEngine: LiteRT benchmark: init=20.881517369s, TTFT=12.638112828999999s, prefill=37 tokens @ 62.32883060708236 tokens/s, decode=42 tokens @ 7.975881408615584 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552028078|chat|turn_accepted|held=true",
+    "1796552028086|service|generation_fg|outcome=STARTED",
+    "1796552034736|generation|stage|stage=START",
+    "1796552051081|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796552052089|generation|stage|stage=FIRST_TOKEN",
+    "1796552057220|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552057251|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "id": "deep-l04-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
+  "expected": null,
+  "reply": "waikato packing\n• socks\nrun_intent",
+  "reply_source": "bubble",
+  "ui_reply": "waikato packing\n• socks\nrun_intent",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Also toss some socks onto the packing checklist for the trip, thanks.",
+    "Thinking",
+    "waikato packing",
+    "• socks",
+    "run_intent",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 68.4,
+  "logcat": [
+    "12-09 08:30:56.365 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.247815615s, TTFT=16.9081948075s, prefill=22 tokens @ 34.31575727663761 tokens/s, decode=122 tokens @ 10.996433125744922 tokens/s [backend=GPU]",
+    "12-09 08:29:52.091 15036 15036 D KernelOOM: tokens_in_use=7879 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 08:29:52.850 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 08:29:54.781 15036 15036 D KernelAI: generation_context_budget generation_id=5bef75a1-35-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6312 current_prompt_excluding_rag_tokens=175 response_reserve_tokens=1024 max_tool_result_tokens=489"
+  ],
+  "events": [
+    "1796768991914|chat|turn_accepted|held=true",
+    "1796768991930|service|generation_fg|outcome=STARTED",
+    "1796768994781|generation|stage|stage=START",
+    "1796769044609|intent|bulk_add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796769055491|generation|stage|stage=FIRST_TOKEN",
+    "1796769056450|generation|stage|stage=END|outcome=COMPLETE",
+    "1796769056465|service|generation_fg|outcome=STOPPED"
+  ]
+}

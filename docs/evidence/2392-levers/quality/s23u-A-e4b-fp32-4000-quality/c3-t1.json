@@ -1,0 +1,46 @@
+{
+  "id": "c3-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "What is the capital city of New Zealand?",
+  "expected": null,
+  "reply": "query_wikipedia\nKia ora. The capital city of New Zealand is Wellington.\nhttps://en.wikipedia.org/wiki/Capital_of_New_Zealand",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What is the capital city of New Zealand?",
+    "Thinking",
+    "query_wikipedia",
+    "Kia ora. The capital city of New Zealand is Wellington.",
+    "https://en.wikipedia.org/wiki/Capital_of_New_Zealand",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the capital city of New Zealand?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 58.6,
+  "logcat": [
+    "12-08 17:13:50.079 23431 23431 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:14:03.867 23431 23556 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:14:41.920 23431 23633 I LiteRtInferenceEngine: LiteRT benchmark: init=27.524925353s, TTFT=6.45756729025s, prefill=301 tokens @ 144.14282115887087 tokens/s, decode=12 tokens @ 11.110505115357105 tokens/s [backend=GPU]",
+    "12-08 17:13:50.644 23431 23431 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:14:05.814 23431 23431 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:14:05.926 23431 23431 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:14:05.928 23431 23431 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:14:06.883 23431 23431 D KernelAI: ADB_INTENT_TRACE commandId=00d4873c-1 history_replay_skipped=true",
+    "12-08 17:14:06.891 23431 23431 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:14:08.683 23431 23431 D KernelAI: generation_context_budget generation_id=00d4873c-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2510 current_prompt_excluding_rag_tokens=243 response_reserve_tokens=1024 max_tool_result_tokens=223"
+  ],
+  "events": [
+    "1796714030123|service|wake_word|outcome=STARTED",
+    "1796714030917|engine|init_stage|stage=START",
+    "1796714030943|chat|turn_accepted|held=true",
+    "1796714030958|service|generation_fg|outcome=STARTED",
+    "1796714045807|engine|init_stage|stage=READY",
+    "1796714048683|generation|stage|stage=START",
+    "1796714078738|skill|query_wikipedia|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796714081129|generation|stage|stage=FIRST_TOKEN",
+    "1796714082547|generation|stage|stage=END|outcome=COMPLETE",
+    "1796714082553|service|generation_fg|outcome=STOPPED"
+  ]
+}

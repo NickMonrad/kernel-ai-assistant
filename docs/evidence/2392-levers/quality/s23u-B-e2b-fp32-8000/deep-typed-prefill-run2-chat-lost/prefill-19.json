@@ -1,0 +1,35 @@
+{
+  "id": "prefill-19",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the trip notes for a long weekend in the Kaikoura hills (session 19). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "• Risks to Watch: Keep an eye on the three main risks: a late permit, suppliers changing prices unexpectedly, and running out of storage space in the back room. Each of these risks has an owner and a specific date set for follow-up checks.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Risks to Watch: Keep an eye on the three main risks: a late permit, suppliers changing prices unexpectedly, and running out of storage space in the back room. Each of these risks has an owner and a specific date set for follow-up checks.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Planning"
+  ],
+  "generation_stopped": true,
+  "wall_s": 73.0,
+  "logcat": [
+    "12-07 19:18:30.453 29781 29781 I MiniLMIntentClassifier: classify('Summarise these working notes on the trip notes for a long weekend in the Kaikoura hills (session 19). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.355 threshold=0.5 top5=[create_calendar_event=0.355 | get_date=0.329 | play_media_playlist=0.286 | navigate_to=0.236 | make_call=0.235]",
+    "12-07 19:18:30.489 29781 29781 I MiniLMIntentClassifier: classify('Summarise these working notes on the garden layout for the back courtyard with raised beds (session 18). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=navigate_to score=0.271 threshold=0.5 top5=[navigate_to=0.271 | create_calendar_event=0.260 | smart_home_on=0.259 | make_call=0.242 | add_reminder=0.241]",
+    "12-07 19:19:39.220 29781 30365 I LiteRtInferenceEngine: LiteRT benchmark: init=14.370852077s, TTFT=7.7492614054999995s, prefill=5707 tokens @ 741.3673117586017 tokens/s, decode=1144 tokens @ 19.484491898226533 tokens/s [backend=GPU]",
+    "12-07 19:18:30.492 29781 29781 D KernelOOM: tokens_in_use=8704 budget=8000 threshold=6000 proactive_reset=true",
+    "12-07 19:18:31.000 29781 29781 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 19:18:32.789 29781 29781 D KernelAI: generation_context_budget generation_id=9ddd2b44-19-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6591 current_prompt_excluding_rag_tokens=427 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796635110418|chat|turn_accepted|held=true",
+    "1796635110433|service|generation_fg|outcome=STARTED",
+    "1796635112789|generation|stage|stage=START",
+    "1796635156351|generation|stage|stage=FIRST_TOKEN",
+    "1796635180431|generation|stage|stage=END|outcome=COMPLETE",
+    "1796635180435|service|generation_fg|outcome=STOPPED"
+  ]
+}

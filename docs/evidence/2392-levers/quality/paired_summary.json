@@ -1,0 +1,76 @@
+{
+  "scored_rows": {
+    "A": 33,
+    "B": 35
+  },
+  "scored_summary_says": {
+    "A": 33,
+    "B": 35
+  },
+  "statuses_all_rows": {
+    "A": {
+      "excluded": 12,
+      "fail": 10,
+      "none": 5,
+      "pass": 23
+    },
+    "B": {
+      "args_unverified": 1,
+      "excluded": 10,
+      "fail": 18,
+      "none": 5,
+      "pass": 16
+    }
+  },
+  "paired_common": 33,
+  "A_pass_on_common": 23,
+  "B_pass_on_common": 15,
+  "B_args_unverified_on_common": 1,
+  "pass_fail_discordant": {
+    "A_pass_B_fail": [
+      "b2-t1",
+      "b3-t1",
+      "d1-t1",
+      "d3-t1",
+      "e2-t2",
+      "e4-t2",
+      "f2-t1",
+      "g2-t1",
+      "g3-t1",
+      "g5-t1"
+    ],
+    "A_fail_B_pass": [
+      "f5-t1",
+      "g1-t1"
+    ]
+  },
+  "fail_vs_args_unverified": [
+    "a1-t1"
+  ],
+  "scored_medians": {
+    "A": {
+      "ttft_s": 7.29,
+      "wall_s": 50.6,
+      "prefill": 2645
+    },
+    "B": {
+      "ttft_s": 3.67,
+      "wall_s": 47.4,
+      "prefill": 2558
+    }
+  },
+  "all_row_medians_from_summary": {
+    "A": {
+      "ttft_s": 7.32229197525,
+      "wall_s": 47.8,
+      "prefill": 2645
+    },
+    "B": {
+      "ttft_s": 3.67,
+      "wall_s": 43.95,
+      "prefill": 2585.5
+    }
+  },
+  "pass_fail_discordant_count": 12,
+  "differing_pairs_total": 13
+}

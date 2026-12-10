@@ -1,0 +1,33 @@
+{
+ "prompt": "In one short line, what can you help me with?",
+ "reply": null,
+ "reply_source": "bubble",
+ "generation_stopped": true,
+ "wall_s": 50.4,
+ "budget": {
+  "budget": {
+   "window": 8000,
+   "cap": 8000,
+   "prior_fixed": 2595,
+   "current_prompt": 245
+  },
+  "oom": [
+   {
+    "tokens_in_use": 0,
+    "budget": 8000,
+    "threshold": 6000,
+    "proactive_reset": false
+   }
+  ],
+  "rebuild": [
+   "12-07 13:43:13.457 24801 24801 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+   "12-07 13:43:22.289 24801 24801 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+   "12-07 13:43:22.378 24801 24801 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+   "12-07 13:43:23.231 24801 24801 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+  ],
+  "truncated": []
+ },
+ "battery_level": null,
+ "reply_v1": "The user is asking for a one-line summary of my capabilities. I need to synthesize the tools I have access to (information, calculation, device control, memory) into a concise, warm, Kiwi-flavored statement. Since no specific action was requested, I will state my general purpose clearly and courteously. I must also adhere to the greeting rule.Kia ora, I can help you with information, calculations, or getting things done on your device.",
+ "reply_kind": "reasoning_leak"
+}

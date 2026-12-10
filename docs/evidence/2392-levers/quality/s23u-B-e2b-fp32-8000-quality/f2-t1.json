@@ -1,0 +1,45 @@
+{
+  "id": "f2-t1",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "Give me the three main open decisions from this text as a bulleted list, nothing else:  Our community garden on the hill above the Hutt Valley started in 2016 with six raised beds and a shared compost bin. Today it has forty plots, a seed library, and a Saturday morning working bee that brings in around twenty volunteers. Last winter a storm knocked down the old shed and the group spent three months rebuilding it with donated timber from a local mill. The committee wants to add a rainwater tank and a children's corner next year, but the grant application needs quotes from two suppliers first. Members have mixed views on whether the tank should come before the children's area. Some want the water security now because summers have been dry, while others argue the children's corner will bring new families who can then help with the workload. Everyone agrees the garden works best when people turn up, so the committee is asking members to sign up for at least one working bee a term.",
+  "expected": null,
+  "reply": "*   The main conflict revolves around prioritizing the two planned additions to the garden.\n*   Decision 1: Which feature to prioritize first—the rainwater tank for water security or the children's corner to attract new families.\n*   Decision 2: Determining the sequencing of these two projects.\n*   Decision 3: The ongoing decision for members to sign up for working bees (though this is more of a call to action, it is an open commitment decision for the group).\n*   The core focus, however, is the trade-off between water security and community engagement/family recruitment.\n\nI will focus on the trade-off as the primary decisions.*   Whether to prioritize the installation of a rainwater tank for water security or the development of a children's corner.\n*   The sequence in which these two features should be implemented for the grant application.\n*   The ongoing commitment of members to sign up for at least one working bee per term.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "• Decision 3: The ongoing decision for members to sign up for working bees (though this is more of a call to action, it is an open commitment decision for the group).",
+    "• The core focus, however, is the trade-off between water security and community engagement/family recruitment.",
+    "I will focus on the trade-off as the primary decisions.*   Whether to prioritize the installation of a rainwater tank for water security or the development of a children's corner.",
+    "• The sequence in which these two features should be implemented for the grant application.",
+    "• The ongoing commitment of members to sign up for at least one working bee per term.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Give me the three main open decisions fr…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 56.9,
+  "logcat": [
+    "12-08 19:58:19.353 20626 20626 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:58:25.253 20626 20744 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 19:59:09.297 20626 20792 I LiteRtInferenceEngine: LiteRT benchmark: init=12.1210176s, TTFT=3.5382560997500003s, prefill=2853 tokens @ 817.3258958460623 tokens/s, decode=792 tokens @ 21.006446655682982 tokens/s [backend=GPU]",
+    "12-08 19:58:19.884 20626 20626 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:58:27.258 20626 20626 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:58:27.302 20626 20626 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:58:27.304 20626 20626 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:58:28.071 20626 20626 D KernelAI: ADB_INTENT_TRACE commandId=bd8b91a2-1 history_replay_skipped=true",
+    "12-08 19:58:28.077 20626 20626 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 19:58:28.078 20626 20626 D KernelAI: generation_context_budget generation_id=bd8b91a2-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=561 response_reserve_tokens=1024 max_tool_result_tokens=3836"
+  ],
+  "events": [
+    "1796723899317|service|wake_word|outcome=STARTED",
+    "1796723900075|engine|init_stage|stage=START",
+    "1796723900086|chat|turn_accepted|held=true",
+    "1796723900103|service|generation_fg|outcome=STARTED",
+    "1796723907171|engine|init_stage|stage=READY",
+    "1796723908078|generation|stage|stage=START",
+    "1796723936653|generation|stage|stage=FIRST_TOKEN",
+    "1796723950469|generation|stage|stage=END|outcome=COMPLETE",
+    "1796723950476|service|generation_fg|outcome=STOPPED"
+  ]
+}

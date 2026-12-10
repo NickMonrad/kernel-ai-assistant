@@ -1,0 +1,87 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "variant": "v3",
+  "items": "Monday, Tuesday, Wednesday, Thursday, Friday",
+  "turn2_third": "Wednesday",
+  "turn2_ok": false,
+  "turn3_last": "Friday",
+  "turn3_ok": true,
+  "turns2_3_plain_chat": true,
+  "pass": false,
+  "turns": [
+    {
+      "id": "list-1",
+      "reply": "OK.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-2",
+      "reply": "What are you referring to? Could you give me a bit more context so I know what list or sequence you're talking about?",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2694,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-3",
+      "reply": "Friday. That's the last day mentioned in the list you shared.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 2849,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": false
+        }
+      ],
+      "events": [
+        "12-07 16:26:02.001 16199 16199 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    },
+    {
+      "id": "list-4",
+      "reply": "search_memory\nKia ora. Could you tell me which list you are referring to? I don't have a specific list saved at the moment.",
+      "reply_kind": "tool_output",
+      "generation_stopped": true,
+      "routes": [
+        "1796625016784|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+      ],
+      "oom": [
+        {
+          "tokens_in_use": 3433,
+          "budget": 4000,
+          "threshold": 3000,
+          "proactive_reset": true
+        }
+      ],
+      "events": [
+        "12-07 16:27:37.949 16199 16199 D KernelOOM: tokens_in_use=3433 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 16:27:37.999 16199 16199 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    }
+  ],
+  "turn4_items_present": [],
+  "turn4_all_items": false,
+  "turn4_plain_chat": false
+}

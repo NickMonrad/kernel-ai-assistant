@@ -1,0 +1,32 @@
+{
+  "id": "e2-t2",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
+  "expected": null,
+  "reply": "Kia ora.\nIf a human is 7 years old, and the dog is 7 years old, Milo is 7 years old.",
+  "ui_nodes": [
+    "If one human year is 7 dog years, how many dog years old is Milo?",
+    "Kia ora.",
+    "If a human is 7 years old, and the dog is 7 years old, Milo is 7 years old.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "If one human year is 7 dog years, how ma…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 37.1,
+  "logcat": [
+    "12-06 20:15:18.265 13346 13346 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:15:41.247 13346 13620 I LiteRtInferenceEngine: LiteRT benchmark: init=27.648110055999997s, TTFT=8.962191803749999s, prefill=2511 tokens @ 283.6816900558547 tokens/s, decode=29 tokens @ 9.031653651385206 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552118506|chat|turn_accepted|held=true",
+    "1796552118654|service|generation_fg|outcome=STARTED",
+    "1796552129119|generation|stage|stage=START",
+    "1796552138421|generation|stage|stage=FIRST_TOKEN",
+    "1796552151211|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552151233|service|generation_fg|outcome=STOPPED"
+  ]
+}

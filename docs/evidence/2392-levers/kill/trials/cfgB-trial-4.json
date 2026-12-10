@@ -1,0 +1,221 @@
+{
+  "config": "cfgB",
+  "mode": "trial",
+  "trial": 4,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "25967",
+  "pid_after": "25967",
+  "slept_at_s": 0.1711280345916748,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 185.23453378677368,
+  "reply_completed": true,
+  "reply_chars": 7556,
+  "reply_head": "Kia ora! That's a proper big topic, but it's a fascinating bit of biology. Photosynthesis is basically how plants turn sunlight into food—it's the fundamental process that keeps almost all life on Ear",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796710317270|chat|turn_accepted|held=true",
+    "1796710317284|service|generation_fg|outcome=STARTED",
+    "1796710318183|generation|stage|stage=START",
+    "1796710351589|generation|stage|stage=FIRST_TOKEN",
+    "1796710500376|service|generation_fg|outcome=STOPPED",
+    "1796710501935|generation|stage|stage=END|outcome=COMPLETE"
+  ],
+  "battery_before": 81,
+  "temp_before_c": 41.2,
+  "battery_after": 81,
+  "temp_after_c": 41.5,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.2,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.6,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.9,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.3,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.7,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      20.1,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.4,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.7,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      30.1,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.5,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.9,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      40.2,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.6,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      47.0,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      50.4,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.8,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      57.1,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      60.5,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.9,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      67.2,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      70.7,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      74.1,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      77.4,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      80.8,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      84.1,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      87.5,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      90.9,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      94.3,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      97.6,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      101.0,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      104.4,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      107.7,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      111.1,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      114.5,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      117.9,
+      "25967",
+      "mWakefulness=Dozing"
+    ],
+    [
+      121.3,
+      "25967",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "So, in short: Light powers the creation of ATP and NADPH, which then fuel the Calvin Cycle to convert Carbon Dioxide into Glucose (sugar), which fuels the plant's life.",
+    "Cheers to that, mate. Hope that makes sense!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

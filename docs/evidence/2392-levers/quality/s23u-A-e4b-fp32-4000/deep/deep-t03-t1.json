@@ -1,0 +1,35 @@
+{
+ "id": "deep-t03-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "<adb-tcp>",
+ "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+ "expected": null,
+ "reply": "No worries, scrapped. Enjoy that hot brew.",
+ "ui_nodes": [
+  "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+  "Thinking",
+  "No worries, scrapped. Enjoy that hot brew.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Actually, scrap the countdown I started …"
+ ],
+ "generation_stopped": true,
+ "wall_s": 88.5,
+ "logcat": [
+  "12-07 11:29:55.674 26247 26247 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 11:30:45.876 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.178006864000004s, TTFT=11.165899034s, prefill=3543 tokens @ 319.63123489650565 tokens/s, decode=459 tokens @ 12.307664260656146 tokens/s [backend=GPU]",
+  "12-07 11:31:17.642 26247 26525 I LiteRtInferenceEngine: LiteRT benchmark: init=30.42478827s, TTFT=7.14331635875s, prefill=2396 tokens @ 340.83419944445797 tokens/s, decode=201 tokens @ 8.810155714895119 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796606995736|chat|turn_accepted|held=true",
+  "1796606995763|service|generation_fg|outcome=STARTED",
+  "1796606997481|generation|stage|stage=START",
+  "1796607045892|generation|stage|stage=END|outcome=COMPLETE",
+  "1796607047780|generation|stage|stage=START",
+  "1796607075911|generation|stage|stage=FIRST_TOKEN",
+  "1796607078778|generation|stage|stage=END|outcome=COMPLETE",
+  "1796607078783|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
+}

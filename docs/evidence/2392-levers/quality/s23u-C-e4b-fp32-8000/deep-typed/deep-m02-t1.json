@@ -1,0 +1,28 @@
+{
+  "id": "deep-m02-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Email sam@example.test and say the report is ready for review.",
+  "expected": null,
+  "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+  "reply_source": "bubble",
+  "ui_reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Email sam@example.test and say the report is ready for review.",
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 113.9,
+  "logcat": [],
+  "events": [
+    "1796770433196|chat|turn_accepted|held=true",
+    "1796770433218|service|generation_fg|outcome=STARTED",
+    "1796770433361|service|generation_fg|outcome=STOPPED"
+  ]
+}

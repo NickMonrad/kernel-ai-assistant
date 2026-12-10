@@ -1,0 +1,33 @@
+{
+  "id": "prefill-2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the garden layout for the back courtyard with raised beds (session 2). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.\n• Open Items: Key areas for discussion include shifting the delivery window to mornings, arranging volunteer coverage for Saturdays, and scheduling regular group progress reviews.",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owners: Maro is responsible for managing the supplier list, and Ilse will review the costs against last quarter's figures.",
+    "• Open Items: Key areas for discussion include shifting the delivery window to mornings, arranging volunteer coverage for Saturdays, and scheduling regular group progress reviews.",
+    "Message Jandal…",
+    "Summarise these working notes on the bak…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 35.6,
+  "logcat": [
+    "12-07 15:31:36.144 25717 25717 I MiniLMIntentClassifier: classify('Summarise these working notes on the garden layout for the back courtyard with raised beds (session 2). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=navigate_to score=0.265 threshold=0.5 top5=[navigate_to=0.265 | create_calendar_event=0.264 | smart_home_on=0.259 | make_call=0.239 | add_reminder=0.237]",
+    "12-07 15:32:05.399 25717 26216 I LiteRtInferenceEngine: LiteRT benchmark: init=14.322314473999999s, TTFT=5.12678755425s, prefill=264 tokens @ 392.7066637412004 tokens/s, decode=686 tokens @ 24.50882464477565 tokens/s [backend=GPU]",
+    "12-07 15:31:36.217 25717 25717 D KernelOOM: tokens_in_use=4185 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 15:31:36.726 25717 25717 D KernelAI: generation_context_budget generation_id=f2b5b0e0-2-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4186 current_prompt_excluding_rag_tokens=425 response_reserve_tokens=1024 max_tool_result_tokens=2365"
+  ],
+  "events": [
+    "1796621496105|chat|turn_accepted|held=true",
+    "1796621496120|service|generation_fg|outcome=STARTED",
+    "1796621496726|generation|stage|stage=START",
+    "1796621517867|generation|stage|stage=FIRST_TOKEN",
+    "1796621526615|generation|stage|stage=END|outcome=COMPLETE",
+    "1796621526618|service|generation_fg|outcome=STOPPED",
+    "1796621528919|service|generation_fg|outcome=STARTED"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "deep-t01-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
+  "expected": null,
+  "reply": "Nah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Thinking",
+    "run_intent",
+    "Nah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Garden Plan Notes"
+  ],
+  "generation_stopped": true,
+  "wall_s": 63.6,
+  "logcat": [
+    "12-08 12:30:09.022 25385 26002 I LiteRtInferenceEngine: LiteRT benchmark: init=15.563929108000002s, TTFT=6.6868819227500005s, prefill=21 tokens @ 8.753839685759065 tokens/s, decode=27 tokens @ 14.28784242582494 tokens/s [backend=GPU]",
+    "12-08 12:29:10.054 25385 25385 D KernelOOM: tokens_in_use=7974 budget=8000 threshold=6000 proactive_reset=true",
+    "12-08 12:29:10.508 25385 25385 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 12:29:12.066 25385 25385 D KernelAI: generation_context_budget generation_id=98b14d26-25-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6344 current_prompt_excluding_rag_tokens=180 response_reserve_tokens=1024 max_tool_result_tokens=452"
+  ],
+  "events": [
+    "1796696949984|chat|turn_accepted|held=true",
+    "1796696950011|service|generation_fg|outcome=STARTED",
+    "1796696952066|generation|stage|stage=START",
+    "1796696985343|intent|set_timer|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796696996973|generation|stage|stage=FIRST_TOKEN",
+    "1796697004722|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796697009084|generation|stage|stage=END|outcome=COMPLETE",
+    "1796697009099|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "run_intent\nNah yeah, I've set a timer for you. Fifteen minutes from now, the rice will be free to rest. Cheers.",
+  "reply_status": "corrected"
+}

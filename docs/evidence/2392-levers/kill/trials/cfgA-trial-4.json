@@ -1,0 +1,221 @@
+{
+  "config": "cfgA",
+  "mode": "trial",
+  "trial": 4,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "10531",
+  "pid_after": "10531",
+  "slept_at_s": 0.158829927444458,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 120.59997034072876,
+  "reply_completed": true,
+  "reply_chars": 3438,
+  "reply_head": "Kia ora. Here is a detailed look at how photosynthesis works inside a leaf—it's a pretty excellent piece of biological engineering, mate.\n\nPhotosynthesis is the process by which green plants and some ",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796709004889|chat|turn_accepted|held=true",
+    "1796709004920|service|generation_fg|outcome=STARTED",
+    "1796709006117|generation|stage|stage=START",
+    "1796709035215|generation|stage|stage=FIRST_TOKEN",
+    "1796709097091|generation|stage|stage=END|outcome=COMPLETE",
+    "1796709125457|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 82,
+  "temp_before_c": 41.8,
+  "battery_after": 81,
+  "temp_after_c": 42.4,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.2,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.7,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      10.0,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.4,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.8,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      20.2,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.5,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.8,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      30.1,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.5,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.9,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      40.2,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.7,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      47.0,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      50.4,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.8,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      57.1,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      60.5,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.9,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      67.2,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      70.5,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.8,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      77.1,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      80.5,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.7,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      87.0,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      90.4,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.6,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      97.0,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      100.3,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      103.8,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      107.1,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      110.5,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      113.9,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      117.3,
+      "10531",
+      "mWakefulness=Dozing"
+    ],
+    [
+      120.6,
+      "10531",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "3. Cellulose: The material used to build the structural support of the plant (its cell walls).",
+    "In short, the light reactions capture solar power and convert it into chemical energy carriers (ATP/NADPH), and then the Calvin cycle uses that chemical energy to fix atmospheric CO₂ into usable sugars. Choice stuff, really.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "id": "recall-plain",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "What is two plus two? Answer with the number only.",
+  "expected": null,
+  "reply": "4",
+  "reply_source": "bubble",
+  "ui_reply": "4",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "To-do list",
+    "add_reminder",
+    "What is two plus two? Answer with the number only.",
+    "4",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 9.2,
+  "logcat": [
+    "12-09 09:01:10.932 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.140845719s, TTFT=8.47308909475s, prefill=196 tokens @ 131.55400756879604 tokens/s, decode=1 tokens @ 3.8855353761268767 tokens/s [backend=GPU]",
+    "12-09 09:01:08.513 15036 15036 D KernelOOM: tokens_in_use=3707 budget=8000 threshold=6000 proactive_reset=false",
+    "12-09 09:01:09.146 15036 15036 D KernelAI: generation_context_budget generation_id=93d30dc0-56-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=3837 current_prompt_excluding_rag_tokens=169 response_reserve_tokens=1024 max_tool_result_tokens=2970"
+  ],
+  "events": [
+    "1796770868425|chat|turn_accepted|held=true",
+    "1796770868435|service|generation_fg|outcome=STARTED",
+    "1796770869146|generation|stage|stage=START",
+    "1796770870931|generation|stage|stage=FIRST_TOKEN",
+    "1796770871872|generation|stage|stage=END|outcome=COMPLETE",
+    "1796770871878|service|generation_fg|outcome=STOPPED"
+  ]
+}

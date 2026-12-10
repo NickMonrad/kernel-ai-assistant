@@ -1,0 +1,38 @@
+{
+  "id": "e4-t2",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "What is the te reo word for 'thank you'?",
+  "expected": null,
+  "reply": "Kia ora. While 'chur' is the ultimate Kiwi acknowledgement that can mean 'thanks' in slang, the formal word for 'thank you' in te reo Māori is 'Ngā mihi'.",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "What is the te reo word for 'thank you'?",
+    "Thinking",
+    "Kia ora. While 'chur' is the ultimate Kiwi acknowledgement that can mean 'thanks' in slang, the formal word for 'thank you' in te reo Māori is 'Ngā mihi'.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is the te reo word for 'thank you'?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 107.9,
+  "logcat": [
+    "12-08 18:15:45.524 17701 17701 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 18:17:27.733 17701 18013 I LiteRtInferenceEngine: LiteRT benchmark: init=30.099612385s, TTFT=6.408535168s, prefill=2671 tokens @ 421.4234916920874 tokens/s, decode=1326 tokens @ 14.185872049950431 tokens/s [backend=GPU]",
+    "12-08 18:15:45.551 17701 17701 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:15:45.572 17701 17701 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:15:45.578 17701 17701 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 18:15:45.594 17701 17701 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-08 18:15:47.349 17701 17701 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 18:15:47.899 17701 17701 D KernelAI: generation_context_budget generation_id=3cf11663-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2576 current_prompt_excluding_rag_tokens=243 response_reserve_tokens=1024 max_tool_result_tokens=157"
+  ],
+  "events": [
+    "1796717745594|chat|turn_accepted|held=true",
+    "1796717745596|service|generation_fg|outcome=STARTED",
+    "1796717747899|generation|stage|stage=START",
+    "1796717845835|generation|stage|stage=FIRST_TOKEN",
+    "1796717848948|generation|stage|stage=END|outcome=COMPLETE",
+    "1796717848953|service|generation_fg|outcome=STOPPED"
+  ]
+}

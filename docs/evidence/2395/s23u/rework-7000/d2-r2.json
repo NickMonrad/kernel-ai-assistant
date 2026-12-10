@@ -1,0 +1,39 @@
+{
+  "id": "d2-r2",
+  "build": "head-7000",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+  "expected": "9023718465029371846202937158401926384710",
+  "reply": "9023718465029371846202937158401926384710",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+    "Thinking",
+    "9023718465029371846202937158401926384710",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 57.3,
+  "logcat": [
+    "12-09 23:14:16.947  9575  9575 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 23:14:30.541  3642  6239 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:14:30.541  3642  6239 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:14:30.555  3642  6239 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:14:30.555  3642  6239 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:14:37.716  9575 10114 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 23:15:06.585  9575 10279 I LiteRtInferenceEngine: LiteRT benchmark: init=42.361755035s, TTFT=10.2318792175s, prefill=3178 tokens @ 312.38651267327197 tokens/s, decode=230 tokens @ 17.069306132916466 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796822057259|engine|init_stage|stage=START",
+    "1796822057278|chat|turn_accepted|held=true",
+    "1796822057340|service|generation_fg|outcome=STARTED",
+    "1796822080417|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=7426|mem_after_mb=1680",
+    "1796822082873|generation|stage|stage=START",
+    "1796822104505|generation|stage|stage=FIRST_TOKEN",
+    "1796822108976|generation|stage|stage=END|outcome=COMPLETE",
+    "1796822108984|service|generation_fg|outcome=STOPPED"
+  ]
+}

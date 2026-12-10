@@ -1,0 +1,221 @@
+{
+  "config": "cfgA",
+  "mode": "trial",
+  "trial": 3,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "8065",
+  "pid_after": "8065",
+  "slept_at_s": 0.13994574546813965,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 106.26638507843018,
+  "reply_completed": true,
+  "reply_chars": 2941,
+  "reply_head": "Kia ora. Here's a detailed breakdown of how photosynthesis works in a leaf. It’s a bit complex, but I'll lay out the steps so it makes sense.\n\nPhotosynthesis is essentially how plants take light energ",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796708843200|chat|turn_accepted|held=true",
+    "1796708843214|service|generation_fg|outcome=STARTED",
+    "1796708844437|generation|stage|stage=START",
+    "1796708865807|generation|stage|stage=FIRST_TOKEN",
+    "1796708919425|generation|stage|stage=END|outcome=COMPLETE",
+    "1796708947733|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 83,
+  "temp_before_c": 41.1,
+  "battery_after": 82,
+  "temp_after_c": 41.8,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.1,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.5,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.8,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.2,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.5,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      19.8,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.1,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.5,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      29.8,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.1,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.4,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      39.9,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.2,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.4,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      49.7,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.0,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.4,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      59.8,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.0,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      66.4,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      69.7,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.1,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      76.3,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      79.6,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.1,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      86.5,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      89.8,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.1,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      96.4,
+      "8065",
+      "mWakefulness=Dozing"
+    ],
+    [
+      99.7,
+      "8065",
+      "mWakefulness=Awake"
+    ],
+    [
+      103.0,
+      "8065",
+      "mWakefulness=Awake"
+    ],
+    [
+      106.3,
+      "8065",
+      "mWakefulness=Awake"
+    ],
+    [
+      109.5,
+      "8065",
+      "mWakefulness=Awake"
+    ],
+    [
+      112.8,
+      "8065",
+      "mWakefulness=Awake"
+    ],
+    [
+      116.1,
+      "8065",
+      "mWakefulness=Awake"
+    ],
+    [
+      119.5,
+      "8065",
+      "mWakefulness=Awake"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "    1.  Glucose: It's used to build glucose (C_6H₁₂O₆), the primary form of sugar. Glucose is used immediately for energy by the plant's cells.\n    2.  Cellulose: Excess glucose is often converted into complex carbohydrates like cellulose, which forms the structural support (cell walls) for the plant, or starch, which is stored in roots, seeds, or fruits for later use.",
+    "Basically, the leaf takes CO₂ and H_2O and uses sunlight to whip it all up into food! Chur.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

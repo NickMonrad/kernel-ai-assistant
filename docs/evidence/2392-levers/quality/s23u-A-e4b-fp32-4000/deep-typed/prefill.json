@@ -1,0 +1,936 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "turns": [
+    {
+      "turn": 1,
+      "wall_s": 34.6,
+      "reply": "• Open Questions: The group still needs to decide on whether delivery windows will shift to the mornings, if two volunteers can manage Saturdays, and how frequently the progress reviews will take place.\n• Key Risks: Primary risks identified include a late permit, sudden price changes from a supplier, and insufficient storage space in the back room.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [],
+      "battery_level": 36,
+      "temp_c": 38.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2579,
+          "current_prompt": 502
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 2,
+      "wall_s": 44.5,
+      "reply": "• Open Questions: The group still needs to decide on whether delivery windows will shift to the mornings, if two volunteers can manage Saturdays, and how frequently the progress reviews will take place.\n• Key Risks: Primary risks identified include a late permit, sudden price changes from a supplier, and insufficient storage space in the back room.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 19:59:38.144 13508 13508 D KernelOOM: tokens_in_use=3420 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 19:59:38.615 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 36,
+      "temp_c": 39.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2672,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3420,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 19:59:38.615 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 3,
+      "wall_s": 168.9,
+      "reply": "• Open Questions: The group needs to decide on whether to move the delivery window to mornings, if two volunteers can handle Saturdays, and how often they should review the progress.\n• Key Risks: The main concerns are a late permit, potential price changes from suppliers with little notice, and a shortage of storage space in the back room.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:00:47.223 13508 13508 D KernelOOM: tokens_in_use=3821 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:00:47.739 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 35,
+      "temp_c": 41.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2703,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3821,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:00:47.739 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 4,
+      "wall_s": 63.3,
+      "reply": "• Open Questions: The team needs to determine if the delivery window can move to mornings, if two volunteers can cover Saturdays, and how often progress reviews should occur.\n• Key Risks: The primary concerns are a late permit, the possibility of a supplier raising prices without much warning, and a shortage of space in the back room.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:14:05.001 13508 13508 D KernelOOM: tokens_in_use=4226 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:14:05.686 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 34,
+      "temp_c": 39.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2721,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4226,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:14:05.686 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 5,
+      "wall_s": 60.3,
+      "reply": "• Open Questions: Key points to resolve are whether the delivery window can shift to mornings, if two volunteers can cover Saturdays, and how frequently the group reviews progress.\n• Key Risks: The group is monitoring a late permit, a potential change in supplier pricing, and a shortage of storage space in the back room.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:15:32.347 13508 13508 D KernelOOM: tokens_in_use=4271 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:15:32.870 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 33,
+      "temp_c": 41.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2610,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4271,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:15:32.870 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 6,
+      "wall_s": 57.1,
+      "reply": "• Open Questions: The team still needs to confirm if the delivery window will shift to the mornings, if two volunteers can cover Saturdays, and how often the group will hold progress reviews.\n• Key Risks: The main risks noted are the possibility of a late permit, suppliers altering prices with little warning, and a shortage of storage space in the back room.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:26:56.562 13508 13508 D KernelOOM: tokens_in_use=3922 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:26:57.018 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 33,
+      "temp_c": 39.3,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2616,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3922,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:26:57.018 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 7,
+      "wall_s": 63.4,
+      "reply": "Based on the notes from the rota draft session, here is the summary",
+      "reply_kind": "answer",
+      "reply_source": "bubble",
+      "routes": [],
+      "events": [
+        "12-07 20:39:11.450 13508 13508 D KernelOOM: tokens_in_use=4154 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:39:11.893 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 32,
+      "temp_c": 38.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2686,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4154,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:39:11.893 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 8,
+      "wall_s": 76.2,
+      "reply": "• Owners: Maro is responsible for compiling the supplier list, and Ilse must check all costs against the previous quarter’s data.\n• Open Questions: Key items needing resolution include the possibility of shifting the delivery window to mornings, confirming two volunteers can cover Saturdays, and determining the frequency of group progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:40:38.256 13508 13508 D KernelOOM: tokens_in_use=4348 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:40:38.768 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 32,
+      "temp_c": 40.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2579,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4348,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:40:38.768 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 9,
+      "wall_s": 76.1,
+      "reply": "Here is the summary for the maintenance schedule working notes",
+      "reply_kind": "answer",
+      "reply_source": "bubble",
+      "routes": [],
+      "events": [
+        "12-07 20:42:18.749 13508 13508 D KernelOOM: tokens_in_use=4265 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:42:19.431 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 31,
+      "temp_c": 41.9,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2710,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4265,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:42:19.431 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 10,
+      "wall_s": 47.3,
+      "reply": "• Owners: Maro has ownership of the supplier list, and Ilse is tasked with checking the costs against the previous quarter's figures.\n• Open Questions: The group still needs to determine if the delivery window will shift to the morning, if two volunteers can cover Saturdays, and how frequently the team will review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:53:59.745 13508 13508 D KernelOOM: tokens_in_use=4410 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:54:00.438 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 30,
+      "temp_c": 39.2,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2579,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4410,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:54:00.438 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 11,
+      "wall_s": 70.1,
+      "reply": "• Decisions and Timeline: The first milestone is due in five weeks, and the project draft must be signed before any stock ordering can commence.\n• Owners: Maro is responsible for the supplier list, and Ilse is checking the current costs against last quarter's figures.\n• Open Questions: The group still needs to decide on whether",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 20:55:10.603 13508 13508 D KernelOOM: tokens_in_use=3755 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 20:55:11.074 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 30,
+      "temp_c": 40.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2705,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3755,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 20:55:11.074 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 12,
+      "wall_s": 47.9,
+      "reply": "• Owners: Maro is managing the supplier list, while Ilse is cross-checking costs against last quarter's figures.\n• Open Questions: The group needs to finalise if morning delivery windows are viable, how Saturday coverage will be managed with two volunteers, and the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:06:45.999 13508 13508 D KernelOOM: tokens_in_use=4167 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:06:46.633 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 29,
+      "temp_c": 39.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2536,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4167,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:06:46.633 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 13,
+      "wall_s": 125.1,
+      "reply": "• Owners: Maro is responsible for the supplier list, and Ilse is checking costs against last quarter's figures.\n• Open Questions: The group still needs to decide if delivery windows can move to mornings, how two volunteers will cover Saturdays, and how frequently the group will review its progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:18:20.576 13508 13508 D KernelOOM: tokens_in_use=3732 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:18:21.024 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 29,
+      "temp_c": 38.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2602,
+          "current_prompt": 424
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3732,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:18:21.024 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 14,
+      "wall_s": 74.9,
+      "reply": "• Open Questions: There are three points still needing resolution: whether delivery times can shift to the mornings, how Saturday coverage will be split between two volunteers, and the agreed-upon frequency for group progress reviews.\nhaere rā.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:20:50.625 13508 13508 D KernelOOM: tokens_in_use=3960 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:20:51.316 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 28,
+      "temp_c": 41.6,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2637,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3960,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:20:51.316 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 15,
+      "wall_s": 57.8,
+      "reply": "• Owners: Maro is responsible for managing the supplier list.\n• Open Questions: The group still needs to resolve whether the delivery window moves to the mornings, how two volunteers will cover Saturdays, and the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:32:32.215 13508 13508 D KernelOOM: tokens_in_use=4087 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:32:32.790 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 27,
+      "temp_c": 38.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2626,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4087,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:32:32.790 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 16,
+      "wall_s": 68.1,
+      "reply": "• Owners: Maro is responsible for the supplier list.\n• Open Questions: The group still needs to determine if the delivery window should shift to the mornings, how to cover Saturdays with two volunteers, and the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:33:54.259 13508 13508 D KernelOOM: tokens_in_use=4082 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:33:54.743 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 26,
+      "temp_c": 39.4,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2625,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4082,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:33:54.743 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": []
+      }
+    },
+    {
+      "turn": 17,
+      "wall_s": 55.4,
+      "reply": "• Owners: Maro is responsible for maintaining the supplier list.\n• Open Questions: The group still needs to nail down whether delivery should move to the mornings, how Saturdays will be covered by two volunteers, and the required frequency of progress reviews.\nChur.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:35:26.962 13508 13508 D KernelOOM: tokens_in_use=4299 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:35:27.463 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 16 turns",
+        "12-07 21:35:27.468 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 26,
+      "temp_c": 41.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2621,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4299,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:35:27.468 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-07 21:35:27.463 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 16 turns"
+        ]
+      }
+    },
+    {
+      "turn": 18,
+      "wall_s": 149.0,
+      "reply": "• Owners: Maro is responsible for the supplier list.\n• Open Questions: The group still needs to decide if the delivery window should move to the mornings, how two volunteers can cover Saturdays, and how often the group will review progress.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 21:36:47.393 13508 13508 D KernelOOM: tokens_in_use=3759 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 21:36:48.060 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 17 turns",
+        "12-07 21:36:48.067 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 25,
+      "temp_c": 41.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2641,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3759,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 21:36:48.067 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-07 21:36:48.060 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 17 turns"
+        ]
+      }
+    },
+    {
+      "turn": 19,
+      "wall_s": 44.5,
+      "reply": "• Owner responsibilities: Maro is responsible for managing the supplier list for the trip.\n• Open questions: The group still needs to clarify the ideal delivery window (mornings?), confirm if two volunteers can cover Saturday shifts, and agree on the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 23:08:49.839 13508 13508 D KernelOOM: tokens_in_use=3976 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 23:08:50.559 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 18 turns",
+        "12-07 23:08:50.564 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 27,
+      "temp_c": 33.7,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2751,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3976,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 23:08:50.564 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-07 23:08:50.559 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 18 turns"
+        ]
+      }
+    },
+    {
+      "turn": 20,
+      "wall_s": 50.7,
+      "reply": "• Owner responsibilities: Maro is responsible for maintaining the supplier list for the account.\n• Open questions: The group needs to determine if the delivery window can shift to mornings, if Saturday coverage can be split between two volunteers, and what the schedule for progress reviews will be.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 23:09:58.160 13508 13508 D KernelOOM: tokens_in_use=3676 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 23:09:58.598 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 19 turns",
+        "12-07 23:09:58.602 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 26,
+      "temp_c": 34.8,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2629,
+          "current_prompt": 425
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3676,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 23:09:58.602 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-07 23:09:58.598 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 19 turns"
+        ]
+      }
+    },
+    {
+      "turn": 21,
+      "wall_s": 63.3,
+      "reply": "• Owner responsibilities: Maro is in charge of maintaining the supplier list.\n• Open questions: The group still needs to decide on whether delivery windows should move to mornings, how to split Saturday volunteer shifts, and the frequency of group progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 23:11:12.647 13508 13508 D KernelOOM: tokens_in_use=3939 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 23:11:13.081 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 20 turns",
+        "12-07 23:11:13.085 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 25,
+      "temp_c": 36.3,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2637,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3939,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 23:11:13.085 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-07 23:11:13.081 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 20 turns"
+        ]
+      }
+    },
+    {
+      "turn": 22,
+      "wall_s": 47.9,
+      "reply": "• Owner Responsibilities: Maro is in charge of the supplier list.\n• Open Questions: The group still needs to determine if delivery windows should shift to the mornings, if two volunteers can cover Saturday shifts, and the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-07 23:12:40.929 13508 13508 D KernelOOM: tokens_in_use=4303 budget=4000 threshold=3000 proactive_reset=true",
+        "12-07 23:12:41.436 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 21 turns",
+        "12-07 23:12:41.443 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 25,
+      "temp_c": 38.1,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2602,
+          "current_prompt": 427
+        },
+        "oom": [
+          {
+            "tokens_in_use": 4303,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-07 23:12:41.443 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-07 23:12:41.436 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 21 turns"
+        ]
+      }
+    },
+    {
+      "turn": 23,
+      "wall_s": 54.0,
+      "reply": "• Owner Responsibilities: Maro owns the supplier list.\n• Open Questions: The group needs to determine if delivery windows should move to mornings, if two volunteers can cover Saturdays, and how often progress reviews will happen.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 00:35:06.237 13508 13508 D KernelOOM: tokens_in_use=3764 budget=4000 threshold=3000 proactive_reset=true",
+        "12-08 00:35:06.957 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 22 turns",
+        "12-08 00:35:06.963 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 27,
+      "temp_c": 33.0,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2647,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3764,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 00:35:06.963 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-08 00:35:06.957 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 22 turns"
+        ]
+      }
+    },
+    {
+      "turn": 24,
+      "wall_s": 38.1,
+      "reply": "• Decisions Made: The first milestone is set for five weeks, and stock ordering is held until the final draft is signed off; Ilse will handle cost comparison against last quarter's figures.\n• Owners: Maro is responsible for the supplier list.\n• Open Questions: The group still needs to decide on morning delivery windows, Saturday volunteer coverage, and the frequency of progress reviews.",
+      "reply_kind": "answer",
+      "reply_source": "ui_fallback",
+      "routes": [],
+      "events": [
+        "12-08 00:36:23.911 13508 13508 D KernelOOM: tokens_in_use=3964 budget=4000 threshold=3000 proactive_reset=true",
+        "12-08 00:36:24.353 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 23 turns",
+        "12-08 00:36:24.357 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ],
+      "battery_level": 26,
+      "temp_c": 34.5,
+      "config": {
+        "ready": null,
+        "app_context_window": 4000
+      },
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2616,
+          "current_prompt": 426
+        },
+        "oom": [
+          {
+            "tokens_in_use": 3964,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": true
+          }
+        ],
+        "rebuild": [
+          "12-08 00:36:24.357 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+        ],
+        "truncated": [
+          "12-08 00:36:24.353 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 23 turns"
+        ]
+      }
+    }
+  ]
+}

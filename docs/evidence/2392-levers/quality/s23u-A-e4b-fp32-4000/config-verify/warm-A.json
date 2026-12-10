@@ -1,0 +1,36 @@
+{
+ "id": "warm-A",
+ "build": "build5455-cfgA",
+ "serial": "<adb-tcp>",
+ "prompt": "Tell me one short fact about the Moon in two sentences.",
+ "expected": null,
+ "reply": "Morena. The Moon is the only natural satellite orbiting Earth. Its gravitational pull is primarily responsible for generating the tides across our oceans.",
+ "ui_nodes": [
+  "Tell me one short fact about the Moon in two sentences.",
+  "Thinking",
+  "Morena. The Moon is the only natural satellite orbiting Earth. Its gravitational pull is primarily responsible for generating the tides across our oceans.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Tell me one short fact about the Moon in…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 51.1,
+ "logcat": [
+  "12-07 06:26:24.502 19002 19002 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 06:26:45.515 19002 19122 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 06:27:09.325 19002 19546 I LiteRtInferenceEngine: LiteRT benchmark: init=42.492317015s, TTFT=7.46051473725s, prefill=2627 tokens @ 354.7305467246445 tokens/s, decode=241 tokens @ 18.217027281136048 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796588784177|service|wake_word|outcome=STARTED",
+  "1796588784791|engine|init_stage|stage=START",
+  "1796588784798|chat|turn_accepted|held=true",
+  "1796588784848|service|generation_fg|outcome=STARTED",
+  "1796588807502|engine|init_stage|stage=READY",
+  "1796588808656|generation|stage|stage=START",
+  "1796588828283|generation|stage|stage=FIRST_TOKEN",
+  "1796588830463|generation|stage|stage=END|outcome=COMPLETE",
+  "1796588830466|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
+}

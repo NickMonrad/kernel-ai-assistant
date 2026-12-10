@@ -1,0 +1,80 @@
+{
+  "probes": [
+    {
+      "id": "recall-1",
+      "note": 1,
+      "question": "Earlier in this chat I pasted working notes about the Harbour Road bakery. Which session number was that note? Reply with the number only.",
+      "reply": "search_memory\n1",
+      "remembered": true,
+      "plain_chat": false,
+      "routed_events": [
+        "1796614177220|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+      ],
+      "generation_stopped": true,
+      "wall_s": 32.0,
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2544,
+          "current_prompt": 276
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:29:16.173 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:29:16.190 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:29:16.202 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:29:16.211 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      },
+      "battery_level": 42,
+      "temp_c": 33.1
+    },
+    {
+      "id": "recall-4",
+      "note": 4,
+      "question": "Earlier in this chat I pasted working notes about the shared household budget. Which session number was that note? Reply with the number only.",
+      "reply": "search_memory\nKia ora. That note was from session 4.",
+      "remembered": true,
+      "plain_chat": false,
+      "routed_events": [
+        "1796614204278|skill|search_memory|route=LLM_TOOL|success=true|outcome=SUCCESS"
+      ],
+      "generation_stopped": true,
+      "wall_s": 21.5,
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2530,
+          "current_prompt": 277
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:29:48.874 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:29:48.889 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:29:48.892 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:29:48.897 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      },
+      "battery_level": 41,
+      "temp_c": 33.4
+    }
+  ]
+}

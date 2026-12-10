@@ -1,0 +1,27 @@
+{
+  "config": "cfgA",
+  "mem_A_after_gemma": {
+    "gl_mtrack_kb": 4099992,
+    "gl_line": "GL mtrack  4099992  4099992        0        0  4099992",
+    "total_pss_kb": 5771338,
+    "graphics_kb": 4466508,
+    "mem_available_kb": 2965440,
+    "pids": "31810"
+  },
+  "mem_B_after_arctic": {
+    "gl_mtrack_kb": 4111448,
+    "gl_line": "GL mtrack  4111448  4111448        0        0  4111448",
+    "total_pss_kb": 5850316,
+    "graphics_kb": 4478028,
+    "mem_available_kb": 2895152,
+    "pids": "31810"
+  },
+  "mem_C_after_kokoro1": {
+    "gl_mtrack_kb": 4106532,
+    "gl_line": "GL mtrack  4106532  4106532        0        0  4106532",
+    "total_pss_kb": 6091163,
+    "graphics_kb": 4480276,
+    "mem_available_kb": 2656772,
+    "pids": "31810"
+  }
+}

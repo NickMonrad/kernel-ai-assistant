@@ -1,0 +1,34 @@
+{
+  "id": "c6-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Explain what the Treaty of Waitangi is, in exactly two sentences.",
+  "expected": null,
+  "reply": "Kia ora. The Treaty of Waitangi was a colonial agreement signed between the Māori chiefs and the British representatives in 18402, establishing British sovereignty over New Zealand. It fundamentally altered the relationship between Māori and the Crown, leading to ongoing and complex issues regarding land, treaty breaches, and cultural identity.",
+  "ui_nodes": [
+    "Explain what the Treaty of Waitangi is, in exactly two sentences.",
+    "Kia ora. The Treaty of Waitangi was a colonial agreement signed between the Māori chiefs and the British representatives in 18402, establishing British sovereignty over New Zealand. It fundamentally altered the relationship between Māori and the Crown, leading to ongoing and complex issues regarding land, treaty breaches, and cultural identity.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Explain what the Treaty of Waitangi is, …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 68.6,
+  "logcat": [
+    "12-06 20:04:50.689  8537  8537 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:05:01.787  8537  8711 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:05:45.826  8537  8858 I LiteRtInferenceEngine: LiteRT benchmark: init=27.176311865999995s, TTFT=10.92646017125s, prefill=2591 tokens @ 241.5576627745608 tokens/s, decode=64 tokens @ 4.993937501498127 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551491279|engine|init_stage|stage=START",
+    "1796551491313|chat|turn_accepted|held=true",
+    "1796551491389|service|generation_fg|outcome=STARTED",
+    "1796551509931|engine|init_stage|stage=READY",
+    "1796551522198|generation|stage|stage=START",
+    "1796551535702|generation|stage|stage=FIRST_TOKEN",
+    "1796551554382|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551554404|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "id": "a4-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "Create a calendar event called Dentist on Friday at 10 am.",
+  "expected": null,
+  "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "Brushing the crumbs off the keyboard…",
+    "2 / 3",
+    "Still loading the on-device model. This can take a while after sleep or switching apps, so keep this screen open."
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.8,
+  "logcat": [
+    "12-08 16:46:13.751  8544  8544 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 16:46:14.130  8544  8544 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true"
+  ],
+  "events": [
+    "1796712373512|service|wake_word|outcome=STARTED",
+    "1796712374190|engine|init_stage|stage=START",
+    "1796712374222|chat|turn_accepted|held=true",
+    "1796712374232|service|generation_fg|outcome=STARTED",
+    "1796712374382|intent|create_calendar_event|route=QUICK_REGEX|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796712374403|service|generation_fg|outcome=STOPPED"
+  ]
+}

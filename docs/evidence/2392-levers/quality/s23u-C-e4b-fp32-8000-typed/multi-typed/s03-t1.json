@@ -1,0 +1,28 @@
+{
+  "id": "s03-t1",
+  "build": "s23u-C-e4b-fp32-8000-typed",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Remind me about the bank.",
+  "expected": null,
+  "reply": "What time should I remind you to the bank?",
+  "reply_source": "bubble",
+  "ui_reply": "What time should I remind you to the bank?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Remind me about the bank.",
+    "What time should I remind you to the bank?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Remind me about the bank.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 5.8,
+  "logcat": [],
+  "events": [
+    "1796761150739|chat|turn_accepted|held=true",
+    "1796761150780|service|generation_fg|outcome=STARTED",
+    "1796761150883|service|generation_fg|outcome=STOPPED"
+  ]
+}

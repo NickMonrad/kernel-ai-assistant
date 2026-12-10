@@ -1,0 +1,29 @@
+{
+  "id": "deep-r01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+  "expected": null,
+  "reply": "create_note\nNote saved.",
+  "reply_source": "bubble",
+  "ui_reply": "create_note\nNote saved.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+    "create_note",
+    "Note saved.",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.2,
+  "logcat": [],
+  "events": [
+    "1796767726712|chat|turn_accepted|held=true",
+    "1796767726727|service|generation_fg|outcome=STARTED",
+    "1796767726785|intent|create_note|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796767727444|service|generation_fg|outcome=STOPPED",
+    "1796767729270|service|generation_fg|outcome=STARTED"
+  ]
+}

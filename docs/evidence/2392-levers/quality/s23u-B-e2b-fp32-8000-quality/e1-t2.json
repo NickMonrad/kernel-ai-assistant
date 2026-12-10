@@ -1,0 +1,37 @@
+{
+  "id": "e1-t2",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "What is a good thing to do there on a rainy day?",
+  "expected": null,
+  "reply": "The user is asking for suggestions on what to do on a rainy day. This is a general knowledge question, not a request for a specific tool execution. I should provide a few varied, easy-to-digest suggestions. I'll keep the tone friendly and measured, fitting the Jandal persona.Sounds like a classic Kiwi situation. Nothing beats a good cozy day when the rain is coming down.\n\nYou could always have a proper binge-watch session with a stack of good books and a mug of something piping hot. Or, if you're feeling ambitious, get into a baking session—maybe try making some ridiculously complicated sourdough. Alternatively, if you're feeling a bit more active, you could tackle a home project you've been putting off, or maybe even learn a new recipe. It's about embracing the slow, warm bits of the day.",
+  "reply_source": "db",
+  "ui_nodes": [
+    "The user is asking for suggestions on what to do on a rainy day. This is a general knowledge question, not a request for a specific tool execution. I should provide a few varied, easy-to-digest suggestions. I'll keep the tone friendly and measured, fitting the Jandal persona.Sounds like a classic Kiwi situation. Nothing beats a good cozy day when the rain is coming down.",
+    "You could always have a proper binge-watch session with a stack of good books and a mug of something piping hot. Or, if you're feeling ambitious, get into a baking session—maybe try making some ridiculously complicated sourdough. Alternatively, if you're feeling a bit more active, you could tackle a home project you've been putting off, or maybe even learn a new recipe. It's about embracing the slow, warm bits of the day.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is a good thing to do there on a ra…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.4,
+  "logcat": [
+    "12-08 19:28:32.347 14270 14270 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:29:00.192 14270 15437 I LiteRtInferenceEngine: LiteRT benchmark: init=13.50391192s, TTFT=4.4454191205s, prefill=3534 tokens @ 806.507075448233 tokens/s, decode=340 tokens @ 15.73304751722891 tokens/s [backend=GPU]",
+    "12-08 19:28:32.388 14270 14270 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:28:32.428 14270 14270 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:28:32.434 14270 14270 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:28:32.442 14270 14270 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-08 19:28:34.130 14270 14270 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:28:34.180 14270 14270 D KernelAI: generation_context_budget generation_id=f0a2e330-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1633 response_reserve_tokens=1024 max_tool_result_tokens=2943"
+  ],
+  "events": [
+    "1796722112442|chat|turn_accepted|held=true",
+    "1796722112445|service|generation_fg|outcome=STARTED",
+    "1796722114180|generation|stage|stage=START",
+    "1796722127097|generation|stage|stage=FIRST_TOKEN",
+    "1796722141232|generation|stage|stage=END|outcome=COMPLETE",
+    "1796722141238|service|generation_fg|outcome=STOPPED"
+  ]
+}

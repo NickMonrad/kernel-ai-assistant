@@ -1,0 +1,29 @@
+{
+  "id": "deep-s03-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Remind me about the bank.",
+  "expected": null,
+  "reply": "What time should I remind you to the bank?",
+  "reply_source": "bubble",
+  "ui_reply": "What time should I remind you to the bank?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "run_intent",
+    "Remind me about the bank.",
+    "What time should I remind you to the bank?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.1,
+  "logcat": [],
+  "events": [
+    "1796770807779|chat|turn_accepted|held=true",
+    "1796770807795|service|generation_fg|outcome=STARTED",
+    "1796770807878|service|generation_fg|outcome=STOPPED"
+  ]
+}

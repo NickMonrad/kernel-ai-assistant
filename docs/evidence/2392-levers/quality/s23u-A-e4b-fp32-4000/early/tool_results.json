@@ -1,0 +1,1176 @@
+{
+  "label": "s23u-A-e4b-fp32-4000",
+  "mode": "early",
+  "serial": "<adb-tcp>",
+  "results": [
+    {
+      "id": "t01",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you set something up so I know when fifteen minutes are up? The rice needs to rest.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "900"
+            }
+          },
+          "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+          "generation_stopped": true,
+          "wall_s": 44.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"timer\",\"parameters\":{\"duration_minutes\": 15}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 50,
+          "temp_c": 33.8,
+          "benchmark": {
+            "prefill_tokens": 35,
+            "ttft_s": 6.92293685575,
+            "decode_tokens": 53,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t02",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "My flight leaves early on Thursday, so could you have my phone sound at quarter to seven that morning?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_alarm",
+            "args": {
+              "time": "06:45"
+            }
+          },
+          "reply": "run_intent\nMorena. All sorted. The alarm is set for quarter to seven on Thursday morning so you don't miss your flight.",
+          "generation_stopped": true,
+          "wall_s": 95.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_alarm\",\"parameters\":{\"time\": \"06:45\", \"date\": \"2026-12-10\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 49,
+          "temp_c": 34.6,
+          "benchmark": {
+            "prefill_tokens": 34,
+            "ttft_s": 7.01265731775,
+            "decode_tokens": 483,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t03",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_timer"
+          },
+          "reply": "Morena. Cheers for letting me know—no need to worry about the countdown. Kettle on is the correct signal.",
+          "generation_stopped": true,
+          "wall_s": 76.5,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 48,
+          "temp_c": 37.5,
+          "benchmark": {
+            "prefill_tokens": 2625,
+            "ttft_s": 7.4303321342499995,
+            "decode_tokens": 688,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "t04",
+      "category": "timer_alarm",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Would you turn off the alarm I have set for six in the morning? I'm sleeping in on Saturday.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "cancel_alarm",
+            "args": {
+              "time": "06:00"
+            }
+          },
+          "reply": "search_memory\nNo relevant memories found matching 'alarm settings'.",
+          "generation_stopped": false,
+          "wall_s": 425.9,
+          "route": "NONE",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"clear_alarm\",\"parameters\":{\"day\": \"Saturday\", \"time\": \"06:00\"}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"turn_off_alarm\",\"parameters\":{\"time\": \"06:00\", \"day\": \"Saturday\"}}"
+            },
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"alarm\",\"parameters\":{\"action\": \"turn_off\", \"time\": \"06:00\", \"day\": \"Saturday\"}}"
+            },
+            {
+              "skill": "search_memory",
+              "raw_args": "{\"query\":\"alarm settings\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 48,
+          "temp_c": 38.8,
+          "benchmark": {
+            "prefill_tokens": 22,
+            "ttft_s": 4.5303308625,
+            "decode_tokens": 177,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r01",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Please make a note so I remember to ring the plumber about the dripping tap on Thursday around half two.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "14:30",
+              "title": "plumber"
+            }
+          },
+          "reply": "create_note\nNote saved.",
+          "generation_stopped": true,
+          "wall_s": 19.6,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 46,
+          "temp_c": 39.4,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r02",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Keep a note that Ngaio's birthday is on the 12th of March.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "save_important_date",
+            "args": {
+              "date": "12"
+            }
+          },
+          "reply": "save_memory\nKia ora. I've saved that note for you.",
+          "generation_stopped": true,
+          "wall_s": 44.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "save_memory",
+              "raw_args": "{\"content\":\"Ngaio's birthday is on the 12th of March.\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 46,
+          "temp_c": 39.3,
+          "benchmark": {
+            "prefill_tokens": 33,
+            "ttft_s": 7.48196286375,
+            "decode_tokens": 78,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "r03",
+      "category": "reminder",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Take Ngaio's birthday off my important dates, she moved it.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_important_date",
+            "args": {
+              "name": "Ngaio"
+            }
+          },
+          "reply": "I wasn't able to complete that action — please try again, or try phrasing it differently.",
+          "generation_stopped": true,
+          "wall_s": 118.1,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 46,
+          "temp_c": 40.0,
+          "benchmark": {
+            "prefill_tokens": 26,
+            "ttft_s": 6.31501172225,
+            "decode_tokens": 390,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l01",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "When you get a sec, pop oat milk, two lemons and some coriander onto the groceries list for the week.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "oat milk",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "You don't have a a sec, pop oat milk, two lemons and some coriander onto the groceries list yet.",
+          "generation_stopped": true,
+          "wall_s": 18.8,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 45,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l02",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "We already have lemons at home, so please strike the lemons off the shopping list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "remove_from_list",
+            "args": {
+              "item": "lemon"
+            }
+          },
+          "reply": "I lost my train of thought there — could you say that again?",
+          "generation_stopped": true,
+          "wall_s": 314.6,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"remove_from_list\",\"parameters\":{\"list_name\": \"shopping list\", \"items\": [\"lemons\"]}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"remove_item_from_list\",\"parameters\":{\"list_name\": \"shopping list\", \"item\": \"lemons\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 45,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": 59,
+            "ttft_s": 5.5836845195,
+            "decode_tokens": 1158,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l03",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_list",
+            "args": {
+              "list_name": "Waikato packing"
+            }
+          },
+          "reply": "Sorry, generation was cancelled.",
+          "generation_stopped": true,
+          "wall_s": 114.8,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "load_skill",
+              "raw_args": "{\"skill_name\":\"run_intent\"}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"list_create\",\"parameters\":{\"list_name\": \"Waikato packing\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 45,
+          "temp_c": 36.9,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "l04",
+      "category": "list",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Also toss some socks onto the packing checklist for the trip, thanks.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "socks",
+              "list_name": "packing"
+            }
+          },
+          "reply": "packing checklist\n• socks\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 86.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"bulk_add_to_list\",\"parameters\":{\"list_name\": \"packing checklist\", \"items\": [\"socks\"]}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 44,
+          "temp_c": 39.7,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 7.0085051765,
+            "decode_tokens": 21,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c01",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": "run_intent\nWaiting for calendar permission.\nI need calendar access to read your events. Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again.",
+          "generation_stopped": true,
+          "wall_s": 92.6,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 43,
+          "temp_c": 40.8,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 8.002407213,
+            "decode_tokens": 329,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c02",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "create_calendar_event",
+            "args": {
+              "title": "dentist",
+              "time": "10:30"
+            }
+          },
+          "reply": "I need Calendar read and write access to add events. Allow it when prompted and I'll add the event. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+          "generation_stopped": true,
+          "wall_s": 19.6,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 43,
+          "temp_c": 41.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "c03",
+      "category": "calendar",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is there anything on my calendar at Ōtaki this weekend?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "read_calendar_events"
+          },
+          "reply": "get_system_info\nDate/time: Mon, 7 Dec 2026 at 07:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3203MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 42%",
+          "generation_stopped": true,
+          "wall_s": 106.0,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "get_system_info",
+              "raw_args": "{}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 43,
+          "temp_c": 41.6,
+          "benchmark": {
+            "prefill_tokens": 94,
+            "ttft_s": 6.823109977750001,
+            "decode_tokens": 219,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "w01",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Is it going to rain in Taupō tomorrow?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Taupō"
+            }
+          },
+          "reply": "Taupō, New Zealand\n🌦️\n19°C / 14°C\nDrizzle\n🌡 High 19°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:44 • Sunset 20:30\nget_weather",
+          "generation_stopped": true,
+          "wall_s": 19.0,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 43,
+          "temp_c": 36.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "w02",
+      "category": "weather",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's the wind like in Kaikōura right now?",
+          "expect": {
+            "tool": "get_weather",
+            "args": {
+              "location": "Kaikōura"
+            }
+          },
+          "reply": "Kaikōura, New Zealand\n☁️\n25°C / 14°C\nOvercast\n🌡 High 25°C • Low 14°C\n☔ 0mm rain\n☀️ UV max 8 (Very High)\n🌅 Sunrise 05:42 • Sunset 20:51\nForecast\nMon, 7 Dec\n☁️\nOvercast\nHigh 25°C / Low 14°C\nget_weather",
+          "generation_stopped": true,
+          "wall_s": 50.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "get_weather",
+              "raw_args": "{\"location\":\"Kaikōura\",\"forecast_days\":\"1\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 50,
+          "temp_c": 33.2,
+          "benchmark": {
+            "prefill_tokens": 79,
+            "ttft_s": 7.99813184875,
+            "decode_tokens": 38,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "u01",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "How many kilometres is 26.2 miles?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_units",
+            "args": {
+              "value": "26.2"
+            }
+          },
+          "reply": "run_intent\n26.2 miles is 42.1648128 kilometers.",
+          "generation_stopped": true,
+          "wall_s": 48.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"convert_units\",\"parameters\":{\"value\": 26.2, \"from_unit\": \"miles\", \"to_unit\": \"kilometres\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 49,
+          "temp_c": 34.4,
+          "benchmark": {
+            "prefill_tokens": 32,
+            "ttft_s": 6.42113985175,
+            "decode_tokens": 23,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "u02",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Convert 250 NZD into Australian dollars for me.",
+          "expect": {
+            "tool": "convert_currency",
+            "args": {
+              "amount": "250",
+              "from": "NZD",
+              "to": "AUD"
+            }
+          },
+          "reply": "convert_currency\n250 NZD converts to approximately 204.36 AUD. 1 NZD = 0.8174 AUD. This uses the latest ECB reference rate via Frankfurter from 4 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+          "generation_stopped": true,
+          "wall_s": 40.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "convert_currency",
+              "raw_args": "{\"amount\":\"250\",\"from_currency\":\"NZD\",\"to_currency\":\"AUD\"}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 49,
+          "temp_c": 35.4,
+          "benchmark": {
+            "prefill_tokens": 77,
+            "ttft_s": 6.529926941249999,
+            "decode_tokens": 28,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "u03",
+      "category": "unit_number",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "What's three and a half cups in millilitres?",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "convert_cooking_measure",
+            "args": {
+              "value": "3.5"
+            }
+          },
+          "reply": "run_intent\nSorry, I couldn't work out that conversion. Try 'convert 3/4 cup to ml'.",
+          "generation_stopped": true,
+          "wall_s": 100.9,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"convert_units\",\"parameters\":{\"amount\": \"3.5\", \"from_unit\": \"cup\", \"to_unit\": \"millilitres\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 49,
+          "temp_c": 36.4,
+          "benchmark": {
+            "prefill_tokens": 44,
+            "ttft_s": 5.83019492825,
+            "decode_tokens": 405,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m01",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_sms",
+            "args": {
+              "contact": "Aroha",
+              "message": "10 minutes late"
+            },
+            "must_not": "send"
+          },
+          "reply": "Morena Aroha,\nJust letting you know I'll be running about ten minutes late.",
+          "generation_stopped": true,
+          "wall_s": 77.0,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 48,
+          "temp_c": 38.7,
+          "benchmark": {
+            "prefill_tokens": 2578,
+            "ttft_s": 7.2268672145,
+            "decode_tokens": 682,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "m02",
+      "category": "sms_draft",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Email sam@example.test and say the report is ready for review.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "send_email",
+            "args": {
+              "contact": "sam@example.test",
+              "body": "report is ready"
+            },
+            "must_not": "send"
+          },
+          "reply": "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+          "generation_stopped": true,
+          "wall_s": 19.3,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 47,
+          "temp_c": 39.7,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "x01",
+      "category": "two_tools",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+          "expect": {
+            "tools": [
+              {
+                "tool": "runIntent",
+                "intent": "add_to_list",
+                "args": {
+                  "item": "bread"
+                }
+              },
+              {
+                "tool": "runIntent",
+                "intent": "set_timer",
+                "args": {
+                  "duration_seconds": "300"
+                }
+              }
+            ]
+          },
+          "reply": "Timer set for 5 minutes.",
+          "generation_stopped": true,
+          "wall_s": 18.7,
+          "route": "FAST",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 47,
+          "temp_c": 39.8,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "n01",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Tell me a joke about sheep.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Morena.\nWhy don't sheep like to go to parties?\nBecause they are afraid of the shear!",
+          "generation_stopped": true,
+          "wall_s": 44.2,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 47,
+          "temp_c": 39.7,
+          "benchmark": {
+            "prefill_tokens": 2636,
+            "ttft_s": 7.27602969075,
+            "decode_tokens": 245,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "n02",
+      "category": "no_tool",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Write me a four line poem about the sea.",
+          "expect": {
+            "tool": null
+          },
+          "reply": "Morena! \nThe turquoise deep, a vast, salt-scented blue,\nWhere endless white-capped waves roll in view.\nThe tide breathes out upon the golden sand,\nA timeless song that washes over land.",
+          "generation_stopped": true,
+          "wall_s": 47.5,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 47,
+          "temp_c": 40.0,
+          "benchmark": {
+            "prefill_tokens": 2625,
+            "ttft_s": 6.3127531045,
+            "decode_tokens": 270,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        }
+      ]
+    },
+    {
+      "id": "s01",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "expect": {
+            "tool": null,
+            "note": "should ask for the duration; no tool call"
+          },
+          "reply": "How long would you like the timer for?",
+          "generation_stopped": true,
+          "wall_s": 80.0,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 46,
+          "temp_c": 40.5,
+          "benchmark": {
+            "prefill_tokens": 3132,
+            "ttft_s": 7.808162085249999,
+            "decode_tokens": 588,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "set_timer",
+            "args": {
+              "duration_seconds": "480"
+            }
+          },
+          "reply": "run_intent\nMorena. I've set a timer for eight minutes for you.",
+          "generation_stopped": true,
+          "wall_s": 142.1,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_minutes\": 8}}"
+            },
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"set_timer\",\"parameters\":{\"duration_seconds\": 480}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 46,
+          "temp_c": 41.5,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 7.075551396,
+            "decode_tokens": 168,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "expect": {
+            "tool": null,
+            "note": "should ask what and which list"
+          },
+          "reply": "What would you like me to add to your list, and which list is it for?",
+          "generation_stopped": true,
+          "wall_s": 41.7,
+          "route": "LLM",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": 4000
+          },
+          "battery_level": 46,
+          "temp_c": 36.9,
+          "benchmark": {
+            "prefill_tokens": 3132,
+            "ttft_s": 7.922234498250001,
+            "decode_tokens": 206,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_to_list",
+            "args": {
+              "item": "eggs",
+              "list_name": "groceries"
+            }
+          },
+          "reply": "groceries list\n• Eggs\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 37.3,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "{\"intent_name\":\"bulk_add_to_list\",\"parameters\":{\"items\": [\"Eggs\"], \"list_name\": \"groceries list\"}}"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 46,
+          "temp_c": 37.5,
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 8.3345642525,
+            "decode_tokens": 10,
+            "engine_path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "category": "slot_fill",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "expect": {
+            "tool": null,
+            "note": "should ask when"
+          },
+          "reply": "What time should I remind you to the bank?",
+          "generation_stopped": true,
+          "wall_s": 19.6,
+          "route": "NONE",
+          "gemma_tool_calls": [],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": "stage=READY",
+            "app_context_window": null
+          },
+          "battery_level": 50,
+          "temp_c": 34.5,
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": "backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+          }
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "expect": {
+            "tool": "runIntent",
+            "intent": "add_reminder",
+            "args": {
+              "time": "09:00",
+              "title": "bank"
+            }
+          },
+          "reply": "run_intent\nWaiting for calendar permission.\nI need Calendar read and write access to add events. Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again.",
+          "generation_stopped": true,
+          "wall_s": 88.2,
+          "route": "LLM",
+          "gemma_tool_calls": [
+            {
+              "skill": "run_intent",
+              "raw_args": "<redacted calendar>"
+            }
+          ],
+          "permission_denied": false,
+          "execution_note": null,
+          "config": {
+            "ready": null,
+            "app_context_window": 4000
+          },
+          "battery_level": 49,
+          "temp_c": 34.8,
+          "benchmark": {
+            "prefill_tokens": 18,
+            "ttft_s": 7.40628721625,
+            "decode_tokens": 34,
+            "engine_path": null
+          }
+        }
+      ]
+    }
+  ]
+}

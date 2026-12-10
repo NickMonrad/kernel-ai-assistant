@@ -1,0 +1,29 @@
+{
+  "id": "deep-x01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Add bread to my shopping list and set a five minute timer for the oven.",
+  "expected": null,
+  "reply": "What would you like the email to say?",
+  "reply_source": "bubble",
+  "ui_reply": "What would you like the email to say?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "Add bread to my shopping list and set a five minute timer for the oven.",
+    "What would you like the email to say?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 2.7,
+  "logcat": [],
+  "events": [
+    "1796770560352|chat|turn_accepted|held=true",
+    "1796770560365|service|generation_fg|outcome=STARTED",
+    "1796770560429|service|generation_fg|outcome=STOPPED"
+  ]
+}

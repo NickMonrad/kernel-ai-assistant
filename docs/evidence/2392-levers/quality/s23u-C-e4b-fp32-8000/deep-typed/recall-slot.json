@@ -1,0 +1,33 @@
+{
+  "id": "recall-slot",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Morning.",
+  "expected": null,
+  "reply": "⏰\nthe bank\nTomorrow at 09:00\nTo-do list\nadd_reminder",
+  "reply_source": "bubble",
+  "ui_reply": "⏰\nthe bank\nTomorrow at 09:00\nTo-do list\nadd_reminder",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Morning.",
+    "⏰",
+    "the bank",
+    "Tomorrow at 09:00",
+    "To-do list",
+    "add_reminder",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 6.1,
+  "logcat": [],
+  "events": [
+    "1796770854384|chat|turn_accepted|held=true",
+    "1796770854388|service|generation_fg|outcome=STARTED",
+    "1796770854455|intent|add_reminder|route=SLOT_FILL|success=true|outcome=SUCCESS",
+    "1796770855026|service|generation_fg|outcome=STOPPED"
+  ]
+}

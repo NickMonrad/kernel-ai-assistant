@@ -1,0 +1,90 @@
+{
+  "label": "s23u-B-e2b-fp32-8000",
+  "variant": "v2",
+  "items": "red, blue, green, yellow, purple",
+  "turn2_third": "green",
+  "turn2_ok": false,
+  "turn3_last": "purple",
+  "turn3_ok": true,
+  "turns2_3_plain_chat": false,
+  "pass": false,
+  "turns": [
+    {
+      "id": "list-1",
+      "reply": "OK.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 0,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-2",
+      "reply": "run_intent\nI couldn't do that one. Try asking another way.",
+      "reply_kind": "tool_output",
+      "generation_stopped": true,
+      "routes": [
+        "1796624175634|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE"
+      ],
+      "oom": [
+        {
+          "tokens_in_use": 2786,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    },
+    {
+      "id": "list-3",
+      "reply": "1. List: red, blue, green, yellow, purple.\n2. The last item is purple.\n3. Formulate a direct and clear answer, keeping the established persona.\n[/think]\nPurple was the last one on that list, <name>.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 3890,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": [
+        "12-07 16:16:57.150 10924 10924 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay"
+      ]
+    },
+    {
+      "id": "list-4",
+      "reply": "Red, blue, green, yellow, and purple.",
+      "reply_kind": "answer",
+      "generation_stopped": true,
+      "routes": [],
+      "oom": [
+        {
+          "tokens_in_use": 3051,
+          "budget": 8000,
+          "threshold": 6000,
+          "proactive_reset": false
+        }
+      ],
+      "events": []
+    }
+  ],
+  "turn4_items_present": [
+    "red",
+    "blue",
+    "green",
+    "yellow",
+    "purple"
+  ],
+  "turn4_all_items": true,
+  "turn4_plain_chat": true
+}

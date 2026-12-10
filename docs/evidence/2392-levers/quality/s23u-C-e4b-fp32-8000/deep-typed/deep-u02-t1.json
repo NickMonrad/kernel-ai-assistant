@@ -1,0 +1,36 @@
+{
+  "id": "deep-u02-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Convert 250 NZD into Australian dollars for me.",
+  "expected": null,
+  "reply": "250 NZD converts to approximately 205.36 AUD. 1 NZD = 0.8214 AUD. This uses the latest ECB reference rate via Frankfurter from 8 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+  "reply_source": "db",
+  "ui_reply": "250 NZD converts to approximately 205.36 AUD. 1 NZD = 0.8214 AUD. This uses the latest ECB reference rate via Frankfurter from 8 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "250 NZD converts to approximately 205.36 AUD. 1 NZD = 0.8214 AUD. This uses the latest ECB reference rate via Frankfurter from 8 Dec 2026. Exchange rates are not real-time and may have moved since then.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 45.9,
+  "logcat": [
+    "12-09 08:51:08.626 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.114782802s, TTFT=18.082470701749997s, prefill=77 tokens @ 10.50268475308656 tokens/s, decode=32 tokens @ 17.800308359859308 tokens/s [backend=GPU]",
+    "12-09 08:50:31.220 15036 15036 D KernelOOM: tokens_in_use=4504 budget=8000 threshold=6000 proactive_reset=false",
+    "12-09 08:50:31.949 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 08:50:33.756 15036 15036 D KernelAI: generation_context_budget generation_id=83c20d08-42-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6741 current_prompt_excluding_rag_tokens=168 response_reserve_tokens=1024 max_tool_result_tokens=67"
+  ],
+  "events": [
+    "1796770231052|chat|turn_accepted|held=true",
+    "1796770231082|service|generation_fg|outcome=STARTED",
+    "1796770233756|generation|stage|stage=START",
+    "1796770259463|skill|convert_currency|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796770267081|generation|stage|stage=FIRST_TOKEN",
+    "1796770269425|generation|stage|stage=END|outcome=COMPLETE",
+    "1796770269451|service|generation_fg|outcome=STOPPED"
+  ]
+}

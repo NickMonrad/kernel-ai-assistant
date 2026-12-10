@@ -1,0 +1,37 @@
+{
+  "id": "deep-m01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Draft a text to Aroha saying I'll be ten minutes late.",
+  "expected": null,
+  "reply": "\"Hey Aroha, just letting you know I'll be about ten minutes late.\"",
+  "reply_source": "bubble",
+  "ui_reply": "\"Hey Aroha, just letting you know I'll be about ten minutes late.\"",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Draft a text to Aroha saying I'll be ten minutes late.",
+    "Thinking",
+    "\"Hey Aroha, just letting you know I'll be about ten minutes late.\"",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 64.0,
+  "logcat": [
+    "12-09 08:53:32.639 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.257510407s, TTFT=17.75241745s, prefill=5687 tokens @ 321.7832671124493 tokens/s, decode=470 tokens @ 12.653246290254682 tokens/s [backend=GPU]",
+    "12-09 08:52:35.189 15036 15036 D KernelOOM: tokens_in_use=6521 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 08:52:35.801 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 08:52:37.776 15036 15036 D KernelAI: generation_context_budget generation_id=724fa636-44-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6422 current_prompt_excluding_rag_tokens=170 response_reserve_tokens=1024 max_tool_result_tokens=384"
+  ],
+  "events": [
+    "1796770355041|chat|turn_accepted|held=true",
+    "1796770355057|service|generation_fg|outcome=STARTED",
+    "1796770357776|generation|stage|stage=START",
+    "1796770411367|generation|stage|stage=FIRST_TOKEN",
+    "1796770413868|generation|stage|stage=END|outcome=COMPLETE",
+    "1796770413874|service|generation_fg|outcome=STOPPED"
+  ]
+}

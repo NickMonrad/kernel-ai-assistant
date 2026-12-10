@@ -1,0 +1,189 @@
+{
+  "config": "cfgA",
+  "mode": "trial",
+  "trial": 1,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "30414",
+  "pid_after": "30414",
+  "slept_at_s": 0.16518425941467285,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 124.60810828208923,
+  "reply_completed": true,
+  "reply_chars": 3256,
+  "reply_head": "Kia ora.\n\nPhotosynthesis is the incredible biological process by which plants, algae, and some bacteria convert light energy into chemical energy (sugar). It’s essentially how they feed themselves, ma",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796708069929|chat|turn_accepted|held=true",
+    "1796708069980|service|generation_fg|outcome=STARTED",
+    "1796708070996|generation|stage|stage=START",
+    "1796708100738|generation|stage|stage=FIRST_TOKEN",
+    "1796708193485|generation|stage|stage=END|outcome=COMPLETE",
+    "1796708193499|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 87,
+  "temp_before_c": 39.5,
+  "battery_after": 86,
+  "temp_after_c": 40.8,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.2,
+      "30414"
+    ],
+    [
+      6.3,
+      "30414"
+    ],
+    [
+      9.6,
+      "30414"
+    ],
+    [
+      12.8,
+      "30414"
+    ],
+    [
+      16.3,
+      "30414"
+    ],
+    [
+      19.7,
+      "30414"
+    ],
+    [
+      22.9,
+      "30414"
+    ],
+    [
+      26.2,
+      "30414"
+    ],
+    [
+      29.4,
+      "30414"
+    ],
+    [
+      32.6,
+      "30414"
+    ],
+    [
+      35.8,
+      "30414"
+    ],
+    [
+      39.0,
+      "30414"
+    ],
+    [
+      42.3,
+      "30414"
+    ],
+    [
+      45.5,
+      "30414"
+    ],
+    [
+      48.8,
+      "30414"
+    ],
+    [
+      52.1,
+      "30414"
+    ],
+    [
+      55.4,
+      "30414"
+    ],
+    [
+      58.6,
+      "30414"
+    ],
+    [
+      61.9,
+      "30414"
+    ],
+    [
+      65.2,
+      "30414"
+    ],
+    [
+      68.4,
+      "30414"
+    ],
+    [
+      71.7,
+      "30414"
+    ],
+    [
+      75.0,
+      "30414"
+    ],
+    [
+      78.4,
+      "30414"
+    ],
+    [
+      81.7,
+      "30414"
+    ],
+    [
+      85.0,
+      "30414"
+    ],
+    [
+      88.3,
+      "30414"
+    ],
+    [
+      91.5,
+      "30414"
+    ],
+    [
+      94.9,
+      "30414"
+    ],
+    [
+      98.2,
+      "30414"
+    ],
+    [
+      101.4,
+      "30414"
+    ],
+    [
+      104.7,
+      "30414"
+    ],
+    [
+      108.0,
+      "30414"
+    ],
+    [
+      111.3,
+      "30414"
+    ],
+    [
+      114.6,
+      "30414"
+    ],
+    [
+      117.8,
+      "30414"
+    ],
+    [
+      121.1,
+      "30414"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "In short, the plant takes in Light, Water, and CO₂ and converts it into Glucose and O₂.",
+    "Hope that helps clarify the whole rigmarole, mate.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

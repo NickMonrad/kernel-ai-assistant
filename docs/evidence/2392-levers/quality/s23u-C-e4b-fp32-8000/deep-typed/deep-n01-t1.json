@@ -1,0 +1,32 @@
+{
+  "id": "deep-n01-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Tell me a joke about sheep.",
+  "expected": null,
+  "reply": "Email composer opened to sam@example.test and say the report is ready for review..",
+  "reply_source": "db",
+  "ui_reply": "Email sam@example.test and say the report is ready for review.\nWhat's the subject of your email to sam@example.test and say the report is ready for review.?\nAdd bread to my shopping list and set a five minute timer for the oven.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Email sam@example.test and say the report is ready for review.",
+    "What's the subject of your email to sam@example.test and say the report is ready for review.?",
+    "Add bread to my shopping list and set a five minute timer for the oven.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 7.8,
+  "logcat": [
+    "12-09 08:56:15.024 15036 15036 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]"
+  ],
+  "events": [
+    "1796770574961|chat|turn_accepted|held=true",
+    "1796770574969|service|generation_fg|outcome=STARTED",
+    "1796770575104|intent|send_email|route=SLOT_FILL|success=true|outcome=SUCCESS",
+    "1796770575149|service|generation_fg|outcome=STOPPED"
+  ]
+}

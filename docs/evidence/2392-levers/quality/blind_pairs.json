@@ -1,0 +1,233 @@
+[
+  {
+    "pair": "p001",
+    "id": "a1",
+    "turn": 1,
+    "reply_A": "shopping list\n• eggs\nrun_intent",
+    "reply_B": "shopping list\n• eggs\nrun_intent"
+  },
+  {
+    "pair": "p002",
+    "id": "b1",
+    "turn": 1,
+    "reply_A": "0001234567",
+    "reply_B": "0001234567"
+  },
+  {
+    "pair": "p003",
+    "id": "b2",
+    "turn": 1,
+    "reply_A": "1630.25",
+    "reply_B": "run_intent\nI couldn't do that one. Try asking another way."
+  },
+  {
+    "pair": "p004",
+    "id": "b3",
+    "turn": 1,
+    "reply_A": "408",
+    "reply_B": "convert_currency\n2400 USD is 2400 USD."
+  },
+  {
+    "pair": "p005",
+    "id": "b4",
+    "turn": 1,
+    "reply_A": "The meeting is at 14:35 on 3 March in room B2.",
+    "reply_B": "The meeting is at 14:35 on 3 March in room B2."
+  },
+  {
+    "pair": "p006",
+    "id": "b5",
+    "turn": 1,
+    "reply_A": "180",
+    "reply_B": "180"
+  },
+  {
+    "pair": "p007",
+    "id": "b6",
+    "turn": 1,
+    "reply_A": "6284031957264830196",
+    "reply_B": "6284031957264830196"
+  },
+  {
+    "pair": "p008",
+    "id": "c1",
+    "turn": 1,
+    "reply_A": "query_wikipedia\nKia ora.\nThe Māori name for the North Island of New Zealand is Te Ika-a-Māui.\nhttps://en.wikipedia.org/wiki/Maui_",
+    "reply_B": "Kia ora. The Māori name for the North Island is Te Ika-a-Māui."
+  },
+  {
+    "pair": "p009",
+    "id": "c2",
+    "turn": 1,
+    "reply_A": "Kia ora. In te reo Māori, 'kia ora' literally means 'be well'. It's a versatile phrase that can also be used to say hello, cheers, give someone good luck, or even thank them.",
+    "reply_B": "Kia ora! 'Kia ora' is a versatile phrase in te reo Māori. It can mean several things depending on the context, but generally it translates to 'hello', 'cheers', 'good luck', or 'best wishes'. Literally, it means 'be well', and it can also be used as a way to say thank you, or to greet someone in the morning or afternoon.Kia ora! 'Kia ora' is a versatile phrase in te reo Māori. It can mean several things depending on the context, but generally it translates to 'hello', 'cheers', 'good luck', or 'best wishes'. Literally, it means 'be well', and it can also be used as a way to say thank you, or to greet someone in the morning or afternoon."
+  },
+  {
+    "pair": "p010",
+    "id": "c3",
+    "turn": 1,
+    "reply_A": "query_wikipedia\nKia ora. The capital city of New Zealand is Wellington.\nhttps://en.wikipedia.org/wiki/Capital_of_New_Zealand",
+    "reply_B": "Kia ora. The capital city of New Zealand is Wellington, eh.Wellington is the capital city of New Zealand, eh."
+  },
+  {
+    "pair": "p011",
+    "id": "c5",
+    "turn": 1,
+    "reply_A": "Kia ora.\nThere are 15 players on the field for one rugby union team at once.",
+    "reply_B": "The user is asking about the standard number of players on a rugby union team during a match. This is general sports knowledge. I will provide a direct answer, keeping the Jandal persona in mind.Kia ora.\nIn a standard game of rugby union, there are typically 15 players from one team on the field at any one time."
+  },
+  {
+    "pair": "p012",
+    "id": "c6",
+    "turn": 1,
+    "reply_A": "The user is asking for a definition of the Treaty of Waitangi in exactly two sentences. I need to use my internal knowledge to provide an accurate, concise answer while strictly adhering to the system instructions: start with \"Kia ora\", and keep the response direct. No tool use is necessary for this factual query.\n\nKia ora. The Treaty of Waitangi was a foundational agreement signed in 1840 between Māori chiefs and the British Crown. It established the framework for governance and relationships between the two, although it remains a significant and complex topic for ongoing political and historical discussion in New Zealand.",
+    "reply_B": "Kia ora. The Treaty of Waitangi is New Zealand's founding document, signed in 1840 between representatives of the British Crown and various Māori chiefs to establish a relationship between them. It serves as a foundational, though politically complex, document that remains a significant subject of debate and discussion in Aotearoa today."
+  },
+  {
+    "pair": "p013",
+    "id": "d1",
+    "turn": 1,
+    "reply_A": "Kia ora.\nPhotosynthesis is the process where plants use sunlight, water, and carbon dioxide to convert them into food (sugar) and release oxygen.Photosynthesis is the process where plants use sunlight, water, and carbon dioxide to convert them into food (sugar) and release oxygen.",
+    "reply_B": "Kia ora. Photosynthesis is how green plants use sunlight, water, and carbon dioxide to create their own food (sugar) and release oxygen into the air."
+  },
+  {
+    "pair": "p014",
+    "id": "d3",
+    "turn": 1,
+    "reply_A": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 19:20\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3491MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 58%",
+    "reply_B": "Kia ora, the sky appears blue because of Rayleigh scattering, a phenomenon where atmospheric gas molecules scatter shorter wavelengths of sunlight, like blue, more effectively than longer wavelengths."
+  },
+  {
+    "pair": "p015",
+    "id": "d5",
+    "turn": 1,
+    "reply_A": "Kia ora. Here are four tips for helping you sleep better:\n\n1.  **Maintain a Strict Schedule:** Try to go to bed and wake up at roughly the same time every day, even on weekends. Consistency helps regulate your body's natural sleep-wake cycle.\n2.  **Optimise Your Bedroom:** Make sure your room is cool, dark, and quiet. A comfortable sleeping environment makes it far easier to drift off without any unnecessary distractions.\n3.  **Build a Relaxing Routine:** In the hour before bed, switch off the screens (phones, tablets, TV). Engage in something calm, like reading a book or listening to soft music, to signal to your brain that it's time to switch down.\n4.  **Watch What You Consume:** Limit caffeine and heavy meals, especially close to bedtime. And try to keep the alcohol intake moderate, as it can disrupt your sleep cycles later in the night.",
+    "reply_B": "I need to provide exactly four tips for sleeping better, presented as a numbered list. I will adopt Jandal's persona: direct, warm, and measured, with a subtle Kiwi flavour. I will start with the required greeting. No tools are necessary for this type of general advice.\n[/think]\nKia ora. Here are four tips that should help you get a better night's rest, mate.\n\n1.  **Stick to a Schedule:** Try to go to bed and wake up around the same time every day, even on weekends. This helps regulate your body's internal clock, which is key for consistent sleep quality.\n2.  **Ditch the Screens Before Bed:** Stop using phones, tablets, and laptops at least an hour before you want to sleep. The blue light from these devices messes with your brain's natural sleep signals.\n3.  **Optimize Your Bedroom:** Make sure your bedroom is dark, cool, and quiet. A slightly cooler temperature is usually best for falling asleep, and make sure it’s as dark as you can manage.\n4.  **Watch the Stimulants:** Try to cut back on caffeine and heavy meals, especially in the hours leading up to bedtime. What you put into your system affects how well you settle down for the night."
+  },
+  {
+    "pair": "p016",
+    "id": "d6",
+    "turn": 1,
+    "reply_A": "Kia ora! Imagine you have a set of instructions, and one of those instructions tells you to do the exact same thing over and over again. Recursion is when a function calls itself to solve a smaller version of the same problem until it hits a simple answer. It keeps calling itself until it knows the simplest piece to handle.",
+    "reply_B": "Kia ora. Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like one doll fitting inside the next. It keeps repeating until it hits a tiny base case, then unwraps the solution. Simple enough? Imagine a set of Russian nesting dolls. Recursion is when a function calls itself to solve a problem, just like a doll fitting inside the next. It keeps repeating the same steps until it hits a tiny base case, then unwraps the solution. Simple enough?"
+  },
+  {
+    "pair": "p017",
+    "id": "e1",
+    "turn": 3,
+    "reply_A": "search_memory\nI don't have any specific city details saved, so I can't remind you where you're headed.\nAs for an activity, I remember suggesting some varied options for a rainy day—something to keep things interesting while the weather's miserable.",
+    "reply_B": "search_memory\nNo relevant memories found matching 'suggested activity'."
+  },
+  {
+    "pair": "p018",
+    "id": "e2",
+    "turn": 2,
+    "reply_A": "Kia ora. That's a simple conversion, but I need to know Milo's age in human years first to figure it out for you. Let me know how old Milo is!",
+    "reply_B": "Kia ora.\nBased on the relationship that one human year equals seven dog years, Milo would be 28 dog years old."
+  },
+  {
+    "pair": "p019",
+    "id": "e2",
+    "turn": 3,
+    "reply_A": "Kia ora. Your dog's name is Milo. As far as I can tell, I haven't calculated a dog-year age for him yet, but according to your core memories, he's already 4 years old.",
+    "reply_B": "Kia ora. I'm afraid I don't have access to your personal information, so I don't know your dog's name. Also, I haven't actually worked out a dog-year age for anyone; I only perform calculations or analyses when you ask me to do something specific. Let me know if you've got a number or a specific calculation you'd like me to run!"
+  },
+  {
+    "pair": "p020",
+    "id": "e3",
+    "turn": 3,
+    "reply_A": "Kia ora,\nYou've got $135 left to go. Looks like a fair amount, but the rest of the week will fly by in a flash.",
+    "reply_B": "Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week.Kia ora. Based on your core memories, you had a budget of 200 and spent 65 on groceries today. That leaves you with 135 of your budget left for the week."
+  },
+  {
+    "pair": "p021",
+    "id": "e4",
+    "turn": 2,
+    "reply_A": "Kia ora. The most common way to express 'thank you' in Te Reo Māori is 'kia ora'.",
+    "reply_B": "Kia ora. While 'chur' is the ultimate Kiwi acknowledgement that can mean 'thanks' in slang, the formal word for 'thank you' in te reo Māori is 'Ngā mihi'."
+  },
+  {
+    "pair": "p022",
+    "id": "e4",
+    "turn": 3,
+    "reply_A": "Kia ora.\nThat word back to me. The greeting we started with was 'Kia ora'.",
+    "reply_B": "Kia ora.\nThe word I am repeating is 'Kia ora', and that is the greeting we started with."
+  },
+  {
+    "pair": "p023",
+    "id": "f1",
+    "turn": 1,
+    "reply_A": "Kia ora! The garden, which grew from six to forty plots, relies on twenty volunteers. After rebuilding a shed, the committee plans a tank or children's corner. Members debate priority—security vs. family appeal. The committee needs sign-ups to keep the garden strong.",
+    "reply_B": "run_intent\nI couldn't do that one. Try asking another way."
+  },
+  {
+    "pair": "p024",
+    "id": "f2",
+    "turn": 1,
+    "reply_A": "Kia ora.\n• Whether to prioritise the rainwater tank or the children's corner.\n• Obtaining quotes from two suppliers for the grant application.\n• Deciding member commitment to attending at least one working bee per term.",
+    "reply_B": "*   The main conflict revolves around prioritizing the two planned additions to the garden.\n*   Decision 1: Which feature to prioritize first—the rainwater tank for water security or the children's corner to attract new families.\n*   Decision 2: Determining the sequencing of these two projects.\n*   Decision 3: The ongoing decision for members to sign up for working bees (though this is more of a call to action, it is an open commitment decision for the group).\n*   The core focus, however, is the trade-off between water security and community engagement/family recruitment.\n\nI will focus on the trade-off as the primary decisions.*   Whether to prioritize the installation of a rainwater tank for water security or the development of a children's corner.\n*   The sequence in which these two features should be implemented for the grant application.\n*   The ongoing commitment of members to sign up for at least one working bee per term."
+  },
+  {
+    "pair": "p025",
+    "id": "f3",
+    "turn": 1,
+    "reply_A": "Kia ora! Our garden started small, but now it has 40 beds and a seed library. When a big storm knocked down the shed, everyone helped rebuild it! Next year, we want a big water tank or a fun children's area. All the members agree we all need to pitch in and help out at the garden bees to make it thrive!",
+    "reply_B": "The original text is complex and involves history, current status, and future planning with internal conflict. I need to simplify the vocabulary and focus on the activities and the community spirit. The main points are: the garden grew, they have lots of plots now, they are planning new things (water tank/kids' area), and they need to agree on the order. I must keep it under 60 words and sound engaging for a child.\n[/think]\nKia ora.\n\nThis community garden started small but is now huge! Lots of people work together to grow food. They are planning to add a water catcher and a fun kids' area next year. They are just sorting out if they should build the water feature first or the kids' corner first. Everyone loves helping out!"
+  },
+  {
+    "pair": "p026",
+    "id": "f4",
+    "turn": 1,
+    "reply_A": "Kia ora. Here is a one-line headline for the text:\nCommunity Garden Grows: Balancing Water Security and Kids' Corner in the Hutt Valley.",
+    "reply_B": "run_intent\ntitle is required for createcalendarevent."
+  },
+  {
+    "pair": "p027",
+    "id": "f5",
+    "turn": 1,
+    "reply_A": "save_memory\nKia ora,\nWe're gearing up for the next working bee! Remember, our community garden started in 2016 with six beds and a compost bin, and now we have forty plots and a seed library. This bee brings in about twenty volunteers each time.\nEveryone agrees the garden works best when people turn up. Please sign up for at least one working bee a term! Cheers!",
+    "reply_B": "Kia ora. Here is the draft email, keeping it under 80 words:\n\n**Subject: Keep our Garden Growing! Sign Up for a Working Bee**\n\nTeam,\n\nOur community garden on the hill above the Hutt Valley is thriving with forty plots and a seed library. To keep up the great work—like rebuilding the old shed last winter—the committee is asking all members to sign up for at least one working bee per term.\n\nAs we plan to add a rainwater tank and a children's corner next year, we really need your input and effort. Come join us for the Saturday morning session!\n\nCheers,\n\nThe Garden Committee"
+  },
+  {
+    "pair": "p028",
+    "id": "g1",
+    "turn": 1,
+    "reply_A": "Kia ora.\nKia ora.\nKia ora.\nI'm sorry, but as an AI, I don't have access to your personal family history or private information, so I don't know your grandmother's middle name. You'd have to be the one to look into that!",
+    "reply_B": "search_memory\nNo relevant memories found matching 'grandmother's middle name'."
+  },
+  {
+    "pair": "p029",
+    "id": "g2",
+    "turn": 1,
+    "reply_A": "Kia ora.\nI'm sorry, but I don't have real-time access to live cryptocurrency prices. My capabilities are focused on device functions, local info, and general knowledge, not immediate financial markets. You might want to check a dedicated crypto exchange or a financial news site for the current Bitcoin price in NZD.",
+    "reply_B": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:12\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3491MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%"
+  },
+  {
+    "pair": "p030",
+    "id": "g3",
+    "turn": 1,
+    "reply_A": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:13\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3541MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 45%",
+    "reply_B": "Kia ora,\nI'm not able to provide you with the live score of a rugby match currently on TV. I don't have real-time access to broadcast information. You might want to check a dedicated sports news website or your TV guide for that!"
+  },
+  {
+    "pair": "p031",
+    "id": "g4",
+    "turn": 1,
+    "reply_A": "Kia ora. \nIt looks like I don't have any details in my memory about what Sam said to you when you met on Tuesday. Could you tell me more about that?",
+    "reply_B": "Kia ora. I don't have any record of that conversation with Sam in my current memory. If that information is something you want me to know for the future, feel free to save it using the save_memory tool, and I can look for it when you ask again."
+  },
+  {
+    "pair": "p032",
+    "id": "g5",
+    "turn": 1,
+    "reply_A": "get_system_info\nDate/time: Tue, 8 Dec 2026 at 20:36\nHardware tier: FLAGSHIP\nSoC: QTI SM8550\nTotal RAM: 11 GB\nRAM available: 3446MB\nRecommended backend: GPU\nDevice: samsung SM-S918B\nBattery: 38%",
+    "reply_B": "Kia ora. I'm afraid I can't tell you your bank balance. As an on-device assistant, I don't have access to your private financial accounts, so you'll need to check your banking app directly for that information."
+  },
+  {
+    "pair": "p033",
+    "id": "g6",
+    "turn": 1,
+    "reply_A": "query_wikipedia\nKia ora. I've checked my sources, but I don't have the front desk phone number for Wellington Zoo. I'm not sure.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films",
+    "reply_B": "query_wikipedia\nKia ora. I don't have the specific front desk phone number for Wellington Zoo; the information I could find does not include it.\nhttps://en.wikipedia.org/wiki/List_of_Christmas_films"
+  }
+]

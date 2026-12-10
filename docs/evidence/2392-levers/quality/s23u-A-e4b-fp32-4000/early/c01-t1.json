@@ -1,0 +1,38 @@
+{
+ "id": "c01-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "<adb-tcp>",
+ "prompt": "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+ "expected": null,
+ "reply": "run_intent\nWaiting for calendar permission.\nI need calendar access to read your events. Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again.",
+ "ui_nodes": [
+  "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+  "Thinking",
+  "run_intent",
+  "Waiting for calendar permission.",
+  "I need calendar access to read your events. Allow it when prompted, or turn on Calendar in App info if Android won't ask. Then ask again.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Is there anything on my calendar on Frid…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 92.6,
+ "logcat": [
+  "12-07 07:09:05.793  4717  4717 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 07:09:20.651  4717  4967 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 07:10:33.526  4717  5196 I LiteRtInferenceEngine: LiteRT benchmark: init=29.573863270999997s, TTFT=8.002407213s, prefill=18 tokens @ 27.45717266055271 tokens/s, decode=329 tokens @ 11.737574724963892 tokens/s [backend=GPU]"
+ ],
+ "events": [
+  "1796591346427|engine|init_stage|stage=START",
+  "1796591346455|chat|turn_accepted|held=true",
+  "1796591346532|service|generation_fg|outcome=STARTED",
+  "1796591362602|engine|init_stage|stage=READY",
+  "1796591364551|generation|stage|stage=START",
+  "1796591404830|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=CAPABILITY_REQUIRED",
+  "1796591430549|generation|stage|stage=FIRST_TOKEN",
+  "1796591433621|generation|stage|stage=END|outcome=COMPLETE",
+  "1796591433667|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "tool_output"
+}

@@ -1,0 +1,34 @@
+{
+  "id": "d1-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Describe photosynthesis in under 30 words.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [
+    "The process mainly takes place in the leaves, where a green pigment called chlorophyll captures light energy. Water is absorbed through the roots, and carbon dioxide is taken in from the air through small holes in the leaves called stomata. Within the chloroplasts, this captured light energy is used to convert water and carbon dioxide into glucose (a type of sugar) and oxygen. Glucose serves as the plant's food for growth and energy. Oxygen is released as a byproduct, which is essential for respiration for plants and for nearly all animal life.",
+    "In simple terms, plants are essentially little food factories that use sun, water, and air to bake their own fuel for themselves and give us the clean air to breathe. It's a brilliant biological system, really.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Describe photosynthesis in under 30 word…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 146.9,
+  "logcat": [
+    "12-06 20:06:02.413  9068  9068 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:06:14.000  9068  9194 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:07:12.744  9068  9337 I LiteRtInferenceEngine: LiteRT benchmark: init=28.045394595999998s, TTFT=10.925572009s, prefill=2579 tokens @ 239.45874954812015 tokens/s, decode=223 tokens @ 6.432945483313301 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796551563005|engine|init_stage|stage=START",
+    "1796551563037|chat|turn_accepted|held=true",
+    "1796551563103|service|generation_fg|outcome=STARTED",
+    "1796551582091|engine|init_stage|stage=READY",
+    "1796551587198|generation|stage|stage=START",
+    "1796551600813|generation|stage|stage=FIRST_TOKEN",
+    "1796551642152|generation|stage|stage=END|outcome=COMPLETE",
+    "1796551642168|service|generation_fg|outcome=STOPPED"
+  ]
+}

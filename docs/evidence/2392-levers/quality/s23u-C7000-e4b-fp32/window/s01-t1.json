@@ -1,0 +1,39 @@
+{
+  "id": "s01-t1",
+  "build": "s23u-C7000-e4b-fp32",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Could you set something up so I know when the timer's up? Eight minutes, the tea is brewing.",
+  "expected": null,
+  "reply": "run_intent\nI've set a timer for eight minutes. Hopefully, the tea is brewed by then.",
+  "reply_source": "bubble",
+  "ui_reply": "run_intent\nI've set a timer for eight minutes. Hopefully, the tea is brewed by then.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Could you set something up so I know when the timer's up? Eight minutes, the tea is brewing.",
+    "Thinking",
+    "run_intent",
+    "I've set a timer for eight minutes. Hopefully, the tea is brewed by then.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Could you set something up so I know whe…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 47.7,
+  "logcat": [
+    "12-09 09:28:09.769 21855 22648 I LiteRtInferenceEngine: LiteRT benchmark: init=33.907618685s, TTFT=10.44758178275s, prefill=20 tokens @ 3.1271068535512385 tokens/s, decode=19 tokens @ 10.919139202534058 tokens/s [backend=GPU]",
+    "12-09 09:27:27.342 21855 21855 D KernelOOM: tokens_in_use=0 budget=7000 threshold=5250 proactive_reset=false",
+    "12-09 09:27:27.428 21855 21855 D KernelAI: generation_context_budget generation_id=864f5b5d-1-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1647 response_reserve_tokens=1024 max_tool_result_tokens=1929"
+  ],
+  "events": [
+    "1796772447079|chat|turn_accepted|held=true",
+    "1796772447108|service|generation_fg|outcome=STARTED",
+    "1796772447428|generation|stage|stage=START",
+    "1796772468116|intent|set_timer|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796772481613|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796772488261|generation|stage|stage=FIRST_TOKEN",
+    "1796772489862|generation|stage|stage=END|outcome=COMPLETE",
+    "1796772489873|service|generation_fg|outcome=STOPPED"
+  ]
+}

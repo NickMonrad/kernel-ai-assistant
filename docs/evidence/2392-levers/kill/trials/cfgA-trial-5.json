@@ -1,0 +1,221 @@
+{
+  "config": "cfgA",
+  "mode": "trial",
+  "trial": 5,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "14076",
+  "pid_after": "14076",
+  "slept_at_s": 0.16317176818847656,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 123.42396855354309,
+  "reply_completed": true,
+  "reply_chars": 2861,
+  "reply_head": "Kia ora. Photosynthesis is a proper staunch process for plants, basically how they cook their own food out of sunlight and air. Here's the detailed, step-by-step rundown of how it all goes down inside",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796709402091|chat|turn_accepted|held=true",
+    "1796709402124|service|generation_fg|outcome=STARTED",
+    "1796709403222|generation|stage|stage=START",
+    "1796709437236|generation|stage|stage=FIRST_TOKEN",
+    "1796709523150|generation|stage|stage=END|outcome=COMPLETE",
+    "1796709523159|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 81,
+  "temp_before_c": 39.7,
+  "battery_after": 81,
+  "temp_after_c": 41.5,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.2,
+      "14076",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.4,
+      "14076",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.7,
+      "14076",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.1,
+      "14076",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.3,
+      "14076",
+      "mWakefulness=Dozing"
+    ],
+    [
+      19.7,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      23.1,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      26.4,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      29.6,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      32.8,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      36.1,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      39.4,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      42.7,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      46.0,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      49.3,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      52.7,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      56.1,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      59.4,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      62.8,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      66.2,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      69.7,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      73.0,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      76.3,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      79.5,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      82.9,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      86.2,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      89.5,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      92.9,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      96.3,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      99.6,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      103.1,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      106.4,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      109.7,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      113.1,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      116.4,
+      "14076",
+      "mWakefulness=Awake"
+    ],
+    [
+      119.8,
+      "14076",
+      "mWakefulness=Awake"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "• Storage and Structure: The plant can store excess glucose by converting it into complex carbohydrates, like starch (for food reserves), or into cellulose (which forms the plant's cell walls, providing structure).",
+    "In short: Light + Water + Carbon Dioxide → Glucose + Oxygen.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "deep-t03-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+  "expected": null,
+  "reply": "run_intent\nThe countdown has been cancelled.",
+  "reply_source": "bubble",
+  "ui_reply": "run_intent\nThe countdown has been cancelled.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Actually, scrap the countdown I started a moment ago; the kettle is already on.",
+    "Thinking",
+    "run_intent",
+    "The countdown has been cancelled.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 31.8,
+  "logcat": [
+    "12-09 08:07:45.231 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.143148115000002s, TTFT=9.15655360975s, prefill=18 tokens @ 26.50287645583135 tokens/s, decode=7 tokens @ 12.004234709870131 tokens/s [backend=GPU]",
+    "12-09 08:07:18.429 15036 15036 D KernelOOM: tokens_in_use=2722 budget=8000 threshold=6000 proactive_reset=false",
+    "12-09 08:07:18.430 15036 15036 D KernelAI: generation_context_budget generation_id=19f9a06a-27-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2722 current_prompt_excluding_rag_tokens=1684 response_reserve_tokens=1024 max_tool_result_tokens=2570"
+  ],
+  "events": [
+    "1796767638288|chat|turn_accepted|held=true",
+    "1796767638300|service|generation_fg|outcome=STARTED",
+    "1796767638430|generation|stage|stage=START",
+    "1796767663955|intent|cancel_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796767664893|generation|stage|stage=FIRST_TOKEN",
+    "1796767665311|generation|stage|stage=END|outcome=COMPLETE",
+    "1796767665321|service|generation_fg|outcome=STOPPED"
+  ]
+}

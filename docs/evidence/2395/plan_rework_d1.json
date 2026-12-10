@@ -1,0 +1,19 @@
+{
+  "turns": [
+    {
+      "id": "d1-r1",
+      "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+      "expected": "4817362950318274650193847261058392716405"
+    },
+    {
+      "id": "d1-r2",
+      "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+      "expected": "4817362950318274650193847261058392716405"
+    },
+    {
+      "id": "d1-r3",
+      "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+      "expected": "4817362950318274650193847261058392716405"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "turns": [
+    {
+      "id": "q1-r1",
+      "prompt": "In which years did New Zealand win the Rugby World Cup? Answer with years only.",
+      "expected": "1987, 2011, 2015"
+    },
+    {
+      "id": "q1-r2",
+      "prompt": "In which years did New Zealand win the Rugby World Cup? Answer with years only.",
+      "expected": "1987, 2011, 2015"
+    },
+    {
+      "id": "q2-r1",
+      "prompt": "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+      "expected": "2007-2009; Hiphopopotamus vs Rhymenoceros; Binary Solo"
+    },
+    {
+      "id": "q2-r2",
+      "prompt": "In which years did Flight of the Conchords air on HBO, and name two of their songs with their exact titles.",
+      "expected": "2007-2009; Hiphopopotamus vs Rhymenoceros; Binary Solo"
+    },
+    {
+      "id": "q3-r1",
+      "prompt": "List the years 2001 through 2010 separated by commas, nothing else.",
+      "expected": "2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010"
+    },
+    {
+      "id": "q3-r2",
+      "prompt": "List the years 2001 through 2010 separated by commas, nothing else.",
+      "expected": "2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010"
+    },
+    {
+      "id": "d1-r1",
+      "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+      "expected": "4817362950318274650193847261058392716405"
+    },
+    {
+      "id": "d1-r2",
+      "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+      "expected": "4817362950318274650193847261058392716405"
+    },
+    {
+      "id": "d1-r3",
+      "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+      "expected": "4817362950318274650193847261058392716405"
+    },
+    {
+      "id": "d2-r1",
+      "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+      "expected": "9023718465029371846202937158401926384710"
+    },
+    {
+      "id": "d2-r2",
+      "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+      "expected": "9023718465029371846202937158401926384710"
+    },
+    {
+      "id": "d2-r3",
+      "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+      "expected": "9023718465029371846202937158401926384710"
+    },
+    {
+      "id": "d3-r1",
+      "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+      "expected": "1586402937718462093514708263911548207316"
+    },
+    {
+      "id": "d3-r2",
+      "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+      "expected": "1586402937718462093514708263911548207316"
+    },
+    {
+      "id": "d3-r3",
+      "prompt": "Copy the following digits exactly and output only the copy: 1586402937718462093514708263911548207316",
+      "expected": "1586402937718462093514708263911548207316"
+    }
+  ]
+}

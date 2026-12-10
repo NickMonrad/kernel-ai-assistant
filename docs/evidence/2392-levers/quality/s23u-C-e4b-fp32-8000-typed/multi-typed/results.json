@@ -1,0 +1,144 @@
+{
+  "label": "s23u-C-e4b-fp32-8000-typed",
+  "serial": "<adb-tcp>",
+  "config": "cfgC",
+  "results": [
+    {
+      "id": "s01",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Set a timer for me.",
+          "reply": "How long would you like the timer to be?",
+          "generation_stopped": true,
+          "wall_s": 35.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 3535,
+            "ttft_s": 10.846549149,
+            "decode_tokens": 248,
+            "engine_path": null
+          },
+          "battery_level": 99,
+          "temp_c": 40.9
+        },
+        {
+          "turn": 2,
+          "prompt": "Make it eight minutes.",
+          "reply": "run_intent\nThe timer is set for eight minutes. Ka pai.",
+          "generation_stopped": true,
+          "wall_s": 35.6,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "set_timer",
+              "success": "false",
+              "outcome": "FAILURE"
+            },
+            {
+              "category": "intent",
+              "name": "set_timer",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 10.846549149,
+            "decode_tokens": 37,
+            "engine_path": null
+          },
+          "battery_level": 98,
+          "temp_c": 40.8
+        }
+      ]
+    },
+    {
+      "id": "s02",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Add something to my list.",
+          "reply": "What would you like to add to your list, and which list is it for?",
+          "generation_stopped": true,
+          "wall_s": 29.1,
+          "route": "LLM",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": 3527,
+            "ttft_s": 11.31332351825,
+            "decode_tokens": 161,
+            "engine_path": null
+          },
+          "battery_level": 98,
+          "temp_c": 41.6
+        },
+        {
+          "turn": 2,
+          "prompt": "Eggs, please, on the groceries list.",
+          "reply": "groceries list\n• Eggs\nrun_intent",
+          "generation_stopped": true,
+          "wall_s": 25.5,
+          "route": "LLM",
+          "tool_calls": [
+            {
+              "category": "intent",
+              "name": "bulk_add_to_list",
+              "success": "true",
+              "outcome": "SUCCESS"
+            }
+          ],
+          "benchmark": {
+            "prefill_tokens": 20,
+            "ttft_s": 11.31332351825,
+            "decode_tokens": 49,
+            "engine_path": null
+          },
+          "battery_level": 96,
+          "temp_c": 38.6
+        }
+      ]
+    },
+    {
+      "id": "s03",
+      "turns": [
+        {
+          "turn": 1,
+          "prompt": "Remind me about the bank.",
+          "reply": "What time should I remind you to the bank?",
+          "generation_stopped": true,
+          "wall_s": 5.8,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 96,
+          "temp_c": 38.5
+        },
+        {
+          "turn": 2,
+          "prompt": "Tomorrow at nine.",
+          "reply": "Morning or evening?",
+          "generation_stopped": true,
+          "wall_s": 6.0,
+          "route": "NONE",
+          "tool_calls": [],
+          "benchmark": {
+            "prefill_tokens": null,
+            "ttft_s": null,
+            "decode_tokens": null,
+            "engine_path": null
+          },
+          "battery_level": 96,
+          "temp_c": 39.1
+        }
+      ]
+    }
+  ]
+}

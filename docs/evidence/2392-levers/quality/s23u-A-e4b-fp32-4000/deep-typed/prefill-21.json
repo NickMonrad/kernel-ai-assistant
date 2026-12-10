@@ -1,0 +1,38 @@
+{
+  "id": "prefill-21",
+  "build": "s23u-A-e4b-fp32-4000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the reading list for a winter course on river ecology (session 21). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owner responsibilities: Maro is in charge of maintaining the supplier list.",
+    "• Open questions: The group still needs to decide on whether delivery windows should move to mornings, how to split Saturday volunteer shifts, and the frequency of group progress reviews.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery and Courtyard Planning Session"
+  ],
+  "generation_stopped": true,
+  "wall_s": 63.3,
+  "logcat": [
+    "12-07 23:11:12.646 13508 13508 I MiniLMIntentClassifier: classify('Summarise these working notes on the budget review for the shared household account (session 20). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.300 threshold=0.5 top5=[create_calendar_event=0.300 | send_email=0.267 | toggle_hotspot=0.212 | add_to_list=0.201 | make_call=0.197]",
+    "12-07 23:12:09.616 13508 14478 I LiteRtInferenceEngine: LiteRT benchmark: init=31.077111397s, TTFT=6.2864816835s, prefill=3065 tokens @ 491.82608680269834 tokens/s, decode=893 tokens @ 18.31366673134707 tokens/s [backend=GPU]",
+    "12-07 23:11:12.647 13508 13508 D KernelOOM: tokens_in_use=3939 budget=4000 threshold=3000 proactive_reset=true",
+    "12-07 23:11:13.081 13508 13508 D KernelAI: Context truncated (turn limit 15 for 4000t window): kept last 15 of 20 turns",
+    "12-07 23:11:13.085 13508 13508 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 23:11:14.607 13508 13508 D KernelAI: generation_context_budget generation_id=edc0e794-21-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2637 current_prompt_excluding_rag_tokens=426 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796649072570|chat|turn_accepted|held=true",
+    "1796649072577|service|generation_fg|outcome=STARTED",
+    "1796649074607|generation|stage|stage=START",
+    "1796649122413|generation|stage|stage=FIRST_TOKEN",
+    "1796649130783|generation|stage|stage=END|outcome=COMPLETE",
+    "1796649130789|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "• Owner responsibilities: Maro is in charge of maintaining the supplier list.\n• Open questions: The group still needs to decide on whether delivery windows should move to mornings, how to split Saturday volunteer shifts, and the frequency of group progress reviews.",
+  "reply_status": "unknown"
+}

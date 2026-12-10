@@ -1,0 +1,36 @@
+{
+ "id": "l03-t1",
+ "build": "s23u-A-e4b-fp32-4000",
+ "serial": "<adb-tcp>",
+ "prompt": "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+ "expected": null,
+ "reply": "Sorry, generation was cancelled.",
+ "ui_nodes": [
+  "I'm planning the Waikato trip, so could you open a fresh packing checklist called Waikato packing?",
+  "Thinking",
+  "Sorry, generation was cancelled.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "I'm planning the Waikato trip, so could …"
+ ],
+ "generation_stopped": true,
+ "wall_s": 114.8,
+ "logcat": [
+  "12-07 07:05:25.569   637   637 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 07:05:40.523   637   830 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP"
+ ],
+ "events": [
+  "1796591125910|engine|init_stage|stage=START",
+  "1796591125923|chat|turn_accepted|held=true",
+  "1796591125974|service|generation_fg|outcome=STARTED",
+  "1796591142362|engine|init_stage|stage=READY",
+  "1796591143476|generation|stage|stage=START",
+  "1796591177278|skill|load_skill|route=LLM_TOOL|success=false|outcome=FAILURE",
+  "1796591229128|generation|stage|stage=FIRST_TOKEN",
+  "1796591232515|intent|unknown_intent|route=LLM_TOOL|success=false|outcome=FAILURE",
+  "1796591235941|generation|stage|stage=END|outcome=ERROR",
+  "1796591235981|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
+}

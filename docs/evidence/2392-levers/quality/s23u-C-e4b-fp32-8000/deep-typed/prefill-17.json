@@ -1,0 +1,38 @@
+{
+  "id": "prefill-17",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Summarise these working notes on the bakery opening plan for the Harbour Road shop (session 17). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+  "expected": null,
+  "reply": "Here is the summary for the bakery opening plan session:\n\n*   **Decisions:** The first milestone is set for five weeks, and ordering stock is blocked until the official draft is signed.\n*   **Owners:** Maro is responsible for the supplier list, and Ilse is checking the costs against the previous quarter.\n*   **Pending Items:** The team still needs to resolve whether deliveries move to mornings, if two volunteers can cover Saturdays, and the frequency of progress reviews.\n\nChur.",
+  "reply_source": "db",
+  "ui_reply": "• Owners: Maro is responsible for the supplier list, and Ilse is checking the costs against the previous quarter.\n• Pending Items: The team still needs to resolve whether deliveries move to mornings, if two volunteers can cover Saturdays, and the frequency of progress reviews.\nChur.",
+  "ui_reply_source": "ui_fallback",
+  "ui_nodes": [
+    "• Owners: Maro is responsible for the supplier list, and Ilse is checking the costs against the previous quarter.",
+    "• Pending Items: The team still needs to resolve whether deliveries move to mornings, if two volunteers can cover Saturdays, and the frequency of progress reviews.",
+    "Chur.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 72.8,
+  "logcat": [
+    "12-09 07:34:52.706 15036 15036 I MiniLMIntentClassifier: classify('Summarise these working notes on the study plan for an introductory course in statistics (session 16). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.') — below threshold: best=create_calendar_event score=0.307 threshold=0.5 top5=[create_calendar_event=0.307 | play_media_playlist=0.293 | make_call=0.209 | get_date=0.203 | previous_track=0.189]",
+    "12-09 07:35:57.071 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.049704887s, TTFT=17.98647896s, prefill=5672 tokens @ 316.30900621377936 tokens/s, decode=803 tokens @ 18.299322399475027 tokens/s [backend=GPU]",
+    "12-09 07:34:52.709 15036 15036 D KernelOOM: tokens_in_use=7985 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 07:34:53.452 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 07:34:55.202 15036 15036 D KernelAI: generation_context_budget generation_id=51ca9d2e-17-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6609 current_prompt_excluding_rag_tokens=424 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": [
+    "1796765692507|chat|turn_accepted|held=true",
+    "1796765692531|service|generation_fg|outcome=STARTED",
+    "1796765695205|generation|stage|stage=START",
+    "1796765752115|generation|stage|stage=FIRST_TOKEN",
+    "1796765758615|generation|stage|stage=END|outcome=COMPLETE",
+    "1796765758634|service|generation_fg|outcome=STOPPED"
+  ]
+}

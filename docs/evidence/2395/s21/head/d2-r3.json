@@ -1,0 +1,53 @@
+{
+  "id": "d2-r3",
+  "build": "head",
+  "serial": "R5CR605B71K",
+  "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+  "expected": "9023718465029371846202937158401926384710",
+  "reply": "Kia ora",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+    "Kia ora",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 59.2,
+  "logcat": [
+    "12-06 17:09:08.315  5758  5758 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 17:09:08.940  5758  5758 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710') — below threshold: best=open_app score=0.230 threshold=0.5 top5=[open_app=0.230 | send_sms=0.205 | make_call=0.204 | set_volume=0.203 | next_track=0.192]",
+    "12-06 17:09:19.703  5758  5923 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 17:09:41.842  1457  2206 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=6048, uid=10203, hasPermission=true",
+    "12-06 17:09:41.842  1457  2206 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=6048, uid=10203, hasPermission=true",
+    "12-06 17:09:45.648  1457  9495 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=6048, uid=10203, hasPermission=true",
+    "12-06 17:09:45.648  1457  9495 D SLocation: CommonUtil - check android.permission.ACCESS_BACKGROUND_LOCATION Permission pid=6048, uid=10203, hasPermission=true",
+    "12-06 17:09:45.872  1457  2295 D SLocation: CommonUtil - check android.permission.ACCESS_COARSE_LOCATION Permission pid=6048, uid=10203, hasPermission=true",
+    "12-06 17:09:45.872  1457  2295 D SLocation: CommonUtil - check android.permission.ACCESS_FINE_LOCATION Permission pid=6048, uid=10203, hasPermission=true",
+    "12-06 17:09:52.029  5758  6173 I LiteRtInferenceEngine: LiteRT benchmark: init=28.653174364999998s, TTFT=12.5629210035s, prefill=3143 tokens @ 272.14904076261 tokens/s, decode=3 tokens @ 0.9860940517205383 tokens/s [backend=GPU]",
+    "12-06 17:10:06.081  1457  9495 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 17:10:06.082  1457  9495 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 17:10:06.084  1457  9495 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 17:10:06.085  1457  9495 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 17:10:06.085  1457  9495 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 17:10:06.085  1457  9495 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT",
+    "12-06 17:10:06.087  1457  9495 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1364 android.content.Context.sendBroadcastMultiplePermissions:2529 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:62 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 ",
+    "12-06 17:10:06.089  1457  9495 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1397 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:89 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 android.os.Binder.execTransactInternal:1541 ",
+    "12-06 17:10:06.093  1457  9495 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1397 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:120 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 android.os.Binder.execTransactInternal:1541 ",
+    "12-06 17:10:06.095  1457  9495 W ContextImpl: Calling a method in the system process without a qualified user: android.app.ContextImpl.sendBroadcastMultiplePermissions:1397 com.android.server.TelephonyRegistry.broadcastServiceStateChanged:145 com.android.server.TelephonyRegistry.notifyServiceStateForPhoneId:174 com.android.internal.telephony.ITelephonyRegistry$Stub.onTransact:592 android.os.Binder.execTransactInternal:1541 ",
+    "12-06 17:10:06.103  2010  3228 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForFine: DENIED_SOFT",
+    "12-06 17:10:06.104  2010  3228 I LocationAccessPolicy: checkLocationPermission - callingUid: 10040, callingPid: 2044, resultForCoarse: DENIED_SOFT"
+  ],
+  "events": [
+    "1796540948811|engine|init_stage|stage=START",
+    "1796540948835|chat|turn_accepted|held=true",
+    "1796540948886|service|generation_fg|outcome=STARTED",
+    "1796540968599|engine|init_stage|stage=READY|backend=GPU|activation=DEFAULT|reason=NORMAL|total_ram_mb=7200|mem_before_mb=4097|mem_after_mb=1538",
+    "1796540977336|generation|stage|stage=START",
+    "1796540992021|generation|stage|stage=FIRST_TOKEN",
+    "1796541001682|generation|stage|stage=END|outcome=COMPLETE",
+    "1796541001704|service|generation_fg|outcome=STOPPED"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "id": "d1-r1",
+  "build": "base",
+  "serial": "RFCW11265XH",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Thinking",
+    "4817362950318274650193847261058392716405",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 142.1,
+  "logcat": [
+    "12-06 16:38:01.793 28273 28273 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 16:38:02.529 28273 28273 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405') — below threshold: best=open_app score=0.228 threshold=0.5 top5=[open_app=0.228 | next_track=0.214 | set_volume=0.204 | send_sms=0.204 | make_call=0.200]",
+    "12-06 16:38:23.110 11391 11592 E SDHMS:i : e = /sys/class/rtc/rtc0/date: open failed: EACCES (Permission denied)",
+    "12-06 16:38:23.111 11391 11592 E SDHMS:i : e = /sys/class/rtc/rtc0/time: open failed: EACCES (Permission denied)",
+    "12-06 16:38:23.111 11391 11592 E SDHMS:i : e = /sys/class/rtc/rtc0/since_epoch: open failed: EACCES (Permission denied)",
+    "12-06 16:38:30.203 28273 28521 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-06 16:39:15.732 28273 28728 I LiteRtInferenceEngine: LiteRT benchmark: init=58.489976070000004s, TTFT=14.17452273875s, prefill=3178 tokens @ 226.09859176548918 tokens/s, decode=196 tokens @ 8.424057626307622 tokens/s [backend=GPU]",
+    "12-06 16:39:45.912  3535  6788 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:39:45.912  3535  6788 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-06 16:40:24.177  3535  3662 I ActivityManager: Start proc 29238:com.samsung.android.privacydashboard/u0a94 for content provider {com.samsung.android.privacydashboard/com.samsung.android.privacydashboard.provider.PermissionAccessInformationContentProvider}",
+    "12-06 16:40:24.347  3535  8395 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationWriter.write(PermissionAccessInformationWriter.java:60)",
+    "12-06 16:40:24.347  3535  8395 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController.flush(PermissionAccessInformationController.java:99)",
+    "12-06 16:40:24.347  3535  8395 W Binder  : \tat com.samsung.android.privacydashboard.PermissionAccessInformationController$1.run(PermissionAccessInformationController.java:78)"
+  ],
+  "events": [
+    "1796539082380|engine|init_stage|stage=START",
+    "1796539082479|service|generation_fg|outcome=STARTED",
+    "1796539113965|engine|init_stage|stage=READY",
+    "1796539158860|service|generation_fg|outcome=STOPPED"
+  ]
+}

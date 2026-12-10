@@ -1,0 +1,37 @@
+{
+  "id": "s01-t2",
+  "build": "s23u-C7000-e4b-fp32",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Make it eight minutes.",
+  "expected": null,
+  "reply": "run_intent\nThe timer's set for eight minutes, just as you asked, mate.",
+  "reply_source": "bubble",
+  "ui_reply": "run_intent\nThe timer's set for eight minutes, just as you asked, mate.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Make it eight minutes.",
+    "Thinking",
+    "run_intent",
+    "The timer's set for eight minutes, just as you asked, mate.",
+    "Message Jandal…",
+    "Could you set something up so I know whe…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 25.1,
+  "logcat": [
+    "12-09 09:34:44.715 21855 22648 I LiteRtInferenceEngine: LiteRT benchmark: init=33.907618685s, TTFT=10.44758178275s, prefill=20 tokens @ 3.3145929078774556 tokens/s, decode=16 tokens @ 7.758105114246171 tokens/s [backend=GPU]",
+    "12-09 09:34:25.427 21855 21855 D KernelOOM: tokens_in_use=2756 budget=7000 threshold=5250 proactive_reset=false",
+    "12-09 09:34:26.318 21855 21855 D KernelAI: generation_context_budget generation_id=fc9f2e7f-2-g1 attempt=1 source=app_estimate resolved_token_cap=7000 app_context_window=7000 estimated_prior_fixed_tokens=2757 current_prompt_excluding_rag_tokens=157 response_reserve_tokens=1024 max_tool_result_tokens=3062"
+  ],
+  "events": [
+    "1796772865245|chat|turn_accepted|held=true",
+    "1796772865273|service|generation_fg|outcome=STARTED",
+    "1796772866318|generation|stage|stage=START",
+    "1796772876600|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796772882875|generation|stage|stage=FIRST_TOKEN",
+    "1796772884823|generation|stage|stage=END|outcome=COMPLETE",
+    "1796772884839|service|generation_fg|outcome=STOPPED",
+    "1796772887319|service|generation_fg|outcome=STARTED"
+  ]
+}

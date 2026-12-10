@@ -1,0 +1,43 @@
+{
+ "id": "prefill-1",
+ "build": "s23u-B-e2b-fp32-8000",
+ "serial": "<adb-tcp>",
+ "prompt": "Summarise these working notes on the bakery opening plan for the Harbour Road shop (session 1). The working group met on a Tuesday evening in a room with two long tables and a whiteboard. We agreed the first milestone is due in five weeks, that Maro owns the supplier list, that Ilse checks the costs against last quarter, and that nobody starts ordering stock until the draft is signed. Open questions: whether the delivery window moves to mornings, whether two volunteers can cover Saturdays, and how often the group reviews progress. Risks: a late permit, a supplier that changes prices with little notice, and a shortage of storage space in the back room. Each risk has an owner and a date to check again. Please give me a short summary in three bullet points of the decisions, the owners, and the open questions.",
+ "expected": null,
+ "reply": "Here’s a short summary of the Harbour Road bakery opening plan notes:\n• Decisions Made: The first milestone is set for five weeks from now. Maro is responsible for the supplier list, and Ilse will check costs against last quarter. Stock ordering is paused until the final draft is signed.\n• Owners Assigned: Maro owns the supplier list, and Ilse owns the cost comparison against last quarter.\n• Open Questions & Risks: Key open questions include whether the delivery window shifts to mornings and if two volunteers can cover Saturdays. Identified risks—such as late permits, supplier price changes, and storage space shortages—all have assigned owners and follow-up dates.",
+ "reply_source": "ui_fallback",
+ "ui_nodes": [
+  "Here’s a short summary of the Harbour Road bakery opening plan notes:",
+  "• Decisions Made: The first milestone is set for five weeks from now. Maro is responsible for the supplier list, and Ilse will check costs against last quarter. Stock ordering is paused until the final draft is signed.",
+  "• Owners Assigned: Maro owns the supplier list, and Ilse owns the cost comparison against last quarter.",
+  "• Open Questions & Risks: Key open questions include whether the delivery window shifts to mornings and if two volunteers can cover Saturdays. Identified risks—such as late permits, supplier price changes, and storage space shortages—all have assigned owners and follow-up dates.",
+  "PTT",
+  "Loop",
+  "Message Jandal…",
+  "Summarise these working notes on the bak…"
+ ],
+ "generation_stopped": true,
+ "wall_s": 60.5,
+ "logcat": [
+  "12-07 13:53:52.694 27322 27322 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+  "12-07 13:53:59.596 27322 27505 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+  "12-07 13:54:46.021 27322 27562 I LiteRtInferenceEngine: LiteRT benchmark: init=14.081905671000001s, TTFT=4.9479738179999995s, prefill=2815 tokens @ 573.2884011621264 tokens/s, decode=984 tokens @ 26.521485091755494 tokens/s [backend=GPU]",
+  "12-07 13:53:52.980 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+  "12-07 13:54:01.341 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+  "12-07 13:54:01.425 27322 27322 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+  "12-07 13:54:01.427 27322 27322 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+  "12-07 13:54:02.381 27322 27322 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+  "12-07 13:54:03.979 27322 27322 D KernelAI: generation_context_budget generation_id=5e5870a5-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2579 current_prompt_excluding_rag_tokens=502 response_reserve_tokens=1024 max_tool_result_tokens=3895"
+ ],
+ "events": [
+  "1796615633039|engine|init_stage|stage=START",
+  "1796615633056|chat|turn_accepted|held=true",
+  "1796615633107|service|generation_fg|outcome=STARTED",
+  "1796615641334|engine|init_stage|stage=READY",
+  "1796615643980|generation|stage|stage=START",
+  "1796615679323|generation|stage|stage=FIRST_TOKEN",
+  "1796615687201|generation|stage|stage=END|outcome=COMPLETE",
+  "1796615687209|service|generation_fg|outcome=STOPPED"
+ ],
+ "reply_kind": "answer"
+}

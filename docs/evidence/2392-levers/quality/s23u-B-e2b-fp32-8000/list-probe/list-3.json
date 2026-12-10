@@ -1,0 +1,38 @@
+{
+  "id": "list-3",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "And which came last?",
+  "expected": null,
+  "reply": "save_memory\nI need the list you are referring to so I can tell you which item came last. What list are you looking at?",
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "save_memory",
+    "I need the list you are referring to so I can tell you which item came last. What list are you looking at?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Shopping list item order question"
+  ],
+  "generation_stopped": true,
+  "wall_s": 86.7,
+  "logcat": [
+    "12-07 16:20:22.998 12733 13141 I LiteRtInferenceEngine: LiteRT benchmark: init=11.970853538s, TTFT=3.3667951292500002s, prefill=38 tokens @ 15.747234103898279 tokens/s, decode=201 tokens @ 19.209231141327027 tokens/s [backend=GPU]",
+    "12-07 16:19:02.596 12733 12733 D KernelOOM: tokens_in_use=2926 budget=8000 threshold=6000 proactive_reset=false",
+    "12-07 16:19:03.069 12733 12733 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-07 16:19:04.665 12733 12733 D KernelAI: generation_context_budget generation_id=5e9e5518-3-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2477 current_prompt_excluding_rag_tokens=159 response_reserve_tokens=1024 max_tool_result_tokens=4340"
+  ],
+  "events": [
+    "1796624342517|chat|turn_accepted|held=true",
+    "1796624342543|service|generation_fg|outcome=STARTED",
+    "1796624344665|generation|stage|stage=START",
+    "1796624388245|intent|run_intent|route=LLM_TOOL|success=false|outcome=UNKNOWN_SKILL",
+    "1796624401114|intent|create_calendar_event|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796624410112|skill|save_memory|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796624421929|generation|stage|stage=FIRST_TOKEN",
+    "1796624423003|generation|stage|stage=END|outcome=COMPLETE",
+    "1796624423054|service|generation_fg|outcome=STOPPED"
+  ]
+}

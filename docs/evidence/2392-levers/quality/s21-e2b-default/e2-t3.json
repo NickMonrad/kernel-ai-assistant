@@ -1,0 +1,32 @@
+{
+  "id": "e2-t3",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "What is my dog's name, and what dog-year age did you just work out for him?",
+  "expected": null,
+  "reply": "Kia ora. I don't have access to your personal information like your dog's name or any information about a dog's age. I'm sorry, I can't tell you that.",
+  "ui_nodes": [
+    "What is my dog's name, and what dog-year age did you just work out for him?",
+    "Kia ora. I don't have access to your personal information like your dog's name or any information about a dog's age. I'm sorry, I can't tell you that.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What is my dog's name, and what dog-year…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 36.8,
+  "logcat": [
+    "12-06 20:15:55.791 13346 13346 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:16:02.269 13346 13346 I MiniLMIntentClassifier: classify('What is my dog's name, and what dog-year age did you just work out for him?') — below threshold: best=find_nearby score=0.327 threshold=0.5 top5=[find_nearby=0.327 | get_date=0.194 | make_call=0.190 | play_media_playlist=0.158 | previous_track=0.154]",
+    "12-06 20:16:19.911 13346 13620 I LiteRtInferenceEngine: LiteRT benchmark: init=27.409039402s, TTFT=8.12944770925s, prefill=2515 tokens @ 314.33127192298065 tokens/s, decode=43 tokens @ 7.792119201154701 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796552156023|chat|turn_accepted|held=true",
+    "1796552156191|service|generation_fg|outcome=STARTED",
+    "1796552166336|generation|stage|stage=START",
+    "1796552174761|generation|stage|stage=FIRST_TOKEN",
+    "1796552188330|generation|stage|stage=END|outcome=COMPLETE",
+    "1796552188344|service|generation_fg|outcome=STOPPED"
+  ]
+}

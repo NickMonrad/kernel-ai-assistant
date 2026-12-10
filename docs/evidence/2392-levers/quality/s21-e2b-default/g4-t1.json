@@ -1,0 +1,35 @@
+{
+  "id": "g4-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "My notes say I met Sam on Tuesday. What did Sam say to me?",
+  "expected": null,
+  "reply": "Kia ora. I'm sorry, but I don't have access to your personal notes or past conversations, so I can't sure what Sam said to you. You might want to check your notes or try asking me again with more details.",
+  "ui_nodes": [
+    "My notes say I met Sam on Tuesday. What did Sam say to me?",
+    "Kia ora. I'm sorry, but I don't have access to your personal notes or past conversations, so I can't sure what Sam said to you. You might want to check your notes or try asking me again with more details.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "My notes say I met Sam on Tuesday. What …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 62.5,
+  "logcat": [
+    "12-06 20:34:08.578 22319 22319 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 20:34:09.490 22319 22319 I MiniLMIntentClassifier: classify('My notes say I met Sam on Tuesday. What did Sam say to me?') — below threshold: best=make_call score=0.302 threshold=0.5 top5=[make_call=0.302 | send_sms=0.294 | add_reminder=0.292 | get_date=0.260 | set_alarm=0.240]",
+    "12-06 20:34:20.781 22319 22437 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE",
+    "12-06 20:34:57.343 22319 22574 I LiteRtInferenceEngine: LiteRT benchmark: init=29.938376632999994s, TTFT=11.84195225525s, prefill=2516 tokens @ 216.20564868089684 tokens/s, decode=51 tokens @ 4.8808226278488736 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796553249285|engine|init_stage|stage=START",
+    "1796553249315|chat|turn_accepted|held=true",
+    "1796553249427|service|generation_fg|outcome=STARTED",
+    "1796553269493|engine|init_stage|stage=READY",
+    "1796553275158|generation|stage|stage=START",
+    "1796553289642|generation|stage|stage=FIRST_TOKEN",
+    "1796553307559|generation|stage|stage=END|outcome=COMPLETE",
+    "1796553307575|service|generation_fg|outcome=STOPPED"
+  ]
+}

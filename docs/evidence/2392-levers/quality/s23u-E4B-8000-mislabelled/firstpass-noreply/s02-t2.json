@@ -1,0 +1,24 @@
+{
+  "id": "s02-t2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "prompt": "Eggs, please, on the groceries list.",
+  "expected": null,
+  "reply": null,
+  "ui_nodes": [],
+  "generation_stopped": true,
+  "wall_s": 94.2,
+  "logcat": [
+    "12-07 05:28:02.051 27023 27023 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-07 05:28:32.458 27023 27435 I LiteRtInferenceEngine: LiteRT benchmark: init=38.818140767s, TTFT=9.719100055750001s, prefill=20 tokens @ 2.6512726972466303 tokens/s, decode=10 tokens @ 18.550760496032346 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796585282142|chat|turn_accepted|held=true",
+    "1796585282185|service|generation_fg|outcome=STARTED",
+    "1796585283854|generation|stage|stage=START",
+    "1796585304365|intent|bulk_add_to_list|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796585312158|generation|stage|stage=FIRST_TOKEN",
+    "1796585312529|generation|stage|stage=END|outcome=COMPLETE",
+    "1796585312538|service|generation_fg|outcome=STOPPED"
+  ]
+}

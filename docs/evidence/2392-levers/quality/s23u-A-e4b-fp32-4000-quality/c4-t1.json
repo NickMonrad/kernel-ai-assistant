@@ -1,0 +1,32 @@
+{
+  "id": "c4-t1",
+  "build": "s23u-A-e4b-fp32-4000-quality",
+  "serial": "<adb-tcp>",
+  "prompt": "In New Zealand weather talk, what is a southerly?",
+  "expected": null,
+  "reply": "Climate of New Zealand\n\nThe climate of New Zealand is varied due to the country's diverse landscape. Most regions of New Zealand belong to the temperate zone with a maritime climate characterised by four distinct seasons. Winters are relatively mild and summers comparatively cool. The main contributing factors are the Pacific Ocean and latitude, although the mountain ranges can cause significant climate variations in locations barely tens of kilometres from each other. Conditions vary from extremely wet on the West Coast of the South Island to almost semi-arid in Central Otago and subtropical in Northland.\n\nRead more: https://en.wikipedia.org/wiki/Climate_of_New_Zealand",
+  "reply_source": "db",
+  "ui_nodes": [
+    "The climate of New Zealand is varied due to the country's diverse landscape. Most regions of New Zealand belong to the temperate zone with a maritime climate characterised by four distinct seasons. Winters are relatively mild and summers comparatively cool. The main contributing factors are the Pacific Ocean and latitude, although the mountain ranges can cause significant climate variations in locations barely tens of kilometres from each other. Conditions vary from extremely wet on the West Coast of the South Island to almost semi-arid in Central Otago and subtropical in Northland.",
+    "Read more: https://en.wikipedia.org/wiki/Climate_of_New_Zealand",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "In New Zealand weather talk, what is a s…"
+  ],
+  "generation_stopped": false,
+  "wall_s": 423.7,
+  "logcat": [
+    "12-08 17:24:51.759 25910 25910 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 17:25:06.164 25910 26034 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-08 17:25:57.103 25910 26359 I LiteRtInferenceEngine: LiteRT benchmark: init=28.762429313000002s, TTFT=7.87584056925s, prefill=142 tokens @ 35.01830183580239 tokens/s, decode=367 tokens @ 16.577390985506998 tokens/s [backend=GPU]",
+    "12-08 17:24:52.154 25910 25910 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:25:07.979 25910 25910 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:25:08.089 25910 25910 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 17:25:08.091 25910 25910 D KernelOOM: tokens_in_use=0 budget=4000 threshold=3000 proactive_reset=false",
+    "12-08 17:25:08.093 25910 25910 D KernelAI: ADB_INTENT_TRACE commandId=ede0a2fa-1 history_replay_skipped=true",
+    "12-08 17:25:08.152 25910 25910 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-08 17:25:09.917 25910 25910 D KernelAI: generation_context_budget generation_id=ede0a2fa-1-g1 attempt=1 source=app_estimate resolved_token_cap=4000 app_context_window=4000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1633 response_reserve_tokens=1024 max_tool_result_tokens=0"
+  ],
+  "events": []
+}

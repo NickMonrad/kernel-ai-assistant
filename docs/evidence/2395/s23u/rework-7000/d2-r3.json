@@ -1,0 +1,38 @@
+{
+  "id": "d2-r3",
+  "build": "head-7000",
+  "serial": "192.168.31.198:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+  "expected": "9023718465029371846202937158401926384710",
+  "reply": "9023718465029371846202937158401926384710",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710",
+    "Thinking",
+    "9023718465029371846202937158401926384710",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 57.5,
+  "logcat": [
+    "12-09 23:15:18.607 10513 10513 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 23:15:19.435 10513 10513 I MiniLMIntentClassifier: classify('Copy the following digits exactly and output only the copy: 9023718465029371846202937158401926384710') — below threshold: best=open_app score=0.230 threshold=0.5 top5=[open_app=0.230 | send_sms=0.205 | make_call=0.204 | set_volume=0.203 | next_track=0.192]",
+    "12-09 23:15:36.233  3642  6344 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:15:36.233  3642  6344 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 23:15:41.604 10513 10812 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 23:16:08.714 10513 10925 I LiteRtInferenceEngine: LiteRT benchmark: init=45.88464144200001s, TTFT=11.0891623445s, prefill=3178 tokens @ 289.115518390459 tokens/s, decode=112 tokens @ 10.307545546225299 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796822119252|engine|init_stage|stage=START",
+    "1796822119288|chat|turn_accepted|held=true",
+    "1796822119379|service|generation_fg|outcome=STARTED",
+    "1796822144184|engine|init_stage|stage=READY|backend=GPU|activation=FLOAT32|reason=NORMAL|total_ram_mb=11044|mem_before_mb=7485|mem_after_mb=1736",
+    "1796822146805|generation|stage|stage=START",
+    "1796822166496|generation|stage|stage=FIRST_TOKEN",
+    "1796822171097|generation|stage|stage=END|outcome=COMPLETE",
+    "1796822171105|service|generation_fg|outcome=STOPPED"
+  ]
+}

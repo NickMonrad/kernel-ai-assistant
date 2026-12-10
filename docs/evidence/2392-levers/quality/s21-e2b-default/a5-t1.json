@@ -1,0 +1,31 @@
+{
+  "id": "a5-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "Add bread and milk to my shopping list, then start a 10 minute timer.",
+  "expected": null,
+  "reply": "Timer set for 10 minutes.",
+  "ui_nodes": [
+    "Add bread and milk to my shopping list, then start a 10 minute timer.",
+    "Timer set for 10 minutes.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Add bread and milk to my shopping list, …"
+  ],
+  "generation_stopped": true,
+  "wall_s": 16.5,
+  "logcat": [
+    "12-06 19:54:44.168  1343  1343 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 19:54:51.475  1343  1565 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
+  ],
+  "events": [
+    "1796550884737|engine|init_stage|stage=START",
+    "1796550884761|chat|turn_accepted|held=true",
+    "1796550884825|service|generation_fg|outcome=STARTED",
+    "1796550884882|intent|set_timer|route=QUICK_REGEX|success=true|outcome=SUCCESS",
+    "1796550884911|service|generation_fg|outcome=STOPPED",
+    "1796550894985|engine|init_stage|stage=READY"
+  ]
+}

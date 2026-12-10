@@ -1,0 +1,38 @@
+{
+  "id": "deep-n02-t1",
+  "build": "s23u-C-e4b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Write me a four line poem about the sea.",
+  "expected": null,
+  "reply": "Blue waves crash on shores of sand,\nWhere the southern winds blow free.\nA mighty current guides the land,\nOh, wide Pacific sea.",
+  "reply_source": "bubble",
+  "ui_reply": "Blue waves crash on shores of sand,\nWhere the southern winds blow free.\nA mighty current guides the land,\nOh, wide Pacific sea.",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Write me a four line poem about the sea.",
+    "Thinking",
+    "Blue waves crash on shores of sand,\nWhere the southern winds blow free.\nA mighty current guides the land,\nOh, wide Pacific sea.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Bakery Opening Plan Garden Layout Summary"
+  ],
+  "generation_stopped": true,
+  "wall_s": 38.0,
+  "logcat": [
+    "12-09 08:56:35.146 15036 15036 I MiniLMIntentClassifier: classify('Tell me a joke about sheep.') — below threshold: best=add_reminder score=0.212 threshold=0.5 top5=[add_reminder=0.212 | play_youtube=0.209 | make_call=0.194 | toggle_flashlight_off=0.185 | add_to_list=0.182]",
+    "12-09 08:57:08.028 15036 15795 I LiteRtInferenceEngine: LiteRT benchmark: init=30.077427647s, TTFT=18.086273661s, prefill=5872 tokens @ 325.97651376678965 tokens/s, decode=169 tokens @ 13.75403080001058 tokens/s [backend=GPU]",
+    "12-09 08:56:35.148 15036 15036 D KernelOOM: tokens_in_use=7071 budget=8000 threshold=6000 proactive_reset=true",
+    "12-09 08:56:35.880 15036 15036 I KernelAI: CONV_REBUILD_TRIGGER reason=historyReplay",
+    "12-09 08:56:37.684 15036 15036 D KernelAI: generation_context_budget generation_id=625082c1-48-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=6680 current_prompt_excluding_rag_tokens=165 response_reserve_tokens=1024 max_tool_result_tokens=131"
+  ],
+  "events": [
+    "1796770595072|chat|turn_accepted|held=true",
+    "1796770595082|service|generation_fg|outcome=STARTED",
+    "1796770597684|generation|stage|stage=START",
+    "1796770625101|generation|stage|stage=FIRST_TOKEN",
+    "1796770629312|generation|stage|stage=END|outcome=COMPLETE",
+    "1796770629322|service|generation_fg|outcome=STOPPED"
+  ]
+}

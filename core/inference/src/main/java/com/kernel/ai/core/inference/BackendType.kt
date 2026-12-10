@@ -29,26 +29,44 @@ fun BackendType.toBackend(context: Context): Backend = when (this) {
 /**
  * Activation precision for GPU engines on Qualcomm FLAGSHIP SoCs (#1765). FLOAT32 stops the Adreno
  * digit/word corruption seen with the FP16 default (upstream LiteRT-LM #4001, #4749) at roughly
- * +1.4 GB PSS and +1.5-3 s time to first token.
+ * +2 GB GL mtrack on the S23U (#2130, #2392).
  */
 private val GPU_ACTIVATION_DATA_TYPE: ActivationDataType = ActivationDataType.FLOAT32
 
 /**
- * Lowercased SoC manufacturers whose FLAGSHIP GPUs get [GPU_ACTIVATION_DATA_TYPE] (S23U, Honor
- * Magic8 Pro). Revert: make this `emptySet()`, which restores the LiteRT default everywhere.
+ * Lowercased SoC manufacturers whose FLAGSHIP GPUs can get [GPU_ACTIVATION_DATA_TYPE] (S23U and
+ * Honor Magic8 Pro, both Qualcomm). Revert: make this `emptySet()`, which restores the LiteRT
+ * default everywhere.
  */
 private val FLOAT32_SOC_MANUFACTURERS = setOf("qualcomm", "qti")
 
 /**
- * Activation precision for an engine on this backend. GPU on a Qualcomm FLAGSHIP SoC gets FLOAT32;
- * other GPUs (e.g. Exynos/Mali, MID_RANGE Qualcomm, unknown manufacturer) and CPU/NPU return null,
- * the LiteRT default.
+ * Total RAM needed for FLOAT32 activations (#2392). It equals the FLAGSHIP tier floor, and
+ * [HardwareTier.fromRamBytes] reads the same MemTotal, so this gate passes exactly when the tier is
+ * FLAGSHIP. The precision plan therefore matches main (#2130). The S23U (MemTotal 11,309,736 kB,
+ * 10.8 GiB) and 16 GB Honor-class phones keep FLOAT32.
+ * Revert (10-14 GiB phones back to default precision): set this to `14L * 1024 * 1024 * 1024`. Setting
+ * it to 0 or 10 GiB changes nothing, because the tier floor already applies.
+ * The 14 GiB gate (6 Dec) was for memory headroom, not quality. The 6 Dec S23U digit runs at the 8000
+ * window gave FLOAT32 9/9 exact and default precision 0/9 exact (8 corrupt).
  */
-fun BackendType.activationDataType(socManufacturer: String, tier: HardwareTier): ActivationDataType? =
+internal const val FLOAT32_MIN_TOTAL_RAM_BYTES = 10L * 1024 * 1024 * 1024
+
+/**
+ * Activation precision for an engine on this backend. GPU on a Qualcomm FLAGSHIP SoC with at least
+ * [FLOAT32_MIN_TOTAL_RAM_BYTES] gets FLOAT32. Other GPUs (e.g. Exynos/Mali, MID_RANGE Qualcomm,
+ * unknown manufacturer, below 10 GiB) and CPU/NPU return null, the LiteRT default.
+ */
+fun BackendType.activationDataType(
+    socManufacturer: String,
+    tier: HardwareTier,
+    totalRamBytes: Long,
+): ActivationDataType? =
     when (this) {
         BackendType.GPU ->
             if (socManufacturer.trim().lowercase() in FLOAT32_SOC_MANUFACTURERS &&
-                tier == HardwareTier.FLAGSHIP
+                tier == HardwareTier.FLAGSHIP &&
+                totalRamBytes >= FLOAT32_MIN_TOTAL_RAM_BYTES
             ) {
                 GPU_ACTIVATION_DATA_TYPE
             } else {

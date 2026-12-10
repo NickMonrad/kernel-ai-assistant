@@ -1,0 +1,74 @@
+{
+  "probes": [
+    {
+      "id": "recall-1",
+      "note": 1,
+      "question": "The Harbour Road bakery summary: what session number was it? Answer with the number only.",
+      "reply": "Kia ora.\nI'm not sure what session number that was. That information isn't in the context I have.",
+      "remembered": false,
+      "plain_chat": true,
+      "routed_events": [],
+      "generation_stopped": false,
+      "wall_s": 424.5,
+      "budget": {
+        "budget": null,
+        "oom": [],
+        "rebuild": [],
+        "truncated": []
+      },
+      "battery_level": 41,
+      "temp_c": 36.5
+    },
+    {
+      "id": "recall-4",
+      "note": 4,
+      "question": "The shared household budget summary: what session number was it? Answer with the number only.",
+      "reply": "Kia ora. I'm sorry, but I cannot find a \"session number\" for a \"shared household budget summary\" in the context you provided.",
+      "remembered": false,
+      "plain_chat": true,
+      "routed_events": [],
+      "generation_stopped": true,
+      "wall_s": 24.8,
+      "budget": {
+        "budget": {
+          "window": 4000,
+          "cap": 4000,
+          "prior_fixed": 2530,
+          "current_prompt": 261
+        },
+        "oom": [
+          {
+            "tokens_in_use": 0,
+            "budget": 4000,
+            "threshold": 3000,
+            "proactive_reset": false
+          }
+        ],
+        "rebuild": [
+          "12-07 13:38:33.494 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:38:33.516 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:38:33.518 26247 26247 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+          "12-07 13:38:33.535 26247 26247 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall"
+        ],
+        "truncated": []
+      },
+      "battery_level": 41,
+      "temp_c": 34.4
+    },
+    {
+      "id": "recall-8",
+      "note": 8,
+      "question": "Digit-only variant v0 (see recall-8-v2-plain.json)",
+      "reply": "Kia ora. I'm not sure what you mean, as the vegetarian harvest dinner menu context you're referring to hasn't been shared with me in this conversation. Could you send that information over?",
+      "remembered": false,
+      "plain_chat": true,
+      "routed_events": [],
+      "generation_stopped": true,
+      "wall_s": 54.0,
+      "budget": {
+        "budget": null
+      },
+      "note_on_wording": "first wording routed to search_memory (kept as recall-8-invalid-v2.json)"
+    }
+  ]
+}

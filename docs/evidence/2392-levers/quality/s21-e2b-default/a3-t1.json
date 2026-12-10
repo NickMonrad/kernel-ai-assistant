@@ -1,0 +1,31 @@
+{
+  "id": "a3-t1",
+  "build": "s21-e2b-default",
+  "serial": "<s21-serial>",
+  "prompt": "What's on my calendar tomorrow?",
+  "expected": null,
+  "reply": "I need calendar access to read your events. Allow it when prompted and I'll answer. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+  "ui_nodes": [
+    "What's on my calendar tomorrow?",
+    "I need calendar access to read your events. Allow it when prompted and I'll answer. If Android doesn't ask, turn on Calendar in App info, then ask again.",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "What's on my calendar tomorrow?…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 16.4,
+  "logcat": [
+    "12-06 19:54:05.458 32424 32424 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-06 19:54:12.279 32424 32543 I KernelAI: Engine path: backend=GPU activation=default reason=default precision soc_manufacturer=Samsung tier=MID_RANGE"
+  ],
+  "events": [
+    "1796550846029|engine|init_stage|stage=START",
+    "1796550846063|chat|turn_accepted|held=true",
+    "1796550846125|service|generation_fg|outcome=STARTED",
+    "1796550846153|skill|read_calendar_events|route=QUICK_REGEX|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796550846167|service|generation_fg|outcome=STOPPED",
+    "1796550855675|engine|init_stage|stage=READY"
+  ]
+}

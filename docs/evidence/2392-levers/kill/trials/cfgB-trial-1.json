@@ -1,0 +1,226 @@
+{
+  "config": "cfgB",
+  "mode": "trial",
+  "trial": 1,
+  "prompt_id": "kill-long",
+  "prompt": "Write a detailed, step-by-step explanation of how photosynthesis works in a leaf, covering light capture, the two stages, and where the sugar goes.",
+  "pid_before_send": "17587",
+  "pid_after": "17587",
+  "slept_at_s": 0.16897296905517578,
+  "killed": false,
+  "time_to_kill_s": null,
+  "generation_stopped_at_s": 139.39139938354492,
+  "reply_completed": true,
+  "reply_chars": 5046,
+  "reply_head": "I need to provide a detailed, step-by-step explanation of photosynthesis, covering light capture, the two stages, and the fate of the sugar. Since this is a general knowledge query, I do not require a",
+  "engine_error_lines": [],
+  "kill_lines": [],
+  "events": [
+    "1796709565883|chat|turn_accepted|held=true",
+    "1796709565900|service|generation_fg|outcome=STARTED",
+    "1796709566837|generation|stage|stage=START",
+    "1796709606362|generation|stage|stage=FIRST_TOKEN",
+    "1796709675534|generation|stage|stage=END|outcome=COMPLETE",
+    "1796709703738|service|generation_fg|outcome=STOPPED"
+  ],
+  "battery_before": 81,
+  "temp_before_c": 41.5,
+  "battery_after": 82,
+  "temp_after_c": 42.3,
+  "exit_info_new": "",
+  "timeline": [
+    [
+      3.2,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      6.5,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      9.9,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      13.3,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      16.7,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      20.1,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      23.4,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      26.8,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      30.2,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      33.5,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      36.9,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      40.2,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      43.5,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      46.7,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      50.0,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      53.4,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      56.7,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      60.0,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      63.3,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      66.6,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      69.9,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      73.3,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      76.5,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      79.9,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      83.2,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      86.4,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      89.7,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      93.0,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      96.3,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      99.6,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      102.9,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      106.1,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      109.4,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      112.7,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      116.1,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      119.5,
+      "17587",
+      "mWakefulness=Dozing"
+    ],
+    [
+      122.9,
+      "17587",
+      "mWakefulness=Dozing"
+    ]
+  ],
+  "ui_nodes_tail": [
+    "3. Storage: The excess glucose can be stored in the plant as starch, especially during periods of plentiful light and water, allowing the plant to survive through darker periods.",
+    "So, in short: Light captures energy → Water is split, O₂ is released → Energy carriers are made → CO₂ is fixed and converted into Glucose, using that captured energy. That’s how the magic happens.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Write a detailed, step-by-step explanati…"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "d1-r1",
+  "build": "head-7000",
+  "serial": "192.168.31.248:5555",
+  "prompt": "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+  "expected": "4817362950318274650193847261058392716405",
+  "reply": "4817362950318274650193847261058392716405",
+  "ui_nodes": [
+    "Copy the following digits exactly and output only the copy: 4817362950318274650193847261058392716405",
+    "Thinking",
+    "4817362950318274650193847261058392716405",
+    "Updating knowledge base…",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Copy the following digits exactly and ou…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 67.3,
+  "logcat": [
+    "12-09 12:05:10.462 16029 16029 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-09 12:05:27.939  3642  6263 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 12:05:27.939  3642  6263 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 12:05:31.121 16029 16290 I KernelAI: Engine path: backend=GPU activation=FLOAT32 reason=float32 soc_manufacturer=QTI tier=FLAGSHIP",
+    "12-09 12:05:58.362  3642  6263 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 12:05:58.362  3642  6263 W PermissionService: getPermissionFlags: Unknown user -1",
+    "12-09 12:06:09.645 16029 16416 I LiteRtInferenceEngine: LiteRT benchmark: init=42.037996858999996s, TTFT=11.11525280875s, prefill=3178 tokens @ 288.4350714683658 tokens/s, decode=228 tokens @ 10.29069050091303 tokens/s [backend=GPU]"
+  ],
+  "events": [
+    "1796781910769|engine|init_stage|stage=START",
+    "1796781910778|chat|turn_accepted|held=true",
+    "1796781910831|service|generation_fg|outcome=STARTED",
+    "1796781933839|engine|init_stage|stage=READY",
+    "1796781936390|generation|stage|stage=START",
+    "1796781966305|generation|stage|stage=FIRST_TOKEN",
+    "1796781972222|generation|stage|stage=END|outcome=COMPLETE",
+    "1796781972233|service|generation_fg|outcome=STOPPED"
+  ]
+}

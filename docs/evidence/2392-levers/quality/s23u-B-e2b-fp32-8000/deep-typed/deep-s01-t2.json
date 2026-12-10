@@ -1,0 +1,40 @@
+{
+  "id": "deep-s01-t2",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Make it eight minutes.",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "Thinking",
+    "run_intent",
+    "Alright, I've got that set for eight minutes. Let me know if you need anything else.",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 50.5,
+  "logcat": [
+    "12-08 14:32:17.041 14162 17813 I LiteRtInferenceEngine: LiteRT benchmark: init=15.757027596s, TTFT=5.2122678145s, prefill=20 tokens @ 8.35660579453305 tokens/s, decode=56 tokens @ 13.630570375104492 tokens/s [backend=GPU]",
+    "12-08 14:31:31.931 14162 14162 D KernelOOM: tokens_in_use=4350 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 14:31:32.580 14162 14162 D KernelAI: generation_context_budget generation_id=6cf850cd-24-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=4351 current_prompt_excluding_rag_tokens=157 response_reserve_tokens=1024 max_tool_result_tokens=2468"
+  ],
+  "events": [
+    "1796704291860|chat|turn_accepted|held=true",
+    "1796704291869|service|generation_fg|outcome=STARTED",
+    "1796704292580|generation|stage|stage=START",
+    "1796704298377|intent|run_intent|route=LLM_TOOL|success=false|outcome=PARSE_ERROR",
+    "1796704311828|intent|set_timer|route=LLM_TOOL|success=false|outcome=FAILURE",
+    "1796704323069|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796704330517|intent|set_timer|route=LLM_TOOL|success=true|outcome=SUCCESS",
+    "1796704335909|generation|stage|stage=FIRST_TOKEN",
+    "1796704337118|generation|stage|stage=END|outcome=COMPLETE",
+    "1796704337125|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "run_intent\nAlright, I've got that set for eight minutes. Let me know if you need anything else.",
+  "reply_status": "unknown"
+}

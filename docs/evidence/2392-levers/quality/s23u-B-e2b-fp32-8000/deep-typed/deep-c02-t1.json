@@ -1,0 +1,32 @@
+{
+  "id": "deep-c02-t1",
+  "build": "s23u-B-e2b-fp32-8000",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Could you add a dentist appointment to my calendar for next Tuesday at ten thirty in the morning, please?",
+  "expected": null,
+  "reply": null,
+  "reply_source": "ui_fallback",
+  "ui_nodes": [
+    "waikato packing",
+    "• socks",
+    "run_intent",
+    "Is there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+    "Thinking",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Kettle on alarm change"
+  ],
+  "generation_stopped": true,
+  "wall_s": 4.2,
+  "logcat": [],
+  "events": [
+    "1796703735222|chat|turn_accepted|held=true",
+    "1796703735238|service|generation_fg|outcome=STARTED",
+    "1796703735264|intent|create_calendar_event|route=QUICK_REGEX|success=false|outcome=CAPABILITY_REQUIRED",
+    "1796703735314|service|generation_fg|outcome=STOPPED"
+  ],
+  "reply_scraped": "waikato packing\n• socks\nrun_intent\nIs there anything on my calendar on Friday afternoon? I'm trying to plan my week.",
+  "reply_status": "stale_prompt"
+}

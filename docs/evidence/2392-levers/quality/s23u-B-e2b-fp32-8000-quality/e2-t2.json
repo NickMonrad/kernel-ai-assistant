@@ -1,0 +1,38 @@
+{
+  "id": "e2-t2",
+  "build": "s23u-B-e2b-fp32-8000-quality-p1",
+  "serial": "<adb-tcp>",
+  "prompt": "If one human year is 7 dog years, how many dog years old is Milo?",
+  "expected": null,
+  "reply": "Kia ora. That's a simple conversion, but I need to know Milo's age in human years first to figure it out for you. Let me know how old Milo is!",
+  "reply_source": "bubble",
+  "ui_nodes": [
+    "If one human year is 7 dog years, how many dog years old is Milo?",
+    "Thinking",
+    "Kia ora. That's a simple conversion, but I need to know Milo's age in human years first to figure it out for you. Let me know how old Milo is!",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "If one human year is 7 dog years, how ma…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 34.4,
+  "logcat": [
+    "12-08 19:32:08.800 16104 16104 I KernelAI: external_prompt_trust callerUid=-1 trust=DIRECT",
+    "12-08 19:32:37.028 16104 16315 I LiteRtInferenceEngine: LiteRT benchmark: init=12.175241505000002s, TTFT=3.50703003075s, prefill=2554 tokens @ 736.829260631246 tokens/s, decode=539 tokens @ 24.493744363377363 tokens/s [backend=GPU]",
+    "12-08 19:32:08.830 16104 16104 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:32:08.875 16104 16104 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:32:08.880 16104 16104 D KernelAI: CONV_REBUILD_TRIGGER reason=fullPromptInstall deferred=true",
+    "12-08 19:32:08.899 16104 16104 I KernelAI: CONV_REBUILD_TRIGGER reason=independentCommandPromptInstall",
+    "12-08 19:32:11.021 16104 16104 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-08 19:32:11.541 16104 16104 D KernelAI: generation_context_budget generation_id=38a48e0f-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2401 current_prompt_excluding_rag_tokens=249 response_reserve_tokens=1024 max_tool_result_tokens=4326"
+  ],
+  "events": [
+    "1796722328898|chat|turn_accepted|held=true",
+    "1796722328958|service|generation_fg|outcome=STARTED",
+    "1796722331541|generation|stage|stage=START",
+    "1796722355057|generation|stage|stage=FIRST_TOKEN",
+    "1796722358240|generation|stage|stage=END|outcome=COMPLETE",
+    "1796722358246|service|generation_fg|outcome=STOPPED"
+  ]
+}

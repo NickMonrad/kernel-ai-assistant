@@ -1,0 +1,36 @@
+{
+  "id": "s01-t1",
+  "build": "s23u-C-e4b-fp32-8000-typed",
+  "serial": "<adb-tcp>",
+  "input": "typed",
+  "prompt": "Set a timer for me.",
+  "expected": null,
+  "reply": "How long would you like the timer to be?",
+  "reply_source": "bubble",
+  "ui_reply": "How long would you like the timer to be?",
+  "ui_reply_source": "bubble",
+  "ui_nodes": [
+    "Set a timer for me.",
+    "Thinking",
+    "How long would you like the timer to be?",
+    "PTT",
+    "Loop",
+    "Message Jandal…",
+    "Set a timer for me.…"
+  ],
+  "generation_stopped": true,
+  "wall_s": 35.1,
+  "logcat": [
+    "12-09 06:06:05.936 28990 29998 I LiteRtInferenceEngine: LiteRT benchmark: init=33.903123165s, TTFT=10.846549149s, prefill=3535 tokens @ 328.0669451333111 tokens/s, decode=248 tokens @ 14.023404075352891 tokens/s [backend=GPU]",
+    "12-09 06:05:37.350 28990 28990 D KernelOOM: tokens_in_use=0 budget=8000 threshold=6000 proactive_reset=false",
+    "12-09 06:05:37.418 28990 28990 D KernelAI: generation_context_budget generation_id=71723cf6-1-g1 attempt=1 source=app_estimate resolved_token_cap=8000 app_context_window=8000 estimated_prior_fixed_tokens=2400 current_prompt_excluding_rag_tokens=1623 response_reserve_tokens=1024 max_tool_result_tokens=2953"
+  ],
+  "events": [
+    "1796760337135|chat|turn_accepted|held=true",
+    "1796760337173|service|generation_fg|outcome=STARTED",
+    "1796760337419|generation|stage|stage=START",
+    "1796760365448|generation|stage|stage=FIRST_TOKEN",
+    "1796760367547|generation|stage|stage=END|outcome=COMPLETE",
+    "1796760367567|service|generation_fg|outcome=STOPPED"
+  ]
+}
