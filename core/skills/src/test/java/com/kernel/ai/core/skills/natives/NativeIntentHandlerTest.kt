@@ -4857,7 +4857,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `parseImportantDateInput parses ordinal date with leading the`() {
         // "the 13th of June" → strip "the ", strip ordinal → "13 of June" → match "d 'of' MMMM"
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
+        val method = Class.forName("com.kernel.ai.core.skills.natives.NativeIntentHandlerKt").getDeclaredMethod(
             "parseImportantDateInput",
             String::class.java,
         ).also { it.isAccessible = true }
@@ -4874,7 +4874,7 @@ class NativeIntentHandlerTest {
             Triple("twenty second of March", 3, 22),
         )
         for ((input, expectedMonth, expectedDay) in cases) {
-            val result = method.invoke(handler, input)
+            val result = method.invoke(null, input)
             assertNotNull(result, "Expected non-null for '$input'")
             val monthField = result!!.javaClass.getDeclaredField("month").also { it.isAccessible = true }
             val dayField = result.javaClass.getDeclaredField("day").also { it.isAccessible = true }
@@ -4885,7 +4885,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `parseImportantDateInput corrects misspelled month names via fuzzy matching`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
+        val method = Class.forName("com.kernel.ai.core.skills.natives.NativeIntentHandlerKt").getDeclaredMethod(
             "parseImportantDateInput",
             String::class.java,
         ).also { it.isAccessible = true }
@@ -4901,7 +4901,7 @@ class NativeIntentHandlerTest {
         )
 
         for ((input, expectedMonth, expectedDay) in cases) {
-            val result = method.invoke(handler, input)
+            val result = method.invoke(null, input)
             assertNotNull(result, "Expected non-null for '$input'")
             val monthField = result!!.javaClass.getDeclaredField("month").also { it.isAccessible = true }
             val dayField = result.javaClass.getDeclaredField("day").also { it.isAccessible = true }
@@ -4912,7 +4912,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `parseImportantDateInput does not correct blocklisted common English words`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
+        val method = Class.forName("com.kernel.ai.core.skills.natives.NativeIntentHandlerKt").getDeclaredMethod(
             "parseImportantDateInput",
             String::class.java,
         ).also { it.isAccessible = true }
@@ -4920,7 +4920,7 @@ class NativeIntentHandlerTest {
         // "junk 15" and "jane 15" are within edit-distance 1 of "June" but must NOT be corrected.
         // They should return null (unparseable date) rather than silently becoming "June 15".
         listOf("junk 15", "jane 15", "jive 10", "jibe 20").forEach { input ->
-            val result = method.invoke(handler, input)
+            val result = method.invoke(null, input)
             assertNull(result, "Expected null (no correction) for blocklisted word in '$input'")
         }
     }

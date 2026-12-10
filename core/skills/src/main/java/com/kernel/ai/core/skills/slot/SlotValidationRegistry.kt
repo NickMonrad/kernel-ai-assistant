@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.resolveTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -62,7 +63,10 @@ class SlotValidationRegistry @Inject constructor() {
             // Internal routing params that carry no slot value to validate
             if (slotName == "intent_name" || slotName == "raw_query") continue
             val result = validate(intentName, slotName, value)
-            if (!result.isValid) return result
+            // The message is a question template ("What day is {title} for?"): fill it from the params, as a re-ask does (#2414).
+            if (!result.isValid) {
+                return result.copy(errorMessage = result.errorMessage?.let { SlotSpec(slotName, it).buildPrompt(params) })
+            }
         }
         return null
     }
@@ -82,6 +86,32 @@ class SlotValidationRegistry @Inject constructor() {
          * Intents and slots that have registered validators.
          * Called once at construction time to populate the registry.
          */
+        private val CONTRACTS = IntentContractRegistry()
+
+        /**
+         * The question a structured slot asks: the contract's own prompt, so a re-ask reads the same as the first ask
+         * (#2414). [fallback] is for a slot that has no contract (navigate_to is asked from the router).
+         */
+        private fun question(intentName: String, slotName: String, fallback: String? = null): String =
+            CONTRACTS.requiredSlots(intentName)[slotName]?.promptTemplate
+                ?: fallback
+                ?: error("No question for $intentName.$slotName")
+
+        private fun nameSlot(
+            intentName: String,
+            slotName: String,
+            maxWords: Int = NAME_MAX_WORDS,
+            fallback: String? = null,
+            acceptsPhoneNumber: Boolean = false,
+        ): Triple<String, String, SlotValidator> =
+            Triple(
+                intentName,
+                slotName,
+                NameSlotValidator(maxWords, question(intentName, slotName, fallback), acceptsPhoneNumber),
+            )
+
+        private const val NAME_MAX_WORDS = 6
+
         private val REGISTRATIONS: List<Triple<String, String, SlotValidator>> = listOf(
             Triple("set_timer", "duration_seconds", TimerDurationValidator),
             Triple("set_timer", "label", NonEmptyStringValidator("What should I call this timer?")),
@@ -89,6 +119,17 @@ class SlotValidationRegistry @Inject constructor() {
             Triple("add_reminder", "time", ReminderTimeValidator),
             Triple("set_alarm", "day", AlarmDayValidator),
             Triple("get_weather", "location", WeatherLocationValidator),
+            // Structured slots with no validator before #2414: a reply the skill cannot use re-asks.
+            nameSlot("make_call", "contact", acceptsPhoneNumber = true),
+            nameSlot("send_sms", "contact", acceptsPhoneNumber = true),
+            nameSlot("send_email", "contact"),
+            Triple("create_calendar_event", "date", CalendarDateValidator(question("create_calendar_event", "date"))),
+            Triple("save_important_date", "date", ImportantDateValidator(question("save_important_date", "date"))),
+            nameSlot("add_to_list", "list_name"),
+            nameSlot("create_list", "list_name"),
+            nameSlot("open_app", "app_name"),
+            // navigate_to has no contract: its question is asked by the router, so the template is kept here.
+            nameSlot("navigate_to", "destination", maxWords = 12, fallback = "Where would you like to go?"),
         )
     }
 
