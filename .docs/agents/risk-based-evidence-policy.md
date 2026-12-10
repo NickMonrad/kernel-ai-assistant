@@ -6,7 +6,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
 ## Guiding Principles
 
 1. **Low-risk changes stay lightweight.** Docs, copy and no-behaviour refactors need no device testing, screenshots or broad regression runs.
-2. **S23U (Wi-Fi adb `192.168.31.248:5555`; USB `RFCW11265XH`) is the default evidence device.** If it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is a second dedicated test device for parallel runs, overflow and second-SoC comparison. Explicit device requirements in the issue or conversation win. These S21-bound gates keep their S21 scope:
+2. **S23U (Wi-Fi adb `192.168.31.198:5555`; USB `RFCW11265XH`) is the default evidence device.** If it is unavailable, report the blocker. The S21 (`R5CR605B71K`, Exynos) is a second dedicated test device for parallel runs, overflow and second-SoC comparison. Explicit device requirements in the issue or conversation win. These S21-bound gates keep their S21 scope:
    - only a complete S21 `regression` run sets `release_gate_success` (`docs/automated-testing.md`);
    - the S21 model-readiness preflight (`docs/testing/s21-model-readiness.md`);
    - the S21 `permission_flows` instrumented suite (run per `docs/adb-testing.md`) and `scripts/run_permission_scenarios.py --device-id s21-exynos` (`docs/testing/permission-scenario-runner.md`);
@@ -18,8 +18,8 @@ three-tier risk classification and the minimum evidence expected for each tier.
 ## Device Handling Rules
 
 - **Target devices explicitly.** Always use `adb -s <serial>`
-  (S23U = `192.168.31.248:5555` over Wi-Fi adb, or `RFCW11265XH` over USB; S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks (`connectedDebugAndroidTest`) are emulator-only; on a phone, install the app and androidTest APKs with `adb -s <serial> install -r` and run `adb -s <serial> shell am instrument -w` (see `validation.md`).
-  The S23U is normally reached over Wi-Fi adb (currently `192.168.31.248:5555`; see **Never reboot the S23U**). Lock names stay per phone.
+  (S23U = `192.168.31.198:5555` over Wi-Fi adb, or `RFCW11265XH` over USB; S21 = `R5CR605B71K`). Install the debug APK with `adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk`; never use `./gradlew installDebug`, which installs on every connected phone. Gradle connected-test tasks (`connectedDebugAndroidTest`) are emulator-only; on a phone, install the app and androidTest APKs with `adb -s <serial> install -r` and run `adb -s <serial> shell am instrument -w` (see `validation.md`).
+  The S23U is normally reached over Wi-Fi adb (currently `192.168.31.198:5555`; see **Never reboot the S23U**). Lock names stay per phone.
 - **Dedicated test devices.** Both phones are owned by the project, connected to the dev machine 24/7, and eligible for testing at any time. The same house rules apply to both:
   - keep media and alarm volume low;
   - timers/alarms of 10 seconds or less only, and cancel everything started;
@@ -30,7 +30,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
   - silencing protocol: record `adb -s <serial> shell settings get global mode_ringer` (0 silent, 1 vibrate, 2 normal), `adb -s <serial> shell settings get global zen_mode`, and `adb -s <serial> shell cmd media_session volume --stream N --get` for N=3 (media), 4 (alarm), 2 (ring), 5 (notification). Then `adb -s <serial> shell cmd audio set-ringer-mode SILENT` (uppercase; lowercase is rejected), `adb -s <serial> shell cmd media_session volume --stream N --set 0` for N=3 and N=5, and `adb -s <serial> shell cmd notification set_dnd on` (total silence; it overrides the S23U `Sleeping` DND schedule). Before starting, confirm `adb -s <serial> shell dumpsys audio | grep -A3 STREAM_ALARM` shows `Muted: true`. Afterwards run `adb -s <serial> shell cmd notification set_dnd off`, restore `zen_mode` to the recorded value, restore the ringer with `cmd audio set-ringer-mode NORMAL|VIBRATE|SILENT` to the recorded mode, and `--set <recorded>` for each stream.
   - known limits on S23U: alarm stream (4) cannot go below 1 (`--set 0` is rejected with "invalid volume index 0 ... [1..15]"; `cmd audio set-volume 4 0` is clamped back to 1). Under total-silence DND the alarm stream reports `Muted: true`; that mute flag is the evidence used. Ring stream (2) `--set 0` fails with a Do Not Disturb SecurityException; ring is silenced by the SILENT ringer mode instead.
 - **Never touch the owner's personal Honor phone.**
-- **Never reboot the S23U.** Its USB port is unreliable and Wi-Fi adb (`192.168.31.248:5555`, tcp mode) is lost on reboot, so a reboot can leave the S23U unreachable over adb. The Wi-Fi address can change after a reboot (DHCP): check `adb devices` and the coordinator's notes for the current one. If the USB cable connects (RFCW11265XH), `adb -s RFCW11265XH tcpip 5555` re-enables Wi-Fi adb.
+- **Never reboot the S23U.** Its USB port is unreliable and Wi-Fi adb (`192.168.31.198:5555`, tcp mode) is lost on reboot, so a reboot can leave the S23U unreachable over adb. The Wi-Fi address can change after a reboot (DHCP): check `adb devices` and the coordinator's notes for the current one. If the USB cable connects (RFCW11265XH), `adb -s RFCW11265XH tcpip 5555` re-enables Wi-Fi adb.
 - **Device lock protocol.** One lock per phone: `/tmp/jandal-s23u.lock` (RFCW11265XH) and `/tmp/jandal-s21.lock` (R5CR605B71K). Hold a phone's lock for the whole device run.
   1. Take it atomically with `mkdir /tmp/jandal-s21.lock`. A non-zero exit means the phone is held; do not use it.
   2. On success, write the owner file: `printf '%s\n%s\n' '<agent-id>' "$(date +%s)" > /tmp/jandal-s21.lock/owner`.
@@ -46,7 +46,7 @@ three-tier risk classification and the minimum evidence expected for each tier.
   - Heat (battery temperature, tenths of °C), non-speed tests: pause at or above 44 °C (`temperature: 440`); resume below 41 °C (`temperature: 410`).
   - Heat (battery temperature, tenths of °C), speed and TTFT tests: pause at or above 42 °C (`temperature: 420`); resume below 39 °C (`temperature: 390`). If a run reports any speed or TTFT figure, use this rule. Heat throttles the GPU and skews timing results.
   - Run long GPU work on one phone at a time per agent, and never on the same phone in back-to-back agents without a charge check.
-- **Wake, lock and unlock over adb** (both phones; screen-off tests may run on the S23U, which has no screen-lock PIN; the examples use the S21 serial, so for the S23U substitute `192.168.31.248:5555` (or `RFCW11265XH` over USB)):
+- **Wake, lock and unlock over adb** (both phones; screen-off tests may run on the S23U, which has no screen-lock PIN; the examples use the S21 serial, so for the S23U substitute `192.168.31.198:5555` (or `RFCW11265XH` over USB)):
   ```
   adb -s R5CR605B71K shell input keyevent KEYCODE_WAKEUP
   adb -s R5CR605B71K shell wm dismiss-keyguard
