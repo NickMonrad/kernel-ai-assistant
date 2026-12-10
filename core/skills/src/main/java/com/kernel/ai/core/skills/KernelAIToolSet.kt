@@ -209,7 +209,7 @@ class KernelAIToolSet @Inject constructor(
         // existing user-facing failure runs, so the model cannot loop on unknown names.
         private const val MAX_UNKNOWN_INTENT_HINTS_PER_TURN = 1
         private const val UNKNOWN_INTENT_SUGGESTION_COUNT = 3
-        private const val MAX_HINT_INTENT_NAME_LENGTH = 60
+        private const val MIN_SUGGESTION_DISTANCE = 3
 
         // Handler aliases (e.g. get_list) and separator variants still dispatch, so they are not unknown.
         internal fun isUnknownRunIntentName(
@@ -226,7 +226,10 @@ class KernelAIToolSet @Inject constructor(
         ): List<String> {
             val wanted = normalizeIntentName(intentName)
             if (wanted.isEmpty()) return emptyList()
+            // Same leading verb only: stop_timer must not suggest set_timer, and clear_list must not suggest create_list.
+            val verb = intentName.lowercase(Locale.ROOT).substringBefore('_')
             return callableIntents
+                .filter { candidate -> candidate.substringBefore('_') == verb }
                 .map { candidate -> candidate to editDistance(wanted, normalizeIntentName(candidate)) }
                 .filter { (candidate, distance) ->
                     distance <= maxOf(MIN_SUGGESTION_DISTANCE, normalizeIntentName(candidate).length / 3)
@@ -236,11 +239,9 @@ class KernelAIToolSet @Inject constructor(
                 .map { it.first }
         }
 
-        private const val MIN_SUGGESTION_DISTANCE = 3
-
         /** Model-facing tool error for an unknown intent name. Never shown to the user. */
         internal fun unknownRunIntentHint(intentName: String, suggestions: List<String>): String {
-            val shown = intentName.take(MAX_HINT_INTENT_NAME_LENGTH)
+            val shown = UnknownIntentReplies.loggableName(intentName)
             val base = "unknown intent '$shown'; call load_skill(skill_name=\"run_intent\") to see the valid intent names"
             return if (suggestions.isEmpty()) {
                 "$base."
@@ -711,6 +712,7 @@ class KernelAIToolSet @Inject constructor(
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyInSafeModelTest("run_intent", request, arguments)
         }
+        val hadTerminalCall = attemptTerminalToolCalled
         val diagnosticOrder = recordToolCall("run_intent", request, arguments)
         Log.d(TAG, "ToolSet: runIntent(${resolvedIntentName?.let { UnknownIntentReplies.loggableName(it) } ?: "unknown"}, paramsLen=${parameters.length})")
 
@@ -791,6 +793,12 @@ class KernelAIToolSet @Inject constructor(
                 directReply = false,
                 deliveredToModel = true,
             )
+            // The hint is not a terminal call, but the turn must still end as a failure if the model gives up:
+            // ChatViewModel's guards then show the honest UnknownIntentReplies text, not the model's own words.
+            attemptTerminalToolCalled = hadTerminalCall
+            lastToolResult = UnknownIntentReplies.replyFor(resolvedIntentName)
+            recordToolOutcome("run_intent", succeeded = false)
+            captureTerminalResult("run_intent")
             return toolResult
         }
 

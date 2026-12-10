@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import dagger.Lazy
+import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -92,6 +93,46 @@ class KernelAIToolSetUnknownIntentHintTest {
 
         assertEquals("items", toolSet.runIntent("get_list", "{}")["result"])
         assertEquals("get_list", call.captured.arguments["intent_name"])
+    }
+
+    @Test
+    fun `suggestions keep the leading verb so opposite or write actions are never offered`() {
+        listOf("stop_timer", "get_volume", "clear_list").forEach { invented ->
+            assertTrue(KernelAIToolSet.closestRunIntentNames(invented).isEmpty(), invented)
+        }
+    }
+
+    @Test
+    fun `same-verb near misses still get suggestions`() {
+        assertEquals(listOf("toggle_bluetooth"), KernelAIToolSet.closestRunIntentNames("toggle_bluetoth").take(1))
+        assertEquals("toggle_hotspot", KernelAIToolSet.closestRunIntentNames("toggle_wifi_hotspot").first())
+        assertEquals("send_email", KernelAIToolSet.closestRunIntentNames("send_mail").first())
+        assertEquals("cancel_timer", KernelAIToolSet.closestRunIntentNames("cancel_timers").first())
+        assertEquals("stop_media", KernelAIToolSet.closestRunIntentNames("stop_music").first())
+    }
+
+    @Test
+    fun `a hint leaves the turn as an honest failure with no terminal call`() = runTest {
+        toolSet.resetTurnState("turn on the hotspot")
+
+        toolSet.runIntent("unknown_action", "{}")
+
+        assertFalse(toolSet.terminalToolCalledInCurrentAttempt())
+        assertTrue(toolSet.terminalToolFailed())
+        assertEquals(UnknownIntentReplies.replyFor("unknown_action"), toolSet.terminalToolResult())
+    }
+
+    @Test
+    fun `a later valid run_intent overwrites the hint failure with success`() = runTest {
+        toolSet.resetTurnState("turn on the hotspot")
+        toolSet.runIntent("unknown_action", "{}")
+        coEvery { runIntent.execute(any()) } returns SkillResult.DirectReply("Stopwatch is not running")
+
+        toolSet.runIntent("get_stopwatch_status", "{}")
+
+        assertTrue(toolSet.terminalToolCalledInCurrentAttempt())
+        assertTrue(toolSet.terminalToolSucceeded())
+        assertEquals("Stopwatch is not running", toolSet.terminalToolResult())
     }
 
     @Test
