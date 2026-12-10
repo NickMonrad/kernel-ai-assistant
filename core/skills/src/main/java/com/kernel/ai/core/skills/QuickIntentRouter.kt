@@ -38,21 +38,13 @@ private const val LIGHT_PLACE = """\s+(?:(?:in|at|inside|outside)\s+(?:the|my|ou
 private const val LIGHT_NOT_PLACE = """(?!$LIGHT_PLACE)"""
 
 /**
- * #2436: the start of a "when is …" target that can be a date or a known event: a numeric or month/weekday date, a
- * known event the date resolver answers (Easter, Christmas, ANZAC Day, ...), or the user's own birthday or anniversary
- * ("my wife's birthday"). "When's the best time to visit" and "when's a good time to go" do not start like that, so
- * they fall through to the model. A target that starts like a date but does not parse still falls through in
- * NativeIntentHandler. ICU-safe: lookaheads, `\b` and `\d`/`\p{L}` only.
+ * #2436: a "when is/when's" target that is a general question, not a date or a stored date label: "the best time to
+ * visit", "a good time to go", "it best to visit Japan". Only these shapes are blocked. Any other target still routes
+ * to get_date_diff, and NativeIntentHandler falls through to the model when it cannot resolve it. ICU-safe: a
+ * lookahead with `\b` only.
  */
-private const val WHEN_DATE_TARGET_START =
-    """(?:the\s+)?(?:""" +
-        """\d{4}-\d{1,2}-\d{1,2}\b|\d{1,2}(?:st|nd|rd|th)?\b|""" +
-        """(?:january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b|""" +
-        """may(?=\s+\d)|""" +
-        """(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|""" +
-        """(?:easter|christmas|xmas|new\s+year|halloween|waitangi|anzac|valentine|mother|father)(?:['’]?s)?\b|""" +
-        """(?:(?:my|our|[\p{L}]+['’]s)\s+(?:[\p{L}'’]+\s+){0,2}?(?:birthday|anniversary)|birthday|anniversary)s?\b""" +
-        ")"
+private const val WHEN_GENERAL_QUESTION_START =
+    """(?!(?:the\s+|a\s+)?(?:best|good|right|ideal|perfect|worst|optimal|nicest)\b|it\b)"""
 
 /** Written-out quantity values for set_timer durations, including the tens words. */
 private val WRITTEN_QUANTITY_VALUES: Map<String, Int> = mapOf(
@@ -4234,12 +4226,11 @@ class QuickIntentRouter(
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }
         ),
         // "when is ANZAC Day" / "when is Easter"  (not "when is X this year" — that falls to E4B)
-        // #2436: the target must start like a date or a known event (WHEN_DATE_TARGET_START), so general
-        // questions such as "when's the best time to visit" are not routed here.
+        // #2436: general questions ("when's the best time to visit") are blocked by WHEN_GENERAL_QUESTION_START.
         IntentPattern(
             intentName = "get_date_diff",
             regex = Regex(
-                """when(?:\s+is|'s|’s)\s+(?!.*\bthis\s+year\b)(?=$WHEN_DATE_TARGET_START)(.+)""",
+                """when(?:\s+is|'s|’s)\s+(?!.*\bthis\s+year\b)$WHEN_GENERAL_QUESTION_START(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }

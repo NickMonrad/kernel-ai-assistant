@@ -3987,6 +3987,21 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `get_date_diff resolves a stored custom label and a next weekday for when-questions`() {
+        // #2436: the "when is" route keeps custom labels and weekday targets; they resolve, not fall through.
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+        coEvery { importantDateRepository.findByLabel("payday") } returns
+            ImportantDateEntity(label = "payday", normalizedLabel = "payday", month = 12, day = 25)
+
+        val payday = handleIntent("get_date_diff", mapOf("target_date" to "payday"))
+        val nextFriday = handleIntent("get_date_diff", mapOf("target_date" to "next Friday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, payday, "payday=$payday")
+        assertInstanceOf(SkillResult.DirectReply::class.java, nextFriday, "nextFriday=$nextFriday")
+    }
+
+    @Test
     fun `get_date_diff since uses the most recent recurring important date`() {
         val today = LocalDate.now()
         val expected = LocalDate.of(today.year, 3, 1).let {

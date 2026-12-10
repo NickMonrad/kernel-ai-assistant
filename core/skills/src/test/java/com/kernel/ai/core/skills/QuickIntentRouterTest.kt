@@ -3411,6 +3411,10 @@ class QuickIntentRouterTest {
             Arguments.of("when is Valentine's Day"),
             Arguments.of("when is Halloween"),
             Arguments.of("when's Christmas"),
+            Arguments.of("when is next Friday"),
+            Arguments.of("when is mums birthday"),
+            Arguments.of("when's payday"),
+            Arguments.of("when is My wife’s birthday"),
             Arguments.of("how many days until 2026-08-22"),
             Arguments.of("how long until August 22 2026"),
             // #1227 — date-countdown routing

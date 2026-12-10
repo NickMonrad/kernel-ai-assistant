@@ -3492,6 +3492,12 @@ class ChatViewModel @Inject constructor(
                                         "or not a place, answer the question as asked. Do not call get_weather for it.]"
                                     Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_weather")
                                 }
+                                // #2436: a date phrase whose target no date lookup resolved. The model answers it as asked.
+                                if (matchedIntent.intentName == "get_date_diff") {
+                                    val target = callParams["target_date"].orEmpty()
+                                    systemContext = "[System: \"$target\" is not a date the date tool can resolve. " +
+                                        "Answer the question as asked; do not call get_date_diff for it.]"
+                                }
                             } else {
                                 val missingListReply = if (
                                     matchedIntent.intentName == "get_list_items" &&
