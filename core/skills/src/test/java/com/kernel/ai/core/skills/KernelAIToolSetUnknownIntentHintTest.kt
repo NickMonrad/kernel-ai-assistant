@@ -1,0 +1,129 @@
+package com.kernel.ai.core.skills
+
+import dagger.Lazy
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+// #2424 — an unknown run_intent name gets a model-facing hint, not a guess and not the user-facing reply.
+class KernelAIToolSetUnknownIntentHintTest {
+
+    private lateinit var registry: SkillRegistry
+    private lateinit var toolSet: KernelAIToolSet
+    private lateinit var runIntent: Skill
+
+    @BeforeEach
+    fun setUp() {
+        registry = mockk()
+        runIntent = mockk()
+        every { runIntent.name } returns "run_intent"
+        coEvery { runIntent.execute(any()) } returns SkillResult.DirectReply("ok")
+        every { registry.get("run_intent") } returns runIntent
+        toolSet = KernelAIToolSet(
+            object : Lazy<SkillRegistry> {
+                override fun get(): SkillRegistry = registry
+            },
+        )
+    }
+
+    @Test
+    fun `unknown intent returns the load_skill hint with the closest valid names`() = runTest {
+        val result = toolSet.runIntent("toggle_bluetoth", "{}")
+
+        assertEquals("error", result["status"])
+        val error = result["error"].orEmpty()
+        assertTrue(error.startsWith("unknown intent 'toggle_bluetoth'"), error)
+        assertTrue(error.contains("call load_skill(skill_name=\"run_intent\")"), error)
+        assertTrue(error.contains("Closest valid names: toggle_bluetooth"), error)
+        coVerify(exactly = 0) { runIntent.execute(any()) }
+    }
+
+    @Test
+    fun `near miss toggle_wifi_hotspot suggests toggle_hotspot first`() {
+        val suggestions = KernelAIToolSet.closestRunIntentNames("toggle_wifi_hotspot")
+
+        assertEquals("toggle_hotspot", suggestions.first())
+        assertTrue(suggestions.size <= 3)
+    }
+
+    @Test
+    fun `hotspot hallucinations resolve to toggle_hotspot without a hint`() = runTest {
+        listOf("toggle_wifi_hotspot", "toggle_mobile_hotspot", "toggle_system_hotspot").forEach { invented ->
+            val call = slot<SkillCall>()
+            coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("hotspot")
+
+            val result = toolSet.runIntent(invented, "{}")
+
+            assertEquals("hotspot", result["result"], invented)
+            assertEquals("toggle_hotspot", call.captured.arguments["intent_name"], invented)
+        }
+    }
+
+    @Test
+    fun `valid intent is dispatched unchanged with no hint`() = runTest {
+        val call = slot<SkillCall>()
+        coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("Stopwatch is not running")
+
+        val result = toolSet.runIntent("get_stopwatch_status", "{}")
+
+        assertEquals("Stopwatch is not running", result["result"])
+        assertEquals("get_stopwatch_status", call.captured.arguments["intent_name"])
+        assertFalse(KernelAIToolSet.isUnknownRunIntentName("get_stopwatch_status"))
+        // Excluded names are still handled by the handler, so they are not unknown either.
+        assertFalse(KernelAIToolSet.isUnknownRunIntentName("get_weather"))
+    }
+
+    @Test
+    fun `handler aliases and separator variants are not treated as unknown`() = runTest {
+        // get_list dispatches to get_list_items through the handler's own alias, so no hint.
+        assertFalse(KernelAIToolSet.isUnknownRunIntentName("get_list"))
+        assertFalse(KernelAIToolSet.isUnknownRunIntentName("getlistitems"))
+
+        val call = slot<SkillCall>()
+        coEvery { runIntent.execute(capture(call)) } returns SkillResult.DirectReply("items")
+
+        assertEquals("items", toolSet.runIntent("get_list", "{}")["result"])
+        assertEquals("get_list", call.captured.arguments["intent_name"])
+    }
+
+    @Test
+    fun `no suggestion list when nothing is close`() = runTest {
+        assertTrue(KernelAIToolSet.closestRunIntentNames("unknown_action").isEmpty())
+
+        val result = toolSet.runIntent("unknown_action", "{}")
+
+        val error = result["error"].orEmpty()
+        assertTrue(error.startsWith("unknown intent 'unknown_action'"), error)
+        assertFalse(error.contains("Closest valid names"), error)
+    }
+
+    @Test
+    fun `second unknown name in the same turn falls through to the skill`() = runTest {
+        toolSet.resetTurnState("turn on the hotspot")
+        toolSet.runIntent("unknown_action", "{}")
+
+        val second = toolSet.runIntent("unknown_action", "{}")
+
+        assertEquals("ok", second["result"])
+        coVerify(exactly = 1) { runIntent.execute(any()) }
+    }
+
+    @Test
+    fun `hint is capped to one per turn again after the turn resets`() = runTest {
+        toolSet.resetTurnState("first")
+        toolSet.runIntent("unknown_action", "{}")
+        toolSet.resetTurnState("second")
+
+        val result = toolSet.runIntent("unknown_action", "{}")
+
+        assertTrue(result["error"].orEmpty().startsWith("unknown intent"), result.toString())
+    }
+}
