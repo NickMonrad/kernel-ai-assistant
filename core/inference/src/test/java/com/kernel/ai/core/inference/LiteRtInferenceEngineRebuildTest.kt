@@ -17,6 +17,7 @@ import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.toList
@@ -152,6 +153,25 @@ class LiteRtInferenceEngineRebuildTest {
         withTimeout(3_000) { title.await() }
 
         assertTrue(inferenceEngine.conversationEpoch.value > before)
+    }
+
+    @Test
+    fun `one-shot generation that ends after a chat turn read the epoch advances the epoch`() = runBlocking {
+        // N3 (#1703): a one-shot generation writes into the shared conversation. A chat turn that reads the epoch while
+        // the one-shot waits for the mutex must see a later epoch once that generation has ended.
+        val first = async { inferenceEngine.generateOnce("first prompt") }
+        val firstCallback = withTimeout(3_000) { callbacks.receive() }
+        // Default, not the runBlocking loop: verify(timeout) blocks this thread, so a loop-bound child would never start.
+        val second = async(Dispatchers.Default) { inferenceEngine.generateOnce("second prompt") }
+        verify(timeout = 3_000) { Log.d(any<String>(), "generateOnce: mutex busy, retry 1/20") }
+        val recordedByChat = inferenceEngine.conversationEpoch.value
+
+        firstCallback.onDone()
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { first.await() }
+        withTimeout(3_000) { second.await() }
+
+        assertTrue(inferenceEngine.conversationEpoch.value > recordedByChat)
     }
 
     @Test

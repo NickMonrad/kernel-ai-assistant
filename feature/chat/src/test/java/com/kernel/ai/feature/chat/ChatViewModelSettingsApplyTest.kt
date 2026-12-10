@@ -131,6 +131,7 @@ class ChatViewModelSettingsApplyTest {
         downloadSourcesFlow.value = emptyMap()
 
         every { inferenceEngine.isReady } returns isReadyFlow
+        every { inferenceEngine.conversationEpoch } returns MutableStateFlow(0L)
         every { inferenceEngine.isGenerating } returns isGeneratingFlow
         every { inferenceEngine.activeBackend } returns activeBackendFlow
         every { inferenceEngine.resolvedMaxTokens } returns resolvedMaxTokensFlow

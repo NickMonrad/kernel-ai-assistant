@@ -2107,6 +2107,9 @@ class LiteRtInferenceEngine @Inject constructor(
                 if (shouldSwapConfig) {
                     resetConversationForConfig(config, "generateOnceRestore")
                 }
+                // The one-shot wrote into the shared conversation. A chat turn that read the epoch while it waited or ran
+                // must see a later epoch and rebuild its history (#1703, N3).
+                _conversationEpoch.update { it + 1 }
             }
         }
     }

@@ -88,7 +88,7 @@ Installed over 5581 with `install -r`. Battery 73–80% during the run. Thermal 
   - `load_skill` abort replay probe: `ContextBudgetExceeded` on `load_skill`; honest failure persisted; follow-up injected in the same conversation; history replayed (`afterTurnRestore`); 118-character reply.
   - `am send-trim-memory RUNNING_CRITICAL` called `releaseForMemoryPressure`; the engine re-initialised eagerly on GPU. The next turn logged `CONV_REBUILD_TRIGGER reason=historyReplay replay_reason=externalRebuild` and answered "You asked me to explain why shadows form in one sentence.", the last user message before the eviction. H1 replay confirmed on device.
   - Tally: 5 `historyReplay` rebuilds (`externalRebuild` 2, `safeRunIntentTest` 1, `afterTurnRestore` 2), none proactive.
-  - Known: the first send after app launch logs `replay_reason=externalRebuild` on an empty chat, because engine initialisation happens during that send. One extra reset with empty history; not fixed here.
+  - Known: the first send after app launch logs `replay_reason=externalRebuild` on an empty chat. The engine was already ready at 10:16:13 (`kai-turn-excerpt-s23u-5582.txt:3`), 12 s before the send at 10:16:25, so engine init during the send is not the cause and this log does not establish the trigger. One extra reset with empty history; not fixed here.
   - Not reached: peak native tokens were 3281 of a 7000 window, so the >4500 native-context target and the overflow path were not exercised on device.
 
 ## Waivers

@@ -410,7 +410,7 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `tool follow-up continues the live conversation with no prompt install or reset`() = runTest(dispatcher) {
+    fun `load_skill then run_intent inside one turn continues the live conversation with no prompt install or reset`() = runTest(dispatcher) {
         val events = mutableListOf<String>()
         setupLoadSkill()
         setupRunIntent()

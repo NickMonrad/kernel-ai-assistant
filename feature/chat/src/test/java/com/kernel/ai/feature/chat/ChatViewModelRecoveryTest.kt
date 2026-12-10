@@ -118,6 +118,7 @@ class ChatViewModelRecoveryTest {
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
 
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
+        every { inferenceEngine.conversationEpoch } returns MutableStateFlow(0L)
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
         every { inferenceEngine.activeBackend } returns MutableStateFlow<BackendType?>(null)
         every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(0)

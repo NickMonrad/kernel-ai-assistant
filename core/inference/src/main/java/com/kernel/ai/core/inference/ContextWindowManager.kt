@@ -20,6 +20,9 @@ class ContextWindowManager {
         /** Reserved for the model's generated response. */
         const val RESPONSE_RESERVE = 1024
 
+        /** Reserved for a tool turn's reply. Tool replies are short, so the window check reserves less than RESPONSE_RESERVE. */
+        const val TOOL_REPLY_RESERVE = 512
+
         /** Conservative fallback overhead when no fixed-prompt estimate is available. */
         const val SYSTEM_OVERHEAD = 1400
 
