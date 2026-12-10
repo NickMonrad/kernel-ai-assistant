@@ -167,6 +167,60 @@ class KernelAIToolSetUnknownIntentHintTest {
     }
 
     @Test
+    fun `a 300-token load_skill budget is too small for run_intent instructions so the hint names intents directly`() = runTest {
+        toolSet.resetTurnState("turn on bluetooth")
+        toolSet.setLoadSkillToolResultTokenBudget(300) {}
+
+        val error = toolSet.runIntent("toggle_bluetoth", "{}")["error"].orEmpty()
+
+        assertEquals("unknown intent 'toggle_bluetoth'; use one of: toggle_bluetooth.", error)
+        assertFalse(error.contains("load_skill"), error)
+    }
+
+    @Test
+    fun `load_skill is offered exactly when the run_intent compact result fits the budget`() {
+        // The compact instruction result estimates to 878 tokens (LoadSkillToolResultBudget).
+        assertEquals(878, KernelAIToolSet.RUN_INTENT_COMPACT_RESULT_TOKENS)
+        assertFalse(KernelAIToolSet.loadSkillCanReturnInstructions(877))
+        assertTrue(KernelAIToolSet.loadSkillCanReturnInstructions(878))
+        assertTrue(KernelAIToolSet.loadSkillCanReturnInstructions(null))
+    }
+
+    @Test
+    fun `the hint at the exact threshold still offers load_skill`() = runTest {
+        toolSet.resetTurnState("turn on bluetooth")
+        toolSet.setLoadSkillToolResultTokenBudget(878) {}
+
+        val error = toolSet.runIntent("toggle_bluetoth", "{}")["error"].orEmpty()
+
+        assertTrue(error.contains("call load_skill(skill_name=\"run_intent\")"), error)
+    }
+
+    @Test
+    fun `verb matching ignores backticks and camelCase`() {
+        assertEquals("toggle", KernelAIToolSet.intentVerb("`toggle_bluetoth`"))
+        assertEquals("toggle", KernelAIToolSet.intentVerb("toggleBluetooth"))
+        assertEquals(listOf("toggle_bluetooth"), KernelAIToolSet.closestRunIntentNames("`toggle_bluetoth`").take(1))
+        assertEquals("toggle_bluetooth", KernelAIToolSet.closestRunIntentNames("toggleBluetoth").first())
+        assertEquals("stop", KernelAIToolSet.intentVerb("stopTimer"))
+        assertTrue(KernelAIToolSet.closestRunIntentNames("stopTimer").none { it == "set_timer" })
+    }
+
+    @Test
+    fun `an unknown name in the safe sandbox gets the hint and reaches no skill`() = runTest {
+        toolSet.resetTurnState("__orchtest:safe_run_intent")
+        val sandbox = toolSet.beginSafeModelTestSandbox()
+        try {
+            val result = toolSet.runIntent("get_stopwatch_stats", "{}")
+
+            assertTrue(result["error"].orEmpty().startsWith("unknown intent 'get_stopwatch_stats'"), result.toString())
+            coVerify(exactly = 0) { runIntent.execute(any()) }
+        } finally {
+            sandbox.close()
+        }
+    }
+
+    @Test
     fun `no suggestion list when nothing is close`() = runTest {
         assertTrue(KernelAIToolSet.closestRunIntentNames("unknown_action").isEmpty())
 

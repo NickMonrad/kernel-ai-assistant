@@ -4966,7 +4966,8 @@ class ChatViewModel @Inject constructor(
                         kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
                         incompleteChainContinuationPending ||
                         kernelAIToolSet.loadSkillSucceededInCurrentAttempt()) &&
-                    kernelAIToolSet.terminalToolName() == null
+                    // An unknown-intent hint executed nothing, so it counts as no terminal call (#2424).
+                    (kernelAIToolSet.terminalToolName() == null || kernelAIToolSet.terminalToolIsIntentHint())
                 ) {
                     localToolDiagnosticCapture.recordGenerationAttempt(
                         accumulatedContent.toString(),
@@ -4993,14 +4994,14 @@ class ChatViewModel @Inject constructor(
                     // A native overflow is not a user cancel: tell the user what happened and persist it (#2409).
                     persistHonestActionFailure(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
-                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else CONTEXT_OVERFLOW_REPLY,
+                        if (kernelAIToolSet.actionRanInTurn()) TOOL_RAN_REPLY_UNFINISHED else CONTEXT_OVERFLOW_REPLY,
                     )
                 } else if (e !is CancellationException && !turnCancellationRequest.get()) {
                     // A failure the user did not cause is not a cancel: say what happened and persist it (#1703, review M4).
                     // After a tool ran, "try again" would invite a duplicate action, so say the action ran (review L2).
                     persistHonestActionFailure(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
-                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
+                        if (kernelAIToolSet.actionRanInTurn()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
                     )
                     // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
                     exitVoiceModeAfterFailure()

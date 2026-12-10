@@ -227,9 +227,9 @@ class KernelAIToolSet @Inject constructor(
             val wanted = normalizeIntentName(intentName)
             if (wanted.isEmpty()) return emptyList()
             // Same leading verb only: stop_timer must not suggest set_timer, and clear_list must not suggest create_list.
-            val verb = intentName.lowercase(Locale.ROOT).substringBefore('_')
+            val verb = intentVerb(intentName)
             return callableIntents
-                .filter { candidate -> candidate.substringBefore('_') == verb }
+                .filter { candidate -> intentVerb(candidate) == verb }
                 .map { candidate -> candidate to editDistance(wanted, normalizeIntentName(candidate)) }
                 .filter { (candidate, distance) ->
                     distance <= maxOf(MIN_SUGGESTION_DISTANCE, normalizeIntentName(candidate).length / 3)
@@ -264,6 +264,23 @@ class KernelAIToolSet @Inject constructor(
                 "$base. Closest valid names: ${suggestions.joinToString(", ")}."
             }
         }
+
+        // #2424 — the leading verb of an intent name: junk such as backticks is dropped and camelCase becomes snake_case.
+        internal fun intentVerb(intentName: String): String {
+            val snake = intentName.replace(CAMEL_BOUNDARY, "$1_$2")
+            return snake.lowercase(Locale.ROOT).filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }.substringBefore('_')
+        }
+
+        private val CAMEL_BOUNDARY = Regex("([a-z0-9])([A-Z])")
+
+        // #2424 M1 — load_skill returns run_intent's compact instructions only when that result fits the budget.
+        // A null budget means no limit; otherwise the estimated result size must be within it.
+        internal val RUN_INTENT_COMPACT_RESULT_TOKENS: Int by lazy {
+            LoadSkillToolResultBudget.estimateTokens(mapOf("result" to RunIntentSkill.COMPACT_INSTRUCTIONS))
+        }
+
+        internal fun loadSkillCanReturnInstructions(maxTokens: Int?): Boolean =
+            maxTokens == null || maxTokens >= RUN_INTENT_COMPACT_RESULT_TOKENS
 
         private fun editDistance(a: String, b: String): Int {
             var previous = IntArray(b.length + 1) { it }
@@ -316,6 +333,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnUserMessage: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
+    // #2424 — the terminal result is an unknown-intent hint, which executed nothing.
+    @Volatile private var terminalToolIsIntentHint = false
 
     // -------------------------------------------------------------------------
     // Per-attempt tracking (reset before each generation attempt)
@@ -382,6 +401,7 @@ class KernelAIToolSet @Inject constructor(
     fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
         unknownIntentHintsThisTurn = 0
+        terminalToolIsIntentHint = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
         lastToolName = null
@@ -429,6 +449,12 @@ class KernelAIToolSet @Inject constructor(
     }
 
     fun wasToolCalled(): Boolean = toolCalledInThisTurn
+
+    /** True when the last terminal result is an unknown-intent hint: no device action ran for it (#2424). */
+    fun terminalToolIsIntentHint(): Boolean = terminalToolIsIntentHint
+
+    /** True when a tool was called and the terminal result is not an unknown-intent hint (#2424). */
+    fun actionRanInTurn(): Boolean = toolCalledInThisTurn && !terminalToolIsIntentHint
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -580,6 +606,7 @@ class KernelAIToolSet @Inject constructor(
      * so the turn-level outcome survives resetAttemptState(). */
     private fun captureTerminalResult(name: String) {
         if (name != LOAD_SKILL_NAME) {
+            terminalToolIsIntentHint = false
             terminalToolName = lastToolName
             terminalToolRequest = lastToolRequest
             terminalToolResult = lastToolResult
@@ -721,8 +748,13 @@ class KernelAIToolSet @Inject constructor(
         } else {
             null
         }
+        // #2424 — the unknown-intent hint executes nothing, so the safe sandbox lets it through to the hint below.
+        val unknownHintWouldApply = isUnknownRunIntentName(resolvedIntentName) &&
+            RunIntentSkill.dndToggleFor(resolvedIntentName, mapOf("state" to "on")) == null &&
+            unknownIntentHintsThisTurn < MAX_UNKNOWN_INTENT_HINTS_PER_TURN
         if (isSafeModelTestActive() &&
-            !isAllowedSafeModelTestRunIntent(resolvedIntentName, parameters)
+            !isAllowedSafeModelTestRunIntent(resolvedIntentName, parameters) &&
+            !unknownHintWouldApply
         ) {
             recordRunIntentRejected(IntentOutcome.FAILURE)
             return denyInSafeModelTest("run_intent", request, arguments)
@@ -798,7 +830,7 @@ class KernelAIToolSet @Inject constructor(
             unknownIntentHintsThisTurn++
             recordRunIntentRejected(IntentOutcome.FAILURE)
             // load_skill with a zero result budget cannot return the catalogue, so the hint must not send the model there.
-            val canLoadSkill = (loadSkillResultBudget.get()?.maxTokens ?: 1) > 0
+            val canLoadSkill = loadSkillCanReturnInstructions(loadSkillResultBudget.get()?.maxTokens)
             val error = unknownRunIntentHint(
                 resolvedIntentName,
                 closestRunIntentNames(resolvedIntentName),
@@ -820,6 +852,7 @@ class KernelAIToolSet @Inject constructor(
             lastToolResult = UnknownIntentReplies.replyFor(resolvedIntentName)
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
+            terminalToolIsIntentHint = true
             return toolResult
         }
 
