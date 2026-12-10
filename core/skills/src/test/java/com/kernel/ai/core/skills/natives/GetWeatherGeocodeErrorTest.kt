@@ -94,7 +94,7 @@ class GetWeatherGeocodeErrorTest {
 
     @Test
     fun `successful geocode sends no coordinates and never calls reverse geocoding`() = runTest {
-        val geocodeJson = """[{"lat":"-36.85","lon":"174.76","importance":0.71,"address":{"country_code":"nz"}}]"""
+        val geocodeJson = """[{"class":"place","type":"city","lat":"-36.85","lon":"174.76","importance":0.71,"address":{"country_code":"nz"}}]"""
         val skill = GetWeatherSkill(
             context,
             client { url -> if (isGeocode(url)) (200 to geocodeJson) else (503 to "") },

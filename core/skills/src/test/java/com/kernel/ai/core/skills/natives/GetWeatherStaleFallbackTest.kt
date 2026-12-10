@@ -311,7 +311,7 @@ class GetWeatherStaleFallbackTest {
         const val GEOCODE_PREFIX = "https://nominatim.openstreetmap.org/search?"
         const val FORECAST_PREFIX = "https://api.open-meteo.com/v1/forecast"
         const val AIR_QUALITY_PREFIX = "https://air-quality-api.open-meteo.com/v1/air-quality"
-        const val GEOCODE_JSON = """[{"lat":"-41.29","lon":"174.78","importance":0.9,"address":{"country_code":"nz"}}]"""
+        const val GEOCODE_JSON = """[{"class":"place","type":"city","lat":"-41.29","lon":"174.78","importance":0.9,"address":{"country_code":"nz"}}]"""
         const val FORECAST_JSON = """
             {"latitude":-41.29,"longitude":174.78,
              "current":{"temperature_2m":13.1,"apparent_temperature":11.0,"relative_humidity_2m":70,

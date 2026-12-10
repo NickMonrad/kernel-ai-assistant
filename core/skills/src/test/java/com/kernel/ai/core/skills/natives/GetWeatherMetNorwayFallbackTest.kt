@@ -393,7 +393,7 @@ class GetWeatherMetNorwayFallbackTest {
         const val MINUTE_MS = 60 * 1000L
         const val GEOCODE_PREFIX = "https://nominatim.openstreetmap.org/search?"
         const val METNO_LAST_MODIFIED = "Mon, 16 Nov 2026 00:00:00 GMT"
-        const val GEOCODE_JSON = """[{"lat":"-41.29","lon":"174.78","importance":0.9,"address":{"country_code":"nz"}}]"""
+        const val GEOCODE_JSON = """[{"class":"place","type":"city","lat":"-41.29","lon":"174.78","importance":0.9,"address":{"country_code":"nz"}}]"""
         const val OPEN_METEO_CURRENT_JSON = """
             {"latitude":-41.29,"longitude":174.78,
              "current":{"temperature_2m":13.1,"apparent_temperature":11.0,"relative_humidity_2m":70,

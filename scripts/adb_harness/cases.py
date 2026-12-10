@@ -642,6 +642,8 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("Is it going to be a long winter",
                  forbidden_intents=["get_weather"],
                  expect_llm_fallthrough=True),
+        # #2431: get_weather may log for this (a Belfast building matches the name), but only as the
+        # skill_fallthrough route that hands the question to the LLM; runners.py excuses it on that marker alone.
         TestCase("What's the weather like in Game of Thrones",
                  forbidden_intents=["get_weather"],
                  expect_llm_fallthrough=True),

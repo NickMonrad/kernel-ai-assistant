@@ -3484,8 +3484,12 @@ class ChatViewModel @Inject constructor(
                                 // #2431: a weather phrase whose place no lookup found. The model gets the original
                                 // text plus this hint, so it answers the question instead of calling get_weather again.
                                 if (matchedIntent.intentName == "get_weather") {
-                                    systemContext = "[System: \"${callParams["location"].orEmpty()}\" is not a place " +
-                                        "that weather can find. Answer the user's question directly; do not call get_weather for it.]"
+                                    val place = callParams["location"].orEmpty()
+                                    systemContext = "[System: The weather service found no place called \"$place\". " +
+                                        "If $place looks like a real place, say you couldn't find it for weather and suggest " +
+                                        "checking the spelling; never state current conditions or a forecast. If it is fictional " +
+                                        "or not a place, answer the question as asked. Do not call get_weather for it.]"
+                                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_weather")
                                 }
                             } else {
                                 val missingListReply = if (

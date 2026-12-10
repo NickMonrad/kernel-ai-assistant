@@ -26,13 +26,15 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * #2431: a named place that no lookup finds falls through to the model (no weather reply), unless the place
- * has a close NZ match, which keeps the "Did you mean" offer. Offline or failed lookups keep today's reply.
- * The geocoder is a mocked OkHttp interceptor, so no request leaves the test.
+ * #2431: a named place with no real place match falls through to the model (no weather reply), unless it has a close
+ * NZ match, which keeps the "Did you mean" offer. Geocoder bodies are Nominatim-shaped (real `class` and `type`), since
+ * the live service answers fictional names with real buildings, schools and districts. Offline or failed lookups keep
+ * today's reply. OkHttp is mocked, so no request leaves the test.
  */
 class GetWeatherNonPlaceFallthroughTest {
     private val context = mockk<Context>(relaxed = true)
     private val urls = CopyOnWriteArrayList<String>()
+    private var now = 1_000_000_000_000L
     private val suggester = PlaceDidYouMeanSuggester {
         PlaceSlotMatcher(
             assetLines("nz_places.txt"),
@@ -49,19 +51,53 @@ class GetWeatherNonPlaceFallthroughTest {
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { context.applicationContext } returns context
+        weatherClockMillis = { now }
     }
 
     @AfterEach
     fun tearDown() {
+        weatherClockMillis = System::currentTimeMillis
         unmockkStatic(Log::class)
     }
 
+    /** Real Nominatim shape for a Belfast building named after the series. */
+    private val gameOfThronesBuilding = """[{"place_id":1,"osm_type":"way","osm_id":1,"lat":"54.5967","lon":"-5.9296",
+        "class":"building","type":"yes","addresstype":"building","name":"Game of Thrones",
+        "display_name":"Game of Thrones, Belfast, Northern Ireland, United Kingdom",
+        "address":{"building":"Game of Thrones","city":"Belfast","country_code":"gb"}}]"""
+
+    /** Real Nominatim shape for a Ukrainian school. */
+    private val hogwartsSchool = """[{"place_id":2,"osm_type":"way","osm_id":2,"lat":"49.8397","lon":"24.0297",
+        "class":"amenity","type":"school","addresstype":"amenity","name":"Hogwarts",
+        "display_name":"Hogwarts, Lviv, Ukraine","address":{"amenity":"Hogwarts","city":"Lviv","country_code":"ua"}}]"""
+
+    /** Real Nominatim shape for the Warsaw district the Mordor name resolves to. */
+    private val mordorDistrict = """[{"place_id":3,"osm_type":"relation","osm_id":3,"lat":"52.1754","lon":"20.9943",
+        "class":"boundary","type":"administrative","addresstype":"suburb","name":"Mordor",
+        "display_name":"Mordor, Służewiec, Mokotów, Warszawa, Polska","address":{"suburb":"Mordor","city":"Warszawa","country_code":"pl"}}]"""
+
+    private val aucklandCity = """[{"place_id":4,"osm_type":"relation","osm_id":4,"lat":"-36.8484597","lon":"174.7633315",
+        "class":"boundary","type":"administrative","addresstype":"city","name":"Auckland",
+        "display_name":"Auckland, New Zealand","address":{"city":"Auckland","country_code":"nz"}}]"""
+
+    private val whakataneTown = """[{"place_id":5,"osm_type":"node","osm_id":5,"lat":"-37.9878","lon":"176.9934",
+        "class":"place","type":"town","addresstype":"town","name":"Whakatāne",
+        "display_name":"Whakatāne, Bay of Plenty, New Zealand","address":{"town":"Whakatāne","country_code":"nz"}}]"""
+
+    private val parisCity = """[{"place_id":6,"osm_type":"relation","osm_id":6,"lat":"48.8588897","lon":"2.3200410",
+        "class":"boundary","type":"administrative","addresstype":"city","name":"Paris",
+        "display_name":"Paris, Île-de-France, France","address":{"city":"Paris","country_code":"fr"}}]"""
+
+    private val ruapehuPeak = """[{"place_id":7,"osm_type":"node","osm_id":7,"lat":"-39.2616","lon":"175.5643",
+        "class":"natural","type":"peak","addresstype":"peak","name":"Ruapehu",
+        "display_name":"Ruapehu, Manawatu-Wanganui, New Zealand","address":{"peak":"Ruapehu","country_code":"nz"}}]"""
+
     @Test
-    fun `non-places fall through to the model with the place named`() = runTest {
-        for (place in listOf("Game of Thrones", "Hogwarts", "Mordor")) {
+    fun `buildings and schools named like fiction fall through to the model with the place named`() = runTest {
+        for ((place, body) in listOf("Game of Thrones" to gameOfThronesBuilding, "Hogwarts" to hogwartsSchool)) {
             urls.clear()
             val offers = PlaceQuestionOffers()
-            val skill = GetWeatherSkill(context, client { _ -> 200 to "[]" }, suggester, offers)
+            val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to body) else (503 to "") }, suggester, offers)
 
             val result = skill.execute(SkillCall(skill.name, mapOf("location" to place)))
 
@@ -81,29 +117,26 @@ class GetWeatherNonPlaceFallthroughTest {
     }
 
     @Test
-    fun `a near miss of a real NZ place still offers did you mean`() = runTest {
-        val skill = GetWeatherSkill(context, client { _ -> 200 to "[]" }, suggester, PlaceQuestionOffers())
+    fun `a Warsaw district named Mordor is a boundary and still resolves`() = runTest {
+        val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to mordorDistrict) else (503 to "") }, suggester, PlaceQuestionOffers())
 
-        val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Rupeo")))
+        val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Mordor")))
 
-        assertEquals(SkillResult.DirectReply("Did you mean Ruapehu?"), result)
+        assertTrue(result !is SkillResult.Failure, "result=$result")
+        assertTrue(urls.any { it.contains("api.open-meteo.com") })
     }
 
     @Test
-    fun `real places route to a forecast lookup, not a fall-through`() = runTest {
+    fun `real places keep resolving to a forecast lookup`() = runTest {
         val places = mapOf(
-            "Auckland" to """[{"lat":"-36.85","lon":"174.76","importance":0.71,"address":{"country_code":"nz"}}]""",
-            "Whakatāne" to """[{"lat":"-37.99","lon":"176.99","importance":0.45,"address":{"country_code":"nz"}}]""",
-            "Paris" to """[{"lat":"48.86","lon":"2.35","importance":0.9,"address":{"country_code":"fr"}}]""",
+            "Auckland" to aucklandCity,
+            "Whakatāne" to whakataneTown,
+            "Paris" to parisCity,
+            "Ruapehu" to ruapehuPeak,
         )
-        for ((place, geocodeJson) in places) {
+        for ((place, body) in places) {
             urls.clear()
-            val skill = GetWeatherSkill(
-                context,
-                client { url -> if (isGeocode(url)) (200 to geocodeJson) else (503 to "") },
-                suggester,
-                PlaceQuestionOffers(),
-            )
+            val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to body) else (503 to "") }, suggester, PlaceQuestionOffers())
 
             val result = skill.execute(SkillCall(skill.name, mapOf("location" to place)))
 
@@ -111,6 +144,26 @@ class GetWeatherNonPlaceFallthroughTest {
             assertTrue(urls.any { it.contains("api.open-meteo.com") }, "place=$place")
             assertTrue(result !is SkillResult.Failure, "place=$place result=$result")
         }
+    }
+
+    @Test
+    fun `a misspelt overseas place with no match falls through and gets no NZ offer`() = runTest {
+        val offers = PlaceQuestionOffers()
+        val skill = GetWeatherSkill(context, client { _ -> 200 to "[]" }, suggester, offers)
+
+        val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Brisbne")))
+
+        assertTrue(result is SkillResult.Failure && result.fallThroughToModel, "result=$result")
+        assertEquals(null, offers.take())
+    }
+
+    @Test
+    fun `a near miss of a real NZ place still offers did you mean`() = runTest {
+        val skill = GetWeatherSkill(context, client { _ -> 200 to "[]" }, suggester, PlaceQuestionOffers())
+
+        val result = skill.execute(SkillCall(skill.name, mapOf("location" to "Rupeo")))
+
+        assertEquals(SkillResult.DirectReply("Did you mean Ruapehu?"), result)
     }
 
     @Test
@@ -123,6 +176,32 @@ class GetWeatherNonPlaceFallthroughTest {
             SkillResult.DirectReply(weatherFailureMessage(WeatherLookupFailureReason.GEOCODE_UNAVAILABLE)),
             result,
         )
+    }
+
+    @Test
+    fun `a repeat of a no-match place inside the window makes no second geocode`() = runTest {
+        // Quick Actions or the widget runs the request, then chat runs it again: the second run must not geocode.
+        val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to gameOfThronesBuilding) else (503 to "") }, suggester, PlaceQuestionOffers())
+
+        val first = skill.execute(SkillCall(skill.name, mapOf("location" to "Game of Thrones")))
+        now += NOT_FOUND_REUSE_MS - 1
+        val second = skill.execute(SkillCall(skill.name, mapOf("location" to "game of thrones")))
+
+        assertEquals(1, urls.count { isGeocode(it) })
+        assertTrue(first is SkillResult.Failure && first.fallThroughToModel)
+        assertTrue(second is SkillResult.Failure && second.fallThroughToModel, "second=$second")
+        assertEquals((first as SkillResult.Failure).error, (second as SkillResult.Failure).error)
+    }
+
+    @Test
+    fun `a no-match place is geocoded again once the window has passed`() = runTest {
+        val skill = GetWeatherSkill(context, client { url -> if (isGeocode(url)) (200 to "[]") else (503 to "") }, suggester, PlaceQuestionOffers())
+
+        skill.execute(SkillCall(skill.name, mapOf("location" to "Zzyzx")))
+        now += NOT_FOUND_REUSE_MS + 1
+        skill.execute(SkillCall(skill.name, mapOf("location" to "Zzyzx")))
+
+        assertEquals(2, urls.count { isGeocode(it) })
     }
 
     private fun isGeocode(url: String): Boolean =

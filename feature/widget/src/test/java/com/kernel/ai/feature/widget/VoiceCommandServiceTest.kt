@@ -226,6 +226,30 @@ class VoiceCommandServiceTest {
     }
 
     @Test
+    fun `weather place with no match hands the voice request to chat without speaking the miss`() = runTest {
+        // #2431: the widget hands the fall-through to chat, which runs the request once more from its memo.
+        val transcript = "what's the weather like in Game of Thrones"
+        val matchedIntent = QuickIntentRouter.MatchedIntent("get_weather", mapOf("location" to "Game of Thrones"))
+        every { quickIntentRouter.route(transcript) } returns QuickIntentRouter.RouteResult.RegexMatch(matchedIntent)
+
+        val skill = mockk<Skill>(relaxed = true)
+        every { skill.name } returns "get_weather_gps"
+        every { skillRegistry.get("get_weather") } returns skill
+        coEvery { skill.execute(any()) } returns SkillResult.Failure(
+            "get_weather_gps",
+            "I couldn't find that location for weather.",
+            fallThroughToModel = true,
+            technicalDetail = "get_weather: no place matched \"Game of Thrones\"",
+        )
+
+        handler.handle(transcript, context)
+
+        verify { navigator.navigateToChat(context, transcript) }
+        coVerify(exactly = 0) { quickActionDao.insert(any()) }
+        coVerify(exactly = 0) { voiceOutputController.speak(any()) }
+    }
+
+    @Test
     fun `RegexMatch failure without model fallthrough still speaks the miss`() = runTest {
         val transcript = "what do I need at the meeting"
         val matchedIntent = QuickIntentRouter.MatchedIntent(
