@@ -82,7 +82,8 @@ class ModelSettingsRepositoryImplTest {
 
     @Test
     fun `defaultSettings returns tier-aware thinking defaults without touching saved settings`() {
-        for ((profile, expectedThinking) in listOf(midRangeProfile to false, flagshipProfile to true)) {
+        val lowPowerProfile = midRangeProfile.copy(tier = HardwareTier.LOW_POWER)
+        for ((profile, expectedThinking) in listOf(lowPowerProfile to false, midRangeProfile to false, flagshipProfile to true)) {
             every { hardwareProfileDetector.profile } returns profile
 
             val defaults = repository.defaultSettings("gemma_4")

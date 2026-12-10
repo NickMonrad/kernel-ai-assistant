@@ -8,8 +8,8 @@ import android.util.Log
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.download.KernelModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import javax.inject.Inject
 import java.io.File
+import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "HardwareProfileDetector"
@@ -42,7 +42,7 @@ internal const val LOW_POWER_MAX_TOKENS = 4_000
  * - RESPONSE_RESERVE 1024
  * - largest full load_skill envelope 1507 (run_intent instructions, JSON-escaped)
  * 2612 + 1631 + 1024 + 1507 = 6774. 7000 leaves 226 tokens. A 4000 limit gives load_skill a
- * budget of 0. The 3072 limit fails LiteRT prefill (3382 tokens, S21). 7000 is not a power of
+ * budget of 0 (so LOW_POWER's 4000 cap is short of load_skill room, #2426). The 3072 limit fails LiteRT prefill (3382 tokens, S21). 7000 is not a power of
  * 2 (see safeTokenCount).
  *
  * History (#684): 9143816b raised MID_RANGE 2000 → 4000. 809d4f62 cut it to 3072 after Samsung's
@@ -63,7 +63,16 @@ fun recommendedMaxTokensFor(tier: HardwareTier, model: KernelModel?): Int = when
     HardwareTier.LOW_POWER -> LOW_POWER_MAX_TOKENS
 }
 
-/** Debug-only tier override file, under `filesDir` (#2426). Written with `run-as` on a debug build. */
+/**
+ * Debug-only tier override file, under `filesDir` (#2426). Written with `run-as` on a debug build (recipe in
+ * `.docs/agents/debugging.md`). Forcing LOW_POWER on a phone that is really FLAGSHIP or MID_RANGE has side effects:
+ * - CPU backend (no GPU);
+ * - E-2B becomes the required conversation model, so it must be downloaded;
+ * - AndroidTts becomes the default voice output (VoiceOutputEngine.defaultForTier);
+ * - Asr4allSizeSwitcher sweeps the ASR size L files when the stored size is L (L is not offered on LOW_POWER);
+ * - the thinking default is off (defaultSettings).
+ * Remove the file and restore the stored ASR size after a test.
+ */
 internal const val DEBUG_FORCE_TIER_FILE = "debug_force_hardware_tier"
 
 /**

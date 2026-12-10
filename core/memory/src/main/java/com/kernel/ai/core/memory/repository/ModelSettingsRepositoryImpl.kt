@@ -25,7 +25,8 @@ class ModelSettingsRepositoryImpl @Inject constructor(
             hardwareProfileDetector.profile.tier == HardwareTier.LOW_POWER
         ) {
             val reset = saved.copy(contextWindowSize = defaultSettings(modelId).contextWindowSize)
-            dao.upsertSettings(reset)
+            // A failed write still returns the reset value; the next read repeats the reset.
+            runCatching { dao.upsertSettings(reset) }
             return reset
         }
         return saved
@@ -53,7 +54,7 @@ class ModelSettingsRepositoryImpl @Inject constructor(
             temperature = 1.0f,
             topP = 0.95f,
             topK = 64,
-            showThinkingProcess = profile.tier != HardwareTier.MID_RANGE,
+            showThinkingProcess = profile.tier == HardwareTier.FLAGSHIP,
             speculativeDecodingEnabled = true,
             updatedAt = System.currentTimeMillis(),
         )
