@@ -2927,9 +2927,13 @@ class NativeIntentHandler @Inject constructor(
                 }
                 return ImportantDateRecovery.notFoundFailure("get_date_diff", targetStr)
             }
+            // #2436: an unparseable target is a router miss, not a user-facing error. Hand the original request to
+            // the model (as get_weather does for a place it cannot find). The developer string stays in technicalDetail.
             return SkillResult.Failure(
-                "get_date_diff",
-                "Could not parse date: \"$targetStr\"",
+                skillName = "get_date_diff",
+                error = "I couldn't work out which date you mean.",
+                fallThroughToModel = true,
+                technicalDetail = "get_date_diff: could not parse \"$targetStr\"",
             )
         }
 

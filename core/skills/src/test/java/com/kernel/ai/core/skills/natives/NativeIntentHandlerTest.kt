@@ -3971,6 +3971,47 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `get_date_diff resolves Christmas with no stored dates`() {
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Christmas"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff with an unparseable target falls through to the model without the developer string`() {
+        // #2436: "When's the best time to visit" reached get_date_diff with a non-date target. Hand it to Gemma.
+        // No stored important dates: the relaxed mock would return a blank date (month 0) for these lookups.
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "best time to visit"))
+
+        assertTrue(result is SkillResult.Failure, "result=$result")
+        val failure = result as SkillResult.Failure
+        assertEquals("get_date_diff", failure.skillName, "result=$failure")
+        assertTrue(failure.fallThroughToModel, "result=$failure")
+        assertFalse(failure.error.contains("Could not parse"), "error=${failure.error}")
+        assertEquals("get_date_diff: could not parse \"best time to visit\"", failure.technicalDetail)
+    }
+
+    @Test
+    fun `get_date_diff resolves a stored custom label and a next weekday for when-questions`() {
+        // #2436: the "when is" route keeps custom labels and weekday targets; they resolve, not fall through.
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+        coEvery { importantDateRepository.findByLabel("payday") } returns
+            ImportantDateEntity(label = "payday", normalizedLabel = "payday", month = 12, day = 25)
+
+        val payday = handleIntent("get_date_diff", mapOf("target_date" to "payday"))
+        val nextFriday = handleIntent("get_date_diff", mapOf("target_date" to "next Friday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, payday, "payday=$payday")
+        assertInstanceOf(SkillResult.DirectReply::class.java, nextFriday, "nextFriday=$nextFriday")
+    }
+
+    @Test
     fun `get_date_diff since uses the most recent recurring important date`() {
         val today = LocalDate.now()
         val expected = LocalDate.of(today.year, 3, 1).let {

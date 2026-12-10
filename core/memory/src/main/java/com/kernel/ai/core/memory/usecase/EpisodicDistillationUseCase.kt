@@ -95,31 +95,32 @@ class EpisodicDistillationUseCase @Inject constructor(
                 return
             }
 
-            // Strip device-action assistant turns from the transcript — they carry ephemeral
-            // device state ("Torch enabled", "smart_home_off failed") that would be misleading
-            // if surfaced as a memory in a future conversation (#614).
-            val filteredMessages = messages.filter { msg ->
-                if (msg.role != "assistant" || msg.toolCallJson == null) return@filter true
-                val skillName = runCatching {
-                    JSONObject(msg.toolCallJson).getString("skillName")
-                }.getOrNull() ?: return@filter true
-                skillName !in EPHEMERAL_SKILLS
+            // Drop device-action assistant turns: they carry ephemeral device state ("Torch
+            // enabled") that would be misleading as a memory (#614).
+            val nonEphemeral = messages.filterNot { m ->
+                m.role == "assistant" && m.toolCallJson != null &&
+                    runCatching { JSONObject(m.toolCallJson).getString("skillName") }.getOrNull() in EPHEMERAL_SKILLS
             }
-
-            if (filteredMessages.size < MIN_TURNS) {
-                Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${filteredMessages.size} non-ephemeral messages after filtering (min $MIN_TURNS)")
+            if (nonEphemeral.size < MIN_TURNS) {
+                Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
                 return
             }
 
-            val transcript = filteredMessages.joinToString("\n") { msg ->
-                val label = if (msg.role == "user") "User" else "Assistant"
-                "$label: ${msg.content}"
+            // Only user turns feed distillation (#1823). Assistant turns, tool results and
+            // tool-backed replies (Wikipedia, weather, email, ...) can state things the user never
+            // said, so they stay out until #1824's explicit user-confirmation flow exists.
+            val userTurns = nonEphemeral.filter { it.role == "user" }
+            if (userTurns.isEmpty()) {
+                Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
+                return
             }
 
+            val transcript = userTurns.joinToString("\n") { "User: ${it.content}" }
+
             val sentenceRange = when {
-                filteredMessages.size >= 17 -> "6–10 sentences"
-                filteredMessages.size >= 9  -> "5–8 sentences"
-                else                        -> "3–5 sentences"
+                userTurns.size >= 17 -> "6–10 sentences"
+                userTurns.size >= 9  -> "5–8 sentences"
+                else                 -> "3–5 sentences"
             }
 
             val prompt = """

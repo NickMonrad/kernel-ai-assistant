@@ -2046,5 +2046,21 @@
   {
     "input": "you are the best",
     "category": "chat_general"
+  },
+  {
+    "input": "When's the best time to visit",
+    "category": "temporal_non_calendar"
+  },
+  {
+    "input": "when's a good time to go",
+    "category": "temporal_non_calendar"
+  },
+  {
+    "input": "when is it best to visit Japan",
+    "category": "temporal_non_calendar"
+  },
+  {
+    "input": "when's the best time to plant tomatoes",
+    "category": "temporal_non_calendar"
   }
 ]

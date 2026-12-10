@@ -82,7 +82,8 @@ class ModelSettingsRepositoryImplTest {
 
     @Test
     fun `defaultSettings returns tier-aware thinking defaults without touching saved settings`() {
-        for ((profile, expectedThinking) in listOf(midRangeProfile to false, flagshipProfile to true)) {
+        val lowPowerProfile = midRangeProfile.copy(tier = HardwareTier.LOW_POWER)
+        for ((profile, expectedThinking) in listOf(lowPowerProfile to false, midRangeProfile to false, flagshipProfile to true)) {
             every { hardwareProfileDetector.profile } returns profile
 
             val defaults = repository.defaultSettings("gemma_4")
@@ -102,7 +103,7 @@ class ModelSettingsRepositoryImplTest {
         every { hardwareProfileDetector.profile } returns midRangeProfile
         assertEquals(7_000, repository.defaultSettings("gemma_4_e2b").contextWindowSize)
         every { hardwareProfileDetector.profile } returns midRangeProfile.copy(tier = HardwareTier.LOW_POWER)
-        assertEquals(1_000, repository.defaultSettings("gemma_4_e2b").contextWindowSize)
+        assertEquals(4_000, repository.defaultSettings("gemma_4_e2b").contextWindowSize)
     }
 
     @Test
@@ -133,6 +134,34 @@ class ModelSettingsRepositoryImplTest {
                 assertEquals(saved, repository.getSettings(modelId))
             }
         }
+        coVerify(exactly = 0) { dao.upsertSettings(any()) }
+    }
+
+    @Test
+    fun `getSettings resets a stored 1000 window to the LOW_POWER default (#2426)`() = runTest {
+        every { hardwareProfileDetector.profile } returns midRangeProfile.copy(tier = HardwareTier.LOW_POWER)
+        val saved = ModelSettingsEntity(modelId = "gemma_4_e2b", contextWindowSize = 1_000, temperature = 1.0f, topP = 0.95f)
+        coEvery { dao.getSettings("gemma_4_e2b") } returns saved
+        coEvery { dao.upsertSettings(any()) } just Runs
+
+        val settings = repository.getSettings("gemma_4_e2b")
+
+        assertEquals(4_000, settings.contextWindowSize)
+        assertEquals(saved.copy(contextWindowSize = 4_000), settings)
+        coVerify(exactly = 1) { dao.upsertSettings(settings) }
+    }
+
+    @Test
+    fun `getSettings keeps a stored 1000 window off LOW_POWER and a stored 4000 window on LOW_POWER (#2426)`() = runTest {
+        every { hardwareProfileDetector.profile } returns midRangeProfile
+        val midSaved = ModelSettingsEntity(modelId = "mid", contextWindowSize = 1_000, temperature = 1.0f, topP = 0.95f)
+        coEvery { dao.getSettings("mid") } returns midSaved
+        assertEquals(midSaved, repository.getSettings("mid"))
+
+        every { hardwareProfileDetector.profile } returns midRangeProfile.copy(tier = HardwareTier.LOW_POWER)
+        val lowSaved = midSaved.copy(modelId = "low", contextWindowSize = 4_000)
+        coEvery { dao.getSettings("low") } returns lowSaved
+        assertEquals(lowSaved, repository.getSettings("low"))
         coVerify(exactly = 0) { dao.upsertSettings(any()) }
     }
 

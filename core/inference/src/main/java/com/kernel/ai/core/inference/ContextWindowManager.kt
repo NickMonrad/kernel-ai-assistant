@@ -78,7 +78,7 @@ class ContextWindowManager {
          * tool-turn reset fires when it is negative, and the load_skill result budget is this value. The inputs are
          * subtracted as given: safeTokenCount nudges an exact power of 2 down, which would widen the headroom.
          *
-         * Note: RESPONSE_RESERVE alone exceeds a 1000-token window (LOW_POWER), so this is negative for any prompt there.
+         * Note: RESPONSE_RESERVE plus the fixed prompt exceed a 1000-token window (the pre-#2426 LOW_POWER cap), so this was negative for any prompt there.
          */
         fun promptFitHeadroom(windowSize: Int, fixedPromptTokens: Int, promptTokens: Int): Int =
             windowSize - fixedPromptTokens.coerceAtLeast(0) - promptTokens.coerceAtLeast(0) - RESPONSE_RESERVE
