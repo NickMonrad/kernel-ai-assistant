@@ -121,6 +121,7 @@ internal fun SpeakingSection(
     onDeleteKokoroPack: () -> Unit,
     onUseMobileDataForKokoro: () -> Unit = {},
     onCheckKokoroSpeed: () -> Unit = {},
+    onCheckInflectSpeedAgain: () -> Unit = {},
     onDownloadInflectMicro: () -> Unit,
     onCancelInflectMicro: () -> Unit,
     onDeleteInflectMicro: () -> Unit,
@@ -382,6 +383,14 @@ internal fun SpeakingSection(
                                         check.details?.let { CheckDetails(it) }
                                     }
                                     else -> Unit
+                                }
+                                if (uiState.inflectSpeed is KokoroSpeedUiState.Failed ||
+                                    uiState.inflectSpeed is KokoroSpeedUiState.CannotRun
+                                ) {
+                                    TextButton(
+                                        onClick = onCheckInflectSpeedAgain,
+                                        modifier = Modifier.semantics { contentDescription = "Check Inflect Micro again" },
+                                    ) { Text("Check again") }
                                 }
                                 if (state is ModelAvailabilityState.Ready) {
                                     VoiceSampleButton(

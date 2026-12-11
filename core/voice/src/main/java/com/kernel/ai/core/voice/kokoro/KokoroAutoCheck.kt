@@ -3,6 +3,7 @@ package com.kernel.ai.core.voice.kokoro
 import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceOutputPreferences
+import com.kernel.ai.core.voice.voiceSpeedCheckLock
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** Chat model state the speed check needs. The app maps ChatModelLoader's result to this, since core/voice cannot see core/memory. */
 enum class KokoroChatModelState { READY, NO_MODEL, FAILED }
@@ -121,7 +123,8 @@ class KokoroAutoCheck @Inject constructor(
         if (!voiceOutputPreferences.pendingKokoroCheck.first()) return null
         val engineAtStart = voiceOutputPreferences.selectedEngine.first()
         // A pass cached on this build, pack and threshold stands: no measurement, straight to Kokoro (#2174).
-        val measured = if (cache.hasValidPass()) null else measureWithProgress(loadChatModel, inferenceIdle)
+        // One speed check at a time with the Inflect check (#2494).
+        val measured = if (cache.hasValidPass()) null else voiceSpeedCheckLock.withLock { measureWithProgress(loadChatModel, inferenceIdle) }
         // A measured result is a fact even if the user changed the voice meanwhile, so it is recorded regardless.
         when (measured) {
             null -> Unit

@@ -1,8 +1,7 @@
 package com.kernel.ai.core.voice
 
 import android.content.Context
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
+import com.kernel.ai.core.voice.kokoro.KokoroMemorySnapshot
 import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import io.mockk.every
 import io.mockk.mockk
@@ -25,18 +24,13 @@ class InflectMicroLoadWatchdogTest {
     private val context: Context = mockk()
     private val voiceOutputPreferences: VoiceOutputPreferences = mockk()
     private val release = CountDownLatch(1)
+    private val memoryGate: KokoroWarmUpMemoryGate = mockk()
 
     @BeforeEach
     fun setup() {
         every { context.getExternalFilesDir("models") } returns File(root, "models")
         every { context.filesDir } returns File(root, "files")
         every { voiceOutputPreferences.selectedSherpaVoice } returns flowOf(SherpaPiperVoice.JennyDioco)
-        // The load is reached only after a passing Inflect speed check on this build (#2494).
-        val packageManager: PackageManager = mockk()
-        every { context.packageName } returns "ai.jandal.test"
-        every { context.packageManager } returns packageManager
-        every { packageManager.getPackageInfo("ai.jandal.test", 0) } returns PackageInfo()
-        every { voiceOutputPreferences.inflectSpeedPass } returns flowOf(inflectSpeedCheckKey(context))
         InflectMicroModelSpec.requiredModels.forEach { model ->
             InflectMicroModelSpec.modelFile(context, model).apply { parentFile?.mkdirs(); writeText("x") }
         }
@@ -53,7 +47,8 @@ class InflectMicroLoadWatchdogTest {
 
     @Test
     fun `a runner whose load never returns is refused within the load budget`() = runBlocking {
-        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, mockk<KokoroWarmUpMemoryGate>(relaxed = true)).apply {
+        every { memoryGate.snapshot() } returns roomyMemory()
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
             loadBudgetMs = 300L
             runnerFactory = {
                 release.await()
@@ -65,4 +60,33 @@ class InflectMicroLoadWatchdogTest {
 
         assertEquals(INFLECT_WEDGED_MESSAGE, (result as VoiceOutputResult.Unavailable).message)
     }
+
+    @Test
+    fun `a reply-time load is refused on low memory and never starts the runner (#2494)`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(
+            lowMemory = false,
+            memAvailableBytes = 512L * 1024 * 1024,
+            availMemBytes = 512L * 1024 * 1024,
+        )
+        var loads = 0
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
+            loadBudgetMs = 300L
+            runnerFactory = {
+                loads++
+                error("the runner must not load on low memory")
+            }
+        }
+
+        val result = withTimeout(10_000) { controller.warmUp() }
+
+        assertEquals(inflectLowMemoryMessage(), (result as VoiceOutputResult.Unavailable).message)
+        assertEquals(0, loads)
+    }
+
+    private fun roomyMemory() = KokoroMemorySnapshot(
+        lowMemory = false,
+        memAvailableBytes = 4L * 1024 * 1024 * 1024,
+        availMemBytes = 4L * 1024 * 1024 * 1024,
+    )
 }
+

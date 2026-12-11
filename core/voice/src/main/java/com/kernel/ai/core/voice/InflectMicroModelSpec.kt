@@ -24,6 +24,9 @@ object InflectMicroModelSpec {
         supportedAbis: Array<String> = Build.SUPPORTED_ABIS ?: emptyArray(),
     ): Boolean = supportedAbis.any { it == "arm64-v8a" }
 
+    /** Version label of the graph pair; a change to the required files changes it, so an old pass no longer matches (#2494). */
+    val packVersion: String get() = requiredModels.joinToString("+") { it.fileName }
+
     fun modelDirectory(context: Context): File {
         val modelsDirectory = context.getExternalFilesDir("models")
             ?: File(context.filesDir, "models")

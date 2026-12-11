@@ -73,7 +73,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
     private val hooks = ControllerHooks()
 
     override suspend fun warmUp(): VoiceOutputResult = withContext(Dispatchers.IO) {
-        synthesisLock.withLock { prepareIfChecked() }
+        synthesisLock.withLock { prepare() }
     }
 
     override suspend fun openStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession =
@@ -103,7 +103,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             val generation = playbackGeneration.get()
             val gain = voiceOutputPreferences.voiceGain.first()
             val pitch = voiceOutputPreferences.voicePitch.first()
-            val preparation = synthesisLock.withLock { prepareIfChecked() }
+            val preparation = synthesisLock.withLock { prepare() }
             val currentRunner = runner
             val dataDirectory = frontendDataDirectory
             val unavailable = when {
@@ -155,14 +155,6 @@ class InflectMicroVoiceOutputController @Inject constructor(
     }
 
     private fun isCurrent(generation: Long): Boolean = !stopped && playbackGeneration.get() == generation
-
-    /** Inflect speaks only after a passing speed check on this build (#2494); otherwise the reply falls back as before. */
-    private suspend fun prepareIfChecked(): VoiceOutputResult =
-        if (voiceOutputPreferences.inflectSpeedPass.first() == inflectSpeedCheckKey(context)) {
-            prepare()
-        } else {
-            VoiceOutputResult.Unavailable(INFLECT_CHECK_REQUIRED_MESSAGE)
-        }
 
     /**
      * Speed and memory check for Settings (#2494), the Inflect counterpart of Kokoro's measureSpeed. It shares the
@@ -287,6 +279,12 @@ class InflectMicroVoiceOutputController @Inject constructor(
         }
         val modelDirectory = InflectMicroModelSpec.modelDirectory(context)
         if (runner == null || runnerDirectory?.absolutePath != modelDirectory.absolutePath) {
+            // Reply-time load gate, as Kokoro's (#2170): a full load needs free memory, or the reply falls back (#2494).
+            val snapshot = memoryGate.snapshot()
+            if (!kokoroHasHeadroom(snapshot, INFLECT_LOAD_MIN_AVAILABLE_BYTES)) {
+                Log.w(TAG, "Inflect load refused: ${snapshot.describe(INFLECT_LOAD_MIN_AVAILABLE_BYTES)}")
+                return VoiceOutputResult.Unavailable(inflectLowMemoryMessage())
+            }
             runner?.close()
             runner = try {
                 withNativeSynthesisWatchdogBlocking(

@@ -3,10 +3,17 @@ package com.kernel.ai.core.voice
 import android.content.Context
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.kokoroSpeedCheckKey
+import kotlinx.coroutines.sync.Mutex
+
+/**
+ * One speed check at a time across Kokoro and Inflect, manual or automatic (#2494): two checks would load two native
+ * engines and two chat-side measurements at once, which skews both timings.
+ */
+val voiceSpeedCheckLock = Mutex()
 
 /**
  * Inflect Micro is offered on any arm64 phone (#2494) and is selected only after the same speed and memory check Kokoro
- * uses (#2117, #2174). The thresholds are set from the measured runs on the Moto g54 (8 GB) with Gemma loaded.
+ * uses (#2117, #2174). PROVISIONAL: 0.50 is a placeholder until the Moto g54 (8 GB) measurement with Gemma loaded sets it.
  */
 const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.50
 
@@ -21,13 +28,10 @@ fun inflectTooSlowMessage(stayingOn: String): String =
 fun inflectLowMemoryMessage(): String =
     "This phone doesn't have enough free memory for Inflect Micro right now."
 
-/** Version label of the Inflect pass key; bump it when the graph files change. */
-internal const val INFLECT_SPEED_PACK_VERSION = "inflect-micro-v2"
-
 /** The key a passing Inflect check is stored under: app build, graph version and threshold (as the Kokoro pass). */
 fun inflectSpeedCheckKey(context: Context): String = kokoroSpeedCheckKey(
     versionCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode,
-    packVersion = INFLECT_SPEED_PACK_VERSION,
+    packVersion = InflectMicroModelSpec.packVersion,
     maxMedianRtf = INFLECT_SELECT_MAX_MEDIAN_RTF,
 )
 
@@ -42,5 +46,3 @@ fun inflectCheckPasses(result: KokoroSpeedResult): Boolean =
 fun engineAfterInflectCheck(result: KokoroSpeedResult, previous: VoiceOutputEngine): VoiceOutputEngine =
     if (inflectCheckPasses(result)) VoiceOutputEngine.InflectMicroExperimental else previous
 
-/** Shown when Inflect is used before a passing check on this build; the reply falls back as it does today. */
-const val INFLECT_CHECK_REQUIRED_MESSAGE = "Check Inflect Micro's speed in Settings → Voice before using it."

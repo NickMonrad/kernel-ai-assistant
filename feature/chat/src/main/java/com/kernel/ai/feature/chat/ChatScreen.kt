@@ -304,6 +304,15 @@ fun ChatScreen(
             snackbarHostState.showSnackbar(result.message())
         }
     }
+    // The Inflect speed-check result from setup, shown once in the same snackbar (#2494).
+    val inflectCheckNotice: InflectCheckNoticeViewModel = hiltViewModel()
+    val inflectCheckResult by inflectCheckNotice.result.collectAsStateWithLifecycle()
+    LaunchedEffect(inflectCheckResult) {
+        inflectCheckResult?.let { result ->
+            inflectCheckNotice.consume()
+            snackbarHostState.showSnackbar(result.message())
+        }
+    }
     val scope = rememberCoroutineScope()
     val view = androidx.compose.ui.platform.LocalView.current
     val keepScreenAwake = shouldKeepChatScreenAwake(

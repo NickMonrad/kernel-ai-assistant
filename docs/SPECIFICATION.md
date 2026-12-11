@@ -1222,8 +1222,8 @@ and the final fallback.
   then Android TTS.
 - **Inflect Micro** (`InflectMicroExperimental`): opt-in on any arm64 phone (#1485, #1510, #2494). It is selected
   only after a passing speed and memory check, the same kind of check as Kokoro's (#2117, #2174); a refused or failed
-  check keeps the previous engine. Until a check passes on the build, Inflect is not used and replies fall back to
-  Android TTS.
+  check keeps the previous engine. A setup pick runs the check in the background (#2494). A reply-time load is refused
+  on low memory and falls back to Android TTS, as Kokoro's does (#2170).
 - **Android TTS**: works without a download.
 
 **Key properties:**
