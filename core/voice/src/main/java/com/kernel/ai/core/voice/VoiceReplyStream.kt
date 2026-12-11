@@ -236,7 +236,7 @@ class VoiceReplyStream<T>(
                 underruns = active.underrunCount()
                 active.release()
             }
-            if (gaps.sentences > 0) VoiceOutputTrace.logReplySummary(engine.lowercase(), gaps)
+            if (gaps.chunks > 0) VoiceOutputTrace.logReplySummary(engine.lowercase(), gaps, underruns)
             hooks.onPlaybackEnded(generation)
         }
     }

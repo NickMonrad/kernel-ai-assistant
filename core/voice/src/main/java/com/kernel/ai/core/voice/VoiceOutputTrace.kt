@@ -9,7 +9,7 @@ import android.util.Log
  */
 internal class PlaybackGapMeter(private val sampleRate: Int) {
     private var playedUntilNanos = 0L
-    var sentences = 0
+    var chunks = 0
         private set
     var gaps = 0
         private set
@@ -21,7 +21,7 @@ internal class PlaybackGapMeter(private val sampleRate: Int) {
     /** Records one waveform that arrived at [arrivalNanos]. Returns the gap before it, 0 when none was counted. */
     fun onWaveform(arrivalNanos: Long, sampleCount: Int): Long {
         var gap = 0L
-        if (sentences > 0 && arrivalNanos - playedUntilNanos >= THRESHOLD_NANOS) {
+        if (chunks > 0 && arrivalNanos - playedUntilNanos >= THRESHOLD_NANOS) {
             gap = arrivalNanos - playedUntilNanos
             gaps++
             totalGapNanos += gap
@@ -29,7 +29,7 @@ internal class PlaybackGapMeter(private val sampleRate: Int) {
         }
         val start = maxOf(arrivalNanos, playedUntilNanos)
         playedUntilNanos = start + sampleCount.toLong() * NANOS_PER_SECOND / sampleRate
-        sentences++
+        chunks++
         return gap
     }
 
@@ -151,9 +151,20 @@ object VoiceOutputTrace {
     /** One starvation of the playback track: the next PCM was not ready when the previous one finished. */
     internal fun gapLine(engine: String, gapMs: Long): String = "TTS gap engine=$engine gapMs=$gapMs"
 
-    /** One line per reply, after its playback ends. `gaps` counts starvations of at least [PlaybackGapMeter.THRESHOLD_NANOS]. */
-    internal fun replySummaryLine(engine: String, sentences: Int, gaps: Int, maxGapMs: Long, totalGapMs: Long): String =
-        "TTS reply engine=$engine sentences=$sentences gaps=$gaps maxGapMs=$maxGapMs totalGapMs=$totalGapMs"
+    /**
+     * One line per reply, after its playback ends. `chunks` counts audio chunks written to the track (one per synthesised
+     * chunk). `gaps` counts starvations of at least [PlaybackGapMeter.THRESHOLD_NANOS]. `underruns` is the hardware
+     * track's own underrun count (0 when the track does not report one).
+     */
+    internal fun replySummaryLine(
+        engine: String,
+        chunks: Int,
+        gaps: Int,
+        maxGapMs: Long,
+        totalGapMs: Long,
+        underruns: Int,
+    ): String =
+        "TTS reply engine=$engine chunks=$chunks gaps=$gaps maxGapMs=$maxGapMs totalGapMs=$totalGapMs underruns=$underruns"
 
     internal fun loadLine(
         engine: String,
@@ -187,15 +198,16 @@ object VoiceOutputTrace {
         Log.i("KernelAI", gapLine(engine, gapNanos / 1_000_000L))
     }
 
-    internal fun logReplySummary(engine: String, meter: PlaybackGapMeter) {
+    internal fun logReplySummary(engine: String, meter: PlaybackGapMeter, underruns: Int) {
         Log.i(
             "KernelAI",
             replySummaryLine(
                 engine,
-                meter.sentences,
+                meter.chunks,
                 meter.gaps,
                 meter.maxGapNanos / 1_000_000L,
                 meter.totalGapNanos / 1_000_000L,
+                underruns,
             ),
         )
     }

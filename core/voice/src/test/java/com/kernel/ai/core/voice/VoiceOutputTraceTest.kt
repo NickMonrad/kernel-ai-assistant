@@ -82,12 +82,12 @@ class VoiceOutputTraceTest {
     fun `gap line and reply summary carry engine, counts and milliseconds`() {
         assertEquals("TTS gap engine=inflect gapMs=340", VoiceOutputTrace.gapLine("inflect", 340L))
         assertEquals(
-            "TTS reply engine=inflect sentences=6 gaps=2 maxGapMs=410 totalGapMs=520",
-            VoiceOutputTrace.replySummaryLine("inflect", 6, 2, 410L, 520L),
+            "TTS reply engine=inflect chunks=6 gaps=2 maxGapMs=410 totalGapMs=520 underruns=3",
+            VoiceOutputTrace.replySummaryLine("inflect", 6, 2, 410L, 520L, 3),
         )
         assertEquals(
-            "TTS reply engine=sherpa sentences=1 gaps=0 maxGapMs=0 totalGapMs=0",
-            VoiceOutputTrace.replySummaryLine("sherpa", 1, 0, 0L, 0L),
+            "TTS reply engine=sherpa chunks=1 gaps=0 maxGapMs=0 totalGapMs=0 underruns=0",
+            VoiceOutputTrace.replySummaryLine("sherpa", 1, 0, 0L, 0L, 0),
         )
     }
 
@@ -105,7 +105,7 @@ class VoiceOutputTraceTest {
         assertEquals(0L, meter.onWaveform(260_000_000L, 100))
         // The third ends at 450 ms; this one arrives 10 ms later, under the 20 ms threshold: not counted.
         assertEquals(0L, meter.onWaveform(460_000_000L, 100))
-        assertEquals(5, meter.sentences)
+        assertEquals(5, meter.chunks)
         assertEquals(1, meter.gaps)
         assertEquals(50_000_000L, meter.maxGapNanos)
         assertEquals(50_000_000L, meter.totalGapNanos)
