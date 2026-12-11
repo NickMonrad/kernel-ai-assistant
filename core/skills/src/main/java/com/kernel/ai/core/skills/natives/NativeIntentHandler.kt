@@ -2353,6 +2353,14 @@ class NativeIntentHandler @Inject constructor(
         SkillResult.DirectReply("I found more than one matching list. Which list did you mean?")
 
     private fun addToList(params: Map<String, String>): SkillResult {
+        // #2488 — a dictated list sends every item in "items" and the joined text in "item". The bulk path is taken only
+        // when "items" parses to at least one item; otherwise "item" is added as before.
+        if (parseBulkItems(params["items"]).isNotEmpty()) {
+            if (params["list_name"]?.isNotBlank() != true) {
+                return SkillResult.Failure("add_to_list", "No list name specified")
+            }
+            return bulkAddToList(params)
+        }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
         if (item == null) {
             if (params["items"]?.isNotBlank() != true) {
@@ -2362,6 +2370,13 @@ class NativeIntentHandler @Inject constructor(
                 return SkillResult.Failure("add_to_list", "No list name specified")
             }
             return bulkAddToList(params)
+        }
+
+        // #2511 — "apples and eggs" / "milk, eggs and bread" in one item text are separate items, split as the dictated
+        // list path splits them. Only with a list named: an unnamed list keeps the single-item path and its question.
+        if (params["list_name"]?.isNotBlank() == true) {
+            val split = com.kernel.ai.core.skills.AnaphoricListAddResolver.splitItems(item)
+            if (split.size > 1) return bulkAddToList(params + ("items" to jsonStringArray(split)))
         }
 
         // Guard against filler phrases like "an item", "something", "it", etc.
@@ -2404,16 +2419,26 @@ class NativeIntentHandler @Inject constructor(
         )
     }
 
-    private fun bulkAddToList(params: Map<String, String>): SkillResult {
-        val raw = params["list_name"] ?: "shopping list"
-        val itemsParam = params["items"]
-            ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
-        val items: List<String> = try {
+    private fun jsonStringArray(items: List<String>): String = items.joinToString(",", "[", "]") { item ->
+        "\"" + item.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    }
+
+    /** Items from a JSON array, or a comma-separated list when the text is not JSON (#2488). Empty when nothing usable. */
+    private fun parseBulkItems(itemsParam: String?): List<String> {
+        if (itemsParam.isNullOrBlank()) return emptyList()
+        return try {
             val arr = org.json.JSONArray(itemsParam)
             (0 until arr.length()).map { arr.getString(it).trim() }.filter { it.isNotBlank() }
         } catch (_: Exception) {
             itemsParam.split(",").map { it.trim() }.filter { it.isNotBlank() }
         }
+    }
+
+    private fun bulkAddToList(params: Map<String, String>): SkillResult {
+        val raw = params["list_name"] ?: "shopping list"
+        val itemsParam = params["items"]
+            ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
+        val items: List<String> = parseBulkItems(itemsParam)
         if (items.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
         val unresolvedItem = items.firstOrNull(::isFillerItem)
         if (unresolvedItem != null) {
