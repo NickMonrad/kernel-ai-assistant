@@ -48,6 +48,8 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
+import com.kernel.ai.core.skills.bareHourIn
+import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
@@ -944,12 +946,13 @@ class NativeIntentHandler @Inject constructor(
             dateStr
         }
         // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
-        val date = resolveCalendarDateReply(dateStr, clock) ?: return null
+        val reply = readCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr)
         val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+            ?: reply.time
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
-        return date to timeStr
+        return reply.date to timeStr
     }
 
     private fun createCalendarEvent(params: Map<String, String>): SkillResult {
@@ -3945,9 +3948,66 @@ internal fun parseImportantDateInput(input: String): ParsedImportantDateInput? {
  * The date a create_calendar_event date reply resolves to, read the way the handler reads it (#2414): the same hint
  * extraction, then the same date resolver. Null when the reply names no date the handler can resolve.
  */
-internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate? {
-    val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(dateStr)
-    val cleaned = if (isoTimeMatch != null) dateStr.replace(Regex("""[T ].*$"""), "") else dateStr
+internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate? = readCalendarDateReply(dateStr, clock)?.date
+
+/** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
+internal data class CalendarDateReply(val date: LocalDate, val time: String?)
+
+/**
+ * Reads a date reply as [resolveCalendarDateReply] does. When the whole reply is not a date ("Tues at 3pm",
+ * "tonight 7pm", "25/12 at 3pm"), the time is split off at the first word where the words before it are a date and
+ * the words after it are a time, and only the date part goes to [resolveCalendarDate].
+ */
+internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateReply? {
+    // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
+    val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
+    val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)
+    val cleaned = if (isoTimeMatch != null) unpunctuated.replace(Regex("""[T ].*$"""), "") else unpunctuated
     val normalized = QuickIntentRouter.extractCalendarHints(cleaned)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
-    return resolveCalendarDate(normalized, clock)
+    resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
+    return splitCalendarDateTimeReply(cleaned, clock)
+}
+
+private fun splitCalendarDateTimeReply(reply: String, clock: Clock): CalendarDateReply? {
+    val words = reply.trim().split(" ").filter { it.isNotEmpty() }
+    for (i in 1 until words.size) {
+        val dateWords = words.subList(0, i).joinToString(" ")
+        val date = resolveCalendarDate(dateWords, clock) ?: continue
+        val time = calendarTimeOfDay(words.subList(i, words.size).joinToString(" "), eveningCue = hasEveningCue(dateWords))
+            ?: continue
+        return CalendarDateReply(date, time)
+    }
+    return null
+}
+
+/**
+ * A time after a date reply as zero-padded "HH:mm", or null when the words are not a clock time or are not guessed.
+ * With the evening cue ("tonight"), a bare hour 5 to 11 is pm, so "tonight at 7" is 19:00. A bare 1 to 4, or a bare 12
+ * with no am/pm, is ambiguous and not guessed. "noon" and "midnight" are fixed times, but "tonight at noon" and
+ * "tonight at midnight" are not guessed either.
+ */
+private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
+    val timeText = phrase.trim().lowercase()
+        .removePrefix("at ").removePrefix("by ").removePrefix("@").trim()
+    if (timeText == "noon" || timeText == "midnight") {
+        return when {
+            eveningCue -> null
+            timeText == "noon" -> "12:00"
+            else -> "00:00"
+        }
+    }
+    // A year or other long number ("Christmas 2027") is not a clock time.
+    if (timeText.isEmpty() || !timeText[0].isDigit() || timeText.takeWhile { it.isDigit() }.length > 2) return null
+    if (eveningCue) {
+        bareHourIn(timeText, evening = true)?.let { bare ->
+            return if (bare.hour in 5..11) "%02d:%02d".format(bare.hour + 12, bare.minute) else null
+        }
+    }
+    val parsed = QuickIntentRouter.parseClockTime(timeText).params
+    val hours = parsed["hours"]?.toIntOrNull() ?: return null
+    val minutes = parsed["minutes"]?.toIntOrNull() ?: return null
+    // With the evening cue, an hour of 12 or 0 (after am/pm) is noon or midnight: "tonight at 12", "tonight at 12am"
+    // are not guessed, like "tonight at midnight". Checking the converted hour means no scan for am/pm in the words.
+    if (eveningCue && (hours == 0 || hours == 12)) return null
+    return "%02d:%02d".format(hours, minutes)
 }
