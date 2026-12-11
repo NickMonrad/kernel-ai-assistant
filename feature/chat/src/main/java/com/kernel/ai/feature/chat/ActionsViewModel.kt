@@ -671,6 +671,8 @@ class ActionsViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputController.events.collect { event ->
                 when (event) {
+                    // The memory-fallback notice is shown by the chat screen only (#2522).
+                    VoiceOutputEvent.KokoroMemoryFallback -> Unit
                     is VoiceOutputEvent.SpeakingStarted -> {
                         // Recorded before the cancel check below: card speech must not be lost to it.
                         if (_speakingActionId.value != null) {

@@ -170,8 +170,8 @@ class KokoroSpeedTestTest {
 
     @Test
     fun phone_at_the_selection_limit_is_allowed_but_above_it_is_blocked() {
-        assertTrue((aggregateKokoroSpeedRuns(listOf(run(0.70)), null) as KokoroSpeedResult.Measured).allowsKokoro)
-        assertFalse((aggregateKokoroSpeedRuns(listOf(run(0.71)), null) as KokoroSpeedResult.Measured).allowsKokoro)
+        assertTrue((aggregateKokoroSpeedRuns(listOf(run(KOKORO_SELECT_MAX_MEDIAN_RTF)), null) as KokoroSpeedResult.Measured).allowsKokoro)
+        assertFalse((aggregateKokoroSpeedRuns(listOf(run(0.76)), null) as KokoroSpeedResult.Measured).allowsKokoro)
     }
 
     /**
@@ -214,7 +214,7 @@ class KokoroSpeedTestTest {
     @Test
     fun progress_reports_the_warm_up_as_run_zero_then_the_timed_passes_and_any_re_measure() {
         val reported = mutableListOf<Pair<Int, Int>>()
-        val queue = mutableListOf(0.1, 0.74, 0.60, 0.74, 0.60)
+        val queue = mutableListOf(0.1, 0.78, 0.60, 0.78, 0.60)
         var now = 0L
         measureKokoroSpeed(
             sentences = listOf("one."),
@@ -234,21 +234,21 @@ class KokoroSpeedTestTest {
 
     @Test
     fun a_median_just_over_the_limit_gets_one_more_pass_and_can_pass() {
-        // Timed passes 0.74, 0.60, 0.74 give median 0.74 (in the band); the extra pass 0.60 makes the median 0.67.
-        val (result, chunks) = measureWithPasses(listOf(0.1, 0.74, 0.60, 0.74, 0.60))
+        // Timed passes 0.78, 0.60, 0.78 give median 0.78 (in the 0.75 to 0.83 band); the extra pass 0.60 makes the median 0.69.
+        val (result, chunks) = measureWithPasses(listOf(0.1, 0.78, 0.60, 0.78, 0.60))
 
         val measured = result as KokoroSpeedResult.Measured
         assertEquals(5, chunks)
         assertEquals(4, measured.runs.size)
         assertTrue(measured.remeasured)
-        assertEquals(0.67, measured.medianRealTimeFactor, 1e-9)
+        assertEquals(0.69, measured.medianRealTimeFactor, 1e-9)
         assertTrue(measured.allowsKokoro)
     }
 
     @Test
     fun a_near_threshold_median_after_an_early_stop_gets_one_more_pass() {
-        // Two runs at 0.74 stop the test early; their median is in the band, so one more pass is made before refusing.
-        val (result, chunks) = measureWithPasses(listOf(0.1, 0.74, 0.74, 0.74))
+        // Two runs at 0.78 stop the test early; their median is in the band, so one more pass is made before refusing.
+        val (result, chunks) = measureWithPasses(listOf(0.1, 0.78, 0.78, 0.78))
 
         val measured = result as KokoroSpeedResult.Measured
         assertEquals(4, chunks)
@@ -272,11 +272,21 @@ class KokoroSpeedTestTest {
     }
 
     @Test
-    fun the_re_measure_band_is_the_0_78_upper_edge_only() {
-        assertFalse(kokoroNeedsRemeasure(0.70, KOKORO_SELECT_MAX_MEDIAN_RTF))
-        assertTrue(kokoroNeedsRemeasure(0.7001, KOKORO_SELECT_MAX_MEDIAN_RTF))
-        assertTrue(kokoroNeedsRemeasure(0.78, KOKORO_SELECT_MAX_MEDIAN_RTF))
-        assertFalse(kokoroNeedsRemeasure(0.7801, KOKORO_SELECT_MAX_MEDIAN_RTF))
+    fun the_re_measure_band_is_the_limit_plus_0_08_upper_edge_only() {
+        // With the 0.75 limit (#2522) the band is 0.75 to 0.83.
+        assertEquals(0.08, KOKORO_REMEASURE_BAND, 0.0)
+        assertFalse(kokoroNeedsRemeasure(0.75, KOKORO_SELECT_MAX_MEDIAN_RTF))
+        assertTrue(kokoroNeedsRemeasure(0.7501, KOKORO_SELECT_MAX_MEDIAN_RTF))
+        assertTrue(kokoroNeedsRemeasure(0.8299, KOKORO_SELECT_MAX_MEDIAN_RTF))
+        assertTrue(kokoroNeedsRemeasure(KOKORO_SELECT_MAX_MEDIAN_RTF + KOKORO_REMEASURE_BAND, KOKORO_SELECT_MAX_MEDIAN_RTF))
+        assertFalse(kokoroNeedsRemeasure(0.8301, KOKORO_SELECT_MAX_MEDIAN_RTF))
+    }
+
+    @Test
+    fun the_re_measure_band_follows_the_limit_it_is_given() {
+        // Inflect passes its own 0.70 limit, so its band stays 0.70 to 0.78 as before (#2522).
+        assertTrue(kokoroNeedsRemeasure(0.7799, 0.70))
+        assertFalse(kokoroNeedsRemeasure(0.7801, 0.70))
     }
 
     @Test
@@ -286,8 +296,8 @@ class KokoroSpeedTestTest {
             synthesisSeconds = 0.8,
             firstChunkSeconds = 0.8,
             peakMemoryMb = null,
-            runs = listOf(run(0.75), run(0.80), run(0.74)),
-            medianRealTimeFactor = 0.75,
+            runs = listOf(run(0.80), run(0.85), run(0.84)),
+            medianRealTimeFactor = 0.84,
             medianFirstChunkSeconds = 0.8,
             remeasured = true,
             memoryDetails = "MemAvailable=1290 MiB availMem=2000 MiB threshold=1280 MiB lowMemory=false",
@@ -295,9 +305,9 @@ class KokoroSpeedTestTest {
 
         val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF)
 
-        assertTrue(line.contains("passes=[0.750,0.800,0.740]"), line)
-        assertTrue(line.contains("median=0.750"), line)
-        assertTrue(line.contains("threshold=0.70"), line)
+        assertTrue(line.contains("passes=[0.800,0.850,0.840]"), line)
+        assertTrue(line.contains("median=0.840"), line)
+        assertTrue(line.contains("threshold=0.75"), line)
         assertTrue(line.contains("remeasured=true"), line)
         assertTrue(line.contains("verdict=too_slow"), line)
         assertTrue(line.contains("warmUp=none"), line)

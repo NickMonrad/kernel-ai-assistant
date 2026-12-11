@@ -1114,6 +1114,46 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `the Kokoro memory notice reaches the events while Kokoro is the active engine`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+
+        val controller = buildController()
+        controller.warmUp()
+        advanceUntilIdle()
+
+        val received = mutableListOf<VoiceOutputEvent>()
+        val collectJob = launch { controller.events.collect { received += it } }
+        advanceUntilIdle()
+
+        kokoroEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
+
+        assertEquals(listOf<VoiceOutputEvent>(VoiceOutputEvent.KokoroMemoryFallback), received)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `the Kokoro memory notice is dropped when the phone voice is the chosen engine`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
+
+        val controller = buildController()
+        controller.warmUp()
+        advanceUntilIdle()
+
+        val received = mutableListOf<VoiceOutputEvent>()
+        val collectJob = launch { controller.events.collect { received += it } }
+        advanceUntilIdle()
+
+        kokoroEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
+
+        assertEquals(emptyList<VoiceOutputEvent>(), received)
+        collectJob.cancel()
+    }
+
+    @Test
     fun `events come from Android TTS when it is the fallback`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.SherpaExperimental
         coEvery { sherpa.warmUp() } returns VoiceOutputResult.Unavailable("no AAR")

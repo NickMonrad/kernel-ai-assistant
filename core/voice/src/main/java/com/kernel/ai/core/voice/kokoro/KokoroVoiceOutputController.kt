@@ -28,6 +28,7 @@ import com.kernel.ai.core.voice.withNativeSynthesisWatchdogBlocking
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -78,6 +79,8 @@ class KokoroVoiceOutputController internal constructor(
     ) : this(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, AudioTrackVoicePcmSink())
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
+    /** Set once the memory-fallback notice is emitted, so it is shown once per app process (#2522). */
+    private val memoryFallbackNoticeSent = AtomicBoolean(false)
 
     private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private val playbackGeneration = AtomicLong(0L)
@@ -327,6 +330,7 @@ class KokoroVoiceOutputController internal constructor(
         val snapshot = memoryGate.snapshot()
         if (kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) return prepare(voice, timing)
         Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)}")
+        if (memoryFallbackNoticeSent.compareAndSet(false, true)) eventsFlow.tryEmit(VoiceOutputEvent.KokoroMemoryFallback)
         return VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
     }
 

@@ -343,6 +343,9 @@ class ChatViewModel @Inject constructor(
         data object RequestWeatherLocationPermission : UiEvent
         data object RepairWeatherLocationPermission : UiEvent
         data class RequestCalendarPermission(val permissions: List<String>) : UiEvent
+
+        /** A Kokoro reply fell back to the phone voice for lack of memory; the chat shows it once (#2522). */
+        data object KokoroMemoryFallbackNotice : UiEvent
     }
 
     /** State for the contextual local-weather location permission dialog. */
@@ -1053,6 +1056,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputController.events.collect { event ->
                 when (event) {
+                    VoiceOutputEvent.KokoroMemoryFallback -> _events.emit(UiEvent.KokoroMemoryFallbackNotice)
                     is VoiceOutputEvent.SpeakingStarted -> {
                         // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
                         // flag is spent here; a later stop belongs to this reply.

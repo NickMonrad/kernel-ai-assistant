@@ -120,6 +120,9 @@ class FallbackVoiceOutputController @Inject constructor(
                         emitStopped()
                     }
                 }
+
+                // A notice, not speech: it changes no ownership, so it is passed on only from the active engine (#2522).
+                VoiceOutputEvent.KokoroMemoryFallback -> if (isActive) forwardedEvents.tryEmit(event)
             }
         }
     }

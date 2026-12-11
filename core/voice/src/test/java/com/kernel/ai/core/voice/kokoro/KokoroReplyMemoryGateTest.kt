@@ -3,14 +3,20 @@ package com.kernel.ai.core.voice.kokoro
 import android.content.Context
 import android.media.AudioManager
 import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -78,5 +84,56 @@ class KokoroReplyMemoryGateTest {
             result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "),
             "expected the model-file check to answer, got $result",
         )
+    }
+
+    /** Collects [KokoroVoiceOutputController.events] from before the first call, so no notice is missed (#2522). */
+    private fun CoroutineScope.collectNotices(kokoro: KokoroVoiceOutputController): Pair<Job, MutableList<VoiceOutputEvent>> {
+        val seen = mutableListOf<VoiceOutputEvent>()
+        val job = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            kokoro.events.collect { event -> synchronized(seen) { seen += event } }
+        }
+        return job to seen
+    }
+
+    private fun count(seen: MutableList<VoiceOutputEvent>): Int =
+        synchronized(seen) { seen.count { it == VoiceOutputEvent.KokoroMemoryFallback } }
+
+    @Test
+    fun `a memory refusal tells the user once and not again on later replies`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        kokoro.speak(VoiceSpeakRequest(text = "First reply."))
+        kokoro.speak(VoiceSpeakRequest(text = "Second reply."))
+        job.cancel()
+
+        assertEquals(1, count(seen), "the notice fires once per process, got $seen")
+    }
+
+    @Test
+    fun `a reply with enough memory sends no notice, even when the model file is missing`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 4L * GIB, 4L * GIB)
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.speak(VoiceSpeakRequest(text = "Hello there."))
+        job.cancel()
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "), "got $result")
+        assertEquals(0, count(seen))
+    }
+
+    @Test
+    fun `a low-memory speed check sends no notice`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.measureSpeed()
+        job.cancel()
+
+        assertTrue(result is KokoroSpeedResult.Unavailable && result.memoryShort, "got $result")
+        assertEquals(0, count(seen))
     }
 }

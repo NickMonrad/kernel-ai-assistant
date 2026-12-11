@@ -46,15 +46,22 @@ sealed interface KokoroSpeedResult {
     data class Unavailable(val message: String, val details: String? = null, val memoryShort: Boolean = false) : KokoroSpeedResult
 }
 
-const val KOKORO_SELECT_MAX_MEDIAN_RTF = 0.70
+/**
+ * Kokoro is selected only when the median real-time factor is at or under this (#2117). Raised from 0.70 to 0.75 (#2522):
+ * the S23U's own run-to-run noise (0.68 to 0.72) straddled 0.70.
+ */
+const val KOKORO_SELECT_MAX_MEDIAN_RTF = 0.75
 const val KOKORO_SPEED_TEST_RUNS = 3
 
-/** A median over the limit but at or under this gets one more pass before the check refuses (#2460): the 0.70-0.78 band. */
-const val KOKORO_REMEASURE_MAX_RTF = 0.78
+/** Width of the re-measure band above the limit (#2460). A median in (limit, limit + band] gets one more pass. */
+const val KOKORO_REMEASURE_BAND = 0.08
 
-/** True when [medianRtf] is over [maxRtf] but close enough that one more pass could change the verdict (#2460). */
+/**
+ * True when [medianRtf] is over [maxRtf] but within [KOKORO_REMEASURE_BAND] of it, so one more pass could change the
+ * verdict (#2460). With the 0.75 limit the band is 0.75 to 0.83 (#2522).
+ */
 internal fun kokoroNeedsRemeasure(medianRtf: Double, maxRtf: Double): Boolean =
-    medianRtf > maxRtf && medianRtf <= KOKORO_REMEASURE_MAX_RTF
+    medianRtf > maxRtf && medianRtf <= maxRtf + KOKORO_REMEASURE_BAND
 
 /**
  * One logcat line per speed check (#2460): every timed pass, the median, the threshold, the verdict, and the memory the
@@ -152,8 +159,8 @@ internal fun measureKokoroSpeed(
                 break
             }
         }
-        // Re-measure (#2460): a one-sided second chance. Only a median over the limit but at or under
-        // KOKORO_REMEASURE_MAX_RTF gets one more timed pass, and the verdict then uses every timed run. It never
+        // Re-measure (#2460): a one-sided second chance. Only a median over the limit but within
+        // KOKORO_REMEASURE_BAND of it gets one more timed pass, and the verdict then uses every timed run. It never
         // re-runs a pass that passed, and it does not apply to a median above the band. It also covers an early stop:
         // two runs can average into the band, and the extra pass is then the third run.
         val median = aggregateKokoroSpeedRuns(measured, peakMemoryMb = null, engineName = engineName)
