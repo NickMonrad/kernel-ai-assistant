@@ -3,6 +3,7 @@ package com.kernel.ai.core.voice.kokoro
 import android.content.Context
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
+import com.kernel.ai.core.inference.Gemma4InitLock
 import com.kernel.ai.core.inference.InferenceEngine
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -32,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,42 +136,73 @@ class KokoroVoiceOutputController internal constructor(
         val voice = voiceOutputPreferences.selectedKokoroVoice.first()
         val cancellation = currentCoroutineContext()
         synthesisLock.withLock {
-            // Read before any load: the speed-fail details carry these figures whether or not a load is needed.
-            val snapshot = memoryGate.snapshot()
-            val details = snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)
-            Log.i(TAG, "Kokoro check memory: $details")
-            // A load needs memory headroom; a check that needs no load is not blocked by it.
-            if (needsFullLoad(voice) && !kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) {
-                return@withLock KokoroSpeedResult.Unavailable(
-                    message = KOKORO_LOW_MEMORY_MESSAGE,
-                    details = details,
-                    memoryShort = true,
-                )
-            }
-            val preparation = prepare(voice)
-            val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
-                ?: return@withLock KokoroSpeedResult.Unavailable(
-                    (preparation as? VoiceOutputResult.Unavailable)?.message ?: "Kokoro engine is not initialized.",
-                )
-            val result = measureKokoroSpeed(
-                sentences = KOKORO_SPEED_TEST_SENTENCES,
-                splitText = { sentence ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                        loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
-                    }
-                },
-                synthesizeChunk = { chunk ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                        loaded.synthesizeChunk(chunk)
-                    }
-                },
-                sampleRate = KokoroTts.SAMPLE_RATE_HZ,
-                peakMemoryMb = ::readPeakMemoryMb,
-                ensureActive = { cancellation.ensureActive() },
-                onRun = onRun,
-            )
-            if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
+            // Frees the conversation model first (#2460), so the gate and the timing see the phone without it.
+            val gemma = releaseConversationModel()
+            val result = measureSpeedAfterRelease(voice, cancellation, onRun)
+            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF, gemma))
+            result
         }
+    }
+
+    /**
+     * Shuts the conversation model down so a speed check runs on the memory a reply gets once the model is out (#2460).
+     * Taken under [Gemma4InitLock], the lock every conversation-model load uses, and skipped while a reply generates.
+     * The engine reloads lazily when chat next needs it. Caller holds [synthesisLock].
+     */
+    private suspend fun releaseConversationModel(): String =
+        Gemma4InitLock.mutex.withLock {
+            when {
+                !inferenceEngine.isReady.value -> "absent"
+                inferenceEngine.isGenerating.value -> "kept-generating"
+                else -> {
+                    Log.i(TAG, "Kokoro check: releasing the conversation model")
+                    inferenceEngine.shutdown()
+                    "released"
+                }
+            }
+        }
+
+    /** The memory gate, the load and the timed passes of [measureSpeed]. Caller holds [synthesisLock]. */
+    private suspend fun measureSpeedAfterRelease(
+        voice: KokoroVoice,
+        cancellation: CoroutineContext,
+        onRun: (run: Int, runs: Int) -> Unit,
+    ): KokoroSpeedResult {
+        // Read before any load: the speed-fail details carry these figures whether or not a load is needed.
+        val snapshot = memoryGate.snapshot()
+        val details = snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)
+        Log.i(TAG, "Kokoro check memory: $details")
+        // A load needs memory headroom; a check that needs no load is not blocked by it.
+        if (needsFullLoad(voice) && !kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) {
+            return KokoroSpeedResult.Unavailable(
+                message = KOKORO_LOW_MEMORY_MESSAGE,
+                details = details,
+                memoryShort = true,
+            )
+        }
+        val preparation = prepare(voice)
+        val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
+            ?: return KokoroSpeedResult.Unavailable(
+                (preparation as? VoiceOutputResult.Unavailable)?.message ?: "Kokoro engine is not initialized.",
+            )
+        val result = measureKokoroSpeed(
+            sentences = KOKORO_SPEED_TEST_SENTENCES,
+            splitText = { sentence ->
+                withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                    loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
+                }
+            },
+            synthesizeChunk = { chunk ->
+                withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                    loaded.synthesizeChunk(chunk)
+                }
+            },
+            sampleRate = KokoroTts.SAMPLE_RATE_HZ,
+            peakMemoryMb = ::readPeakMemoryMb,
+            ensureActive = { cancellation.ensureActive() },
+            onRun = onRun,
+        )
+        return if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
     }
 
     override suspend fun openStreamingSession(request: VoiceSpeakRequest): VoiceOutputStreamingSession =
