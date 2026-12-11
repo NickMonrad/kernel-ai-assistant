@@ -64,6 +64,7 @@ class KokoroWedgedPhonemizerTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
         every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
+        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1f)
         // Lexicon is loaded: the test does not read the bundled asset.
         PronunciationLexicon.install(emptyList())
     }

@@ -333,6 +333,7 @@ class VoiceViewModelTest {
         every { voiceOutputPreferences.selectedEngine } returns selectedOutputEngine
         every { voiceOutputPreferences.selectedSherpaVoice } returns selectedSherpaVoice
         every { voiceOutputPreferences.sherpaSpeed } returns sherpaSpeed
+        every { voiceOutputPreferences.kokoroSpeed } returns MutableStateFlow(1f)
         every { voiceOutputPreferences.voicePitch } returns voicePitch
         every { voiceOutputPreferences.voiceGain } returns voiceGain
         every { voiceOutputPreferences.autoSpeak } returns autoSpeak

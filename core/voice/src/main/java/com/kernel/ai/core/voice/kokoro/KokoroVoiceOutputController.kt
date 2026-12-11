@@ -218,6 +218,7 @@ class KokoroVoiceOutputController internal constructor(
             val generation = playbackGeneration.get()
             val gain = voiceOutputPreferences.voiceGain.first()
             val pitch = voiceOutputPreferences.voicePitch.first()
+            val speed = voiceOutputPreferences.kokoroSpeed.first()
             val voice = request.kokoroVoice ?: voiceOutputPreferences.selectedKokoroVoice.first()
             timing.mark("settingsRead", "voice=${voice.name}")
             val cached = engine != null && engineVoice == voice
@@ -251,7 +252,7 @@ class KokoroVoiceOutputController internal constructor(
                 },
                 synthesize = { unit ->
                     handoff.synthesizeOrHandOff(unit) { chunk ->
-                        loaded?.let { synthesizeChunk(it, voice, chunk, generation, timing) }
+                        loaded?.let { synthesizeChunk(it, voice, chunk, generation, timing, speed) }
                     }
                 },
                 sink = timing.timed(sink),
@@ -327,6 +328,7 @@ class KokoroVoiceOutputController internal constructor(
         chunk: String,
         generation: Long,
         timing: KokoroReplyTiming,
+        speed: Float,
     ): FloatArray? {
         val requested = System.currentTimeMillis()
         return synthesisLock.withLock {
@@ -337,7 +339,7 @@ class KokoroVoiceOutputController internal constructor(
             check(engine === loaded && engineVoice == voice) { "Kokoro engine changed mid-reply" }
             val started = System.currentTimeMillis()
             withNativeSynthesisWatchdog("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                loaded.synthesizeChunk(chunk)
+                loaded.synthesizeChunk(chunk, speed)
             }.takeIf { isCurrent(generation) }?.also { audio ->
                 val synthMs = System.currentTimeMillis() - started
                 val audioMs = audio.size * 1000L / KokoroTts.SAMPLE_RATE_HZ
@@ -345,7 +347,7 @@ class KokoroVoiceOutputController internal constructor(
                 timing.recordRtf(rtf)
                 timing.mark(
                     "synth",
-                    "chars=${chunk.length} lockWaitMs=${started - requested} synthMs=$synthMs audioMs=$audioMs " +
+                    "chars=${chunk.length} speed=$speed lockWaitMs=${started - requested} synthMs=$synthMs audioMs=$audioMs " +
                         "rtf=${"%.2f".format(Locale.ROOT, rtf)}",
                 )
             }

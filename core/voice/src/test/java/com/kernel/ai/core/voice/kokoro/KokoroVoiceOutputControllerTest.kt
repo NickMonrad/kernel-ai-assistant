@@ -20,6 +20,7 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -120,6 +121,8 @@ private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : Kokoro
 ) {
     val initializations = AtomicInteger()
     val synthesisCalls = AtomicInteger()
+    /** The speed each chunk was synthesized at, in call order (#2509). */
+    val speeds = CopyOnWriteArrayList<Float>()
     val blockRelease = CountDownLatch(1)
     val blockEntered = CountDownLatch(1)
     val blockReturned = CountDownLatch(1)
@@ -131,7 +134,8 @@ private class FakeEngine(phonemizer: KokoroPhonemizer, modelsDir: File) : Kokoro
         initializations.incrementAndGet()
     }
 
-    override fun synthesizeChunk(chunk: String): FloatArray {
+    override fun synthesizeChunk(chunk: String, speed: Float): FloatArray {
+        speeds.add(speed)
         val call = synthesisCalls.incrementAndGet()
         if (call >= blockFromCall) {
             blockEntered.countDown()
@@ -167,6 +171,7 @@ class KokoroVoiceOutputControllerTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
         every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
+        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1f)
         every { voiceOutputPreferences.selectedKokoroVoice } returns flowOf(KokoroVoice.EMMA)
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 4L * GIB, 4L * GIB)
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
@@ -213,6 +218,29 @@ class KokoroVoiceOutputControllerTest {
         assertEquals(VoiceOutputResult.Spoken, first)
         assertEquals(VoiceOutputResult.Spoken, second)
         assertEquals(1, engines.single().initializations.get())
+    }
+
+    @Test
+    fun `the Settings speech speed reaches the Kokoro reply chunks (#2509)`() = runBlocking {
+        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1.3f)
+        val controller = controller(FakeSink())
+
+        val result = withTimeout(10_000) { controller.speak(VoiceSpeakRequest(text = "Hello there.")) }
+
+        assertEquals(VoiceOutputResult.Spoken, result)
+        // The first call is the warm-up prime at the default speed; the reply's own chunk comes after it.
+        assertEquals(1.3f, engines.single().speeds.last())
+    }
+
+    @Test
+    fun `the speed check measures at 1_0 whatever the Settings speech speed is (#2509)`() = runBlocking {
+        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1.3f)
+        val controller = controller(FakeSink())
+
+        withTimeout(10_000) { controller.measureSpeed() }
+
+        assertTrue(engines.single().speeds.isNotEmpty())
+        assertTrue(engines.single().speeds.all { it == 1.0f })
     }
 
     @Test

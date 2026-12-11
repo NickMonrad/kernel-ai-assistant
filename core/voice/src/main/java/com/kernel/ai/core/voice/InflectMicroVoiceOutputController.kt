@@ -103,6 +103,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
             val generation = playbackGeneration.get()
             val gain = voiceOutputPreferences.voiceGain.first()
             val pitch = voiceOutputPreferences.voicePitch.first()
+            // The Settings speech speed (#2509) is shared with Kokoro; the speed check still measures at 1.0.
+            val speed = voiceOutputPreferences.kokoroSpeed.first()
             val preparation = synthesisLock.withLock { prepare() }
             val currentRunner = runner
             val dataDirectory = frontendDataDirectory
@@ -113,7 +115,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 else -> null
             }
             val prepared = if (unavailable == null && currentRunner != null && dataDirectory != null) {
-                PreparedSynthesis(currentRunner, dataDirectory)
+                PreparedSynthesis(currentRunner, dataDirectory, speed)
             } else {
                 null
             }
@@ -220,7 +222,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
     }
 
     /** Returns null when the reply was superseded before or during synthesis. */
-    private suspend fun synthesizeChunk(prepared: PreparedSynthesis, phonemes: String, generation: Long): FloatArray? =
+    internal suspend fun synthesizeChunk(prepared: PreparedSynthesis, phonemes: String, generation: Long): FloatArray? =
         synthesisLock.withLock {
             if (!isCurrent(generation)) {
                 null
@@ -228,12 +230,15 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 prepared.runner.resetCancellation()
                 // stop() bumps the generation before cancelling, so a stop racing the reset is caught here.
                 if (!isCurrent(generation)) null else {
-                    withNativeSynthesisWatchdog(
+                    val waveform = withNativeSynthesisWatchdog(
                         "Inflect",
                         nativeSynthesisBudgetMs(phonemes.length),
                         onStuck = { abandonRunner(prepared.runner) },
                         onLateResult = { prepared.runner.close() },
-                    ) { prepared.runner.synthesize(phonemes) }.waveform
+                    ) { prepared.runner.synthesize(phonemes, speed = prepared.speed) }.waveform
+                    // Debug evidence for the speech speed (#2509): one line per chunk, matched by speed in logcat.
+                    Log.d(TAG, "Inflect chunk speed=${prepared.speed} audioMs=${waveform.size * 1000L / InflectMicroOnnxRunner.SAMPLE_RATE_HZ}")
+                    waveform
                 }
             }
         }
@@ -363,4 +368,4 @@ class InflectMicroVoiceOutputController @Inject constructor(
 }
 
 /** Pairs a reply's runner with its eSpeak data directory; exists only once prepare() has succeeded. */
-private class PreparedSynthesis(val runner: InflectMicroOnnxRunner, val dataDirectory: File)
+internal class PreparedSynthesis(val runner: InflectMicroOnnxRunner, val dataDirectory: File, val speed: Float)

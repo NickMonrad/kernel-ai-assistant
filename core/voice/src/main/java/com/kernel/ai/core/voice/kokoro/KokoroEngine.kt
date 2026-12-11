@@ -7,6 +7,7 @@ import com.kernel.ai.core.executorch.TensorDType
 import com.kernel.ai.core.executorch.TensorDim
 import com.kernel.ai.core.executorch.TensorSpec
 import com.kernel.ai.core.voice.PronunciationLexicon
+import com.kernel.ai.core.voice.VoiceOutputPreferences
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,12 +60,16 @@ internal open class KokoroEngine(
         return chunks
     }
 
-    /** Waveform for one chunk from [splitText], 24 kHz mono, with the chunk's trailing pause appended. */
-    open fun synthesizeChunk(chunk: String): FloatArray {
+    /**
+     * Waveform for one chunk from [splitText], 24 kHz mono, with the chunk's trailing pause appended. [speed] scales
+     * the predicted durations (Settings speech speed, #2509), clamped to the range in [VoiceOutputPreferences].
+     */
+    open fun synthesizeChunk(chunk: String, speed: Float = SPEED): FloatArray {
         val duration = checkNotNull(durationModel) { "Kokoro engine not initialized" }
         val synthesizer = checkNotNull(synthesizerModel) { "Kokoro engine not initialized" }
         val voice = checkNotNull(voice) { "Kokoro engine not initialized" }
-        return synthesizeChunk(duration, synthesizer, chunk, voice)
+        val rate = speed.coerceIn(VoiceOutputPreferences.KOKORO_MIN_SPEED, VoiceOutputPreferences.KOKORO_MAX_SPEED)
+        return synthesizeChunk(duration, synthesizer, chunk, voice, rate)
     }
 
     private fun synthesizeChunk(
@@ -72,6 +77,7 @@ internal open class KokoroEngine(
         synthesizer: ExecuTorchModel,
         chunk: String,
         voice: FloatArray,
+        speed: Float,
     ): FloatArray {
         // Exact length: L = phonemes + 2 real tokens (clamped to [MIN, MAX]), no padding. The mask is all true.
         val phonemes = chunk.trim().codePoints().toArray()
@@ -95,7 +101,7 @@ internal open class KokoroEngine(
                 tokensTensor,
                 maskTensor,
                 ExecuTorchTensor.Float32(voiceRefHalf, longArrayOf(1, KokoroTts.VOICE_REF_HALF_SIZE.toLong())),
-                ExecuTorchTensor.Float32(floatArrayOf(SPEED), longArrayOf(1)),
+                ExecuTorchTensor.Float32(floatArrayOf(speed), longArrayOf(1)),
             ),
         )
         val predicted = (durationOutputs[0] as ExecuTorchTensor.Int64).data
@@ -149,6 +155,7 @@ internal open class KokoroEngine(
 
     companion object {
         const val DEFAULT_THREADS = 4
+        /** Speed the speed-check measurements run at; #2509 keeps the RTF gate at 1.0. */
         const val SPEED = 1.0f
 
         // Software Mansion's programs (ExecuTorch 1.4.x export, loads on 1.5.1). Dynamic token length up to 128;

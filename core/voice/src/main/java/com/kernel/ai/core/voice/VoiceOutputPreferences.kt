@@ -55,6 +55,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val selectedSherpaVoiceKey = stringPreferencesKey("selected_sherpa_piper_voice")
     private val selectedKokoroVoiceKey = stringPreferencesKey("selected_kokoro_voice")
     private val sherpaSpeedKey = floatPreferencesKey("sherpa_speed")
+    private val kokoroSpeedKey = floatPreferencesKey("kokoro_speed")
     private val voicePitchKey = floatPreferencesKey("voice_pitch")
     private val voiceGainKey = floatPreferencesKey("voice_gain")
     private val autoSpeakKey = booleanPreferencesKey("voice_auto_speak")
@@ -162,6 +163,18 @@ class VoiceOutputPreferences @Inject constructor(
             }
         }
         .map { prefs -> (prefs[sherpaSpeedKey] ?: 0.85f).coerceIn(0.5f, 1.5f) }
+
+    /** Speech speed for Kokoro and Inflect Micro (#2509). Separate from [sherpaSpeed]: Kokoro's natural rate is 1.0. */
+    val kokoroSpeed: Flow<Float> = context.voiceOutputPrefsDataStore.data
+        .catch { e ->
+            if (e is IOException) {
+                Log.e(TAG, "Failed reading voice output preferences; using defaults", e)
+                emit(emptyPreferences())
+            } else {
+                throw e
+            }
+        }
+        .map { prefs -> resolveKokoroSpeed(prefs[kokoroSpeedKey]) }
 
     suspend fun setSpokenResponsesEnabled(enabled: Boolean) {
         context.voiceOutputPrefsDataStore.edit { prefs ->
@@ -314,6 +327,12 @@ class VoiceOutputPreferences @Inject constructor(
         }
     }
 
+    suspend fun setKokoroSpeed(speed: Float) {
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            prefs[kokoroSpeedKey] = resolveKokoroSpeed(speed)
+        }
+    }
+
     val voicePitch: Flow<Float> = context.voiceOutputPrefsDataStore.data
         .catch { e ->
             if (e is IOException) {
@@ -456,6 +475,14 @@ class VoiceOutputPreferences @Inject constructor(
     }
 
     companion object {
+        /** Kokoro/Inflect speech speed: a missing value is 1.0, anything else is clamped to 0.7..1.4 (#2509). */
+        const val KOKORO_MIN_SPEED = 0.7f
+        const val KOKORO_MAX_SPEED = 1.4f
+        const val KOKORO_DEFAULT_SPEED = 1.0f
+
+        internal fun resolveKokoroSpeed(stored: Float?): Float =
+            (stored ?: KOKORO_DEFAULT_SPEED).coerceIn(KOKORO_MIN_SPEED, KOKORO_MAX_SPEED)
+
         /** Maps a non-release-visible voice to [CoriHigh] in release builds; otherwise passes through. */
         internal fun resolveReleaseBuildVoice(
             stored: SherpaPiperVoice,
