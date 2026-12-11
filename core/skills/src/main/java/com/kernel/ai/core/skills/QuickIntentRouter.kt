@@ -3860,11 +3860,12 @@ class QuickIntentRouter(
             ),
             paramExtractor = { _, _ -> emptyMap() },
         ),
-        // previous_track — previous/last/back [song/track]
+        // previous_track — previous/back [song/track/one], last [song/track].
+        // Bare "last one" is a list ordinal ("And the last one?" after a list, #2406), not a track change.
         IntentPattern(
             intentName = "previous_track",
             regex = Regex(
-                """\b(?:previous|last|back)\s+(?:a\s+)?(?:song|track|one)\b(?!\s+(?:hours?|minutes?|days?|weeks?|seconds?)\b)""",
+                """\b(?:(?:previous|back)\s+(?:a\s+)?(?:song|track|one)|last\s+(?:a\s+)?(?:song|track))\b(?!\s+(?:hours?|minutes?|days?|weeks?|seconds?)\b)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
