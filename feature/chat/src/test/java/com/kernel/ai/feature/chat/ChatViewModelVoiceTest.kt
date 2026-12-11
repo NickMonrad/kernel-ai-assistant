@@ -2958,6 +2958,92 @@ class ChatViewModelVoiceTest {
         verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
     }
 
+    // ── #2526: the re-ask echo guard is cleared on prime and reply, and message bodies are exempt ─────────
+
+    /** A pending slot question on the chat mic. Its silent re-asks come back as [question]. */
+    private fun stubPendingSlotForEcho(question: PendingSlotRequest) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question)
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.NeedsMore(question)
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+    }
+
+    /** One silent capture on the pending slot, then its re-ask finishes playing: the echo is armed, the mic reopens. */
+    private suspend fun TestScope.silenceOncePendingSlot() {
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS)
+        runCurrent()
+    }
+
+    @Test
+    fun `a send_sms message reply is never an echo, so the words reach the slot (#2526)`() = runTest(dispatcher) {
+        val messageQuestion = PendingSlotRequest(
+            intentName = "send_sms",
+            existingParams = mapOf("recipient" to "Sarah"),
+            missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to Sarah?"),
+        )
+        stubPendingSlotForEcho(messageQuestion)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        silenceOncePendingSlot()
+        // This transcript echoes the re-ask (four words in a row of its prompt), but a message body is dictated text.
+        voiceInputEvents.emit(
+            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+        )
+        advanceUntilIdle()
+
+        verify(exactly = 1) {
+            slotFillerManager.onUserReply("conv-existing", "would you like to come over", any(), any())
+        }
+        verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a send_email body reply is never an echo, so the words reach the slot (#2526)`() = runTest(dispatcher) {
+        val bodyQuestion = PendingSlotRequest(
+            intentName = "send_email",
+            existingParams = mapOf("recipient" to "Sarah"),
+            missingSlot = SlotSpec(name = "body", promptTemplate = "What would you like to say about the email?"),
+        )
+        stubPendingSlotForEcho(bodyQuestion)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        silenceOncePendingSlot()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+        )
+        advanceUntilIdle()
+
+        verify(exactly = 1) {
+            slotFillerManager.onUserReply("conv-existing", "would you like to come over", any(), any())
+        }
+        verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
     @Test
     fun `a speaker-button reply cancels a pending silence retry so the mic stays closed`() = runTest(dispatcher) {
         coEvery { voiceInputController.startListening(VoiceCaptureMode.Dictation) } returns
