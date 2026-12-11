@@ -5324,6 +5324,26 @@ class NativeIntentHandlerTest {
         }
 
         @Test
+        fun `add_reminder reads a day reply the calendar parser resolves, like the 5th, to the next 5th (#2453)`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val zone = java.time.ZoneId.systemDefault()
+            val result = handleIntent(
+                handlerAt(LocalDateTime.of(2026, 12, 11, 10, 0), zone),
+                "add_reminder",
+                mapOf("item" to "dentist", "day" to "the 5th", "time" to "9:00"),
+            )
+            assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            assertEquals(
+                LocalDate.of(2027, 1, 5).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                insertedItemSlot.captured.notificationTime,
+            )
+        }
+
+        @Test
         fun `add_reminder confirmation says today or tomorrow when the day is defaulted`() {
             val insertedItemSlot = slot<ListItemEntity>()
             coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs

@@ -3201,7 +3201,6 @@ class NativeIntentHandler @Inject constructor(
         emptyMessage = emptyMessage,
     )
 
-
     private fun formatImportantDate(month: Int, day: Int, year: Int?): String {
         if (year != null) return JandalDateTimeFormat.formatDate(LocalDate.of(year, month, day), DateTimeDisplaySettings.current())
         // Without a year, the day and month alone.
@@ -3754,8 +3753,7 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     }
 
     // Strict ISO first, then progressively more lenient formats.
-    // Year-defaulting formats (no year in string) use today's year.
-    val today2 = today // capture for use in lambda below
+    // Year-defaulting formats (no year in string) take the next occurrence, as resolveRecurringDate does (#2453).
     val formatters: List<Pair<DateTimeFormatter, ((java.time.temporal.TemporalAccessor) -> LocalDate)?>> = listOf(
         DateTimeFormatter.ISO_LOCAL_DATE to null,                           // 2026-04-16
         DateTimeFormatter.ofPattern("yyyy-M-d") to null,                    // 2026-4-16
@@ -3768,18 +3766,22 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
         DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH) to null,   // 20 Apr 2026
         DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.ENGLISH) to null, // April 20, 2026
         DateTimeFormatter.ofPattern("MMMM d yyyy", java.util.Locale.ENGLISH) to null,  // April 20 2026
-        // No-year variants — default to current year
+        // No-year variants — this year's date, or next year's once it has passed
         DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.ENGLISH) to
             { t: java.time.temporal.TemporalAccessor ->
-                LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
+                resolveRecurringDate(java.time.Month.from(t).value, java.time.MonthDay.from(t).dayOfMonth, today)
             },
         DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH) to
             { t: java.time.temporal.TemporalAccessor ->
-                LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
+                resolveRecurringDate(java.time.Month.from(t).value, java.time.MonthDay.from(t).dayOfMonth, today)
+            },
+        DateTimeFormatter.ofPattern("d 'of' MMMM", java.util.Locale.ENGLISH) to
+            { t: java.time.temporal.TemporalAccessor ->
+                resolveRecurringDate(java.time.Month.from(t).value, java.time.MonthDay.from(t).dayOfMonth, today)
             },
         DateTimeFormatter.ofPattern("MMMM d", java.util.Locale.ENGLISH) to
             { t: java.time.temporal.TemporalAccessor ->
-                LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
+                resolveRecurringDate(java.time.Month.from(t).value, java.time.MonthDay.from(t).dayOfMonth, today)
             },
     )
     for ((fmt, resolver) in formatters) {

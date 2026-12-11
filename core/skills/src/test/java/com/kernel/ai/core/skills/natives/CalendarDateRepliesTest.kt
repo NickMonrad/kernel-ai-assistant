@@ -107,6 +107,26 @@ class CalendarDateRepliesTest {
     }
 
     @Test
+    fun `a named day and month after it has passed this year is next year`() {
+        val afterChristmas = onDay("2026-12-26")
+        assertResolves("2027-12-25", "25 December", afterChristmas)
+        assertResolves("2027-12-25", "25 Dec", afterChristmas)
+        assertResolves("2027-12-25", "December 25", afterChristmas)
+    }
+
+    @Test
+    fun `a named day and month still to come this year is this year`() {
+        assertResolves("2026-12-25", "25 December")
+        assertResolves("2026-12-25", "December 25")
+    }
+
+    @Test
+    fun `5 January on 11 December is next year`() {
+        assertResolves("2027-01-05", "5 January")
+        assertResolves("2027-01-05", "5th of January")
+    }
+
+    @Test
     fun `replies already accepted still resolve`() {
         assertResolves("2026-12-12", "tomorrow")
         assertResolves("2026-12-18", "next friday")
