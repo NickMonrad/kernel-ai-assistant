@@ -48,6 +48,19 @@ class KernelAIToolSetUnknownIntentHintTest {
     }
 
     @Test
+    fun `an earlier successful action still counts as ran after a later unknown-intent hint`() = runTest {
+        toolSet.resetTurnState("set an alarm for 7")
+        toolSet.runIntent("set_alarm", "{}")
+        assertTrue(toolSet.actionRanInTurn())
+
+        val hint = toolSet.runIntent("stopwatch_stats", "{}")
+
+        assertEquals("error", hint["status"])
+        assertTrue(toolSet.terminalToolIsIntentHint())
+        assertTrue(toolSet.actionRanInTurn())
+    }
+
+    @Test
     fun `near miss toggle_wifi_hotspot suggests toggle_hotspot first`() {
         val suggestions = KernelAIToolSet.closestRunIntentNames("toggle_wifi_hotspot")
 

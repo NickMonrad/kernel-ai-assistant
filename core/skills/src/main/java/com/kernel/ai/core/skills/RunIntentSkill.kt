@@ -154,7 +154,7 @@ class RunIntentSkill @Inject constructor(
                         }
                     },
                 )
-        }
+            }
         }
 
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(

@@ -335,6 +335,8 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var unknownIntentHintsThisTurn = 0
     // #2424 — the terminal result is an unknown-intent hint, which executed nothing.
     @Volatile private var terminalToolIsIntentHint = false
+    // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
+    @Volatile private var actionExecutedThisTurn = false
 
     // -------------------------------------------------------------------------
     // Per-attempt tracking (reset before each generation attempt)
@@ -402,6 +404,7 @@ class KernelAIToolSet @Inject constructor(
         turnUserMessage = userMessage
         unknownIntentHintsThisTurn = 0
         terminalToolIsIntentHint = false
+        actionExecutedThisTurn = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
         lastToolName = null
@@ -453,8 +456,12 @@ class KernelAIToolSet @Inject constructor(
     /** True when the last terminal result is an unknown-intent hint: no device action ran for it (#2424). */
     fun terminalToolIsIntentHint(): Boolean = terminalToolIsIntentHint
 
-    /** True when a tool was called and the terminal result is not an unknown-intent hint (#2424). */
-    fun actionRanInTurn(): Boolean = toolCalledInThisTurn && !terminalToolIsIntentHint
+    /**
+     * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
+     * if a later call was an unknown-intent hint (#2424). Otherwise: a tool was called and the terminal result is not a hint.
+     */
+    fun actionRanInTurn(): Boolean =
+        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsIntentHint)
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -833,11 +840,13 @@ class KernelAIToolSet @Inject constructor(
             val canLoadSkill = loadSkillCanReturnInstructions(loadSkillResultBudget.get()?.maxTokens)
             val suggestions = closestRunIntentNames(resolvedIntentName)
             val error = unknownRunIntentHint(resolvedIntentName, suggestions, canLoadSkill = canLoadSkill)
-            Log.i(
-                TAG,
-                "ToolSet: unknown run_intent '${UnknownIntentReplies.loggableName(resolvedIntentName)}' hint " +
-                    "suggestions=${suggestions.size} loadSkillFits=$canLoadSkill",
-            )
+            if (DebugVerboseLog.active()) {
+                Log.i(
+                    TAG,
+                    "ToolSet: unknown run_intent '${UnknownIntentReplies.loggableName(resolvedIntentName)}' hint " +
+                        "suggestions=${suggestions.size} loadSkillFits=$canLoadSkill",
+                )
+            }
             val toolResult = mapOf("status" to "error", "error" to error)
             recordLocalToolResult(
                 diagnosticOrder,
@@ -1099,6 +1108,7 @@ class KernelAIToolSet @Inject constructor(
             val result = runBlocking { SkillOutcomeEvents.execute(skill, call) }
             lastToolCapability = (result as? SkillResult.CapabilityRequired)?.capabilityKey
             val succeeded = result is SkillResult.Success || result is SkillResult.DirectReply
+            if (succeeded && skillName != LOAD_SKILL_NAME) actionExecutedThisTurn = true
             recordToolOutcome(skillName, succeeded)
             lastToolWasDirectReply = result is SkillResult.DirectReply
             lastToolDetail = (result as? SkillResult.Failure)?.technicalDetail
