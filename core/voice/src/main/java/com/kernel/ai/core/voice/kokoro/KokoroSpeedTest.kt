@@ -47,8 +47,9 @@ const val KOKORO_SPEED_TEST_RUNS = 3
 internal fun aggregateKokoroSpeedRuns(
     runs: List<KokoroSpeedResult.Measured.Run>,
     peakMemoryMb: Long?,
+    engineName: String = "Kokoro",
 ): KokoroSpeedResult {
-    if (runs.isEmpty()) return KokoroSpeedResult.Unavailable("Kokoro produced no audio for the speed test.")
+    if (runs.isEmpty()) return KokoroSpeedResult.Unavailable("$engineName produced no audio for the speed test.")
     fun median(values: List<Double>): Double {
         val sorted = values.sorted()
         val middle = sorted.size / 2
@@ -91,6 +92,7 @@ internal fun measureKokoroSpeed(
     selectMaxRtf: Double = KOKORO_SELECT_MAX_MEDIAN_RTF,
     onRun: (run: Int, runs: Int) -> Unit = { _, _ -> },
     nanoTime: () -> Long = System::nanoTime,
+    engineName: String = "Kokoro",
 ): KokoroSpeedResult {
     val measured = ArrayList<KokoroSpeedResult.Measured.Run>(runs)
     var stoppedEarly = false
@@ -98,7 +100,7 @@ internal fun measureKokoroSpeed(
         for (pass in 1..runs) {
             onRun(pass, runs)
             measured += timeOneSpeedRun(sentences, splitText, synthesizeChunk, sampleRate, ensureActive, nanoTime)
-                ?: return KokoroSpeedResult.Unavailable("Kokoro produced no audio for the speed test.")
+                ?: return KokoroSpeedResult.Unavailable("$engineName produced no audio for the speed test.")
             // Two runs both over the limit put the median of three over it too, so a third pass cannot change the verdict.
             if (pass == 2 && runs > 2 && measured.all { it.realTimeFactor > selectMaxRtf }) {
                 stoppedEarly = true
@@ -108,9 +110,9 @@ internal fun measureKokoroSpeed(
     } catch (error: CancellationException) {
         throw error
     } catch (error: Throwable) {
-        return KokoroSpeedResult.Unavailable("Kokoro speed test failed: ${error.message}")
+        return KokoroSpeedResult.Unavailable("$engineName speed test failed: ${error.message}")
     }
-    val result = aggregateKokoroSpeedRuns(measured, peakMemoryMb())
+    val result = aggregateKokoroSpeedRuns(measured, peakMemoryMb(), engineName)
     return if (stoppedEarly && result is KokoroSpeedResult.Measured) result.copy(stoppedEarly = true) else result
 }
 

@@ -78,22 +78,54 @@ object VoiceOutputTrace {
         }
     }.getOrNull()?.div(1024L)
 
-    internal fun firstAudioLine(engine: String, elapsedMs: Long): String =
-        "TTS first audio engine=$engine ms=$elapsedMs"
+    /** Process resident set (VmRSS) and peak (VmHWM) in MiB from /proc/self/status. Null fields when unreadable. */
+    data class ProcMem(val rssMb: Long?, val hwmMb: Long?)
 
-    internal fun loadLine(engine: String, memBefore: Long?, memAfter: Long?, elapsedMs: Long): String =
-        "TTS load engine=$engine memAvailBefore=${memBefore ?: "?"} memAvailAfter=${memAfter ?: "?"} ms=$elapsedMs"
+    /** Compiled once: /proc/self/status lines look like `VmRSS:    12345 kB`. */
+    private val PROC_STATUS_KB = Regex("^(VmRSS|VmHWM):\\s+(\\d+) kB", RegexOption.MULTILINE)
 
-    /** Time from the reply's request to its first PCM write. Engine id is lowercase, e.g. `inflect`, `kokoro`. */
+    fun procMem(): ProcMem = runCatching {
+        var rss: Long? = null
+        var hwm: Long? = null
+        for (match in PROC_STATUS_KB.findAll(java.io.File("/proc/self/status").readText())) {
+            val mb = match.groupValues[2].toLong() / 1024L
+            if (match.groupValues[1] == "VmRSS") rss = mb else hwm = mb
+        }
+        ProcMem(rss, hwm)
+    }.getOrDefault(ProcMem(null, null))
+
+    internal fun firstAudioLine(engine: String, elapsedMs: Long, proc: ProcMem): String =
+        "TTS first audio engine=$engine ms=$elapsedMs rssMb=${proc.rssMb ?: "?"} hwmMb=${proc.hwmMb ?: "?"}"
+
+    internal fun loadLine(
+        engine: String,
+        memBefore: Long?,
+        memAfter: Long?,
+        procBefore: ProcMem,
+        procAfter: ProcMem,
+        elapsedMs: Long,
+    ): String =
+        "TTS load engine=$engine memAvailBefore=${memBefore ?: "?"} memAvailAfter=${memAfter ?: "?"} " +
+            "rssBeforeMb=${procBefore.rssMb ?: "?"} rssAfterMb=${procAfter.rssMb ?: "?"} " +
+            "hwmBeforeMb=${procBefore.hwmMb ?: "?"} hwmAfterMb=${procAfter.hwmMb ?: "?"} ms=$elapsedMs"
+
+    /** Time from the reply's request to its first PCM write, with process memory at that moment. Engine id is lowercase. */
     fun logFirstAudio(engine: String, requestedAtNanos: Long) {
-        Log.i("KernelAI", firstAudioLine(engine, (System.nanoTime() - requestedAtNanos) / 1_000_000L))
+        Log.i("KernelAI", firstAudioLine(engine, (System.nanoTime() - requestedAtNanos) / 1_000_000L, procMem()))
     }
 
-    /** Engine load: MemAvailable before (read by the caller) and after, plus load time. */
-    fun logLoad(engine: String, memBefore: Long?, loadStartNanos: Long) {
+    /** Engine load: MemAvailable and process memory before (read by the caller) and after, plus load time. */
+    fun logLoad(engine: String, memBefore: Long?, procBefore: ProcMem, loadStartNanos: Long) {
         Log.i(
             "KernelAI",
-            loadLine(engine, memBefore, memAvailableMiB(), (System.nanoTime() - loadStartNanos) / 1_000_000L),
+            loadLine(
+                engine,
+                memBefore,
+                memAvailableMiB(),
+                procBefore,
+                procMem(),
+                (System.nanoTime() - loadStartNanos) / 1_000_000L,
+            ),
         )
     }
 

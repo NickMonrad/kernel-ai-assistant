@@ -180,6 +180,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             val currentRunner = runner ?: return@withLock KokoroSpeedResult.Unavailable("Inflect runner is not initialized.")
             val dataDirectory = frontendDataDirectory ?: return@withLock KokoroSpeedResult.Unavailable("Inflect eSpeak data is unavailable.")
             val result = measureKokoroSpeed(
+                engineName = "Inflect Micro",
                 sentences = KOKORO_SPEED_TEST_SENTENCES,
                 splitText = { sentence ->
                     InflectMicroTextFrontend.speechPieces(sentence, DateTimeDisplaySettings.current().twentyFourHour, onSkip = {}) { chunkText ->
@@ -288,6 +289,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             runner?.close()
             val loadStart = System.nanoTime()
             val memBefore = VoiceOutputTrace.memAvailableMiB()
+            val procBefore = VoiceOutputTrace.procMem()
             runner = try {
                 withNativeSynthesisWatchdogBlocking(
                     "Inflect", loadBudgetMs, onStuck = { runnerWedged = true }, onLateResult = { it.getOrNull()?.close() },
@@ -300,7 +302,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 return VoiceOutputResult.Unavailable("Inflect model initialization failed: ${error.message}")
             }
             runnerDirectory = modelDirectory
-            VoiceOutputTrace.logLoad("inflect", memBefore, loadStart)
+            VoiceOutputTrace.logLoad("inflect", memBefore, procBefore, loadStart)
         }
         if (frontendDataDirectory?.absolutePath != dataDirectory.absolutePath) {
             try {

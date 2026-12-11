@@ -388,6 +388,7 @@ class KokoroVoiceOutputController internal constructor(
         loadMarker.loading()
         val loadStart = System.nanoTime()
         val memBefore = VoiceOutputTrace.memAvailableMiB()
+        val procBefore = VoiceOutputTrace.procMem()
         // A timed-out load keeps running natively; its late release clears the marker, not the finally below (#2327).
         var abandoned = false
         try {
@@ -427,7 +428,7 @@ class KokoroVoiceOutputController internal constructor(
                 engine = candidate
                 engineVoice = voice
             }
-            VoiceOutputTrace.logLoad("kokoro", memBefore, loadStart)
+            VoiceOutputTrace.logLoad("kokoro", memBefore, procBefore, loadStart)
             return primeInference(candidate, voice)
         } finally {
             if (!abandoned) loadMarker.loaded()

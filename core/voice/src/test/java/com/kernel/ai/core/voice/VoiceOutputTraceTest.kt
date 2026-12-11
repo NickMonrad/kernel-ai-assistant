@@ -43,14 +43,34 @@ class VoiceOutputTraceTest {
 
     @Test
     fun `timing lines carry engine, memory and milliseconds`() {
-        assertEquals("TTS first audio engine=inflect ms=812", VoiceOutputTrace.firstAudioLine("inflect", 812L))
+        val proc = VoiceOutputTrace.ProcMem(rssMb = 2100L, hwmMb = 2300L)
         assertEquals(
-            "TTS load engine=kokoro memAvailBefore=1529 memAvailAfter=812 ms=4100",
-            VoiceOutputTrace.loadLine("kokoro", 1529L, 812L, 4100L),
+            "TTS first audio engine=inflect ms=812 rssMb=2100 hwmMb=2300",
+            VoiceOutputTrace.firstAudioLine("inflect", 812L, proc),
         )
         assertEquals(
-            "TTS load engine=inflect memAvailBefore=? memAvailAfter=? ms=90",
-            VoiceOutputTrace.loadLine("inflect", null, null, 90L),
+            "TTS load engine=kokoro memAvailBefore=1529 memAvailAfter=812 " +
+                "rssBeforeMb=1900 rssAfterMb=2100 hwmBeforeMb=1950 hwmAfterMb=2300 ms=4100",
+            VoiceOutputTrace.loadLine(
+                "kokoro",
+                1529L,
+                812L,
+                VoiceOutputTrace.ProcMem(1900L, 1950L),
+                VoiceOutputTrace.ProcMem(2100L, 2300L),
+                4100L,
+            ),
+        )
+        assertEquals(
+            "TTS load engine=inflect memAvailBefore=? memAvailAfter=? " +
+                "rssBeforeMb=? rssAfterMb=? hwmBeforeMb=? hwmAfterMb=? ms=90",
+            VoiceOutputTrace.loadLine(
+                "inflect",
+                null,
+                null,
+                VoiceOutputTrace.ProcMem(null, null),
+                VoiceOutputTrace.ProcMem(null, null),
+                90L,
+            ),
         )
     }
 }
