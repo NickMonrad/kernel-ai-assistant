@@ -95,6 +95,10 @@ jobs:
         run: |
           python3 -m py_compile scripts/stt_word_capture.py
           python3 -m unittest scripts.tests.test_stt_word_capture
+      - name: Owner recording splitter tests
+        run: |
+          python3 -m py_compile scripts/split_owner_recordings.py
+          python3 -m unittest scripts.tests.test_split_owner_recordings
 
       # ── Android build setup ──────────────────────────────────────────
       - name: Set up JDK 21
