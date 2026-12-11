@@ -1321,13 +1321,14 @@ class ChatViewModel @Inject constructor(
     }
 
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
-    private fun logBlankFallback(afterToolWithoutRetry: Boolean) {
+    private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
         Log.w(
             "KernelAI",
-            if (afterToolWithoutRetry) {
-                "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
-            } else {
-                "blank_response_guard: retry also produced 0 tokens — showing fallback"
+            when {
+                afterToolWithoutRetry && toolConfirmationShown ->
+                    "blank_response_guard: 0 tokens after a tool ran — no retry, showing the tool's confirmation"
+                afterToolWithoutRetry -> "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
+                else -> "blank_response_guard: retry also produced 0 tokens — showing fallback"
             },
         )
     }
@@ -4621,8 +4622,10 @@ class ChatViewModel @Inject constructor(
                                     // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
                                     overflowRecoveryPending = true
                                 } else {
-                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted)
-                                    val fallback = "I lost my train of thought there — could you say that again?"
+                                    // A tool ran and succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
+                                    val toolConfirmation = kernelAIToolSet.terminalToolSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
+                                    val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
                                     _messages.update { msgs ->
                                         msgs.map {
                                             if (it.id == assistantMsgId) it.copy(content = fallback, isStreaming = false) else it

@@ -492,6 +492,16 @@ class KernelAIToolSet @Inject constructor(
     fun terminalToolFailedInCurrentAttempt(): Boolean =
         attemptTerminalToolOutcome.isFailure()
 
+    /**
+     * The success text of the current attempt's terminal executable, or null when no executable succeeded in it.
+     * Used when the model's reply after a successful tool is blank (#2473): the tool already ran, so its own
+     * confirmation is shown instead of the generic fallback.
+     */
+    fun terminalToolSuccessTextInCurrentAttempt(): String? =
+        terminalToolResult?.takeIf {
+            attemptTerminalToolCalled && attemptTerminalToolOutcome.isSuccess() && !terminalToolWasDirectReply && it.isNotBlank()
+        }
+
     /** The last terminal (executable) tool name, or null. Never returns "load_skill". */
     fun terminalToolName(): String? = terminalToolName
 

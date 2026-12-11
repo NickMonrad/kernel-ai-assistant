@@ -2581,6 +2581,28 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `blank pass after a successful tool shows the tool's confirmation without a retry`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupLoadSkill()
+        setupRunIntent(SkillResult.Success("Alarm set for 7 AM."))
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            // Turn 2: the tool succeeds, then the continuation ends blank (#2473).
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        assertEquals("Alarm set for 7 AM.", savedContents.last())
+    }
+
+    @Test
     fun `turn with ample headroom keeps thinking on`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         coEvery { inferenceEngine.generate(any()) } returns
