@@ -269,9 +269,26 @@ class CalendarDateRepliesTest {
     }
 
     @Test
-    fun `an explicit year in the past is read as written, not moved to the next year`() {
-        // Pinned, not endorsed: a past explicit year is accepted as typed (see #2478 notes in the PR).
-        assertResolves("2025-12-25", "Dec 25 2025")
+    fun `an explicit past year is refused, so the slot asks again`() {
+        assertNull(resolveCalendarDateReply("Dec 25 2025", friday))
+        assertNull(resolveCalendarDateReply("25 Dec 2025", friday))
+        assertNull(resolveCalendarDateReply("Christmas 2025", friday))
+        assertNull(resolveCalendarDateReply("2025-12-25", friday))
+        assertNull(readCalendarDateReply("Dec 25 2025 at 3pm", friday))
+    }
+
+    @Test
+    fun `29 Feb 27 is refused, not moved to 28 February`() {
+        assertNull(resolveCalendarDateReply("29 Feb 27", friday))
+        assertNull(resolveCalendarDateReply("29 Feb 2027", friday))
+    }
+
+    @Test
+    fun `a bare hour is refused as a year when it is 24 or 25 or 99, and reads as an hour for a date`() {
+        assertResolves("2026-12-25", "Dec 25 24")
+        assertResolves("2026-12-25", "Dec 25 25")
+        assertResolves("2030-06-05", "June 5 30")
+        assertResolves("2027-06-05", "June 5 99")
     }
 
     @Test

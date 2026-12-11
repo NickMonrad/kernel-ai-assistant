@@ -2,15 +2,18 @@ package com.kernel.ai
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.resolveCalendarDateReplyOnDevice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
 
 /**
- * #2478 on device: a calendar date with a year keeps the year, and a date followed by a bare hour keeps the hour.
- * The date and time come from the calendar slot regexes, which run on the Android ICU engine here; the JVM unit
- * tests cannot cover that (#1968).
+ * #2478 on device: a calendar date keeps its year, and a date followed by a bare hour or a clock time keeps the time.
+ * The date and time come from the calendar slot regexes, which run on the Android ICU engine here; the JVM unit tests
+ * cannot cover that (#1968). The year bounds use the device clock, so the years used here are from 2027 on.
  */
 @RunWith(AndroidJUnit4::class)
 class QuickIntentCalendarYearDeviceTest {
@@ -36,6 +39,12 @@ class QuickIntentCalendarYearDeviceTest {
     }
 
     @Test
+    fun apostropheYearIsKeptStraightAndCurly() {
+        assertEquals("25 Dec 2027", calendarParams("add dentist on 25 Dec '27 to my calendar")["date"])
+        assertEquals("25 Dec 2027", calendarParams("add dentist on 25 Dec ’27 to my calendar")["date"])
+    }
+
+    @Test
     fun monthDayBareHourIsKeptAsTime() {
         val params = calendarParams("add dentist on June 5 3 to my calendar")
         assertEquals("5 June", params["date"])
@@ -47,6 +56,37 @@ class QuickIntentCalendarYearDeviceTest {
         val params = calendarParams("add dentist on 5 June 10 to my calendar")
         assertEquals("5 June", params["date"])
         assertEquals("10:00", params["time"])
+    }
+
+    @Test
+    fun fourDigitClockTimeIsKeptAsTime() {
+        val params = calendarParams("add dentist on June 5 1530 to my calendar")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:30", params["time"])
+    }
+
+    @Test
+    fun amPmSuffixesColonsAndDotsAreNotBareHours() {
+        assertEquals(null, calendarParams("add dentist on June 5 3pm to my calendar")["time"])
+        assertEquals(null, calendarParams("add dentist on June 5 3:30 to my calendar")["time"])
+        assertEquals(null, calendarParams("add dentist on June 5 2.30 to my calendar")["time"])
+    }
+
+    @Test
+    fun countedNumbersAreNotBareHours() {
+        assertEquals(null, calendarParams("add dentist on June 5 10 people to my calendar")["time"])
+        assertEquals(null, calendarParams("add dentist on June 5 2 hours to my calendar")["time"])
+    }
+
+    @Test
+    fun christmasWithAYearResolvesToThatYear() {
+        assertEquals(LocalDate.of(2027, 12, 25), resolveCalendarDateReplyOnDevice("Christmas 2027"))
+    }
+
+    @Test
+    fun anExplicitPastYearIsRefused() {
+        assertNull(resolveCalendarDateReplyOnDevice("Christmas 2025"))
+        assertNull(resolveCalendarDateReplyOnDevice("Dec 25 2025"))
     }
 
     @Test

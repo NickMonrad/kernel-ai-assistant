@@ -19,8 +19,14 @@ class CalendarSlotExtractorTest {
         riskLevel = IntentRiskLevel.MEDIUM,
     )
 
+    /** Friday 11 December 2026, so the year bounds (2026 to 2036) are fixed. */
+    private val clock = java.time.Clock.fixed(
+        java.time.Instant.parse("2026-12-11T01:00:00Z"),
+        java.time.ZoneId.of("Pacific/Auckland"),
+    )
+
     private fun extractParams(input: String): Map<String, String> {
-        val result = extractor.extract(input, contract)
+        val result = extractor.extract(input, contract, clock)
         val extracted = assertInstanceOf(ExtractionResult.Extracted::class.java, result)
         return extracted.params
     }
@@ -198,5 +204,64 @@ class CalendarSlotExtractorTest {
     fun `an at time phrase still wins and keeps its own time`() {
         assertEquals("3pm", extractParams("add dentist on Dec 25 2027 at 3pm")["time"])
         assertEquals("3pm", extractParams("add dentist June 5 at 3pm")["time"])
+    }
+
+    @Test
+    fun `reads a four digit clock time after a day and month`() {
+        val params = extractParams("add dentist on June 5 1530")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:30", params["time"])
+        assertEquals("09:30", extractParams("add dentist on Dec 25 0930")["time"])
+        assertEquals("23:59", extractParams("add dentist on Dec 25 2359")["time"])
+        assertEquals("19:30", extractParams("add dentist on 25 Dec 1930")["time"])
+    }
+
+    @Test
+    fun `a four digit number that is neither a year nor a time is ignored`() {
+        val params = extractParams("add dentist on Dec 25 9999")
+        assertEquals("25 Dec", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `reads a four digit year from now to ten years on`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on Dec 25 2027")["date"])
+        assertEquals("25 Dec 2036", extractParams("add dentist on Dec 25 2036")["date"])
+    }
+
+    @Test
+    fun `a two digit year is 26 to 36 now, or an apostrophe in that range`() {
+        assertEquals("25 Dec", extractParams("add dentist on Dec 25 24")["date"])
+        assertEquals("25 Dec", extractParams("add dentist on Dec 25 25")["date"])
+        assertEquals("5 June 2030", extractParams("add dentist on June 5 30")["date"])
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 27")["date"])
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec '27")["date"])
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec \u201927")["date"])
+    }
+
+    @Test
+    fun `99 is neither a year nor an hour`() {
+        val params = extractParams("add dentist on June 5 99")
+        assertEquals("5 June", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `a number followed by a unit or a count word is not a bare hour`() {
+        assertEquals(null, extractParams("add dentist on June 5 10 people")["time"])
+        assertEquals(null, extractParams("add dentist on June 5 2 hours")["time"])
+        assertEquals(null, extractParams("add dentist on June 5 3 days")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 10 people")["date"])
+    }
+
+    @Test
+    fun `a colon or a dot after the number is not a bare hour`() {
+        assertEquals(null, extractParams("add dentist on June 5 3:30")["time"])
+        assertEquals(null, extractParams("add dentist on June 5 2.30")["time"])
+    }
+
+    @Test
+    fun `an explicit past year is kept, so the reply can be refused`() {
+        assertEquals("25 Dec 2025", extractParams("add dentist on Dec 25 2025")["date"])
     }
 }
