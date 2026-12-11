@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -49,6 +51,7 @@ class LiteRtInferenceEngineCancellationTest {
     private val conversation = mockk<Conversation>(relaxed = true)
     private val callbacks = Channel<MessageCallback>(Channel.UNLIMITED)
     private val inferenceEngine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+    private val stopScope = CoroutineScope(SupervisorJob() + LlmDispatcher)
 
     @BeforeEach
     fun setUp() {
@@ -78,6 +81,7 @@ class LiteRtInferenceEngineCancellationTest {
 
     @AfterEach
     fun tearDown() {
+        stopScope.cancel()
         callbacks.close()
         unmockkStatic(Log::class)
         unmockkStatic(Settings.Global::class)
@@ -693,7 +697,7 @@ class LiteRtInferenceEngineCancellationTest {
             holdSend?.await(3, TimeUnit.SECONDS)
             // LlmDispatcher is single-threaded: a Stop queued here runs only once the one-shot suspends after its
             // post-send check, so it lands after that check (#2504).
-            if (queueStopAfterSend) CoroutineScope(LlmDispatcher).launch { inferenceEngine.cancelGeneration() }
+            if (queueStopAfterSend) stopScope.launch { inferenceEngine.cancelGeneration() }
         }
         every { conversation.cancelProcess() } answers {
             inFlight?.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
@@ -702,8 +706,6 @@ class LiteRtInferenceEngineCancellationTest {
         every { InferenceGenerationService.startInternal(any()) } just runs
         every { InferenceGenerationService.stopInternal(any()) } just runs
     }
-
-
 
     /** Points the engine at a runtime whose replacement conversation answers through [callbacks]. */
     private fun installReplacementRuntime(): Engine {
