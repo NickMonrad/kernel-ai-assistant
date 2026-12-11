@@ -5440,6 +5440,11 @@ class ChatViewModel @Inject constructor(
             } else {
                 Log.w("KernelAI", "Title generation produced blank result from raw: \"$raw\"")
             }
+        } catch (e: CancellationException) {
+            // A Stop on the title one-shot reaches here as a cancel (#2504). Rethrow only when this coroutine itself
+            // was cancelled, so the scope's cancel still propagates.
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive) throw e
+            Log.w("KernelAI", "Auto-title generation stopped: ${e.message}")
         } catch (e: Exception) {
             Log.w("KernelAI", "Auto-title generation failed: ${e.message}", e)
             // needsHistoryReplay is already true (set before the call) — KV cache may be
