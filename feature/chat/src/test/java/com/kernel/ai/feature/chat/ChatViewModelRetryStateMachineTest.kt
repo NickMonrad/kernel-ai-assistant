@@ -1004,6 +1004,55 @@ class ChatViewModelRetryStateMachineTest {
         }
     }
 
+    // #2424 — an unknown-intent hint executes nothing, so a failure after it must not claim the action ran.
+    @Test
+    fun `N unknown-intent hint then a failed load_skill continuation shows the honest failure, not action ran`() = runTest(dispatcher) {
+        setupLoadSkill()
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "turn on bluetooth",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returnsMany listOf(
+            flow {
+                realToolSet.runIntent("toggle_bluetoth", "{}")
+                realToolSet.loadSkill("run_intent")
+                throw IllegalStateException("Status 9: Prefill input length exceeds available state entries")
+            },
+            flow { throw IllegalStateException("Status 9: Prefill input length exceeds available state entries") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("turn on bluetooth")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(savedContents.last().contains("wasn't able to complete that action"), savedContents.last())
+        assertFalse(savedContents.any { it.contains("The action ran") })
+    }
+
+    @Test
+    fun `O unknown-intent hint then a generic failure says the reply failed, not that the action ran`() = runTest(dispatcher) {
+        setupLoadSkill()
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "turn on bluetooth",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        every { inferenceEngine.generate(any()) } returns flow {
+            realToolSet.runIntent("toggle_bluetoth", "{}")
+            throw IllegalStateException("engine failed after the hint")
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.onInputChanged("turn on bluetooth")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(savedContents.last().contains("I couldn't finish that reply."), savedContents.last())
+        assertFalse(savedContents.any { it.contains("The action ran") })
+    }
+
     @Test
     fun `M context overflow before output retries once on a rebuilt conversation`() = runTest(dispatcher) {
         every { downloadManager.areRequiredModelsDownloaded() } returns true
