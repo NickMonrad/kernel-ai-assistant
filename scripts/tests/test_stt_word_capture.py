@@ -265,6 +265,19 @@ class RouteFromRealLogTest(unittest.TestCase):
         self.assertNotEqual(sw.observed_route([native]), "asr4all")
 
 
+class PlayerWakeTest(unittest.TestCase):
+    def test_play_wakes_the_player_before_starting_vlc(self):
+        # 2026-12-11: a dozing S21 with the shade down denied VLC's audio focus, so the clip never played (NO_TRANSCRIPT).
+        with mock.patch.object(sw, "adb") as adb:
+            sw.play("player-serial", "stt2285/af_heart_W01.wav")
+        calls = [c.args[1:] for c in adb.call_args_list]
+        self.assertEqual(calls[0], ("shell", "input", "keyevent", "KEYCODE_WAKEUP"))
+        self.assertEqual(calls[1], ("shell", "wm", "dismiss-keyguard"))
+        self.assertEqual(calls[2], ("shell", "cmd", "statusbar", "collapse"))
+        self.assertEqual(calls[3][:4], ("shell", "am", "start", "-n"))
+        self.assertIn("file:///sdcard/Music/stt2285/af_heart_W01.wav", calls[3])
+
+
 class ValidTrialTest(unittest.TestCase):
     def test_mic_not_open_is_invalid(self):
         self.assertFalse(is_valid_trial({"result": "MIC_NOT_OPEN"}))

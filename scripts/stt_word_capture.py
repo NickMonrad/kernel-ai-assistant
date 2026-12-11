@@ -259,7 +259,17 @@ def tap_ptt(serial: str, lc: Logcat) -> tuple[int, float] | None:
     return start, t_tap
 
 
+def wake_player(player: str) -> None:
+    """Wake the player and clear the keyguard and notification shade, so VLC is in the foreground when it asks for
+    audio focus. A dozing phone with the shade down denies that request (procState background), and the clip stays
+    silent: that is the NO_TRANSCRIPT of 2026-12-11 (#2361). The S21 has no PIN, so dismiss-keyguard is enough."""
+    adb(player, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb(player, "shell", "wm", "dismiss-keyguard")
+    adb(player, "shell", "cmd", "statusbar", "collapse")
+
+
 def play(player: str, remote_name: str) -> None:
+    wake_player(player)
     adb(player, "shell", "am", "start", "-n", "org.videolan.vlc/.StartActivity",
         "-a", "android.intent.action.VIEW", "-d", f"file:///sdcard/Music/{remote_name}", "-t", "audio/wav")
 
