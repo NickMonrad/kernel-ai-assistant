@@ -1063,15 +1063,21 @@ class SelectableVoiceInputController @Inject constructor(
      */
     private fun withSttGlossary(event: VoiceInputEvent): VoiceInputEvent = when (event) {
         is VoiceInputEvent.Transcript -> {
-            val corrected = correctSttText(event.text)
+            // #2285: the sound-alike matcher runs on final transcripts only, never in SlotReply mode.
+            val matchGreetings = event.mode != VoiceCaptureMode.SlotReply
+            val corrected = correctSttText(event.text, matchGreetings)
             Log.i(TAG, "STT glossary raw=\"${event.text}\" corrected=\"$corrected\"")
             event.copy(text = corrected)
         }
-        is VoiceInputEvent.PartialTranscript -> event.copy(text = correctSttText(event.text))
+        // Partials get the glossary only, so the text does not flicker as the greeting matcher changes it.
+        is VoiceInputEvent.PartialTranscript -> event.copy(text = correctSttText(event.text, matchGreetings = false))
         else -> event
     }
 
-    private fun correctSttText(text: String): String = runCatching { TeReoSoundMatcher.correct(sttGlossary.apply(text)) }
+    private fun correctSttText(text: String, matchGreetings: Boolean): String = runCatching {
+        val glossed = sttGlossary.apply(text)
+        if (matchGreetings) TeReoSoundMatcher.correct(glossed) else glossed
+    }
         .getOrElse { error ->
             Log.e(TAG, "STT glossary failed; delivering raw text", error)
             text
