@@ -81,6 +81,8 @@ class LiteRtInferenceEngineThinkingCutTest {
         setPrivateField("chatConfig", config)
         setPrivateField("installedConfig", config)
         setPrivateField("conversation", conversation)
+        // Ticks of TICK_MS, not the real 1 s, so the watchdog's cuts land well inside each test's timeout (#2490).
+        inferenceEngine.thinkingWatchdogTickOverrideMs = TICK_MS
     }
 
     @AfterEach
@@ -106,7 +108,7 @@ class LiteRtInferenceEngineThinkingCutTest {
 
     @Test
     fun `thinking past the wall clock with no visible text is cut`() = runBlocking {
-        inferenceEngine.thinkingWallClockOverrideMs = 1_500L
+        inferenceEngine.thinkingWallClockOverrideMs = TICK_MS * 10
         val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
         withTimeout(3_000) { callbacks.receive() }.onMessage(thought(100))
 
@@ -123,7 +125,7 @@ class LiteRtInferenceEngineThinkingCutTest {
         val callback = withTimeout(3_000) { callbacks.receive() }
         callback.onMessage(Message.model("Visible answer"))
         callback.onMessage(thought(BUDGET_CHARS * 2))
-        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        delay(TICK_MS * 5)
         callback.onDone()
 
         val emitted = withTimeout(3_000) { results.await() }
@@ -138,7 +140,7 @@ class LiteRtInferenceEngineThinkingCutTest {
         val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
         val callback = withTimeout(3_000) { callbacks.receive() }
         callback.onMessage(thought(BUDGET_CHARS))
-        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        delay(TICK_MS * 5)
         callback.onMessage(Message.model("Visible answer"))
         callback.onDone()
 
@@ -176,7 +178,7 @@ class LiteRtInferenceEngineThinkingCutTest {
         val callback = withTimeout(3_000) { callbacks.receive() }
         // Hidden thought past the budget: not cut, because this is the last pass before the fallback.
         callback.onMessage(Message.model("<|channel>thought\n" + "t".repeat(BUDGET_CHARS * 2)))
-        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        delay(TICK_MS * 5)
         callback.onDone()
         withTimeout(3_000) { results.await() }
 
@@ -200,7 +202,7 @@ class LiteRtInferenceEngineThinkingCutTest {
         first.onDone()
         val continuation = withTimeout(3_000) { callbacks.receive() }
         continuation.onMessage(thought(BUDGET_CHARS * 2))
-        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        delay(TICK_MS * 5)
         continuation.onMessage(Message.model("Alarm set."))
         continuation.onDone()
 
@@ -220,7 +222,7 @@ class LiteRtInferenceEngineThinkingCutTest {
         val continuation = withTimeout(3_000) { callbacks.receive() }
         // Under the budget for this send, over it for the pass: not cut.
         continuation.onMessage(thought(BUDGET_CHARS * 2 / 3))
-        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        delay(TICK_MS * 5)
         verify(exactly = 0) { conversation.cancelProcess() }
         // Past the budget within this send: cut. load_skill has no side effect.
         continuation.onMessage(thought(BUDGET_CHARS / 2))
@@ -308,5 +310,6 @@ class LiteRtInferenceEngineThinkingCutTest {
 
     private companion object {
         const val BUDGET_CHARS = THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN
+        const val TICK_MS = 10L
     }
 }

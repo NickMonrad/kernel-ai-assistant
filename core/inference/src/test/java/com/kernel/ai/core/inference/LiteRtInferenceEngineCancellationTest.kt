@@ -18,7 +18,13 @@ import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -29,6 +35,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -333,6 +340,233 @@ class LiteRtInferenceEngineCancellationTest {
         }
 
     @Test
+    fun `a one-shot that finishes normally is never cancelled and keeps the shared conversation`() = runBlocking {
+        // #2490: the terminal callback settled the native task only after it released the waiter, so the waiter could
+        // find a finished task unsettled, cancel it and poison the chat's conversation. Repeated, with the callback on
+        // another thread, because the old window was a few instructions wide.
+        stubNativeCancelAndOneShotService()
+        val runtime = installReplacementRuntime()
+
+        repeat(ONE_SHOT_REPEATS) {
+            val oneShot = async { inferenceEngine.generateOnce("generate a title") }
+            val callback = nextCallback()
+            launch(Dispatchers.Default) { callback.onDone() }
+            assertEquals("", withTimeout(3_000) { oneShot.await() })
+        }
+
+        verify(exactly = 0) { conversation.cancelProcess() }
+        verify(exactly = 0) { runtime.createConversation(any()) }
+    }
+
+    @Test
+    fun `cancelGeneration does not throw when the one-shot's conversation was closed under it`() = runBlocking {
+        stubNativeCancelAndOneShotService()
+        installReplacementRuntime()
+        val oneShot = async { inferenceEngine.generateOnce("extract") }
+        val callback = nextCallback()
+        // What LiteRT-LM's alive check throws once the conversation is closed.
+        every { conversation.cancelProcess() } throws IllegalStateException("Conversation is not alive.")
+
+        assertDoesNotThrow { inferenceEngine.cancelGeneration() }
+
+        callback.onDone()
+        withTimeout(3_000) { oneShot.await() }
+        Unit
+    }
+
+    @Test
+    fun `a one-shot restore never closes the conversation while cancelGeneration is cancelling it`() = runBlocking {
+        // #2490: cancelGeneration cancels a one-shot from the caller's thread, outside generationMutex. The one-shot's
+        // restore must not close the conversation between cancelProcess()'s alive check and its native call.
+        every { InferenceGenerationService.startInternal(any()) } just runs
+        every { InferenceGenerationService.stopInternal(any()) } just runs
+        val cancelling = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        var closedDuringCancel = false
+        val swapped = mockk<Conversation>(relaxed = true)
+        every {
+            swapped.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+        }
+        every { swapped.cancelProcess() } answers {
+            cancelling.countDown()
+            // Bounded: with the lock, the close waits for this call, so the wait runs out and this reads false.
+            closedDuringCancel = closed.await(CLOSE_OVERLAP_WINDOW_MS, TimeUnit.MILLISECONDS)
+        }
+        every { swapped.close() } answers { closed.countDown() }
+        val runtime = installReplacementRuntime()
+        every { runtime.createConversation(any()) } returns swapped andThen mockk<Conversation>(relaxed = true)
+
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("title", systemPrompt = "title prompt") }
+        val callback = nextCallback()
+        val canceller = thread { inferenceEngine.cancelGeneration() }
+        assertTrue(cancelling.await(3, TimeUnit.SECONDS))
+        // The one-shot finishes as the cancel lands: its restore closes the swapped conversation.
+        callback.onDone()
+        withTimeout(3_000) { oneShot.await() }
+        canceller.join(3_000)
+
+        assertFalse(closedDuringCancel, "the swapped conversation was closed while cancelProcess ran on it")
+        verify(exactly = 1) { swapped.close() }
+    }
+
+    @Test
+    fun `a finished one-shot is not cancelled and its conversation is not closed before its callback returns`() =
+        runBlocking {
+            // #2490 review: the waiter must neither cancel a task whose terminal callback has run, nor close the
+            // conversation while that callback is still on the stack.
+            every { InferenceGenerationService.startInternal(any()) } just runs
+            every { InferenceGenerationService.stopInternal(any()) } just runs
+            val swapped = callbackConversation()
+            val closed = CountDownLatch(1)
+            every { swapped.close() } answers { closed.countDown() }
+            val runtime = installReplacementRuntime()
+            every { runtime.createConversation(any()) } returns swapped andThen mockk<Conversation>(relaxed = true)
+            var closedDuringCallback = false
+            // Bounded: the close waits for the callback, so the wait runs out and this reads false.
+            inferenceEngine.terminalCallbackTestHook = {
+                closedDuringCallback = closed.await(CLOSE_OVERLAP_WINDOW_MS, TimeUnit.MILLISECONDS)
+            }
+
+            val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("title", systemPrompt = "title prompt") }
+            nextCallback().onDone()
+            withTimeout(3_000) { oneShot.await() }
+
+            assertFalse(closedDuringCallback, "the conversation was closed while its terminal callback ran")
+            verify(exactly = 0) { swapped.cancelProcess() }
+            verify(exactly = 1) { swapped.close() }
+        }
+
+    @Test
+    fun `a finished structured one-shot is not cancelled and is not closed before its callback returns`() =
+        runBlocking {
+            every { InferenceGenerationService.startInternal(any()) } just runs
+            every { InferenceGenerationService.stopInternal(any()) } just runs
+            val structured = callbackConversation()
+            val closed = CountDownLatch(1)
+            every { structured.close() } answers { closed.countDown() }
+            val runtime = installReplacementRuntime()
+            every { runtime.createConversation(any()) } returns structured
+            var closedDuringCallback = false
+            inferenceEngine.terminalCallbackTestHook = {
+                closedDuringCallback = closed.await(CLOSE_OVERLAP_WINDOW_MS, TimeUnit.MILLISECONDS)
+            }
+
+            val result = async(Dispatchers.Default) {
+                inferenceEngine.generateStructuredOnce(
+                    prompt = "plan meals",
+                    spec = StructuredOutputSpec("meal_plan", "Plan meals", "{}"),
+                )
+            }
+            nextCallback().onDone()
+            withTimeout(3_000) { result.await() }
+
+            assertFalse(closedDuringCallback, "the structured conversation was closed while its terminal callback ran")
+            verify(exactly = 0) { structured.cancelProcess() }
+            verify(exactly = 1) { structured.close() }
+        }
+
+    @Test
+    fun `a Stop that lands during a conversation close is kept and stops the one-shot before its send`() = runBlocking {
+        // #2490 review: cancelGeneration skips the native cancel while a close holds the lock. It must not clear
+        // isGenerating then, and the one-shot must still stop before it sends.
+        every { InferenceGenerationService.startInternal(any()) } just runs
+        every { InferenceGenerationService.stopInternal(any()) } just runs
+        val closing = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        // The one-shot's swap closes the chat's conversation first; hold that close, under the lock.
+        every { conversation.close() } answers {
+            closing.countDown()
+            releaseClose.await(3, TimeUnit.SECONDS)
+        }
+        val swapped = callbackConversation()
+        val runtime = installReplacementRuntime()
+        every { runtime.createConversation(any()) } returns swapped andThen mockk<Conversation>(relaxed = true)
+
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("title", systemPrompt = "title prompt") }
+        assertTrue(closing.await(3, TimeUnit.SECONDS))
+
+        inferenceEngine.cancelGeneration()
+        assertTrue(inferenceEngine.isGenerating.value, "a skipped Stop cleared isGenerating under a running one-shot")
+
+        releaseClose.countDown()
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
+        assertFalse(inferenceEngine.isGenerating.value)
+        verify(exactly = 0) {
+            swapped.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        }
+    }
+
+    @Test
+    fun `a Stop the moment a one-shot reports generating stops it before its send`() = runBlocking {
+        // #2490 re-review: the one-shot is registered before isGenerating turns true, so a Stop that sees it running
+        // always finds it. The collector runs inside the setter (Unconfined), at that exact moment.
+        stubNativeCancelAndOneShotService()
+        installReplacementRuntime()
+        val stopped = CompletableDeferred<Unit>()
+        val watcher = launch(Dispatchers.Unconfined) {
+            inferenceEngine.isGenerating.collect { generating ->
+                if (generating && stopped.complete(Unit)) inferenceEngine.cancelGeneration()
+            }
+        }
+
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("extract") }
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
+        watcher.cancel()
+
+        assertTrue(stopped.isCompleted)
+        verify(exactly = 0) {
+            conversation.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        }
+    }
+
+    @Test
+    fun `a Stop that lands during the send cancels the sent one-shot`() = runBlocking {
+        // #2490 re-review: the Stop arrives after the pre-send check but before the native task exists, so it has
+        // nothing to cancel. The check after the send must catch it and cancel the task.
+        every { InferenceGenerationService.startInternal(any()) } just runs
+        every { InferenceGenerationService.stopInternal(any()) } just runs
+        var inFlight: MessageCallback? = null
+        every {
+            conversation.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            inferenceEngine.cancelGeneration()
+            inFlight = secondArg<MessageCallback>()
+        }
+        every { conversation.cancelProcess() } answers {
+            inFlight?.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
+            inFlight = null
+        }
+        installReplacementRuntime()
+
+        // No callback is ever driven by the test: without the post-send check this waits for the 30 s timeout.
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("extract") }
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
+
+        // Once by the Stop (no task yet), once by the one-shot's finally, which settles the sent task.
+        verify(exactly = 2) { conversation.cancelProcess() }
+        assertFalse(inferenceEngine.isGenerating.value)
+    }
+
+    /** A conversation that hands each sent callback to [callbacks] and whose cancel reports onError. */
+    private fun callbackConversation(): Conversation {
+        var inFlight: MessageCallback? = null
+        val conv = mockk<Conversation>(relaxed = true)
+        every {
+            conv.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            inFlight = secondArg<MessageCallback>()
+            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+        }
+        every { conv.cancelProcess() } answers {
+            inFlight?.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
+            inFlight = null
+        }
+        return conv
+    }
+
+    @Test
     fun `cancelGeneration while idle leaves the shared conversation reusable`() = runBlocking {
         val runtime = installReplacementRuntime()
 
@@ -452,5 +686,10 @@ class LiteRtInferenceEngineCancellationTest {
             isAccessible = true
             set(target, value)
         }
+    }
+
+    private companion object {
+        const val ONE_SHOT_REPEATS = 50
+        const val CLOSE_OVERLAP_WINDOW_MS = 300L
     }
 }
