@@ -68,6 +68,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineStart
@@ -821,6 +822,7 @@ class VoiceViewModel @Inject constructor(
             voiceOutputPreferences.setSelectedEngine(engine)
             // A plain choice here replaces a setup Kokoro pick still waiting for its check (#2173).
             voiceOutputPreferences.setPendingKokoroCheck(false)
+            voiceOutputPreferences.setPendingInflectCheck(false)
             // Re-tapping the selected engine must not re-run the Piper start logic.
             if (engine != previous) piperVoiceSetup.onEngineChosen(engine)
         }
@@ -926,6 +928,8 @@ class VoiceViewModel @Inject constructor(
         if (_uiState.value.inflectMicroAvailability !is ModelAvailabilityState.Ready) return
         val previous = _uiState.value.selectedOutputEngine
         viewModelScope.launch {
+            // A Settings check takes over a setup pick still waiting for its background check (#2494).
+            voiceOutputPreferences.setPendingInflectCheck(false)
             if (voiceOutputPreferences.inflectSpeedPass.first() == inflectSpeedCheckKey(context)) {
                 if (_uiState.value.selectedOutputEngine == previous) selectInflectEngine()
                 return@launch

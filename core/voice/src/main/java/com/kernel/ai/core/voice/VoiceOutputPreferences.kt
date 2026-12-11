@@ -62,6 +62,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val activeSpeakerIdKey = intPreferencesKey("voice_active_speaker_id")
     private val placeDidYouMeanKey = booleanPreferencesKey("place_did_you_mean_enabled")
     private val pendingKokoroCheckKey = booleanPreferencesKey("pending_kokoro_check")
+    private val pendingInflectCheckKey = booleanPreferencesKey("pending_inflect_check")
     private val kokoroSpeedPassKey = stringPreferencesKey("kokoro_speed_pass")
     private val inflectSpeedPassKey = stringPreferencesKey("inflect_speed_pass")
     private val sherpaSpeedGateKey = stringPreferencesKey("sherpa_speed_gate_result")
@@ -464,5 +465,21 @@ class VoiceOutputPreferences @Inject constructor(
         } else {
             stored
         }
+    }
+
+    /** True while a setup Inflect pick waits for its background speed check (#2494). */
+    val pendingInflectCheck: Flow<Boolean> = context.voiceOutputPrefsDataStore.data
+        .catch { e ->
+            if (e is IOException) {
+                Log.e(TAG, "Failed reading voice output preferences; using defaults", e)
+                emit(emptyPreferences())
+            } else {
+                throw e
+            }
+        }
+        .map { prefs -> prefs[pendingInflectCheckKey] ?: false }
+
+    suspend fun setPendingInflectCheck(pending: Boolean) {
+        context.voiceOutputPrefsDataStore.edit { prefs -> prefs[pendingInflectCheckKey] = pending }
     }
 }

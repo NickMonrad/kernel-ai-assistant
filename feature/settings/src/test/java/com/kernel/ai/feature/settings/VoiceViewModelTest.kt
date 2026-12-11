@@ -70,6 +70,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -127,7 +128,14 @@ class VoiceViewModelTest {
     private val chatModelLoader: ChatModelLoader = mockk<ChatModelLoader> {
         coEvery { ensureLoaded() } returns ChatModelLoadResult.Loaded
     }
-    private val inflectMicroVoiceOutputController: InflectMicroVoiceOutputController = mockk(relaxed = true)
+    private val inflectMicroVoiceOutputController: InflectMicroVoiceOutputController = mockk(relaxed = true) {
+        coEvery { measureSpeed(any()) } returns KokoroSpeedResult.Measured(
+            audioSeconds = 10.0,
+            synthesisSeconds = 2.0,
+            firstChunkSeconds = 0.1,
+            peakMemoryMb = 900L,
+        )
+    }
     private val androidTextToSpeechController: AndroidTextToSpeechController = mockk(relaxed = true)
     private val kokoroSpeedCheckCache: KokoroSpeedCheckCache = mockk(relaxed = true)
     private val kokoroAutoCheck: KokoroAutoCheck = mockk(relaxed = true) {
@@ -329,6 +337,10 @@ class VoiceViewModelTest {
         coEvery { voiceOutputPreferences.setSpokenResponsesEnabled(any()) } just Runs
         coEvery { voiceOutputPreferences.setSelectedEngine(any()) } just Runs
         coEvery { voiceOutputPreferences.setPendingKokoroCheck(any()) } just Runs
+        // Inflect (#2494): no stored pass, so choosing Inflect runs the check, which passes in these tests.
+        every { voiceOutputPreferences.inflectSpeedPass } returns MutableStateFlow(null)
+        coEvery { voiceOutputPreferences.setPendingInflectCheck(any()) } just Runs
+        coEvery { voiceOutputPreferences.setInflectSpeedPass(any()) } just Runs
         coEvery { voiceOutputPreferences.setSelectedSherpaVoice(any()) } just Runs
         coEvery { voiceOutputPreferences.setSherpaSpeed(any()) } just Runs
         coEvery { voiceOutputPreferences.setVoicePitch(any()) } just Runs
@@ -1018,18 +1030,18 @@ class VoiceViewModelTest {
     }
 
     @Test
-    fun `setVoiceOutputEngine accepts Inflect before prerequisites and starts no downloads`() = runTest {
+    fun `tapping Inflect before prerequisites selects nothing and starts no downloads`() = runTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
         assertFalse(viewModel.uiState.value.isInflectMicroReady)
-        coVerify { voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental) }
+        coVerify(exactly = 0) { voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental) }
         io.mockk.verify(exactly = 0) {
             modelDownloadManager.startDownload(any())
             sherpaVoicePackDownloadManager.startDownload(any())
@@ -1037,7 +1049,7 @@ class VoiceViewModelTest {
     }
 
     @Test
-    fun `selecting Inflect while its bundle downloads keeps Inflect selected`() = runTest {
+    fun `selecting Inflect while its bundle downloads does not select it (#2494)`() = runTest {
         modelDownloadStates.value = modelDownloadStates.value.toMutableMap().apply {
             put(KernelModel.INFLECT_MICRO_DURATION, DownloadState.Downloading(progress = 0.4f))
             put(KernelModel.INFLECT_MICRO_DECODE, DownloadState.Error("stale partial file"))
@@ -1047,7 +1059,7 @@ class VoiceViewModelTest {
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
@@ -1065,7 +1077,7 @@ class VoiceViewModelTest {
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
@@ -1095,7 +1107,7 @@ class VoiceViewModelTest {
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
