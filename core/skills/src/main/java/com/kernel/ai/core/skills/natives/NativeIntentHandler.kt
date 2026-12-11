@@ -4035,17 +4035,21 @@ internal const val CALENDAR_DATE_PASSED = "That date has already passed"
 
 /**
  * The model's time param for a calendar event (#2510). An "H:MM" is 24-hour and is kept as given, so "7:00" stays 07:00
- * even after "breakfast at 7am". A bare hour with no colon ("3") is read by the calendar rule only when the user's own
- * text also names a bare hour with no am, pm, morning or night cue: "Tues at 3" gives 15:00. Otherwise it is 24-hour as
- * written, so "3" with "at 3am" is 03:00.
+ * even after "breakfast at 7am". A bare hour with no colon ("3") follows the calendar rule: 1 to 7 is pm, 8 to 11 am, 12
+ * noon, with a day part near the hour in the user's own text deciding it. An am or pm written straight after the number
+ * in the user's text decides it instead: "at 3am" is 03:00, "at 3pm" is 15:00.
  */
 internal fun calendarModelTime(raw: String?, userText: String?): String? {
     val r = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     if (':' in r || r.length > 2 || r.any { !it.isDigit() } || r[0] == '0') return r
-    val asWritten = "%02d:00".format(r.toInt())
-    val userHour = userText?.let { CalendarSlotExtractor.userBareHour(it) } ?: return asWritten
-    val dayPart = CalendarSlotExtractor.dayPartNearTime(userText.lowercase(), userHour)
-    return (CalendarSlotExtractor.calendarBareHour(r, dayPart) as? CalendarHour.Time)?.hhmm ?: asWritten
+    val hour = r.toInt()
+    if (hour !in 1..12) return "%02d:00".format(hour)
+    when (userText?.let { CalendarSlotExtractor.explicitMeridiemAfterHour(it) }) {
+        "am" -> return "%02d:00".format(if (hour == 12) 0 else hour)
+        "pm" -> return "%02d:00".format(if (hour == 12) 12 else hour + 12)
+    }
+    val dayPart = userText?.let { CalendarSlotExtractor.dayPartNearTime(it.lowercase(), r) }
+    return (CalendarSlotExtractor.calendarBareHour(r, dayPart) as? CalendarHour.Time)?.hhmm ?: "%02d:00".format(hour)
 }
 
 /** The reply to a calendar event whose time is before now (#2510). Shown to the user and given to the model. */
@@ -4067,6 +4071,10 @@ private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): Calen
     val extracted = QuickIntentRouter.extractCalendarHints(cleaned, clock)
     // "tonight at 3" is asked for the time, not guessed (#2510), so the reply is not read at all.
     if (extracted[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true") return null
+    // "tonight" is a day now, so "tonight at 7" must still read its time: an evening reply with words after the day is
+    // split, and a time that is not read ("tonight at 12am") is not a date (#2510).
+    val whole = cleaned.trim().lowercase()
+    if (whole != "tonight" && whole != "this evening" && hasEveningCue(whole)) return splitCalendarDateTimeReply(cleaned, clock)
     val normalized = extracted["date"]?.takeIf { it.isNotBlank() } ?: cleaned
     resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
     return splitCalendarDateTimeReply(cleaned, clock)

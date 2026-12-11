@@ -194,6 +194,15 @@ class CalendarBareHourTest {
         }
 
         @Test
+        fun `a model bare hour with no am or pm follows the calendar rule, 1 to 7 pm`() {
+            assertEquals("15:00", calendarModelTime("3", null))
+            assertEquals("15:00", calendarModelTime("3", "Tues at 3"))
+            assertEquals("15:00", calendarModelTime("3", "Tues at 3 if I am free"))
+            assertEquals("09:00", calendarModelTime("9", null))
+            assertEquals("12:00", calendarModelTime("12", null))
+        }
+
+        @Test
         fun `a model bare hour follows the user's own bare hour, by the calendar rule`() {
             assertEquals("15:00", calendarModelTime("3", "Tues at 3"))
             assertEquals("09:00", calendarModelTime("9", "at 9 on Friday"))
@@ -212,7 +221,10 @@ class CalendarBareHourTest {
         fun `a model bare hour with an explicit am in the user's text is 24-hour as written, 03 00`() {
             assertEquals("03:00", calendarModelTime("3", "at 3am"))
             assertEquals(LocalTime.of(3, 0), resolveTime(calendarModelTime("3", "at 3am")!!))
-            assertEquals("03:00", calendarModelTime("3", null))
+            assertEquals("03:00", calendarModelTime("3", "at 3 a.m."))
+            assertEquals("15:00", calendarModelTime("3", "at 3pm"))
+            assertEquals("12:00", calendarModelTime("12", "at 12pm"))
+            assertEquals("00:00", calendarModelTime("12", "at 12am"))
         }
 
         @Test

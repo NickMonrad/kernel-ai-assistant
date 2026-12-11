@@ -150,12 +150,20 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                     lowerTime == "midnight" -> params["time"] = "12:00am"
                     else -> when (val bare = calendarBareHour(t, dayPartNearTime(lower, t))) {
                         is CalendarHour.Time -> params["time"] = bare.hhmm
-                        CalendarHour.Ask -> params[AMBIGUOUS_TIME_KEY] = "true"
+                        CalendarHour.Ask -> {
+                            params[AMBIGUOUS_TIME_KEY] = "true"
+                            params[CALENDAR_HOUR_KEY] = t
+                        }
                         null -> params["time"] = if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
                     }
                 }
             }
         if (!params.containsKey("time")) trailingTime?.let { params["time"] = it }
+        // A bare hour asked for next to "tonight" or "tomorrow night" keeps a resolved day, so the router asks the
+        // am/pm question next and does not ask for the day again (#2510).
+        if (params.containsKey(AMBIGUOUS_TIME_KEY)) {
+            params["date"]?.let { day -> relativeDayIso(day, LocalDate.now(clock))?.let { params["date"] = it } }
+        }
 
         // P1 guard: suppress extraction for capability questions.
         // Pure question phrases (what's, how to, explain, etc.) are NEVER calendar intents.
@@ -192,7 +200,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         )
         private val REGEX_TRAILING_UP = Regex("""\s+up$""", RegexOption.IGNORE_CASE)
         private val REGEX_DATE_RELATIVE = Regex(
-            """\b(today|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
+            """\b(today|tonight|this\s+evening|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
             RegexOption.IGNORE_CASE,
         )
         // The optional last group (group 3 in both) is a year or a bare hour after the day and month (#2478): "2027",
@@ -222,6 +230,16 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
 
         /** Set on the params when a bare hour next to an evening cue is asked, not guessed ("tonight at 3"). */
         internal const val AMBIGUOUS_TIME_KEY = "ambiguous_time"
+
+        /** The bare hour an am/pm question asks about, kept with the pending params (#2510). */
+        internal const val CALENDAR_HOUR_KEY = "calendar_bare_hour"
+
+        /** The ISO date of a relative day a bare hour can ride on ("tonight", "tomorrow"), or null (#2510). */
+        internal fun relativeDayIso(day: String, today: LocalDate): String? = when (day.lowercase()) {
+            "today", "tonight", "this evening" -> today.toString()
+            "tomorrow" -> today.plusDays(1).toString()
+            else -> null
+        }
 
         /** The day parts that cue a bare hour (#2510). Read by word, not by regex. */
         internal val DAY_PART_WORDS = setOf("morning", "afternoon", "evening", "night", "tonight")
@@ -261,15 +279,18 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         internal fun bareHourToken(text: String): String? =
             wordsOf(text).firstOrNull { it.isNotEmpty() && it[0].isDigit() && calendarBareHour(it) != null }
 
-        /**
-         * The bare hour a user's own text names, for the model's bare time (#2510). Null when the text has an am, pm,
-         * morning or night cue, since the model's hour is then kept as given.
-         */
-        internal fun userBareHour(text: String): String? =
-            if (wordsOf(text).any { isAmPmOrNightCue(it) }) null else bareHourToken(text)
+        private val REGEX_MERIDIEM_AFTER_HOUR = Regex("""\d\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
+        private val REGEX_SPLIT_MERIDIEM = Regex("""\b([ap])\s+m\b""", RegexOption.IGNORE_CASE)
+        private val SPOKEN_HOURS = listOf(
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        ).withIndex().associate { (i, word) -> word to i + 1 }
 
-        private fun isAmPmOrNightCue(word: String): Boolean =
-            word.dropWhile { it.isDigit() || it == ':' } in AM_PM_WORDS || word == "morning" || word == "night"
+        /**
+         * "am" or "pm" written straight after a number in [text] ("at 3am", "7 p.m."), or null (#2510). "I am" is not
+         * one, because no number comes before it. Only this reads a model's bare hour as am or pm.
+         */
+        internal fun explicitMeridiemAfterHour(text: String): String? =
+            REGEX_MERIDIEM_AFTER_HOUR.find(text)?.groupValues?.get(1)?.lowercase()?.let { if (it.startsWith("a")) "am" else "pm" }
 
         /**
          * The clock time a reply to the am/pm question gives (#2510), for the bare [hourText] that was asked about. "pm",
@@ -277,19 +298,30 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          * when the reply has no am, pm or day-part cue, so the question is asked again.
          */
         internal fun calendarAmPmAnswer(reply: String, hourText: String): String? {
-            val words = wordsOf(reply)
-            val cue = words.firstNotNullOfOrNull { word ->
+            // Speech recognition splits "pm" into "p m", so the two letters are joined first.
+            val words = wordsOf(reply.replace(REGEX_SPLIT_MERIDIEM, "\$1m"))
+            val cues = words.mapNotNull { word ->
                 val suffix = word.dropWhile { it.isDigit() || it == ':' }
                 when {
                     suffix == "am" || suffix == "a.m" || word == "morning" -> "am"
                     suffix == "pm" || suffix == "p.m" || word in setOf("afternoon", "evening", "tonight", "night") -> "pm"
                     else -> null
                 }
-            } ?: return null
-            val hourWord = words.firstOrNull { it.isNotEmpty() && it[0].isDigit() } ?: hourText
-            val token = hourWord.takeWhile { it.isDigit() || it == ':' }
-            val hour = token.substringBefore(':').toIntOrNull() ?: return null
-            val minutes = if (':' in token) token.substringAfter(':').toIntOrNull() ?: return null else 0
+            }.toSet()
+            // No cue, or both am and pm ("3am or 3pm", an echo of the question), is not an answer (#2510).
+            val cue = cues.singleOrNull() ?: return null
+            val digitWord = words.firstOrNull { it.isNotEmpty() && it[0].isDigit() }
+            val hourToken = digitWord?.takeWhile { it.isDigit() || it == ':' }
+                ?: words.firstNotNullOfOrNull { SPOKEN_HOURS[it]?.toString() }
+                ?: hourText
+            val hour = hourToken.substringBefore(':').toIntOrNull() ?: return null
+            // "half past" and "quarter past" give the minutes of a spoken hour ("half past three pm" is 15:30).
+            val spokenMinutes = when {
+                words.zipWithNext().any { (a, b) -> a == "half" && b == "past" } -> 30
+                words.zipWithNext().any { (a, b) -> a == "quarter" && b == "past" } -> 15
+                else -> 0
+            }
+            val minutes = if (':' in hourToken) hourToken.substringAfter(':').toIntOrNull() ?: return null else spokenMinutes
             if (hour !in 1..12 || minutes !in 0..59) return null
             val hour24 = when (cue) {
                 "am" -> if (hour == 12) 0 else hour

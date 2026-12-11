@@ -11,7 +11,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** The bare hour a create_calendar_event am/pm question asks about, kept in the pending params (#2510). */
-private const val CALENDAR_HOUR_PARAM = "calendar_bare_hour"
+private const val CALENDAR_HOUR_PARAM = CalendarSlotExtractor.CALENDAR_HOUR_KEY
 
 /**
  * State machine that manages multi-turn slot-filling for quick intents in conversation mode.
