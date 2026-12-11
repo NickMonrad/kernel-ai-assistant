@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.BARE_SPOKEN_PARAM
 import com.kernel.ai.core.skills.BARE_TIME_PARAM
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
@@ -248,11 +249,21 @@ fun withRetryApology(question: String): String = retryApologyPrefix(question) + 
  * bare hour (#2132). While that question is pending it stands in for the blank "time".
  */
 fun firstMissingSlot(requiredSlots: Map<String, SlotSpec>, params: Map<String, String>): SlotSpec? {
-    val timeOfDay = pendingTimeOfDaySlot(params)
+    val timeOfDay = pendingTimeOfDaySlot(params) ?: pendingCalendarAmPmSlot(params)
     return requiredSlots.entries
         .firstOrNull { (key, _) -> params[key].isNullOrBlank() && !(timeOfDay != null && key == "time") }
         ?.value
         ?: timeOfDay
+}
+
+/**
+ * The am/pm question for a create_calendar_event bare hour that is not answered yet (#2510): "What time — 3am or 3pm?".
+ * Null when no bare hour is pending or the time is already set.
+ */
+fun pendingCalendarAmPmSlot(params: Map<String, String>): SlotSpec? {
+    val hour = params[CalendarSlotExtractor.CALENDAR_HOUR_KEY]?.takeIf { it.isNotBlank() } ?: return null
+    if (!params["time"].isNullOrBlank()) return null
+    return SlotSpec(name = "time", promptTemplate = "What time — ${hour}am or ${hour}pm?")
 }
 
 /**
