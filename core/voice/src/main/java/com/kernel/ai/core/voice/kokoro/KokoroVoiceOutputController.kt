@@ -28,7 +28,6 @@ import com.kernel.ai.core.voice.withNativeSynthesisWatchdogBlocking
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -79,8 +78,6 @@ class KokoroVoiceOutputController internal constructor(
     ) : this(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, AudioTrackVoicePcmSink())
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
-    /** Set once the memory-fallback notice is emitted, so it is shown once per app process (#2522). */
-    private val memoryFallbackNoticeSent = AtomicBoolean(false)
 
     private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private val playbackGeneration = AtomicLong(0L)
@@ -236,7 +233,8 @@ class KokoroVoiceOutputController internal constructor(
             val voice = request.kokoroVoice ?: voiceOutputPreferences.selectedKokoroVoice.first()
             timing.mark("settingsRead", "voice=${voice.name}")
             val cached = engine != null && engineVoice == voice
-            val preparation = synthesisLock.withLock { prepareForReply(voice, timing) }
+            // Only a reply that can hand off (speakRemainder set) is a user reply; sample playback is not (#2522).
+            val preparation = synthesisLock.withLock { prepareForReply(voice, timing, noticeAllowed = speakRemainder != null) }
             timing.mark("prepared", "cached=$cached ok=${preparation == VoiceOutputResult.Spoken}")
             val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
             val unavailable = preparation as? VoiceOutputResult.Unavailable
@@ -325,12 +323,12 @@ class KokoroVoiceOutputController internal constructor(
      * Reply-time load (#2170): a full load needs [KOKORO_LOAD_MIN_AVAILABLE_BYTES] free. A refusal is Unavailable, so the
      * reply falls back to Inflect Micro, then Android TTS. Caller holds [synthesisLock].
      */
-    private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming): VoiceOutputResult {
+    private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming, noticeAllowed: Boolean): VoiceOutputResult {
         if (!needsFullLoad(voice)) return prepare(voice, timing)
         val snapshot = memoryGate.snapshot()
         if (kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) return prepare(voice, timing)
         Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)}")
-        if (memoryFallbackNoticeSent.compareAndSet(false, true)) eventsFlow.tryEmit(VoiceOutputEvent.KokoroMemoryFallback)
+        if (noticeAllowed) eventsFlow.tryEmit(VoiceOutputEvent.KokoroMemoryFallback)
         return VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
     }
 

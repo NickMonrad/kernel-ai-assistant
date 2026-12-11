@@ -99,16 +99,29 @@ class KokoroReplyMemoryGateTest {
         synchronized(seen) { seen.count { it == VoiceOutputEvent.KokoroMemoryFallback } }
 
     @Test
-    fun `a memory refusal tells the user once and not again on later replies`() = runBlocking {
+    fun `a refused reply emits the notice on each refusal, not only the first`() = runBlocking {
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
         val kokoro = controller()
         val (job, seen) = collectNotices(kokoro)
 
-        kokoro.speak(VoiceSpeakRequest(text = "First reply."))
-        kokoro.speak(VoiceSpeakRequest(text = "Second reply."))
+        kokoro.speakWithRemainder(VoiceSpeakRequest(text = "First reply."), speakRemainder = { VoiceOutputResult.Spoken })
+        kokoro.speakWithRemainder(VoiceSpeakRequest(text = "Second reply."), speakRemainder = { VoiceOutputResult.Spoken })
         job.cancel()
 
-        assertEquals(1, count(seen), "the notice fires once per process, got $seen")
+        assertEquals(2, count(seen), "one notice per refused reply, got $seen")
+    }
+
+    @Test
+    fun `a sample played with speak does not emit the notice even when memory is short`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.speak(VoiceSpeakRequest(text = "Sample."))
+        job.cancel()
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message == KOKORO_LOW_MEMORY_MESSAGE, "got $result")
+        assertEquals(0, count(seen))
     }
 
     @Test
@@ -117,7 +130,7 @@ class KokoroReplyMemoryGateTest {
         val kokoro = controller()
         val (job, seen) = collectNotices(kokoro)
 
-        val result = kokoro.speak(VoiceSpeakRequest(text = "Hello there."))
+        val result = kokoro.speakWithRemainder(VoiceSpeakRequest(text = "Hello there."), speakRemainder = { VoiceOutputResult.Spoken })
         job.cancel()
 
         assertTrue(result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "), "got $result")

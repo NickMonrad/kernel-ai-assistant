@@ -517,21 +517,29 @@ class ChatViewModelSettingsApplyTest {
     }
 
     @Test
-    fun `a Kokoro memory fallback reaches the chat as one notice event`() = runTest(dispatcher) {
-        // #2522: the voice-output notice is relayed to the chat screen, which shows it as a snackbar.
+    fun `a Kokoro memory notice with no screen listening does not use up the one notice`() = runTest(dispatcher) {
+        // #2522: the notice is once per process, counted when it is delivered to a listening screen.
         setupInitPrerequisites()
+        ChatViewModel.memoryNoticeShown.set(false)
         val voiceEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
         every { voiceOutputController.events } returns voiceEvents
 
         val viewModel = createViewModel()
         advanceUntilIdle()
+
+        voiceEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
+        assertFalse(ChatViewModel.memoryNoticeShown.get(), "an event with no listener must not spend the notice")
+
         val received = mutableListOf<ChatViewModel.UiEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect { received += it } }
-
+        voiceEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
         voiceEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
         advanceUntilIdle()
 
         assertEquals(listOf<ChatViewModel.UiEvent>(ChatViewModel.UiEvent.KokoroMemoryFallbackNotice), received)
+        ChatViewModel.memoryNoticeShown.set(false)
         clearViewModel(viewModel)
     }
 

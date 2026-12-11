@@ -58,10 +58,13 @@ const val KOKORO_REMEASURE_BAND = 0.08
 
 /**
  * True when [medianRtf] is over [maxRtf] but within [KOKORO_REMEASURE_BAND] of it, so one more pass could change the
- * verdict (#2460). With the 0.75 limit the band is 0.75 to 0.83 (#2522).
+ * verdict (#2460). With the 0.75 limit the band is 0.75 to 0.83 (#2522). The upper edge gets a small epsilon: 0.70 + 0.08
+ * is 0.7799999... in doubles, which would otherwise drop a median of exactly 0.78 out of the band.
  */
 internal fun kokoroNeedsRemeasure(medianRtf: Double, maxRtf: Double): Boolean =
-    medianRtf > maxRtf && medianRtf <= maxRtf + KOKORO_REMEASURE_BAND
+    medianRtf > maxRtf && medianRtf <= maxRtf + KOKORO_REMEASURE_BAND + KOKORO_REMEASURE_EDGE_EPSILON
+
+private const val KOKORO_REMEASURE_EDGE_EPSILON = 1e-9
 
 /**
  * One logcat line per speed check (#2460): every timed pass, the median, the threshold, the verdict, and the memory the

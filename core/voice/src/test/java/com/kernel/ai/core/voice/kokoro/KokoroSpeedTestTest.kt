@@ -290,6 +290,16 @@ class KokoroSpeedTestTest {
     }
 
     @Test
+    fun the_band_upper_edge_is_inclusive_at_exactly_0_78_and_0_83() {
+        // F6 (#2522): exact edges, not just epsilon-away values. 0.70 + 0.08 and 0.75 + 0.08 are not exact in doubles.
+        assertTrue(kokoroNeedsRemeasure(0.78, 0.70))
+        assertTrue(kokoroNeedsRemeasure(0.83, KOKORO_SELECT_MAX_MEDIAN_RTF))
+        assertFalse(kokoroNeedsRemeasure(0.7801, 0.70))
+        assertFalse(kokoroNeedsRemeasure(0.8301, KOKORO_SELECT_MAX_MEDIAN_RTF))
+        assertFalse(kokoroNeedsRemeasure(0.70, 0.70))
+    }
+
+    @Test
     fun the_log_line_names_every_pass_the_median_the_threshold_the_memory_and_the_verdict() {
         val measured = KokoroSpeedResult.Measured(
             audioSeconds = 1.0,

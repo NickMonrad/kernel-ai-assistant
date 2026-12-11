@@ -73,7 +73,8 @@ sealed interface VoiceOutputEvent {
 
     /**
      * Kokoro's reply load was refused for lack of free memory, so this reply falls back to another voice (#2522). Emitted
-     * at most once per process. It carries no speech state, so no start or stop follows it.
+     * on each refused reply (not sample playback). It carries no speech state, so no start or stop follows it; the chat
+     * decides how often to show it.
      */
     object KokoroMemoryFallback : VoiceOutputEvent
 }
