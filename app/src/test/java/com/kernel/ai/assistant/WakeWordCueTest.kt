@@ -1,5 +1,6 @@
 package com.kernel.ai.assistant
 
+import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.voice.AcousticEventType
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -15,6 +16,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -429,6 +431,20 @@ class WakeWordCueTest {
         )
         playWakeCue(j, cuePlayer)
         verify(exactly = 1) { cuePlayer.playCue(StartListeningCueContext.WAKE_WORD) }
+    }
+
+    @Test
+    fun `a wake-word capture counts as a user action for the episodic sweep`() = runTest(UnconfinedTestDispatcher()) {
+        var userActions = 0
+        val collector = launch { EpisodicSweepActivity.userActions.collect { userActions++ } }
+        val j = WakeSessionJournal(1L, 1L, emit = { _, _, _, _ -> })
+        val cuePlayer = mockk<StartListeningCuePlayer>()
+        every { cuePlayer.playCue(StartListeningCueContext.WAKE_WORD) } returns StartListeningCueResult(
+            started = true, context = StartListeningCueContext.WAKE_WORD,
+        )
+        playWakeCue(j, cuePlayer)
+        assertEquals(1, userActions)
+        collector.cancel()
     }
 
     @Test
