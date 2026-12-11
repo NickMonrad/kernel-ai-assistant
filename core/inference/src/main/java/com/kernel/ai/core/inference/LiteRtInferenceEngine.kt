@@ -126,6 +126,14 @@ private const val READ_ONLY_TOOL_NAME = "load_skill"
  * message text side by side; counting the larger keeps a callback that repeats its text in both from counting twice.
  */
 internal fun fedCharsForCallback(channelDelta: String?, raw: String): Int = maxOf(channelDelta?.length ?: 0, raw.length)
+
+/**
+ * Extra context for a send. The prompt and every tool continuation must use the same map: the continuation's template
+ * otherwise drops the thinking flag the prompt set, and E-2B then emits no reply after a tool result (#2487).
+ */
+internal fun thinkingExtraContext(thinkingEnabled: Boolean): Map<String, Any> =
+    if (thinkingEnabled) mapOf("enable_thinking" to true) else emptyMap()
+
 /** Preferences for bounded, one-shot lifecycle probes in debuggable builds only (#1758). */
 private const val DEBUG_INIT_PROBE_PREFS = "pr1758_init_probe"
 private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
@@ -1777,8 +1785,7 @@ class LiteRtInferenceEngine @Inject constructor(
             emission.responseDeltas.forEach(::emitVisibleToken)
         }
 
-        val thinkingContext: Map<String, Any> =
-            if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
+        val thinkingContext: Map<String, Any> = thinkingExtraContext(thinkingEnabledForGeneration)
         val stream = ActiveStreamGeneration(conv) { cause -> close(cause) }
         activeStreamGeneration.set(stream)
 
@@ -2007,7 +2014,15 @@ class LiteRtInferenceEngine @Inject constructor(
                                     stream.whileActive {
                                         continuationScheduled = true
                                         sendMessageToConversation("tool_response") { callback ->
-                                            conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                            if (BuildConfig.DEBUG) {
+                                                Log.d(
+                                                    TAG,
+                                                    "continuation_diagnostic generation_id=$generationId " +
+                                                        "extra_context=${thinkingContext.keys} " +
+                                                        "response_chars=${toolResponse.toString().length}",
+                                                )
+                                            }
+                                            conv.sendMessageAsync(toolResponse, callback, thinkingContext)
                                         }
                                     }
                                     return
@@ -2384,7 +2399,11 @@ class LiteRtInferenceEngine @Inject constructor(
                                         continuationScheduled = true
                                         try {
                                             sendMessage { callback ->
-                                                conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                                conv.sendMessageAsync(
+                                                    toolResponse,
+                                                    callback,
+                                                    thinkingExtraContext(requestedThinkingEnabled),
+                                                )
                                             }
                                             continuationSent = true
                                         } catch (e: Exception) {
@@ -2443,7 +2462,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     conv.sendMessageAsync(
                         Contents.of(Content.Text(prompt)),
                         callback,
-                        if (requestedThinkingEnabled) mapOf("enable_thinking" to true) else emptyMap(),
+                        thinkingExtraContext(requestedThinkingEnabled),
                     )
                 }
                 // A Stop between the check above and the send found nothing running to cancel. Return; the finally

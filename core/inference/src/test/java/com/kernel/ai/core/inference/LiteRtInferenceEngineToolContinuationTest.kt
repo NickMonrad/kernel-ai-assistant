@@ -372,6 +372,47 @@ class LiteRtInferenceEngineToolContinuationTest {
     }
 
     @Test
+    fun `tool continuation sends the same thinking extra context as the prompt (#2487)`() = runBlocking {
+        val provider = tool(object : ToolSet {
+            @Tool(description = "Runs a device intent")
+            fun run_intent(@ToolParam(description = "Intent name") intent_name: String): Map<String, String> =
+                mapOf("result" to "action completed")
+        })
+        val fixture = installConversations(provider)
+        val sdkConversation = Conversation(0L, fixture.manager, automaticToolCalling = false)
+
+        val turn = async { inferenceEngine.generate("set an alarm").toList() }
+        val initialRequest = nextRequest()
+        val sdkCallback = createSdkCallback(initialRequest.callback, sdkConversation)
+        invokeSdkMessage(sdkCallback, toolCallJson("run_intent", "intent_name", "set_alarm"))
+        completeSdkCallback(sdkCallback)
+
+        val toolResponseRequest = nextRequest()
+        assertToolResponse(toolResponseRequest, "run_intent", "action completed")
+        invokeSdkCallback(toolResponseRequest.callback, sdkConversation, assistantTextJson("Alarm set."))
+        withTimeout(3_000) { turn.await() }
+
+        val promptExtra = mutableListOf<Map<String, Any>>()
+        val continuationExtra = mutableListOf<Map<String, Any>>()
+        verify {
+            fixture.initialConversation.sendMessageAsync(
+                any<Contents>(),
+                any<MessageCallback>(),
+                capture(promptExtra),
+            )
+        }
+        verify {
+            fixture.initialConversation.sendMessageAsync(
+                any<com.google.ai.edge.litertlm.Message>(),
+                any<MessageCallback>(),
+                capture(continuationExtra),
+            )
+        }
+        assertEquals(mapOf("enable_thinking" to true), promptExtra.single())
+        assertEquals(promptExtra.single(), continuationExtra.single())
+    }
+
+    @Test
     fun `debug send trace correlates tool response continuation and redacts payloads`() = runBlocking {
         val promptMarker = "PRIVATE_PROMPT_MARKER"
         val argumentMarker = "PRIVATE_ARGUMENT_MARKER"
