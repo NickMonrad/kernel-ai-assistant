@@ -90,6 +90,7 @@ import com.kernel.ai.core.skills.intent.IntentRecoveryOrchestrator
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivity
 import com.kernel.ai.core.skills.mealplan.MealPlannerActivityState
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
+import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.slot.PendingSlotRequest
 import com.kernel.ai.core.skills.slot.SLOT_CANCELLED_REPLY
 import com.kernel.ai.core.skills.slot.SLOT_LEFT_REPLY
@@ -150,6 +151,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
@@ -1864,6 +1866,40 @@ class ChatViewModel @Inject constructor(
         _messages.update { it + msg }
     }
 
+    /**
+     * Runs one planner step for [text]. A Stop during the step (replacing a day, variety repair, a recipe) reaches here as a
+     * CancellationException (#2504). The turn then ends with a reply and its working state is cleared, and this returns null.
+     * Our own scope's cancel still propagates.
+     */
+    private suspend fun runMealPlannerTurn(
+        convId: String,
+        text: String,
+        explicitMealPlannerStart: Boolean,
+    ): MealPlannerReply? =
+        try {
+            if (explicitMealPlannerStart) {
+                mealPlannerCoordinator.startOrResume(convId)
+            } else {
+                mealPlannerCoordinator.ingestUserMessage(
+                    conversationId = convId,
+                    text = text,
+                    onPlannerMessage = { plannerMessage ->
+                        appendAssistantMessage(convId, plannerMessage, shouldIndex = false, speak = false)
+                    },
+                    onPlannerActivityChanged = { activity ->
+                        setMealPlannerActivity(activity)
+                    },
+                )
+            }
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            Log.i("KernelAI", "Meal planner turn stopped by the user")
+            refreshMealPlannerActivity(convId)
+            _isPreparingResponse.value = false
+            appendAssistantMessage(convId, PLANNER_STOPPED_REPLY, shouldIndex = false)
+            null
+        }
+
     private suspend fun refreshMealPlannerActivity(conversationId: String) {
         setMealPlannerActivity(mealPlannerCoordinator.activeSessionActivity(conversationId))
     }
@@ -2979,20 +3015,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 requestHistoryReplay("mealPlanner")
-                val plannerReply = if (explicitMealPlannerStart) {
-                    mealPlannerCoordinator.startOrResume(convId)
-                } else {
-                    mealPlannerCoordinator.ingestUserMessage(
-                        conversationId = convId,
-                        text = text,
-                        onPlannerMessage = { plannerMessage ->
-                            appendAssistantMessage(convId, plannerMessage, shouldIndex = false, speak = false)
-                        },
-                        onPlannerActivityChanged = { activity ->
-                            setMealPlannerActivity(activity)
-                        },
-                    )
-                }
+                // Null when a Stop ended the planner step; the turn is already closed out (#2504).
+                val plannerReply = runMealPlannerTurn(convId, text, explicitMealPlannerStart) ?: return@launch
                 if (plannerReply.content.isNotBlank()) {
                     appendAssistantMessage(convId, plannerReply.content, shouldIndex = false)
                 }
@@ -5489,6 +5513,11 @@ class ChatViewModel @Inject constructor(
             } else {
                 Log.w("KernelAI", "Title generation produced blank result from raw: \"$raw\"")
             }
+        } catch (e: CancellationException) {
+            // A Stop on the title one-shot reaches here as a cancel (#2504). Rethrow only when this coroutine itself
+            // was cancelled, so the scope's cancel still propagates.
+            if (!currentCoroutineContext().isActive) throw e
+            Log.w("KernelAI", "Auto-title generation stopped: ${e.message}")
         } catch (e: Exception) {
             Log.w("KernelAI", "Auto-title generation failed: ${e.message}", e)
             // needsHistoryReplay is already true (set before the call) — KV cache may be
@@ -6300,6 +6329,7 @@ private const val TOOL_RAN_REPLY_UNFINISHED = "The action ran, but I couldn't fi
 
 /** Wording when generation fails for a reason the user did not cause, before any output (#1703, review M4). */
 private const val GENERATION_FAILED_REPLY = "I couldn't finish that reply. Please try again."
+private const val PLANNER_STOPPED_REPLY = "Stopped."
 
 /** Wording when the OS refuses the reply's background start: no model output exists (#2000, #2293). */
 private const val BACKGROUND_START_REFUSED_REPLY =

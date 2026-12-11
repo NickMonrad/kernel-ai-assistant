@@ -52,6 +52,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -2244,9 +2245,12 @@ class LiteRtInferenceEngine @Inject constructor(
         thinkingEnabled: Boolean?,
         stopOnFirstJsonObject: Boolean,
     ): String =
-        (generateOnceOutcome(prompt, systemPrompt, thinkingEnabled, stopOnFirstJsonObject) as? OneShotOutcome.Completed)
-            ?.text
-            .orEmpty()
+        when (val outcome = generateOnceOutcome(prompt, systemPrompt, thinkingEnabled, stopOnFirstJsonObject)) {
+            is OneShotOutcome.Completed -> outcome.text
+            // A Stop is a cancel, not an empty answer: callers that retry on "" would send a new inference after it (#2504).
+            OneShotOutcome.Stopped -> throw CancellationException("one-shot stopped")
+            else -> ""
+        }
 
     override suspend fun generateOnceOutcome(
         prompt: String,
@@ -2453,6 +2457,15 @@ class LiteRtInferenceEngine @Inject constructor(
                 } catch (e: TimeoutCancellationException) {
                     Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation")
                     OneShotOutcome.TimedOut
+                } catch (e: Exception) {
+                    // A Stop during decode makes the native cancel fail the latch, so the await throws. That is Stopped,
+                    // whichever side of the post-send check the Stop landed on (#2504). Any other cancel still propagates.
+                    if (pendingOneShotCancelId.get() == oneShotId && currentCoroutineContext().isActive) {
+                        Log.d(TAG, "generateOnce: stopped during decode")
+                        OneShotOutcome.Stopped
+                    } else {
+                        throw e
+                    }
                 }
             } finally {
                 // Any exit that can leave native decode running (timeout, cancellation, stop) stops it and waits for
