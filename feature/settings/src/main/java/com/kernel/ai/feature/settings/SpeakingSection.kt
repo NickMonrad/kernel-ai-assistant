@@ -55,6 +55,7 @@ import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.VoiceOutputCopy
+import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.inflectTooSlowMessage
 import com.kernel.ai.core.voice.VoiceOutputEngine
@@ -68,6 +69,30 @@ internal sealed interface SpeakingOption {
     data object KokoroPack : SpeakingOption
     data object PhoneVoice : SpeakingOption
 }
+
+/** The Sound section's speech rate slider shows for every engine that speaks at a chosen rate (#2509). */
+internal fun showsSpeechRateSlider(engine: VoiceOutputEngine): Boolean =
+    engine == VoiceOutputEngine.SherpaExperimental ||
+        engine == VoiceOutputEngine.KokoroExperimental ||
+        engine == VoiceOutputEngine.InflectMicroExperimental
+
+/**
+ * Routes a finished Speech rate drag (#2509) to one setting, rounded to 0.05 steps. A Kokoro or Inflect drag writes only
+ * the Kokoro speed; a Sherpa drag writes only the Sherpa speed.
+ */
+internal fun dispatchSpeechRate(
+    kokoroRate: Boolean,
+    value: Float,
+    onKokoro: (Float) -> Unit,
+    onSherpa: (Float) -> Unit,
+) {
+    val rounded = (value * 20).roundToInt() / 20f
+    if (kokoroRate) onKokoro(rounded) else onSherpa(rounded)
+}
+
+/** Kokoro and Inflect Micro read the shared Kokoro speed; Sherpa keeps its own (#2509). */
+internal fun usesKokoroSpeechRate(engine: VoiceOutputEngine): Boolean =
+    engine == VoiceOutputEngine.KokoroExperimental || engine == VoiceOutputEngine.InflectMicroExperimental
 
 /**
  * Cards this build and phone offer, in display order. `sherpaVoices` is already filtered by build
@@ -106,6 +131,7 @@ internal fun SpeakingSection(
     onOutputEngineSelected: (VoiceOutputEngine) -> Unit,
     onSherpaVoiceSelected: (SherpaPiperVoice) -> Unit,
     onSherpaSpeedChanged: (Float) -> Unit,
+    onKokoroSpeechSpeedChanged: (Float) -> Unit = {},
     onSherpaPitchChanged: (Float) -> Unit,
     onSherpaGainChanged: (Float) -> Unit,
     onActiveSpeakerIdChanged: (Int) -> Unit,
@@ -585,20 +611,28 @@ internal fun SpeakingSection(
             )
         }
 
-        if (sherpaSelected || kokoroSelected) {
+        if (showsSpeechRateSlider(engine)) {
             SectionLabel(
                 text = "Sound",
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
-            // Speech rate 0.5–1.5 in steps of 0.05 (19 discrete steps)
+            // Speech rate: Sherpa 0.5–1.5 in steps of 0.05 (19 discrete steps). Kokoro and Inflect Micro share one
+            // 0.7–1.4 setting in the same steps (13 discrete steps, #2509).
+            val kokoroRate = usesKokoroSpeechRate(engine)
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 SliderRow(
                     label = "Speech rate",
-                    valueLabel = "%.2fx".format(uiState.sherpaSpeed),
-                    value = uiState.sherpaSpeed,
-                    valueRange = 0.5f..1.5f,
-                    steps = 19,
-                    onValueChangeFinished = { newVal -> onSherpaSpeedChanged((newVal * 20).roundToInt() / 20f) },
+                    valueLabel = "%.2fx".format(if (kokoroRate) uiState.kokoroSpeechSpeed else uiState.sherpaSpeed),
+                    value = if (kokoroRate) uiState.kokoroSpeechSpeed else uiState.sherpaSpeed,
+                    valueRange = if (kokoroRate) {
+                        VoiceOutputPreferences.KOKORO_MIN_SPEED..VoiceOutputPreferences.KOKORO_MAX_SPEED
+                    } else {
+                        0.5f..1.5f
+                    },
+                    steps = if (kokoroRate) 13 else 19,
+                    onValueChangeFinished = { newVal ->
+                        dispatchSpeechRate(kokoroRate, newVal, onKokoroSpeechSpeedChanged, onSherpaSpeedChanged)
+                    },
                 )
             }
             // Pitch 0.5–2.0 in steps of 0.05 (29 discrete steps)

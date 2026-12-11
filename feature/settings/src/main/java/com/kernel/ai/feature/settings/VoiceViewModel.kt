@@ -134,6 +134,8 @@ data class VoiceUiState(
     /** The Piper voice the playing sample speaks with; a Piper sample does not change the saved voice (#2173). */
     val activeSampleVoice: SherpaPiperVoice? = null,
     val sherpaSpeed: Float = 0.85f,
+    /** Speech speed for Kokoro and Inflect Micro (#2509). Separate from [sherpaSpeed]; the speed check card is [kokoroSpeed]. */
+    val kokoroSpeechSpeed: Float = VoiceOutputPreferences.KOKORO_DEFAULT_SPEED,
     val sherpaPitch: Float = 1.0f,
     val sherpaGain: Float = 1.5f,
     val autoSpeak: Boolean = true,
@@ -514,6 +516,11 @@ class VoiceViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputPreferences.sherpaSpeed.collect { speed ->
                 _uiState.update { it.copy(sherpaSpeed = speed) }
+            }
+        }
+        viewModelScope.launch {
+            voiceOutputPreferences.kokoroSpeechSpeed.collect { speed ->
+                _uiState.update { it.copy(kokoroSpeechSpeed = speed) }
             }
         }
         viewModelScope.launch {
@@ -1176,6 +1183,14 @@ class VoiceViewModel @Inject constructor(
         _uiState.update { it.copy(sherpaSpeed = speed) }
         viewModelScope.launch {
             voiceOutputPreferences.setSherpaSpeed(speed)
+        }
+    }
+
+    /** Kokoro and Inflect Micro speech speed (#2509). The preference clamps it; the slider only offers 0.7..1.4. */
+    fun setKokoroSpeechSpeed(speed: Float) {
+        _uiState.update { it.copy(kokoroSpeechSpeed = speed) }
+        viewModelScope.launch {
+            voiceOutputPreferences.setKokoroSpeechSpeed(speed)
         }
     }
 

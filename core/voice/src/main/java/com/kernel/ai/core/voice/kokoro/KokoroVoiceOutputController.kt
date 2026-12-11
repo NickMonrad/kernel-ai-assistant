@@ -94,8 +94,8 @@ class KokoroVoiceOutputController internal constructor(
     private val wedgedState = MutableStateFlow(false)
     /** True once a native call outlived its budget (#2257). Settings shows it on the Kokoro card; Kokoro stays off. */
     val wedged: StateFlow<Boolean> = wedgedState.asStateFlow()
-    /** Per-call synthesis budget (#2257). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
-    internal var synthesisBudgetMs: (Int) -> Long = ::nativeSynthesisBudgetMs
+    /** Per-call synthesis budget (#2257), by text length and speech speed (#2509). Production uses [nativeSynthesisBudgetMs]; tests shorten it. */
+    internal var synthesisBudgetMs: (Int, Float) -> Long = { chars, speed -> nativeSynthesisBudgetMs(chars, speed) }
     /** Model load budget (#2327). Production uses [NATIVE_LOAD_BUDGET_MS]; tests shorten it. */
     internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
     /** Test seams (#2327): production builds the native phonemiser and engine; tests substitute ones whose calls block. */
@@ -154,12 +154,12 @@ class KokoroVoiceOutputController internal constructor(
             val result = measureKokoroSpeed(
                 sentences = KOKORO_SPEED_TEST_SENTENCES,
                 splitText = { sentence ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                         loaded.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
                     }
                 },
                 synthesizeChunk = { chunk ->
-                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                    withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                         loaded.synthesizeChunk(chunk)
                     }
                 },
@@ -218,6 +218,7 @@ class KokoroVoiceOutputController internal constructor(
             val generation = playbackGeneration.get()
             val gain = voiceOutputPreferences.voiceGain.first()
             val pitch = voiceOutputPreferences.voicePitch.first()
+            val speed = voiceOutputPreferences.kokoroSpeechSpeed.first()
             val voice = request.kokoroVoice ?: voiceOutputPreferences.selectedKokoroVoice.first()
             timing.mark("settingsRead", "voice=${voice.name}")
             val cached = engine != null && engineVoice == voice
@@ -240,8 +241,8 @@ class KokoroVoiceOutputController internal constructor(
                     kokoroSentenceUnits(text, handoff) { sentence ->
                         val started = System.currentTimeMillis()
                         loaded?.let { chunkEngine ->
-                            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length), onStuck = { markWedged(chunkEngine) }, onLateResult = { chunkEngine.close() }) {
-                                chunkEngine.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
+                            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(sentence.length, speed), onStuck = { markWedged(chunkEngine) }, onLateResult = { chunkEngine.close() }) {
+                                chunkEngine.splitText(KokoroTextFrontend.phonemizerInput(sentence, voice.locale, DateTimeDisplaySettings.current().twentyFourHour), speed)
                             }
                         }.orEmpty().also {
                             val splitMs = System.currentTimeMillis() - started
@@ -251,7 +252,7 @@ class KokoroVoiceOutputController internal constructor(
                 },
                 synthesize = { unit ->
                     handoff.synthesizeOrHandOff(unit) { chunk ->
-                        loaded?.let { synthesizeChunk(it, voice, chunk, generation, timing) }
+                        loaded?.let { synthesizeChunk(it, voice, chunk, generation, timing, speed) }
                     }
                 },
                 sink = timing.timed(sink),
@@ -327,6 +328,7 @@ class KokoroVoiceOutputController internal constructor(
         chunk: String,
         generation: Long,
         timing: KokoroReplyTiming,
+        speed: Float,
     ): FloatArray? {
         val requested = System.currentTimeMillis()
         return synthesisLock.withLock {
@@ -336,8 +338,8 @@ class KokoroVoiceOutputController internal constructor(
             // of the reply goes to Inflect Micro, rather than speak it with a closed engine or a different voice.
             check(engine === loaded && engineVoice == voice) { "Kokoro engine changed mid-reply" }
             val started = System.currentTimeMillis()
-            withNativeSynthesisWatchdog("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
-                loaded.synthesizeChunk(chunk)
+            withNativeSynthesisWatchdog("Kokoro", synthesisBudgetMs(chunk.length, speed), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+                loaded.synthesizeChunk(chunk, speed)
             }.takeIf { isCurrent(generation) }?.also { audio ->
                 val synthMs = System.currentTimeMillis() - started
                 val audioMs = audio.size * 1000L / KokoroTts.SAMPLE_RATE_HZ
@@ -345,7 +347,7 @@ class KokoroVoiceOutputController internal constructor(
                 timing.recordRtf(rtf)
                 timing.mark(
                     "synth",
-                    "chars=${chunk.length} lockWaitMs=${started - requested} synthMs=$synthMs audioMs=$audioMs " +
+                    "chars=${chunk.length} speed=$speed ticks=${loaded.lastRawTicks} clamped=${loaded.lastTicksClamped} lockWaitMs=${started - requested} synthMs=$synthMs audioMs=$audioMs " +
                         "rtf=${"%.2f".format(Locale.ROOT, rtf)}",
                 )
             }
@@ -447,7 +449,7 @@ class KokoroVoiceOutputController internal constructor(
             engineVoice = null
         }
         try {
-            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(0), onStuck = { markWedged(null) }) {
+            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(0, KokoroEngine.SPEED), onStuck = { markWedged(null) }) {
                 old.close()
             }
         } catch (_: TimeoutException) {
@@ -462,11 +464,11 @@ class KokoroVoiceOutputController internal constructor(
      */
     private fun primeInference(loaded: KokoroEngine, voice: KokoroVoice): VoiceOutputResult {
         try {
-            val chunks = withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(PRIME_TEXT.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+            val chunks = withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(PRIME_TEXT.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                 loaded.splitText(KokoroTextFrontend.phonemizerInput(PRIME_TEXT, voice.locale, DateTimeDisplaySettings.current().twentyFourHour))
             }
             val chunk = chunks.first()
-            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
+            withNativeSynthesisWatchdogBlocking("Kokoro", synthesisBudgetMs(chunk.length, KokoroEngine.SPEED), onStuck = { markWedged(loaded) }, onLateResult = { loaded.close() }) {
                 loaded.synthesizeChunk(chunk)
             }
         } catch (error: TimeoutException) {

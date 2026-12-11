@@ -7,6 +7,7 @@ import com.kernel.ai.core.executorch.TensorDType
 import com.kernel.ai.core.executorch.TensorDim
 import com.kernel.ai.core.executorch.TensorSpec
 import com.kernel.ai.core.voice.PronunciationLexicon
+import com.kernel.ai.core.voice.VoiceOutputPreferences
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,6 +32,12 @@ internal open class KokoroEngine(
     private var voice: FloatArray? = null
     private val closed = AtomicBoolean(false)
 
+    /** Raw predicted tick total of the last chunk, before the 296-tick cap, and whether that cap applied (#2509). */
+    @Volatile var lastRawTicks: Int = 0
+        private set
+    @Volatile var lastTicksClamped: Boolean = false
+        private set
+
     /** Loads both programs and the voice embedding. Call once before [synthesizeChunk]. */
     open fun initialize(voiceFile: File) {
         check(durationModel == null && synthesizerModel == null) { "Kokoro engine already initialized" }
@@ -44,8 +51,11 @@ internal open class KokoroEngine(
         voice = KokoroTts.parseVoice(voiceFile.readBytes())
     }
 
-    /** Phonemizes [phonemizerInput] (already normalised text) and partitions it within the duration token limit. */
-    fun splitText(phonemizerInput: String): List<String> {
+    /**
+     * Phonemizes [phonemizerInput] (already normalised text) and partitions it within the duration token limit. [speed]
+     * shrinks the chunks at slow speeds (#2509) so their durations stay under the tick cap; the speed check uses 1.0.
+     */
+    fun splitText(phonemizerInput: String, speed: Float = SPEED): List<String> {
         require(phonemizerInput.isNotBlank()) { "Kokoro input text is blank" }
         val phonemes = KokoroOovFallback.phonemize(
             phonemizer,
@@ -54,17 +64,21 @@ internal open class KokoroEngine(
                 PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, phonemizer.accent)
             },
         )
-        val chunks = KokoroTts.partition(phonemes, KokoroTts.MAX_TOKENS - 2)
+        val chunks = KokoroTts.partition(phonemes, KokoroTts.phonemeLimitForSpeed(speed))
         require(chunks.isNotEmpty()) { "Kokoro phonemization produced no chunks" }
         return chunks
     }
 
-    /** Waveform for one chunk from [splitText], 24 kHz mono, with the chunk's trailing pause appended. */
-    open fun synthesizeChunk(chunk: String): FloatArray {
+    /**
+     * Waveform for one chunk from [splitText], 24 kHz mono, with the chunk's trailing pause appended. [speed] scales
+     * the predicted durations (Settings speech speed, #2509), clamped to the range in [VoiceOutputPreferences].
+     */
+    open fun synthesizeChunk(chunk: String, speed: Float = SPEED): FloatArray {
         val duration = checkNotNull(durationModel) { "Kokoro engine not initialized" }
         val synthesizer = checkNotNull(synthesizerModel) { "Kokoro engine not initialized" }
         val voice = checkNotNull(voice) { "Kokoro engine not initialized" }
-        return synthesizeChunk(duration, synthesizer, chunk, voice)
+        val rate = speed.coerceIn(VoiceOutputPreferences.KOKORO_MIN_SPEED, VoiceOutputPreferences.KOKORO_MAX_SPEED)
+        return synthesizeChunk(duration, synthesizer, chunk, voice, rate)
     }
 
     private fun synthesizeChunk(
@@ -72,6 +86,7 @@ internal open class KokoroEngine(
         synthesizer: ExecuTorchModel,
         chunk: String,
         voice: FloatArray,
+        speed: Float,
     ): FloatArray {
         // Exact length: L = phonemes + 2 real tokens (clamped to [MIN, MAX]), no padding. The mask is all true.
         val phonemes = chunk.trim().codePoints().toArray()
@@ -95,7 +110,7 @@ internal open class KokoroEngine(
                 tokensTensor,
                 maskTensor,
                 ExecuTorchTensor.Float32(voiceRefHalf, longArrayOf(1, KokoroTts.VOICE_REF_HALF_SIZE.toLong())),
-                ExecuTorchTensor.Float32(floatArrayOf(SPEED), longArrayOf(1)),
+                ExecuTorchTensor.Float32(floatArrayOf(speed), longArrayOf(1)),
             ),
         )
         val predicted = (durationOutputs[0] as ExecuTorchTensor.Int64).data
@@ -106,6 +121,10 @@ internal open class KokoroEngine(
             maxOf(totalDuration, KokoroTts.MIN_DURATION_TICKS),
             KokoroTts.MAX_DURATION_TICKS,
         )
+        // Debug evidence (#2509): the raw tick total before the cap, and whether the cap squeezed it.
+        lastRawTicks = totalDuration
+        // Only the cap counts as a clamp; padding a too-short total up to the minimum is not one.
+        lastTicksClamped = totalDuration > KokoroTts.MAX_DURATION_TICKS
         if (clampedDuration != totalDuration) KokoroTts.scaleDurations(tokenDurations, clampedDuration)
 
         // Index tensor length = sum of the scaled durations (<= 296). Audio beyond the effective duration is cut below.
@@ -149,6 +168,7 @@ internal open class KokoroEngine(
 
     companion object {
         const val DEFAULT_THREADS = 4
+        /** Speed the speed-check measurements run at; #2509 keeps the RTF gate at 1.0. */
         const val SPEED = 1.0f
 
         // Software Mansion's programs (ExecuTorch 1.4.x export, loads on 1.5.1). Dynamic token length up to 128;
