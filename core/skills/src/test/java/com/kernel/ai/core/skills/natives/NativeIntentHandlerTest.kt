@@ -5492,7 +5492,9 @@ class NativeIntentHandlerTest {
         val result = method.invoke(handler, "9th June")
         assertNotNull(result, "Expected non-null for '9th June'")
         val localDate = result as java.time.LocalDate
-        assertEquals(today.year, localDate.year, "Year defaults to current year")
+        // No year: this year's 9 June, or next year's once it has passed (#2453).
+        val expectedYear = if (java.time.LocalDate.of(today.year, 6, 9).isBefore(today)) today.year + 1 else today.year
+        assertEquals(expectedYear, localDate.year, "Year is this year until 9 June has passed")
         assertEquals(6, localDate.monthValue, "Month should be June (6)")
         assertEquals(9, localDate.dayOfMonth, "Day should be 9")
     }
