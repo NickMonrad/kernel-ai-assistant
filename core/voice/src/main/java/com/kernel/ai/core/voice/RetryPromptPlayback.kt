@@ -103,7 +103,8 @@ private fun longestEchoRun(spoken: List<String>, prompt: List<String>, answers: 
     var previous = IntArray(prompt.size + 1)
     for (spokenToken in spoken) {
         val current = IntArray(prompt.size + 1)
-        val matchable = spokenToken !in answers && !spokenToken.all { it.isDigit() }
+        // A token with a digit ("3pm", "12") is never an echo: the speaker does not read times back (#2508).
+        val matchable = spokenToken !in answers && spokenToken.none { it.isDigit() }
         if (matchable) {
             for (j in prompt.indices) {
                 if (prompt[j] == spokenToken) {
@@ -128,7 +129,7 @@ internal fun answerWordsFor(prompt: String): Set<String> {
     return ANSWER_WORDS + options
 }
 
-private val OPTION_QUESTION = Regex("([\\p{L}]+) or ([\\p{L}]+)\\?")
+private val OPTION_QUESTION = Regex("([\\p{L}\\p{N}]+) or ([\\p{L}\\p{N}]+)\\?")
 
 private val ANSWER_WORDS = setOf(
     "morning", "afternoon", "evening", "night", "tonight", "noon", "midday", "midnight", "am", "pm",
@@ -144,3 +145,9 @@ private fun transcriptTokens(text: String): List<String> =
         .map { it.value.trim('\'') }
         .filter { it.isNotEmpty() }
         .toList()
+
+/**
+ * Slots where the user dictates the message content: "What would you like to say to Sarah?" (send_sms `message`, send_email
+ * `body`). Free text there is a real answer, so the echo guard does not apply (#2508).
+ */
+fun slotSkipsEchoGuard(slotName: String): Boolean = slotName == "message" || slotName == "body"

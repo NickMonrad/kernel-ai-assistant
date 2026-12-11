@@ -70,6 +70,7 @@ import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
+import com.kernel.ai.core.voice.slotSkipsEchoGuard
 import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.stopListening
@@ -2741,7 +2742,8 @@ class ActionsViewModel @Inject constructor(
                     expectedSlotPromptSpeech = spokenRetry
                     _slotPromptPlaybackStarted.value = false
                     // #2508: the reopened mic's echo of this re-ask is silence.
-                    reaskEchoPrompt = spokenRetry
+                    // #2508: free-text message bodies are never echo-guarded.
+                    reaskEchoPrompt = spokenRetry.takeUnless { slotSkipsEchoGuard(reask.missingSlot.name) }
                     speakForVoice(InputMode.Voice, retryPrompt, spokenOverride = spokenRetry)
                 } else {
                     // Not retryable (handed off or a deadline), or no slot active: keep the slot visible.

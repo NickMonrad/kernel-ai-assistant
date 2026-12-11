@@ -112,6 +112,7 @@ import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.isRetryPromptEcho
+import com.kernel.ai.core.voice.slotSkipsEchoGuard
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.SpeechStopReason
 import com.kernel.ai.core.voice.stopFor
@@ -2157,7 +2158,7 @@ class ChatViewModel @Inject constructor(
     }
 
     /** #2070/#2241/#2413: speaks [retry], the re-prompt, then reopens the mic. A re-prompt that never plays surfaces [errorMessage]. */
-    private fun retryChatVoice(retry: String, errorMessage: String, reason: String) {
+    private fun retryChatVoice(retry: String, errorMessage: String, reason: String, echoGuard: Boolean = true) {
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
         launchChatVoiceAttempt(attemptId, reason = reason) {
@@ -2172,7 +2173,7 @@ class ChatViewModel @Inject constructor(
                 if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask text=\"$retry\" spoken=$spoken")
                 if (!spoken) return@launchChatVoiceAttempt errorMessage
                 // #2508: the mic reopens a short moment after playback stops, so the speaker's tail is not captured.
-                reaskEchoPrompt = retry
+                if (echoGuard) reaskEchoPrompt = retry
                 delay(REASK_CAPTURE_DELAY_MS)
                 null
             } finally {
@@ -2202,10 +2203,12 @@ class ChatViewModel @Inject constructor(
             Log.d(TAG, "ChatVoiceError handedOff=$handedOff slotPending=${slotId != null} placePending=${pendingPlaceDidYouMean != null}")
         }
         if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
+            // #2508: free-text message bodies are never echo-guarded; the user dictates them.
+            val echoGuard = slotId == null || !slotSkipsEchoGuard(slotFillerManager.pendingRequestFor(slotId)?.missingSlot?.name.orEmpty())
             val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
             if (reprompt != null) {
                 // #2416: one apology, even when the question already carries one from a non-answer.
-                retryChatVoice(withRetryApology(reprompt), message, reason = "slotReask")
+                retryChatVoice(withRetryApology(reprompt), message, reason = "slotReask", echoGuard = echoGuard)
             } else {
                 val reply = if (slotId != null) SLOT_LEFT_REPLY else PLACE_QUESTION_DROPPED_REPLY
                 if (BuildConfig.DEBUG) {

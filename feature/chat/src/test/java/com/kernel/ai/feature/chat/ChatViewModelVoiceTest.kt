@@ -2907,6 +2907,56 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `a re-ask echo does not outlive its owned capture (#2508)`() = runTest(dispatcher) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(
+            PendingSlotRequest(
+                intentName = "set_timer",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+            ),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS)
+        runCurrent()
+
+        // The re-ask capture stops with nothing heard: its echo prompt is cleared at the owned stop.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+
+        // A later transcript is no longer judged as an echo of the old re-ask. It is submitted as a reply.
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Sorry", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
+    }
+
+    @Test
     fun `a speaker-button reply cancels a pending silence retry so the mic stays closed`() = runTest(dispatcher) {
         coEvery { voiceInputController.startListening(VoiceCaptureMode.Dictation) } returns
             VoiceInputStartResult.Started(1L)
