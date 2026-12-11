@@ -232,6 +232,24 @@ private fun launchOutlivingTitle(block: suspend CoroutineScope.() -> Unit) {
 }
 
 /** True only when a permission request returned results and all were granted. A cancelled request returns an empty map. */
+/**
+ * One DEBUG line per generation pass (#2487): why thinking is on or off, and the window's inputs. [used] is the larger of
+ * [fixed] and the native count, which is what the room check reads. [native] is the engine's whole-conversation count.
+ */
+internal fun thinkingPassTraceLine(
+    reason: String,
+    thinkingOff: Boolean,
+    window: Int,
+    fixed: Int,
+    prompt: Int,
+    native: Int?,
+    used: Int,
+): String {
+    val headroom = ContextWindowManager.promptFitHeadroom(window, used, prompt)
+    return "thinking_pass reason=$reason thinking_off=$thinkingOff window=$window fixed=$fixed prompt=$prompt " +
+        "native=${native ?: "none"} used=$used headroom=$headroom min_headroom=${ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS}"
+}
+
 internal fun calendarPermissionsGranted(results: Map<String, Boolean>): Boolean =
     results.isNotEmpty() && results.values.all { it }
 
@@ -1369,13 +1387,21 @@ class ChatViewModel @Inject constructor(
     }
 
     /** The `turn_context` line for a thinking-only (blank) turn: the thinking token estimate and no visible tokens (#2419). */
-    private fun logBlankTurnContext(nativeTokens: Int?, promptTokens: Int, thinkingText: String, thinkingOff: Boolean) {
+    private fun logBlankTurnContext(
+        nativeTokens: Int?,
+        fixedTokens: Int,
+        promptTokens: Int,
+        thinkingText: String,
+        thinkingOff: Boolean,
+    ) {
         val thinkingTokens = contextWindowManager.estimateTokens(thinkingText)
         logTurnContext(
             nativeTokens = nativeTokens,
-            appEstimate = promptTokens + thinkingTokens,
-            extra = " blank=true thinking_chars=${thinkingText.length} thinking_tokens_est=$thinkingTokens " +
-                "visible_tokens_est=0 thinking_off=$thinkingOff",
+            // The conversation the pass left behind: what was there before the pass, the prompt and the thinking.
+            // Before #2487 this was prompt + thinking only, so it looked 2x smaller than the native count (#2487).
+            appEstimate = fixedTokens + promptTokens + thinkingTokens,
+            extra = " blank=true fixed=$fixedTokens prompt_tokens=$promptTokens thinking_chars=${thinkingText.length} " +
+                "thinking_tokens_est=$thinkingTokens visible_tokens_est=0 thinking_off=$thinkingOff",
         )
     }
 
@@ -1388,7 +1414,22 @@ class ChatViewModel @Inject constructor(
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
         val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, usedTokens, promptTokens)
-        if (!blankRetry && !lowRoom) return false
+        val thinkingOff = blankRetry || lowRoom
+        if (BuildConfig.DEBUG) {
+            Log.d(
+                "KernelOOM",
+                thinkingPassTraceLine(
+                    reason = if (blankRetry) "blankResponseRetry" else if (lowRoom) "lowRoom" else "room",
+                    thinkingOff = thinkingOff,
+                    window = activeContextWindowSize,
+                    fixed = fixedTokens,
+                    prompt = promptTokens,
+                    native = nativeContextTokens,
+                    used = usedTokens,
+                ),
+            )
+        }
+        if (!thinkingOff) return false
         Log.i(
             "KernelAI",
             "thinking_off_for_pass reason=${if (blankRetry) "blankResponseRetry" else "lowRoom"} " +
@@ -4711,7 +4752,13 @@ class ChatViewModel @Inject constructor(
                             if (fullContent.isBlank() && !completedDirectReplyHasContent) {
                                 // A thinking-only turn still ends with a native count. Log it here: the path returns before
                                 // recordTurnContextTokens (#2419). The estimates split thinking from the visible reply.
-                                logBlankTurnContext(result.contextTokenCount, passPromptTokens, accumulatedThinking.toString(), thinkingOffForPass)
+                                logBlankTurnContext(
+                                    result.contextTokenCount,
+                                    passFixedTokens,
+                                    passPromptTokens,
+                                    accumulatedThinking.toString(),
+                                    thinkingOffForPass,
+                                )
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")
