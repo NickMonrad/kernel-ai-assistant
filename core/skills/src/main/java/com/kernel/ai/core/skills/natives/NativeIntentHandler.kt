@@ -306,18 +306,21 @@ class NativeIntentHandler @Inject constructor(
      *   3. Strips underscores and compares against the same normalization of every
      *      known intent name — handles any underscore insertion or omission
      */
-    private fun normalizeIntentName(raw: String): String {
-        val cleaned = raw.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
-        INTENT_ALIASES[cleaned]?.let { return it }
-        if (cleaned in KNOWN_INTENTS) return cleaned
-        val stripped = cleaned.replace("_", "")
-        return KNOWN_INTENTS.firstOrNull { it.replace("_", "") == stripped } ?: cleaned
-    }
+    private fun normalizeIntentName(raw: String): String = normalizeRegisteredIntentName(raw)
 
     companion object {
         private val INTENT_ALIASES = mapOf(
             "get_list" to "get_list_items",
         )
+
+        /** Maps a raw intent name to the name [handle] dispatches on. Unrecognised names come back cleaned, not mapped (#2424). */
+        internal fun normalizeRegisteredIntentName(raw: String): String {
+            val cleaned = raw.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+            INTENT_ALIASES[cleaned]?.let { return it }
+            if (cleaned in KNOWN_INTENTS) return cleaned
+            val stripped = cleaned.replace("_", "")
+            return KNOWN_INTENTS.firstOrNull { it.replace("_", "") == stripped } ?: cleaned
+        }
         private val INVALID_LIST_NAME_RE = Regex(
             """^\s*(?:it|that|this|them|these|those)\b|^\s*to\s+(?:my|the)\b|\s+to\s+my\b""",
             RegexOption.IGNORE_CASE,
