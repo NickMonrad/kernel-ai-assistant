@@ -14,15 +14,21 @@ val voiceSpeedCheckLock = Mutex()
 /**
  * Inflect Micro is offered on any arm64 phone (#2494) and is selected only after the same speed and memory check Kokoro
  * uses (#2117, #2174). Matches Kokoro's limit. Moto g54 (8 GB), Gemma E-2B loaded, CPU backend: median 0.58x real time
- * over three runs, so 0.70 leaves about 20% headroom. The memory floor (INFLECT_LOAD_MIN_AVAILABLE_BYTES) is still provisional.
+ * over three runs, so 0.70 leaves about 20% headroom. S21 (8 GB), Gemma E-2B loaded, GPU backend: median 1.24 s to first
+ * audio over five replies; the Inflect load moved MemAvailable by +4 MiB.
  */
 const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.70
 
 /** Shown when the Inflect check is refused for want of a chat model. Names Inflect, not Kokoro. */
 const val INFLECT_NO_CHAT_MODEL_MESSAGE = "Inflect Micro can't be checked until a chat model is downloaded."
 
-/** Free memory a check needs before Inflect loads: Inflect's ~1.0 GB VmHWM plus margin for the resident chat model. */
-internal const val INFLECT_LOAD_MIN_AVAILABLE_BYTES = 1_280L * 1024 * 1024
+/**
+ * Free memory (MemAvailable) a check or cold load needs before Inflect loads, measured on the S21 with Gemma E-2B loaded.
+ * The Inflect load did not lower MemAvailable (+4 MiB), so the floor is a headroom guard, not the load's own footprint.
+ * Normal use on that phone read 1229 to 1640 MiB, so the earlier 1280 MiB floor would refuse a cold load at the lowest
+ * reading. 1024 MiB keeps about 200 MiB above that and still refuses a phone that is genuinely short of memory.
+ */
+internal const val INFLECT_LOAD_MIN_AVAILABLE_BYTES = 1_024L * 1024 * 1024
 
 /** Shown when the speed check fails on RTF. Kokoro's copy with the engine name, so the sentence structure matches. */
 fun inflectTooSlowMessage(stayingOn: String): String =
