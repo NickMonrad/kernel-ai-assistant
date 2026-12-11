@@ -171,6 +171,13 @@ class KernelAIToolSet @Inject constructor(
         return toolResult
     }
 
+    /** A successful action tool's visible confirmation, its spoken summary and its presentation, when it has them. */
+    private data class ActionSuccess(
+        val text: String,
+        val spokenSummary: String?,
+        val presentation: ToolPresentation?,
+    )
+
     enum class ToolExecutionOutcome {
         NOT_CALLED,
         SUCCEEDED,
@@ -193,6 +200,8 @@ class KernelAIToolSet @Inject constructor(
     companion object {
         /** The single non-terminal internal-only tool name. */
         private const val LOAD_SKILL_NAME = "load_skill"
+        /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
+        private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
         private val SAFE_IDENTIFIER_ARG = Regex("\"(skill_name|intent_name)\":\"([^\"]*)\"")
         private val TOMORROW_WORD = Regex("\\btomorrow\\b", RegexOption.IGNORE_CASE)
         private val TODAY_WORD = Regex("\\btoday\\b", RegexOption.IGNORE_CASE)
@@ -344,6 +353,8 @@ class KernelAIToolSet @Inject constructor(
     private val attemptToolNames = mutableListOf<String>()
     private var attemptLoadSkillCalled = false
     private var attemptTerminalToolCalled = false
+    /** Successful action-tool results in the current attempt, in call order (#2473). */
+    private val attemptActionSuccesses = java.util.concurrent.CopyOnWriteArrayList<ActionSuccess>()
     private val turnToolNames = mutableListOf<String>()
     @Volatile private var terminalToolName: String? = null
     @Volatile private var terminalToolDetail: String? = null
@@ -437,6 +448,7 @@ class KernelAIToolSet @Inject constructor(
         attemptLoadSkillOutcome = ToolExecutionOutcome.NOT_CALLED
         attemptLoadSkillResultAborted = false
         attemptTerminalToolOutcome = ToolExecutionOutcome.NOT_CALLED
+        attemptActionSuccesses.clear()
         lastToolName = null
         lastToolRequest = null
         lastToolResult = null
@@ -491,6 +503,33 @@ class KernelAIToolSet @Inject constructor(
     /** True when the terminal executable completed with a failure. */
     fun terminalToolFailedInCurrentAttempt(): Boolean =
         attemptTerminalToolOutcome.isFailure()
+
+    /**
+     * The confirmations of the action tools (run_intent, save_memory) that succeeded in the current attempt,
+     * joined in call order, or null when none succeeded. Used when the model's reply after a tool is blank
+     * (#2473): the tool already ran, so its own confirmation is shown instead of the generic fallback.
+     * Read-only tools never appear here: their results are instructions for the model.
+     */
+    fun actionSuccessTextInCurrentAttempt(): String? =
+        attemptActionSuccesses.map { it.text }.takeIf { it.isNotEmpty() }?.joinToString("\n")
+
+    /**
+     * What voice speaks for the same successful action results, joined in call order, or null when there are none (#2473).
+     * Per result, in order: the tool's spoken summary, then its presentation's spoken summary (the normal path's order),
+     * then the visible confirmation with the check mark and quotes removed. Never the raw "✓ …" text.
+     */
+    fun actionSuccessSpokenTextInCurrentAttempt(): String? =
+        attemptActionSuccesses.mapNotNull { success ->
+            (success.spokenSummary ?: success.presentation?.toSpokenSummary())?.takeIf(String::isNotBlank)
+                ?: speechTextOf(success.text)
+        }.takeIf { it.isNotEmpty() }?.joinToString(" ")
+
+    private fun speechTextOf(visibleText: String): String? =
+        visibleText.replace("✓", "")
+            .replace(Regex("[\"“”]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .takeIf(String::isNotBlank)
 
     /** The last terminal (executable) tool name, or null. Never returns "load_skill". */
     fun terminalToolName(): String? = terminalToolName
@@ -623,6 +662,16 @@ class KernelAIToolSet @Inject constructor(
             terminalToolSettingsFailure = lastToolSettingsFailure
             terminalToolWasDirectReply = lastToolWasDirectReply
             terminalToolOutcome = attemptTerminalToolOutcome
+            val succeededAction = name in ACTION_TOOL_NAMES &&
+                attemptTerminalToolOutcome.isSuccess() &&
+                !lastToolWasDirectReply
+            lastToolResult?.takeIf { succeededAction && it.isNotBlank() }?.let {
+                attemptActionSuccesses += ActionSuccess(
+                    text = it,
+                    spokenSummary = lastToolSpokenSummary,
+                    presentation = lastToolPresentation,
+                )
+            }
         }
     }
 
