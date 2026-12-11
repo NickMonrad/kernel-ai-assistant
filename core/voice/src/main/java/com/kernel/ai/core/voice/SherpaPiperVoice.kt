@@ -37,10 +37,13 @@ enum class SherpaPiperVoice(
     ),
     NorthernEnglishMale(
         displayName = "Northern English Male",
-        description = "Medium-quality northern British English voice.",
+        description = "Male medium-quality northern British English voice.",
         assetDirectoryName = "vits-piper-en_GB-northern_english_male-medium",
         downloadKey = "en_GB-northern_english_male-medium",
         approxDownloadBytes = 74_000_000L,
+        // Owner decision, 12 Dec 2026: release-visible under the non-commercial policy, with the
+        // OpenSLR 83 / Lessac-lineage notices in NOTICE. See docs/legal/piper-voice-review.md.
+        releaseVisible = true,
     ),
     AlanMedium(
         displayName = "Alan",

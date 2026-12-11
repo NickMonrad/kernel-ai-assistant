@@ -93,6 +93,15 @@ Add one of these per voice:
 - **VCTK**: `Trained on the CSTR VCTK Corpus v0.92, Yamagishi, Junichi; Veaux, Christophe; MacDonald, Kirsten (2019), University of Edinburgh, https://doi.org/10.7488/ds/2645, licensed CC BY 4.0. Model weights are derived from the dataset.`
 - **Joe** (rdh base, not hifi_tts_92, so it uses this text instead of the Hi-Fi TTS line): `Piper voice "Joe" (rhasspy/piper-voices en_US-joe-medium, revision <sha>). Trained on the Nabu Casa voice-datasets "joe" recordings (CC0), https://github.com/OHF-Voice/voice-datasets; base model nl_BE-rdh-medium (CC0, https://github.com/r-dh/dutch-vl-tts).` Attribution is a courtesy here, not an obligation.
 
+## Owner decision, 12 Dec 2026: Northern English Male
+
+The owner listened to 12 male Piper voices against Cori on 12 Dec and picked Northern English Male (`en_GB-northern_english_male-medium`, `NorthernEnglishMale`) as the male voice to offer. Ryan and the ten VCTK speakers were rejected.
+
+- Jandal is non-commercial. The owner's licensing policy accepts these terms (OpenSLR 83, CC BY-SA 4.0, and the Lessac-lineage base) provided the notices ship. This is the same basis as Cori.
+- Northern English Male is therefore `releaseVisible = true` (`core/voice/.../SherpaPiperVoice.kt`). Its notices are in `NOTICE`, `app/src/main/assets/legal/NOTICE.txt` (kept identical) and the `voice_assets` entry in `app/release-attribution-metadata.json`. The upstream `MODEL_CARD` is at revision `5041a7a4…`.
+- This decision overrides the "Not releasable" verdict in the table above for release. The verdict stays as the record of the upstream position.
+- Upstream [discussion #113](https://huggingface.co/rhasspy/piper-voices/discussions/113), which asks about commercial use of this voice, is still open. The decision does not depend on it being answered.
+
 ## Cori (reference only, unchanged)
 
 `en_GB-cori-high` is unchanged upstream: the `.onnx` LFS oid `470b4dd6…` has been the same since 2024-03-12, and the card is identical at both revisions. It says "Trained from scratch" on LibriVox (public domain). The training notes link to [brycebeattie.com/files/tts](https://brycebeattie.com/files/tts/), where the trainer lists Cori (high) as "License: public domain" and adds "Feel free to use these for any legal and ethical purpose". COMMERCIAL_USE.md lists it among from-scratch voices. Because upstream says the repository's MIT tag is not a grant, any future release basis for Cori is the trainer's public-domain statement plus the public-domain dataset, not "MIT repository". Cori is release-visible again under #2024 (it had been excluded by #1793). The Sherpa Cori archive (2025-06-30, sha256 `42922f07…`) was weight-compared by the same method: 460 initializers on each side, matching 100% of parameters by value against the upstream `.onnx` (LFS oid `470b4dd6…`). Its `MODEL_CARD` points to Bryce Beattie's training notes.

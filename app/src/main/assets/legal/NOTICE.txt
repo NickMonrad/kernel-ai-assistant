@@ -108,6 +108,16 @@ Cori voice (en_GB-cori-high)
   rhasspy/piper-voices repository is not a grant of rights to the voice model.
   rhasspy/piper-voices at revision 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd (pre-retrain card).
 
+Northern English Male voice (en_GB-northern_english_male-medium)
+  Dataset: OpenSLR 83, UK and Ireland English dialect speech data, licensed under the Creative
+  Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0). https://www.openslr.org/83/
+  Lineage: fine-tuned from the Piper en_US-lessac-medium base, which was trained on the
+  Blizzard 2013 Lessac dataset. That dataset is licensed for research use only, and the Piper
+  project holds no permission from its rights holders. The upstream voice is not retrained.
+  Jandal is non-commercial. The owner accepted these terms on 12 Dec 2026, provided these notices ship.
+  Upstream MODEL_CARD: https://huggingface.co/rhasspy/piper-voices/blob/5041a7a49ae5b3a0f30e6837769eb03fdbb231bd/en/en_GB/northern_english_male/medium/MODEL_CARD
+  Upstream licence question for this voice (rhasspy/piper-voices discussion #113) remains open.
+
 Inflect Micro v2 (owensong/Inflect-Micro-v2-ONNX)
   Licensed under the Apache License, Version 2.0 (upstream model repository)
   https://github.com/owensong/Inflect-Micro-v2-ONNX
