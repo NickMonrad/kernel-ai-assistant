@@ -1313,7 +1313,10 @@ class ChatViewModel @Inject constructor(
      * THINKING_MIN_HEADROOM_TOKENS of room beyond the reserve. Thinking has no output cap and shares the window with the reply.
      */
     private fun thinkingOffForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): Boolean {
-        val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, fixedTokens, promptTokens)
+        // The native KV count already holds the fixed prompt and the whole history. Use the larger of it and the estimate,
+        // so a long chat is judged on what is really in the window (#2419).
+        val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
+        val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, usedTokens, promptTokens)
         if (!blankRetry && !lowRoom) return false
         Log.i(
             "KernelAI",
