@@ -258,6 +258,25 @@ class QuickIntentRouterDictatedListTest {
         assertFalse(intentOf(result) == "add_to_list", "lead-in run must not add: $result")
     }
 
+    @Test
+    fun `a long run of lead-in words before remove from my list does not overflow a 1 MB stack`() {
+        val input = "ok ".repeat(3000) + "remove milk from my list"
+        val result = java.util.concurrent.atomic.AtomicReference<QuickIntentRouter.RouteResult?>()
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val worker = Thread(null, {
+            try {
+                result.set(router.route(input))
+            } catch (t: Throwable) {
+                failure.set(t)
+            }
+        }, "route-1mb", 1L shl 20)
+        worker.start()
+        worker.join()
+
+        assertEquals(null, failure.get(), "route must not throw on a 1 MB stack")
+        assertFalse(intentOf(result.get()!!) == "remove_from_list", "a run of 'ok' is not a removal lead: ${result.get()}")
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [

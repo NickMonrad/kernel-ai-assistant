@@ -311,7 +311,7 @@ class QuickIntentRouter(
     private val PODCAST_RATE_REJECT: (MatchResult) -> Boolean =
         { m -> m.groupValues[2].isNotEmpty() && !podcastRateInRange(m.groupValues[2]) }
     // Optional lead shared by the removal patterns: fillers ("um", "so", "okay"), "can you", "please".
-    private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"""
+    private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s++){0,3}(?:(?:can|could|would|will)\s++you\s++)?(?:please\s++)?"""
     // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
     private val REMOVAL_LEAD_RE = Regex("""${REMOVAL_LEAD}(?:remove|delete)\b""", RegexOption.IGNORE_CASE)
     private val REMOVAL_BLOCKED_INTENTS = setOf("set_timer", "set_alarm", "add_reminder")
@@ -5728,7 +5728,8 @@ class QuickIntentRouter(
         routeUnguarded(input)
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
-        // command; it falls through to the model rather than crashing the caller.
+        // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
+        Log.w("QuickIntentRouter", "route: StackOverflowError, falling through (len=${input.length})")
         RouteResult.FallThrough(input = input.trim())
     }
 
