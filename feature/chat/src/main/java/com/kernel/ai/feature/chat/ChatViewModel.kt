@@ -1297,6 +1297,41 @@ class ChatViewModel @Inject constructor(
         )
     }
 
+    /**
+     * The flow for one generation pass: a debug load_skill probe, a thinking-off send, or a normal send. The final retry runs on a thinking-off conversation and is never cut; a low-room pass only withholds the
+     * per-send flag and can still be cut (#2419).
+     */
+    private fun passGeneration(
+        prompt: String,
+        debugGenerationId: String?,
+        abortProbe: Boolean,
+        continuationProbe: Boolean,
+        thinkingOff: Boolean,
+        finalRetry: Boolean,
+    ): Flow<GenerationResult> = when {
+        abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
+        continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
+        thinkingOff -> inferenceEngine.generateWithoutThinking(
+            prompt,
+            debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
+            finalRetry = finalRetry,
+        )
+        BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
+        else -> inferenceEngine.generate(prompt)
+    }
+
+    /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
+    private fun logBlankFallback(afterToolWithoutRetry: Boolean) {
+        Log.w(
+            "KernelAI",
+            if (afterToolWithoutRetry) {
+                "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
+            } else {
+                "blank_response_guard: retry also produced 0 tokens — showing fallback"
+            },
+        )
+    }
+
     /** The `turn_context` line for a thinking-only (blank) turn: the thinking token estimate and no visible tokens (#2419). */
     private fun logBlankTurnContext(nativeTokens: Int?, promptTokens: Int, thinkingText: String, thinkingOff: Boolean) {
         val thinkingTokens = contextWindowManager.estimateTokens(thinkingText)
@@ -4396,21 +4431,15 @@ class ChatViewModel @Inject constructor(
                 fixedTokens = passFixedTokens,
                 promptTokens = passPromptTokens,
             )
-            val generation = when {
-                loadSkillAbortProbe ->
-                    inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
-                loadSkillNativeContinuationProbe ->
-                    inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(
-                        debugTraceId = debugGenerationId,
-                    )
-                thinkingOffForPass -> inferenceEngine.generateWithoutThinking(
-                    currentPrompt,
-                    debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
-                )
-                BuildConfig.DEBUG && debugGenerationId != null ->
-                    inferenceEngine.generateWithDebugTrace(currentPrompt, debugGenerationId)
-                else -> inferenceEngine.generate(currentPrompt)
-            }
+            // Built outside this coroutine body, which is at the JVM method-size limit.
+            val generation = passGeneration(
+                prompt = currentPrompt,
+                debugGenerationId = debugGenerationId,
+                abortProbe = loadSkillAbortProbe,
+                continuationProbe = loadSkillNativeContinuationProbe,
+                thinkingOff = thinkingOffForPass,
+                finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
+            )
             // END is recorded however the flow ends: normal, error or cancel (#2389).
             // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed
             // token the reply already reached the user, so the Complete branch keeps it with a notice (#1703, N9).
@@ -4570,7 +4599,8 @@ class ChatViewModel @Inject constructor(
                                 // The retry runs on a conversation rebuilt with turn history (#2404), so it keeps the earlier turns.
                                 // Its prompt is the system context plus the text, and the rebuild gate checks it against the
                                 // rebuilt size before the retry is sent.
-                                if (!blankResponseRetryAttempted) {
+                                // A tool already ran in this turn: a retry could run it again, so show the fallback (#2419).
+                                if (!blankResponseRetryAttempted && !kernelAIToolSet.wasToolCalled()) {
                                     blankResponseRetryAttempted = true
                                     // Preserve thinking from first attempt — the retry runs without RAG
                                     // and may produce no thinking tokens, which would overwrite a valid
@@ -4591,7 +4621,7 @@ class ChatViewModel @Inject constructor(
                                     // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
                                     overflowRecoveryPending = true
                                 } else {
-                                    Log.w("KernelAI", "blank_response_guard: retry also produced 0 tokens — showing fallback")
+                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted)
                                     val fallback = "I lost my train of thought there — could you say that again?"
                                     _messages.update { msgs ->
                                         msgs.map {

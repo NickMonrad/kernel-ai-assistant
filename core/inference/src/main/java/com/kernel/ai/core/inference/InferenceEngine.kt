@@ -83,11 +83,16 @@ interface InferenceEngine {
 
     /**
      * [generate] with model thinking off for this send only (#2419). The conversation's thinking setting is unchanged, so the
-     * next [generate] thinks again. Used for a turn with little window room left, and for a blank-response retry.
+     * next [generate] thinks again. Used for a turn with little window room left, and for the blank-response or overflow retry.
+     *
+     * Without [finalRetry] only the per-send `enable_thinking` flag is withheld; the model can still think, and the thinking
+     * cuts apply. With [finalRetry] the send runs on a conversation built with thinking off (no thought channel, no thinking
+     * instruction) and is never cut: it is the last pass before the fallback.
      */
     fun generateWithoutThinking(
         userMessage: String,
         debugTraceId: String? = null,
+        finalRetry: Boolean = false,
     ): Flow<GenerationResult> =
         if (debugTraceId == null) generate(userMessage) else generateWithDebugTrace(userMessage, debugTraceId)
 

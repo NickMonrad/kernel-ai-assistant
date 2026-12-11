@@ -151,7 +151,7 @@ class ChatViewModelRetryStateMachineTest {
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
         // Thinking-off sends (#2419) share the same scripted queue as generate(), so existing sequences still apply.
-        every { inferenceEngine.generateWithoutThinking(any(), any()) } answers {
+        every { inferenceEngine.generateWithoutThinking(any(), any(), any()) } answers {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }
@@ -2525,13 +2525,14 @@ class ChatViewModelRetryStateMachineTest {
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: thinking-only, no visible text
         )
-        coEvery { inferenceEngine.generateWithoutThinking(any(), any()) } returns
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
             flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
 
         sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any()) }
+        // The blank-response retry is the final retry: a thinking-off conversation, never cut.
+        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), true) }
         assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
         assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=blankResponseRetry") }, infoLogs.toString())
         assertTrue(
@@ -2546,15 +2547,37 @@ class ChatViewModelRetryStateMachineTest {
         // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS.
         coEvery { inferenceEngine.generate(any()) } returns
             flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
-        coEvery { inferenceEngine.generateWithoutThinking(any(), any()) } returns
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any(), any()) } returns
             flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
 
         sendBlankRetryTurns()
 
         coVerify(exactly = 1) { inferenceEngine.generate(any()) }
-        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any()) }
+        // A low-room pass only withholds the per-send flag: it is not a final retry, so the thinking cuts still apply.
+        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any(), false) }
         assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=lowRoom") }, infoLogs.toString())
         assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+    }
+
+    @Test
+    fun `blank pass after a tool ran shows the fallback without a retry`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            // Turn 2: a tool runs, then the pass ends blank.
+            flow {
+                realToolSet.loadSkill("run_intent")
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        // A retry could run the tool a second time (#2419).
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        assertTrue(savedContents.last().contains("lost my train of thought"), savedContents.last())
     }
 
     @Test
@@ -2566,7 +2589,7 @@ class ChatViewModelRetryStateMachineTest {
         sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
         assertTrue(infoLogs.none { it.contains("thinking_off_for_pass") }, infoLogs.toString())
     }
 }

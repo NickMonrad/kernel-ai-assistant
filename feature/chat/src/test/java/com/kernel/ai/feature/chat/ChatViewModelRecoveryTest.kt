@@ -111,7 +111,7 @@ class ChatViewModelRecoveryTest {
     @BeforeEach
     fun setUp() {
         // Thinking-off sends (#2419) share the scripted generate() queue.
-        every { inferenceEngine.generateWithoutThinking(any(), any()) } answers {
+        every { inferenceEngine.generateWithoutThinking(any(), any(), any()) } answers {
             val traceId = secondArg<String?>()
             if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
         }

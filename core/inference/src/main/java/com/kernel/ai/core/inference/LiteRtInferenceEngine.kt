@@ -108,8 +108,15 @@ internal const val THINKING_SILENCE_WATCHDOG_MS = 10_000L
 internal const val THINKING_WATCHDOG_TICK_MS = 1_000L
 
 /** True when a pass with no visible text has been thinking for [THINKING_WALL_CLOCK_MS] since its first fed thought callback. */
-internal fun isThinkingWallClockExceeded(visibleChunks: Int, thinkingStartedMs: Long?, nowMs: Long): Boolean =
-    visibleChunks == 0 && thinkingStartedMs != null && nowMs - thinkingStartedMs >= THINKING_WALL_CLOCK_MS
+internal fun isThinkingWallClockExceeded(
+    visibleChunks: Int,
+    thinkingStartedMs: Long?,
+    nowMs: Long,
+    limitMs: Long = THINKING_WALL_CLOCK_MS,
+): Boolean = visibleChunks == 0 && thinkingStartedMs != null && nowMs - thinkingStartedMs >= limitMs
+
+/** The one tool with no side effect: it only loads skill instructions. Any other tool call stops the thinking cuts (#2419). */
+private const val READ_ONLY_TOOL_NAME = "load_skill"
 
 /**
  * Characters one native callback adds to the thinking budget (#2419). A callback carries the thought channel and the
@@ -1126,6 +1133,19 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Overrides the one-shot generation timeout so tests can exercise the timeout path. */
     internal var generateOnceTimeoutOverrideMs: Long? = null
 
+    /** Overrides [THINKING_WALL_CLOCK_MS] so tests can exercise the wall-clock cut (#2419). */
+    internal var thinkingWallClockOverrideMs: Long? = null
+
+    /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for the thinking-cut settle so tests can exercise its timeout (#2419). */
+    internal var thinkingCutSettleOverrideMs: Long? = null
+
+    /**
+     * A conversation whose cancelled native task did not settle after a thinking cut (#2419). [safeClose] leaves it open
+     * once (a leak) rather than closing it under a running decode.
+     */
+    @Volatile
+    private var unsettledConversation: Conversation? = null
+
     /** Serializes initialization; duplicate callers wait and reuse a successful initialization. */
     private val initializationMutex = Mutex()
 
@@ -1555,12 +1575,14 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun generateWithoutThinking(
         userMessage: String,
         debugTraceId: String?,
+        finalRetry: Boolean,
     ): Flow<GenerationResult> =
         generateInternal(
             userMessage = userMessage,
             debugLoadSkillProbeMode = null,
             debugTraceId = debugTraceId,
             thinkingOverride = false,
+            finalRetry = finalRetry,
         )
 
     override fun generateWithDebugTrace(
@@ -1596,6 +1618,7 @@ class LiteRtInferenceEngine @Inject constructor(
         debugLoadSkillProbeMode: DebugLoadSkillProbeMode?,
         debugTraceId: String?,
         thinkingOverride: Boolean? = null,
+        finalRetry: Boolean = false,
     ): Flow<GenerationResult> = callbackFlow {
         val lockRequestedAt = System.currentTimeMillis()
         generationMutex.lock()
@@ -1617,8 +1640,18 @@ class LiteRtInferenceEngine @Inject constructor(
             }
         }
 
+        // The final retry runs on a conversation built without the thought channel or the thinking instruction (#2419).
+        // Withholding enable_thinking alone does not stop chain-of-thought. chatConfig keeps thinking on, so the next normal
+        // send rebuilds back (installedConfigMismatch).
+        val thinkingOffRetryConfig = chatConfig
+            ?.takeIf { finalRetry && thinkingOverride == false && it.thinkingEnabled }
+            ?.copy(thinkingEnabled = false)
         val conv = try {
-            if (conversationNeedsRebuildBeforeSend()) replaceCancelledConversation()
+            if (thinkingOffRetryConfig != null) {
+                installConversationLocked(thinkingOffRetryConfig, freshHistory = false, reason = "thinkingOffRetry")
+            } else if (conversationNeedsRebuildBeforeSend()) {
+                replaceCancelledConversation()
+            }
             conversation
         } catch (e: Exception) {
             close(InferenceException("Failed to replace cancelled conversation: ${e.message}", e))
@@ -1647,7 +1680,10 @@ class LiteRtInferenceEngine @Inject constructor(
         // Set once a runaway pass is cut; completed by the last send's terminal native callback (#2419). The cut waits for it
         // before releasing the lock, so the retry's conversation rebuild never closes the conversation under a running decode.
         val thinkingCut = AtomicBoolean(false)
-        val nativeSettled = CompletableDeferred<Unit>()
+        // The current send's terminal callback. Each send (the prompt, then each tool continuation) gets its own.
+        val sendSettled = AtomicReference(CompletableDeferred(Unit))
+        // A tool other than load_skill has run in this pass: it may have had side effects, so the pass is never cut (#2419).
+        val sideEffectToolRan = AtomicBoolean(false)
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
         val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
@@ -1679,7 +1715,7 @@ class LiteRtInferenceEngine @Inject constructor(
 
         // Shared by the char budget (reason thinking_budget_exceeded) and the wall-clock backstop (thinking_wallclock_exceeded).
         fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String) {
-            stream.cutThinkingBudget(stillRunaway = { visibleChunkCount.get() == 0 }) {
+            stream.cutThinkingBudget(stillRunaway = { visibleChunkCount.get() == 0 && !sideEffectToolRan.get() }) {
                 thinkingCut.set(true)
                 Log.w(
                     TAG,
@@ -1729,15 +1765,18 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
                 val thoughtStarted = thinkingStartedMs.get().takeIf { it >= 0 }
                 val reason = when {
-                    // A thinking-off pass is the blank-response retry, the last pass before the fallback: never cut it.
-                    // On device it still opens a hidden thought channel, but a cut there only swaps a late answer for the
-                    // fallback (#2419 S23U run, turn 5).
-                    !thinkingEnabledForGeneration -> null
-                    isThinkingBudgetExceeded(
+                    // The final retry is the last pass before the fallback, and its conversation has no thought channel:
+                    // a cut there only swaps a late answer for the fallback (#2419). A low-room thinking-off pass is cut.
+                    finalRetry -> null
+                    // A side-effecting tool ran: a cut would make the blank-response retry run it again.
+                    sideEffectToolRan.get() -> null
+                    isThinkingBudgetExceeded(visibleChunkCount.get(), fedCharsBeforeVisible.get()) -> "thinking_budget_exceeded"
+                    isThinkingWallClockExceeded(
                         visibleChunkCount.get(),
-                        maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()),
-                    ) -> "thinking_budget_exceeded"
-                    isThinkingWallClockExceeded(visibleChunkCount.get(), thoughtStarted, now) -> "thinking_wallclock_exceeded"
+                        thoughtStarted,
+                        now,
+                        thinkingWallClockOverrideMs ?: THINKING_WALL_CLOCK_MS,
+                    ) -> "thinking_wallclock_exceeded"
                     else -> null
                 }
                 if (reason != null) {
@@ -1757,6 +1796,12 @@ class LiteRtInferenceEngine @Inject constructor(
         ) {
             conversationDirty = true
             stream.whileActive {
+                // Budget and clock are per send: a tool continuation starts from zero (#2419).
+                fedCharsBeforeVisible.set(0)
+                thinkingStartedMs.set(-1L)
+                lastTracedFedChars = 0
+                val settled = CompletableDeferred<Unit>()
+                sendSettled.set(settled)
                 val sendAttempt = sendAttemptCounter?.incrementAndGet() ?: 0
                 if (BuildConfig.DEBUG) {
                     Log.d(
@@ -1797,6 +1842,11 @@ class LiteRtInferenceEngine @Inject constructor(
                                         return
                                     }
 
+                                    // The clock pauses while tools run; the continuation send restarts it (#2419).
+                                    thinkingStartedMs.set(-1L)
+                                    // Marked under the terminal lock, so a cut decided at the same moment sees it (#2419).
+                                    val sideEffecting = message.toolCalls.any { it.name != READ_ONLY_TOOL_NAME }
+                                    if (!stream.whileActive { if (sideEffecting) sideEffectToolRan.set(true) }) return
                                     val toolResponses = ArrayList<Content>(message.toolCalls.size)
                                     var activeToolName = "unknown"
                                     try {
@@ -1883,6 +1933,15 @@ class LiteRtInferenceEngine @Inject constructor(
                             }
 
                             override fun onDone() {
+                                // This send's native task has ended, whatever the branch below (#2419).
+                                try {
+                                    onDoneInner()
+                                } finally {
+                                    settled.complete(Unit)
+                                }
+                            }
+
+                            private fun onDoneInner() {
                                 if (BuildConfig.DEBUG) {
                                     Log.d(
                                         TAG,
@@ -1916,7 +1975,6 @@ class LiteRtInferenceEngine @Inject constructor(
                                     return
                                 }
                                 if (continuationScheduled) return
-                                nativeSettled.complete(Unit)
                                 stream.finishNormally {
                                     try {
                                         emitEmission(thinkingStateMachine.finish())
@@ -1951,8 +2009,15 @@ class LiteRtInferenceEngine @Inject constructor(
                             }
 
                             override fun onError(throwable: Throwable) {
+                                try {
+                                    onErrorInner(throwable)
+                                } finally {
+                                    settled.complete(Unit)
+                                }
+                            }
+
+                            private fun onErrorInner(throwable: Throwable) {
                                 if (continuationScheduled) return
-                                nativeSettled.complete(Unit)
                                 markConversationPoisoned(conv)
                                 if (BuildConfig.DEBUG) {
                                     Log.d(
@@ -2061,8 +2126,11 @@ class LiteRtInferenceEngine @Inject constructor(
                     // The cut cancelled native work. Wait, bounded, for its terminal callback before the lock goes to the
                     // retry, whose rebuild closes this conversation (#2419, as #2418 does for one-shots).
                     withContext(kotlinx.coroutines.NonCancellable) {
-                        if (withTimeoutOrNull(NATIVE_SETTLE_TIMEOUT_MS) { nativeSettled.await() } == null) {
-                            Log.w(TAG, "thinking cut: native work did not settle within ${NATIVE_SETTLE_TIMEOUT_MS}ms")
+                        val settleMs = thinkingCutSettleOverrideMs ?: NATIVE_SETTLE_TIMEOUT_MS
+                        if (withTimeoutOrNull(settleMs) { sendSettled.get().await() } == null) {
+                            // Closing it now could free it under a running decode: the next rebuild leaves it open instead.
+                            unsettledConversation = conv
+                            Log.w(TAG, "thinking cut: native work did not settle within ${settleMs}ms; its close will be skipped")
                         }
                     }
                 }
@@ -2227,34 +2295,42 @@ class LiteRtInferenceEngine @Inject constructor(
                             }
 
                             override fun onDone() {
-                                val toolResponse = pendingToolResponse
-                                // Terminal unless a tool continuation is about to run (#2418).
-                                if (toolResponse == null || continuationScheduled || finished.get()) nativeSettled.complete(Unit)
-                                if (toolResponse != null) {
-                                    if (continuationScheduled || finished.get()) return
-                                    continuationScheduled = true
-                                    try {
-                                        sendMessage { callback ->
-                                            conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                // Terminal unless a tool continuation was sent: its own callback settles then (#2418, #2419).
+                                var continuationSent = false
+                                try {
+                                    val toolResponse = pendingToolResponse
+                                    if (toolResponse != null) {
+                                        if (continuationScheduled || finished.get()) return
+                                        continuationScheduled = true
+                                        try {
+                                            sendMessage { callback ->
+                                                conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                            }
+                                            continuationSent = true
+                                        } catch (e: Exception) {
+                                            if (finished.compareAndSet(false, true)) {
+                                                latch.completeExceptionally(e)
+                                            }
                                         }
-                                    } catch (e: Exception) {
-                                        if (finished.compareAndSet(false, true)) {
-                                            latch.completeExceptionally(e)
-                                        }
+                                        return
                                     }
-                                    return
-                                }
-                                if (continuationScheduled) return
-                                if (finished.compareAndSet(false, true)) {
-                                    latch.complete(response.toString())
+                                    if (continuationScheduled) return
+                                    if (finished.compareAndSet(false, true)) {
+                                        latch.complete(response.toString())
+                                    }
+                                } finally {
+                                    if (!continuationSent) nativeSettled.complete(Unit)
                                 }
                             }
 
                             override fun onError(throwable: Throwable) {
-                                markConversationPoisoned(conv)
-                                nativeSettled.complete(Unit)
-                                if (!continuationScheduled && finished.compareAndSet(false, true)) {
-                                    latch.completeExceptionally(throwable)
+                                try {
+                                    markConversationPoisoned(conv)
+                                    if (!continuationScheduled && finished.compareAndSet(false, true)) {
+                                        latch.completeExceptionally(throwable)
+                                    }
+                                } finally {
+                                    nativeSettled.complete(Unit)
                                 }
                             }
                         }
@@ -2483,7 +2559,14 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onDone() {
-                                        nativeSettled.complete(Unit)
+                                        try {
+                                            onDoneInner()
+                                        } finally {
+                                            nativeSettled.complete(Unit)
+                                        }
+                                    }
+
+                                    private fun onDoneInner() {
                                         if (finished.compareAndSet(false, true)) {
                                             if (capturedToolJson.get() != null) return
                                             Log.w(
@@ -2500,7 +2583,14 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onError(throwable: Throwable) {
-                                        nativeSettled.complete(Unit)
+                                        try {
+                                            onErrorInner(throwable)
+                                        } finally {
+                                            nativeSettled.complete(Unit)
+                                        }
+                                    }
+
+                                    private fun onErrorInner(throwable: Throwable) {
                                         if (finished.compareAndSet(false, true)) {
                                             Log.e(
                                                 TAG,
@@ -2925,6 +3015,11 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     private fun safeClose(closeable: AutoCloseable?, label: String) {
+        if (closeable != null && closeable === unsettledConversation) {
+            unsettledConversation = null
+            Log.w(TAG, "close $label skipped: native work did not settle after a thinking cut; leaving it open (#2419)")
+            return
+        }
         try { closeable?.close() } catch (e: Exception) { Log.w(TAG, "close $label: ${e.message}") }
     }
 
