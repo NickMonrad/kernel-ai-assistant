@@ -246,6 +246,13 @@ class QuickIntentRouter(
         """\b(?:add|put)\s+(?:it|that|this|them|these|those)\s+(?:to|in|on)\b.*\blist\b""",
         RegexOption.IGNORE_CASE,
     )
+    // #2450 — "save/put/add/jot that (down) to/in my notes" (or a list). "that" is the previous answer, which the router
+    // cannot read, so the save must not become save_memory with "to my notes" as content. Fall through to Gemma,
+    // which has the chat context and can call create_note or the list skill with that answer as content.
+    private val ANAPHORIC_NOTE_OR_LIST_SAVE_RE = Regex(
+        """\b(?:save|store|keep|put|add|jot|write|record)\s+(?:it|that|this|them|these|those)(?:\s+down)?\s+(?:to|in|into|on)\s+(?:(?:my|the|our)\s+)?(?:[\w'-]+\s+)?(?:notes?|lists?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val INVALID_LIST_CREATE_PREFIX_RE = Regex(
         // #2455 — "make it faster" / "make this a bit slower" is a speed command, not a list create.
         """\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)*(?:it|that|this|them)\b(?!\s+(?:(?:a\s+)?(?:bit|little|lot)\s+)?(?:faster|slower)\b)|\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)+to\s+""",
@@ -5011,7 +5018,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_memory",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:save|store|keep)\s+(?:(?:to|in)\s+memory(?:\s+that)?|that(?!\s+to\s+memory|\s+in\s+memory))\s*[:\-–]?\s*(.+)""",
+                """^(?:(?:can|could|would)\s+you\s+|please\s+)?(?:save|store|keep)\s+(?:(?:to|in)\s+memory(?:\s+that)?|that(?!\s+(?:to|in|into|on|as|for|down)\b|\s+(?:notes?|lists?|ones?|answers?|recipes?)\b))\s*[:\-–]?\s*(.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
@@ -5645,7 +5652,8 @@ class QuickIntentRouter(
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
-            ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed)
+            ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed) ||
+            ANAPHORIC_NOTE_OR_LIST_SAVE_RE.containsMatchIn(trimmed)
         ) {
             return RouteResult.FallThrough(input = trimmed)
         }
