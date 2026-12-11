@@ -60,14 +60,13 @@ internal fun kokoroNeedsRemeasure(medianRtf: Double, maxRtf: Double): Boolean =
  * One logcat line per speed check (#2460): every timed pass, the median, the threshold, the verdict, and the memory the
  * gate read ([KokoroSpeedResult.Measured.memoryDetails] or [KokoroSpeedResult.Unavailable.details]).
  */
-internal fun kokoroSpeedCheckLogLine(result: KokoroSpeedResult, maxRtf: Double, gemma: String): String = when (result) {
+internal fun kokoroSpeedCheckLogLine(result: KokoroSpeedResult, maxRtf: Double): String = when (result) {
     is KokoroSpeedResult.Measured -> {
         val passes = result.runs.joinToString(separator = ",", prefix = "[", postfix = "]") { String.format(Locale.ROOT, "%.3f", it.realTimeFactor) }
         val verdict = if (result.allowsWithin(maxRtf)) "pass" else "too_slow"
         String.format(
             Locale.ROOT,
-            "Kokoro check: gemma=%s warmUp=%s passes=%s median=%.3f threshold=%.2f remeasured=%b stoppedEarly=%b verdict=%s memory=[%s]",
-            gemma,
+            "Kokoro check: warmUp=%s passes=%s median=%.3f threshold=%.2f remeasured=%b stoppedEarly=%b verdict=%s memory=[%s]",
             result.warmUpRealTimeFactor?.let { String.format(Locale.ROOT, "%.3f", it) } ?: "none",
             passes,
             result.medianRealTimeFactor,
@@ -79,7 +78,7 @@ internal fun kokoroSpeedCheckLogLine(result: KokoroSpeedResult, maxRtf: Double, 
         )
     }
     is KokoroSpeedResult.Unavailable ->
-        "Kokoro check: gemma=$gemma unavailable memoryShort=${result.memoryShort} message=\"${result.message}\" memory=[${result.details.orEmpty()}]"
+        "Kokoro check: unavailable memoryShort=${result.memoryShort} message=\"${result.message}\" memory=[${result.details.orEmpty()}]"
 }
 
 internal fun aggregateKokoroSpeedRuns(
@@ -138,6 +137,8 @@ internal fun measureKokoroSpeed(
     var remeasured = false
     try {
         // One pass before the timed ones, discarded: it pays the first-run costs that would skew pass 1 (#2460).
+        // Reported as run 0 so the progress line can say "Warming up" rather than count it as a timed pass.
+        onRun(0, runs)
         val warmUp = timeOneSpeedRun(sentences, splitText, synthesizeChunk, sampleRate, ensureActive, nanoTime)
             ?: return KokoroSpeedResult.Unavailable("$engineName produced no audio for the speed test.")
         warmUpRtf = warmUp.realTimeFactor
@@ -151,8 +152,10 @@ internal fun measureKokoroSpeed(
                 break
             }
         }
-        // A median just over the limit gets one more timed pass before the check refuses (#2460). This also covers an
-        // early stop: its two runs can average into the band, and the extra pass is then the third run.
+        // Re-measure (#2460): a one-sided second chance. Only a median over the limit but at or under
+        // KOKORO_REMEASURE_MAX_RTF gets one more timed pass, and the verdict then uses every timed run. It never
+        // re-runs a pass that passed, and it does not apply to a median above the band. It also covers an early stop:
+        // two runs can average into the band, and the extra pass is then the third run.
         val median = aggregateKokoroSpeedRuns(measured, peakMemoryMb = null, engineName = engineName)
         if (median is KokoroSpeedResult.Measured && kokoroNeedsRemeasure(median.medianRealTimeFactor, selectMaxRtf)) {
             val extra = measured.size + 1

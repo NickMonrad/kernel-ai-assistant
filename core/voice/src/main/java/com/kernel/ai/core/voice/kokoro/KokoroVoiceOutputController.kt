@@ -3,7 +3,6 @@ package com.kernel.ai.core.voice.kokoro
 import android.content.Context
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
-import com.kernel.ai.core.inference.Gemma4InitLock
 import com.kernel.ai.core.inference.InferenceEngine
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -136,34 +135,14 @@ class KokoroVoiceOutputController internal constructor(
         val voice = voiceOutputPreferences.selectedKokoroVoice.first()
         val cancellation = currentCoroutineContext()
         synthesisLock.withLock {
-            // Frees the conversation model first (#2460), so the gate and the timing see the phone without it.
-            val gemma = releaseConversationModel()
-            val result = measureSpeedAfterRelease(voice, cancellation, onRun)
-            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF, gemma))
+            val result = measureSpeedLocked(voice, cancellation, onRun)
+            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF))
             result
         }
     }
 
-    /**
-     * Shuts the conversation model down so a speed check runs on the memory a reply gets once the model is out (#2460).
-     * Taken under [Gemma4InitLock], the lock every conversation-model load uses, and skipped while a reply generates.
-     * The engine reloads lazily when chat next needs it. Caller holds [synthesisLock].
-     */
-    private suspend fun releaseConversationModel(): String =
-        Gemma4InitLock.mutex.withLock {
-            when {
-                !inferenceEngine.isReady.value -> "absent"
-                inferenceEngine.isGenerating.value -> "kept-generating"
-                else -> {
-                    Log.i(TAG, "Kokoro check: releasing the conversation model")
-                    inferenceEngine.shutdown()
-                    "released"
-                }
-            }
-        }
-
     /** The memory gate, the load and the timed passes of [measureSpeed]. Caller holds [synthesisLock]. */
-    private suspend fun measureSpeedAfterRelease(
+    private suspend fun measureSpeedLocked(
         voice: KokoroVoice,
         cancellation: CoroutineContext,
         onRun: (run: Int, runs: Int) -> Unit,

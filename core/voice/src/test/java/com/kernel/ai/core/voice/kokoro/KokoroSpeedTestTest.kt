@@ -212,6 +212,27 @@ class KokoroSpeedTestTest {
     }
 
     @Test
+    fun progress_reports_the_warm_up_as_run_zero_then_the_timed_passes_and_any_re_measure() {
+        val reported = mutableListOf<Pair<Int, Int>>()
+        val queue = mutableListOf(0.1, 0.74, 0.60, 0.74, 0.60)
+        var now = 0L
+        measureKokoroSpeed(
+            sentences = listOf("one."),
+            splitText = { listOf(it) },
+            synthesizeChunk = {
+                now += (queue.removeAt(0) * 1_000_000_000L).toLong()
+                FloatArray(sampleRate)
+            },
+            sampleRate = sampleRate,
+            peakMemoryMb = { null },
+            onRun = { run, runs -> reported += run to runs },
+            nanoTime = { now },
+        )
+
+        assertEquals(listOf(0 to 3, 1 to 3, 2 to 3, 3 to 3, 4 to 4), reported)
+    }
+
+    @Test
     fun a_median_just_over_the_limit_gets_one_more_pass_and_can_pass() {
         // Timed passes 0.74, 0.60, 0.74 give median 0.74 (in the band); the extra pass 0.60 makes the median 0.67.
         val (result, chunks) = measureWithPasses(listOf(0.1, 0.74, 0.60, 0.74, 0.60))
@@ -272,14 +293,13 @@ class KokoroSpeedTestTest {
             memoryDetails = "MemAvailable=1290 MiB availMem=2000 MiB threshold=1280 MiB lowMemory=false",
         )
 
-        val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF, gemma = "released")
+        val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF)
 
         assertTrue(line.contains("passes=[0.750,0.800,0.740]"), line)
         assertTrue(line.contains("median=0.750"), line)
         assertTrue(line.contains("threshold=0.70"), line)
         assertTrue(line.contains("remeasured=true"), line)
         assertTrue(line.contains("verdict=too_slow"), line)
-        assertTrue(line.contains("gemma=released"), line)
         assertTrue(line.contains("warmUp=none"), line)
         assertTrue(line.contains("MemAvailable=1290 MiB"), line)
     }
@@ -289,14 +309,12 @@ class KokoroSpeedTestTest {
         val passed = kokoroSpeedCheckLogLine(
             KokoroSpeedResult.Measured(1.0, 0.5, 0.5, null, runs = listOf(run(0.5)), medianRealTimeFactor = 0.5, memoryDetails = "MemAvailable=3000 MiB"),
             KOKORO_SELECT_MAX_MEDIAN_RTF,
-            gemma = "released",
         )
         assertTrue(passed.contains("verdict=pass"), passed)
 
         val refused = kokoroSpeedCheckLogLine(
             KokoroSpeedResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE, details = "MemAvailable=1216 MiB", memoryShort = true),
             KOKORO_SELECT_MAX_MEDIAN_RTF,
-            gemma = "released",
         )
         assertTrue(refused.contains("memoryShort=true"), refused)
         assertTrue(refused.contains("MemAvailable=1216 MiB"), refused)

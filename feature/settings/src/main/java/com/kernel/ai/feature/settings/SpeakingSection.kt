@@ -647,7 +647,7 @@ private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking, engineName: 
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
-                    text = "Run $run of ${check.runs}",
+                    text = if (run == 0) "Warming up" else "Run $run of ${check.runs}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
