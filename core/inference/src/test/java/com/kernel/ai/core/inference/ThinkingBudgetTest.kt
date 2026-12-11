@@ -49,6 +49,17 @@ class ThinkingBudgetTest {
     }
 
     @Test
+    fun `a callback that repeats its text in the thought channel and the message counts once`() {
+        assertTrue(fedCharsForCallback(channelDelta = "abcd", raw = "abcd") == 4)
+    }
+
+    @Test
+    fun `a thought-only or text-only callback counts its own length`() {
+        assertTrue(fedCharsForCallback(channelDelta = "abcdef", raw = "") == 6)
+        assertTrue(fedCharsForCallback(channelDelta = null, raw = "abc") == 3)
+    }
+
+    @Test
     fun `wall clock backstop is 100 seconds`() {
         assertTrue(THINKING_WALL_CLOCK_MS == 100_000L)
     }

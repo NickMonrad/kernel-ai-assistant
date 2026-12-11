@@ -27,10 +27,12 @@ PACKAGE = "ai.jandal.assistant.debug"
 ACTIVITY = f"{PACKAGE}/com.kernel.ai.MainActivity"
 TOKEN = uuid.uuid4().hex
 LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*"]
-TURN_DONE = re.compile(r"turn_context |retry also produced 0 tokens|Generation error|context_overflow_retry")
+# A blank first pass logs `turn_context ... blank=true` and then retries, so only a non-blank turn_context (or a terminal
+# failure) ends the turn. Sending earlier would cancel the retry: the intent path cancels any in-flight generation.
+TURN_DONE = re.compile(r"turn_context (?!.*blank=true)|retry also produced 0 tokens|Generation error")
 NATIVE = re.compile(r"turn_context native_tokens=(\d+)")
 KEEP = re.compile(
-    r"turn_context|blank_response_guard|Generation complete|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|context_overflow|"
+    r"turn_context|blank_response_guard|Generation complete|TTFT \(|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|thinking cut|context_overflow|"
     r"generation_retry|Generation error|proactive|history_replay"
 )
 
@@ -109,10 +111,12 @@ def main():
         for turn in range(1, args.max_turns + 1):
             text = "".join(rng.choice("0123456789") for _ in range(args.digits))
             adb(serial, "logcat", "-c")
+            sent_at = time.time()
             send_text(serial, text)
             log = wait_turn(serial, args.turn_timeout)
             kept = [ln for ln in log.splitlines() if KEEP.search(ln)]
-            out.write(f"--- turn {turn} digits={args.digits}\n" + "\n".join(kept) + "\n")
+            out.write(f"--- turn {turn} digits={args.digits} sent_epoch={sent_at:.0f} waited_s={time.time() - sent_at:.0f}\n")
+            out.write("\n".join(kept) + "\n")
             out.flush()
             natives = [int(m.group(1)) for m in NATIVE.finditer(log)]
             last = natives[-1] if natives else None
