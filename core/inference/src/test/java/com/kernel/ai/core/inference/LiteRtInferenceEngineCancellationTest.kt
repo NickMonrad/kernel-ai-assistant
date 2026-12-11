@@ -21,6 +21,7 @@ import io.mockk.verifyOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -495,6 +496,57 @@ class LiteRtInferenceEngineCancellationTest {
         verify(exactly = 0) {
             swapped.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
         }
+    }
+
+    @Test
+    fun `a Stop the moment a one-shot reports generating stops it before its send`() = runBlocking {
+        // #2490 re-review: the one-shot is registered before isGenerating turns true, so a Stop that sees it running
+        // always finds it. The collector runs inside the setter (Unconfined), at that exact moment.
+        stubNativeCancelAndOneShotService()
+        installReplacementRuntime()
+        val stopped = CompletableDeferred<Unit>()
+        val watcher = launch(Dispatchers.Unconfined) {
+            inferenceEngine.isGenerating.collect { generating ->
+                if (generating && stopped.complete(Unit)) inferenceEngine.cancelGeneration()
+            }
+        }
+
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("extract") }
+        assertEquals("", withTimeout(3_000) { oneShot.await() })
+        watcher.cancel()
+
+        assertTrue(stopped.isCompleted)
+        verify(exactly = 0) {
+            conversation.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        }
+    }
+
+    @Test
+    fun `a Stop that lands during the send cancels the sent one-shot`() = runBlocking {
+        // #2490 re-review: the Stop arrives after the pre-send check but before the native task exists, so it has
+        // nothing to cancel. The check after the send must catch it and cancel the task.
+        every { InferenceGenerationService.startInternal(any()) } just runs
+        every { InferenceGenerationService.stopInternal(any()) } just runs
+        var inFlight: MessageCallback? = null
+        every {
+            conversation.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            inferenceEngine.cancelGeneration()
+            inFlight = secondArg<MessageCallback>()
+        }
+        every { conversation.cancelProcess() } answers {
+            inFlight?.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
+            inFlight = null
+        }
+        installReplacementRuntime()
+
+        // No callback is ever driven by the test: without the post-send check this waits for the 30 s timeout.
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("extract") }
+        assertEquals("", withTimeout(3_000) { oneShot.await() })
+
+        // Once by the Stop (no task yet), once by the one-shot's finally, which settles the sent task.
+        verify(exactly = 2) { conversation.cancelProcess() }
+        assertFalse(inferenceEngine.isGenerating.value)
     }
 
     /** A conversation that hands each sent callback to [callbacks] and whose cancel reports onError. */

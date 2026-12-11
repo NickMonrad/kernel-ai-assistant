@@ -2270,9 +2270,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.w(TAG, "generateOnce: failed to acquire mutex after 5s — engine busy")
                 return@withContext ""
             }
-            _isGenerating.value = true
+            // Register the one-shot before it reports generating, so a Stop that sees isGenerating always finds it.
             val oneShotId = oneShotIds.incrementAndGet()
             activeOneShotId.set(oneShotId)
+            _isGenerating.value = true
             var serviceStarted = false
             var sentConversation: Conversation? = null
             val nativeSettled = CompletableDeferred<Unit>()
@@ -2424,6 +2425,12 @@ class LiteRtInferenceEngine @Inject constructor(
                         callback,
                         if (requestedThinkingEnabled) mapOf("enable_thinking" to true) else emptyMap(),
                     )
+                }
+                // A Stop between the check above and the send found nothing running to cancel. Return; the finally
+                // cancels the sent task and waits for it to settle (#2490).
+                if (pendingOneShotCancelId.get() == oneShotId) {
+                    Log.d(TAG, "generateOnce: stopped during send")
+                    return@withContext ""
                 }
                 try {
                     withTimeout(timeoutMs) { latch.await() }
