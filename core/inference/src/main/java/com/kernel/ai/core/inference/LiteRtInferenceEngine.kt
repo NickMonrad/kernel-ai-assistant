@@ -1729,6 +1729,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
                 val thoughtStarted = thinkingStartedMs.get().takeIf { it >= 0 }
                 val reason = when {
+                    // A thinking-off pass is the blank-response retry, the last pass before the fallback: never cut it.
+                    // On device it still opens a hidden thought channel, but a cut there only swaps a late answer for the
+                    // fallback (#2419 S23U run, turn 5).
+                    !thinkingEnabledForGeneration -> null
                     isThinkingBudgetExceeded(
                         visibleChunkCount.get(),
                         maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()),

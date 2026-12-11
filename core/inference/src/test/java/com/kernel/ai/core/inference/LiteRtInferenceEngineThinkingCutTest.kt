@@ -119,6 +119,22 @@ class LiteRtInferenceEngineThinkingCutTest {
     }
 
     @Test
+    fun `a thinking-off pass is never cut, even past the budget`() = runBlocking {
+        val results = async(Dispatchers.Default) { inferenceEngine.generateWithoutThinking("hi").toList() }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        // On device the thinking-off retry still opens a thought channel in the raw text.
+        callback.onMessage(Message.model("<|channel>thought\n" + "t".repeat(THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN * 2)))
+        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        callback.onMessage(Message.model("<channel|>Visible answer"))
+        callback.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertTrue(emitted.any { it is GenerationResult.Token })
+        verify(exactly = 0) { conversation.cancelProcess() }
+    }
+
+    @Test
     fun `thinking under the budget is not cut`() = runBlocking {
         val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
         val callback = withTimeout(3_000) { callbacks.receive() }
