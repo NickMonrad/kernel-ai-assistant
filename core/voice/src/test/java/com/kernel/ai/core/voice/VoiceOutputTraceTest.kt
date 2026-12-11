@@ -40,4 +40,17 @@ class VoiceOutputTraceTest {
         VoiceOutputTrace.speakingStarted("sherpa", "hello")
         assertEquals(listOf("speaking_started engine=sherpa chars=5 part=1/1 text=hello"), seen)
     }
+
+    @Test
+    fun `timing lines carry engine, memory and milliseconds`() {
+        assertEquals("TTS first audio engine=inflect ms=812", VoiceOutputTrace.firstAudioLine("inflect", 812L))
+        assertEquals(
+            "TTS load engine=kokoro memAvailBefore=1529 memAvailAfter=812 ms=4100",
+            VoiceOutputTrace.loadLine("kokoro", 1529L, 812L, 4100L),
+        )
+        assertEquals(
+            "TTS load engine=inflect memAvailBefore=? memAvailAfter=? ms=90",
+            VoiceOutputTrace.loadLine("inflect", null, null, 90L),
+        )
+    }
 }

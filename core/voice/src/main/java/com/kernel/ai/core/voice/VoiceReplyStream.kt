@@ -80,6 +80,7 @@ class VoiceReplyStream<T>(
     private var queuedChunks = 0
     @Volatile private var lastSynthesisError: String? = null
     @Volatile private var audioWritten = false
+    private val requestedAtNanos = System.nanoTime()
     @Volatile private var playbackFailure: VoiceOutputResult.Unavailable? = null
     @Volatile private var underruns = 0
 
@@ -192,6 +193,7 @@ class VoiceReplyStream<T>(
                 if (!isCurrent()) break
                 val active = track ?: openTrack().also { track = it }
                 active.write(waveform, gain, isCurrent)
+                if (!audioWritten) VoiceOutputTrace.logFirstAudio(engine.lowercase(), requestedAtNanos)
                 audioWritten = true
             }
             track?.let { active ->

@@ -286,6 +286,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 return VoiceOutputResult.Unavailable(inflectLowMemoryMessage())
             }
             runner?.close()
+            val loadStart = System.nanoTime()
+            val memBefore = VoiceOutputTrace.memAvailableMiB()
             runner = try {
                 withNativeSynthesisWatchdogBlocking(
                     "Inflect", loadBudgetMs, onStuck = { runnerWedged = true }, onLateResult = { it.getOrNull()?.close() },
@@ -298,6 +300,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 return VoiceOutputResult.Unavailable("Inflect model initialization failed: ${error.message}")
             }
             runnerDirectory = modelDirectory
+            VoiceOutputTrace.logLoad("inflect", memBefore, loadStart)
         }
         if (frontendDataDirectory?.absolutePath != dataDirectory.absolutePath) {
             try {

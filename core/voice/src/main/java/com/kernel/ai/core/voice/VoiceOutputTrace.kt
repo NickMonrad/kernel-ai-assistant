@@ -70,6 +70,33 @@ object VoiceOutputTrace {
         if (testSink != null) testSink(line) else Log.i("KernelAI", line)
     }
 
+    /** MemAvailable in MiB, read the same way as the reply-time gate. Null when /proc/meminfo is unreadable. */
+    fun memAvailableMiB(): Long? = runCatching {
+        java.io.File("/proc/meminfo").useLines { lines ->
+            lines.firstOrNull { it.startsWith("MemAvailable:") }
+                ?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()
+        }
+    }.getOrNull()?.div(1024L)
+
+    internal fun firstAudioLine(engine: String, elapsedMs: Long): String =
+        "TTS first audio engine=$engine ms=$elapsedMs"
+
+    internal fun loadLine(engine: String, memBefore: Long?, memAfter: Long?, elapsedMs: Long): String =
+        "TTS load engine=$engine memAvailBefore=${memBefore ?: "?"} memAvailAfter=${memAfter ?: "?"} ms=$elapsedMs"
+
+    /** Time from the reply's request to its first PCM write. Engine id is lowercase, e.g. `inflect`, `kokoro`. */
+    fun logFirstAudio(engine: String, requestedAtNanos: Long) {
+        Log.i("KernelAI", firstAudioLine(engine, (System.nanoTime() - requestedAtNanos) / 1_000_000L))
+    }
+
+    /** Engine load: MemAvailable before (read by the caller) and after, plus load time. */
+    fun logLoad(engine: String, memBefore: Long?, loadStartNanos: Long) {
+        Log.i(
+            "KernelAI",
+            loadLine(engine, memBefore, memAvailableMiB(), (System.nanoTime() - loadStartNanos) / 1_000_000L),
+        )
+    }
+
     /** Epoch-stamped `KernelAI` log when playback stops (#2241). Engine name only, never text. */
     fun logSpeakingStopped(engine: String) {
         val line = "SpeakingStopped engine=$engine epochMs=${System.currentTimeMillis()}"
