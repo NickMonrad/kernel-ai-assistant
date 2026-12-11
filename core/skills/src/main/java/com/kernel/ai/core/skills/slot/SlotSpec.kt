@@ -7,6 +7,7 @@ import com.kernel.ai.core.skills.DAY_CUE_PARAM
 import com.kernel.ai.core.skills.DAY_PART_PARAM
 import com.kernel.ai.core.skills.TIME_OF_DAY_SLOT
 import com.kernel.ai.core.skills.alarmTimeParams
+import com.kernel.ai.core.skills.dayAfterIso
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.normalizeSpokenClock
 import com.kernel.ai.core.skills.pendingTimeOfDaySlot
@@ -53,19 +54,33 @@ private val DAY_TOKEN = Regex(
 )
 
 /**
- * A reply that is only "twelve", "midday", "noon" or "midnight" (optionally "at" first), as the clock it means (#2523):
- * "twelve" is "12", so it asks midday or midnight on set_alarm and reads 12:00 on a reminder, as "12" does; "midday" and
- * "noon" are "12 pm" (12:00); "midnight" is "12 am" (0:00). Other text is returned unchanged. The caller trims punctuation.
+ * A reply that is only "twelve", "midday", "noon" or "midnight", optionally with "at" first, or "12" or "twelve"
+ * before "noon" or "midnight" (#2523). Trailing commas and answer fillers ("please", "thanks") are ignored.
  */
-private val LONE_NOON_OR_MIDNIGHT = Regex("""^(?:at\s+)?(twelve|midday|noon|midnight)$""", RegexOption.IGNORE_CASE)
+private val LONE_NOON_OR_MIDNIGHT =
+    Regex("""^(?:at\s+)?(?:(?:twelve|12)\s+)?(twelve|midday|noon|midnight)$""", RegexOption.IGNORE_CASE)
 
-internal fun loneNoonOrMidnightAsDigits(text: String): String {
-    val word = LONE_NOON_OR_MIDNIGHT.find(text)?.groupValues?.get(1)?.lowercase() ?: return text
-    return when (word) {
-        "twelve" -> "12"
-        "midnight" -> "12 am"
-        else -> "12 pm"
-    }
+/** Fillers dropped from a lone noon or midnight reply before it is matched. Same words as [ANSWER_FILLERS] in ReminderBareHour. */
+private val LONE_REPLY_FILLERS = setOf("please", "pls", "thanks", "thank", "you", "mate")
+
+/** The lone word ("twelve", "midday", "noon" or "midnight") of a noon or midnight reply, or null for any other text. */
+internal fun loneNoonOrMidnightWord(text: String): String? {
+    val words = text.trim().split(Regex("\\s+"))
+        .map { it.trim(',', '.', '!', '?') }
+        .filter { it.isNotEmpty() && it.lowercase() !in LONE_REPLY_FILLERS }
+    return LONE_NOON_OR_MIDNIGHT.find(words.joinToString(" "))?.groupValues?.get(1)?.lowercase()
+}
+
+/**
+ * [text] as the clock digits a lone noon or midnight reply means (#2523): "twelve" is "12", so it asks midday or midnight
+ * on set_alarm and reads 12:00 on a reminder, as "12" does; "midday" and "noon" are "12 pm"; "midnight" is "12 am".
+ * Other text is returned unchanged.
+ */
+internal fun loneNoonOrMidnightAsDigits(text: String): String = when (loneNoonOrMidnightWord(text)) {
+    null -> text
+    "twelve" -> "12"
+    "midnight" -> "12 am"
+    else -> "12 pm"
 }
 
 /**
@@ -81,13 +96,31 @@ fun parseReminderScheduleReply(
     now: LocalDateTime = LocalDateTime.now(),
     existingDayPart: String? = null,
 ): Map<String, String> {
-    val cleaned = loneNoonOrMidnightAsDigits(normalizeSpokenClock(text.trim()).trimEnd('.', '!', '?'))
-    if (cleaned.isBlank()) return emptyMap()
+    val spoken = normalizeSpokenClock(text.trim()).trimEnd('.', '!', '?')
+    if (spoken.isBlank()) return emptyMap()
+    val lone = loneNoonOrMidnightWord(spoken)
+    val existingDayWord = existingDay?.let(::normalizeReminderDay)
+    // Midnight on a day said with "night" is the end of that night, read as "12 at night" as "twelve" is (#2164, #2523).
+    val cleaned = if (lone == "midnight" && existingDayWord != null && existingDayWord !in setOf("today", "tonight") &&
+        existingDayPart == "night"
+    ) {
+        "12 at night"
+    } else {
+        loneNoonOrMidnightAsDigits(spoken)
+    }
 
     val replyDay = DAY_TOKEN.find(cleaned)?.groupValues?.get(1)?.let(::normalizeReminderDay)
-    val day = replyDay ?: existingDay?.let(::normalizeReminderDay)
+    val day = replyDay ?: existingDayWord
     val schedule = reminderScheduleParams(cleaned, day, hasEveningCue(cleaned), now, existingDayPart)
         .filterKeys { it in REMINDER_SCHEDULE_KEYS }
+        .let { s ->
+            // Midnight on today or tonight is the midnight that ends that day: 00:00 on the day after (#2523).
+            if (lone == "midnight" && day in setOf("today", "tonight")) {
+                dayAfterIso("today", now)?.let { s + ("day" to it) } ?: s
+            } else {
+                s
+            }
+        }
     val hasSchedule = "time" in schedule || BARE_TIME_PARAM in schedule || DAY_PART_PARAM in schedule
     if (replyDay == null && !hasSchedule) return emptyMap()
     return schedule

@@ -113,6 +113,9 @@ class QuickIntentReminderPhrasingDeviceTest {
         assertEquals("12:00", parseReminderScheduleReply("at midday", now = now)["time"])
         assertEquals("12:00", parseReminderScheduleReply("twelve", now = now)["time"])
         assertEquals("0:00", parseReminderScheduleReply("midnight", now = now)["time"])
+        assertEquals("12:00", parseReminderScheduleReply("twelve noon, please", now = now)["time"])
+        assertEquals("12:00", parseReminderScheduleReply("12 noon", now = now)["time"])
+        assertEquals("2026-11-28", parseReminderScheduleReply("midnight", existingDay = "today", now = now)["day"])
     }
 
     @Test
