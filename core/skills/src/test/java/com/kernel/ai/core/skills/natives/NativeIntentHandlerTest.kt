@@ -901,7 +901,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `send_sms found contact builds an ACTION_SENDTO intent with an smsto URI`() {
+    fun `send_sms found contact opens the composer with an smsto URI`() {
         stubFoundPhone("Mary Jane Watson", "021111222")
         val parsed = mutableListOf<String>()
         every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
@@ -919,7 +919,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `send_email found contact builds an ACTION_SENDTO intent with a mailto URI`() {
+    fun `send_email found contact opens the composer with a mailto URI`() {
         every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
         coEvery { contactAliasRepository.getByAlias(any()) } returns null
         every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
@@ -945,7 +945,7 @@ class NativeIntentHandlerTest {
     }
 
     @Test
-    fun `make_call found contact builds an ACTION_CALL intent with a tel URI and is mocked, not dialled`() {
+    fun `make_call found contact launches a tel URI through the mocked startActivity`() {
         stubFoundPhone("Mary Jane Watson", "021111222")
         val parsed = mutableListOf<String>()
         every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
@@ -1061,7 +1061,6 @@ class NativeIntentHandlerTest {
         verify(exactly = 1) { context.startActivity(any()) }
     }
 
-    /** Cursor for the contacts name query: one row per [names] entry, read through column 0. */
     /** Stubs the Intent setters the handler calls on a constructed intent, so builder chains return it. */
     private fun stubBuiltIntent() {
         every { anyConstructed<Intent>().setFlags(any()) } answers { self as Intent }
@@ -1084,6 +1083,7 @@ class NativeIntentHandlerTest {
         } returns phoneCursor(PhoneRow(contactId = "7", displayName = name, phoneNumber = number))
     }
 
+    /** Cursor for the contacts name query: one row per [names] entry, read through column 0. */
     private fun contactNameCursor(vararg names: String): Cursor {
         var index = -1
         return mockk<Cursor>(relaxed = true) {
