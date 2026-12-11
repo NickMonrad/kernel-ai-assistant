@@ -250,7 +250,7 @@ class ActionsViewModelTest {
             override val schema = SkillSchema()
             override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Failure(
                 skillName = "run_intent",
-                error = "I don't know who Nick is yet. Add them in Settings → People & Contacts.",
+                error = "I don't know who Nick is yet. Add them in Tools, People and Contacts.",
                 technicalDetail = "Unresolved contact: send_sms",
                 actions = listOf(
                     com.kernel.ai.core.skills.SettingsAction(
@@ -277,6 +277,35 @@ class ActionsViewModelTest {
         assertEquals("send a message", insertedActions.single().userQuery)
         assertEquals(null, insertedActions.single().spokenSummary)
      }
+
+    @Test
+    fun `unknown contact in the send sms slot flow ends with the contacts reply, not a re-ask`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill(
+            responder = {
+                com.kernel.ai.core.skills.ContactLookupRecovery.notFoundResult("send_sms", "Zorblax")
+            },
+        )
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+
+        viewModel.executeAction("send a message")
+        advanceUntilIdle()
+        viewModel.onSlotReply("Zorblax")
+        advanceUntilIdle()
+        viewModel.onSlotReply("hi")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals(1, runIntentSkill.calls.size)
+        assertEquals(1, insertedActions.size)
+        assertEquals(false, insertedActions.single().isSuccess)
+        assertEquals("Tap below to sort it.", insertedActions.single().resultText)
+        assertEquals(
+            "I couldn't find Zorblax in your contacts. Add them in Tools, People and Contacts.",
+            viewModel.settingsActionState.value?.message,
+        )
+    }
 
     @Test
     fun `send email bare flow waits for contact subject and body before executing`() = runTest(dispatcher) {
