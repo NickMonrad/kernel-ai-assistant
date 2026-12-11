@@ -45,7 +45,7 @@ class SetupVoiceDevice @Inject constructor(
 
     /** True when Inflect Micro is release-eligible here (tier and ABI). Failed probes read as not eligible. */
     fun inflectEligible(): Boolean = try {
-        InflectMicroModelSpec.isReleaseEligible(hardwareTier(), Build.SUPPORTED_ABIS)
+        InflectMicroModelSpec.isReleaseEligible(Build.SUPPORTED_ABIS)
     } catch (e: Exception) {
         false
     }

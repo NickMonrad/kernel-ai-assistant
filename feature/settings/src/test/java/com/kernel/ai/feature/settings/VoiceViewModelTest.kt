@@ -14,6 +14,7 @@ import com.kernel.ai.core.voice.WAKE_WORD_DEFAULT_THRESHOLD
 import com.kernel.ai.core.voice.AndroidNativeRecognitionAvailability
 import com.kernel.ai.core.voice.AndroidNativeRecognitionLocaleStatus
 import com.kernel.ai.core.voice.AndroidNativeRecognitionSupport
+import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
@@ -70,6 +71,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -127,10 +129,20 @@ class VoiceViewModelTest {
     private val chatModelLoader: ChatModelLoader = mockk<ChatModelLoader> {
         coEvery { ensureLoaded() } returns ChatModelLoadResult.Loaded
     }
-    private val inflectMicroVoiceOutputController: InflectMicroVoiceOutputController = mockk(relaxed = true)
+    private val inflectMicroVoiceOutputController: InflectMicroVoiceOutputController = mockk(relaxed = true) {
+        coEvery { measureSpeed(any()) } returns KokoroSpeedResult.Measured(
+            audioSeconds = 10.0,
+            synthesisSeconds = 2.0,
+            firstChunkSeconds = 0.1,
+            peakMemoryMb = 900L,
+        )
+    }
     private val androidTextToSpeechController: AndroidTextToSpeechController = mockk(relaxed = true)
     private val kokoroSpeedCheckCache: KokoroSpeedCheckCache = mockk(relaxed = true)
     private val kokoroAutoCheck: KokoroAutoCheck = mockk(relaxed = true) {
+        every { progress } returns MutableStateFlow(null)
+    }
+    private val inflectMicroAutoCheck: InflectMicroAutoCheck = mockk(relaxed = true) {
         every { progress } returns MutableStateFlow(null)
     }
     private val asr4allSizeSwitcher: Asr4allSizeSwitcher = mockk(relaxed = true) {
@@ -294,6 +306,7 @@ class VoiceViewModelTest {
         androidTextToSpeechController,
         kokoroSpeedCheckCache,
         kokoroAutoCheck,
+        inflectMicroAutoCheck,
     )
 
     @BeforeEach
@@ -329,6 +342,10 @@ class VoiceViewModelTest {
         coEvery { voiceOutputPreferences.setSpokenResponsesEnabled(any()) } just Runs
         coEvery { voiceOutputPreferences.setSelectedEngine(any()) } just Runs
         coEvery { voiceOutputPreferences.setPendingKokoroCheck(any()) } just Runs
+        // Inflect (#2494): no stored pass, so choosing Inflect runs the check, which passes in these tests.
+        every { voiceOutputPreferences.inflectSpeedPass } returns MutableStateFlow(null)
+        coEvery { voiceOutputPreferences.setPendingInflectCheck(any()) } just Runs
+        coEvery { voiceOutputPreferences.setInflectSpeedPass(any()) } just Runs
         coEvery { voiceOutputPreferences.setSelectedSherpaVoice(any()) } just Runs
         coEvery { voiceOutputPreferences.setSherpaSpeed(any()) } just Runs
         coEvery { voiceOutputPreferences.setVoicePitch(any()) } just Runs
@@ -455,6 +472,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -495,6 +513,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -535,6 +554,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -648,6 +668,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
 
         testDispatcher.scheduler.advanceUntilIdle()
@@ -689,6 +710,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -921,6 +943,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1018,18 +1041,18 @@ class VoiceViewModelTest {
     }
 
     @Test
-    fun `setVoiceOutputEngine accepts Inflect before prerequisites and starts no downloads`() = runTest {
+    fun `tapping Inflect before prerequisites selects nothing and starts no downloads`() = runTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
         assertFalse(viewModel.uiState.value.isInflectMicroReady)
-        coVerify { voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental) }
+        coVerify(exactly = 0) { voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental) }
         io.mockk.verify(exactly = 0) {
             modelDownloadManager.startDownload(any())
             sherpaVoicePackDownloadManager.startDownload(any())
@@ -1037,7 +1060,7 @@ class VoiceViewModelTest {
     }
 
     @Test
-    fun `selecting Inflect while its bundle downloads keeps Inflect selected`() = runTest {
+    fun `selecting Inflect while its bundle downloads does not select it (#2494)`() = runTest {
         modelDownloadStates.value = modelDownloadStates.value.toMutableMap().apply {
             put(KernelModel.INFLECT_MICRO_DURATION, DownloadState.Downloading(progress = 0.4f))
             put(KernelModel.INFLECT_MICRO_DECODE, DownloadState.Error("stale partial file"))
@@ -1047,7 +1070,7 @@ class VoiceViewModelTest {
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
@@ -1065,7 +1088,7 @@ class VoiceViewModelTest {
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
@@ -1095,7 +1118,7 @@ class VoiceViewModelTest {
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.InflectMicroExperimental)
         testDispatcher.scheduler.advanceUntilIdle()
 
-        assertEquals(
+        assertNotEquals(
             VoiceOutputEngine.InflectMicroExperimental,
             viewModel.uiState.value.selectedOutputEngine,
         )
@@ -1286,6 +1309,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1343,6 +1367,7 @@ class VoiceViewModelTest {
             androidTextToSpeechController,
             kokoroSpeedCheckCache,
             kokoroAutoCheck,
+            inflectMicroAutoCheck,
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
@@ -1649,5 +1674,44 @@ class VoiceViewModelTest {
         )
         viewModel.uiState.first { it.asr4allSwitchFailure == TERMS_NOT_ACCEPTED_MESSAGE }
         assertEquals(false, viewModel.uiState.value.termsAccepted)
+    }
+
+    @Test
+    fun `Check again measures Inflect even when a pass is stored (#2494)`() = runTest {
+        every { voiceOutputPreferences.inflectSpeedPass } returns MutableStateFlow("stored-pass")
+        modelDownloadStates.value = modelDownloadStates.value.toMutableMap().apply {
+            InflectMicroModelSpec.requiredModels.forEach { required ->
+                put(
+                    KernelModel.entries.first { it.fileName == required.fileName },
+                    DownloadState.Downloaded("/models/${required.fileName}"),
+                )
+            }
+        }
+        sherpaDownloadStates.value = sherpaDownloadStates.value.toMutableMap().apply {
+            put(SherpaPiperVoice.JennyDioco, VoicePackDownloadState.Downloaded("/voices/jenny"))
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+    }
+
+    @Test
+    fun `a check tapped while the Inflect download runs says it waits for the download (#2494)`() = runTest {
+        modelDownloadStates.value = modelDownloadStates.value.toMutableMap().apply {
+            put(KernelModel.INFLECT_MICRO_DURATION, DownloadState.Downloading(progress = 0.4f))
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(
+            KokoroSpeedUiState.CannotRun(INFLECT_STILL_DOWNLOADING_MESSAGE),
+            viewModel.uiState.value.inflectSpeed,
+        )
+        coVerify(exactly = 0) { inflectMicroVoiceOutputController.measureSpeed(any()) }
     }
 }

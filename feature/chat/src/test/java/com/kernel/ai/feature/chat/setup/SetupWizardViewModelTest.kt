@@ -717,8 +717,9 @@ class SetupWizardViewModelTest {
 
         vm.finishFromDownloadStep()
 
+        // The pick leaves a pending background check; the engine is selected only when the check passes (#2494).
+        coVerify { voiceOutputPreferences.setPendingInflectCheck(true) }
         coVerifyOrder {
-            voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental)
             downloadNetworkPreferences.setChoice(DownloadNetworkChoice.WIFI_ONLY)
             downloadManager.startDownload(KernelModel.INFLECT_MICRO_DURATION, any(), any(), any())
             downloadManager.startDownload(KernelModel.INFLECT_MICRO_DECODE, any(), any(), any())

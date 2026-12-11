@@ -1,0 +1,160 @@
+package com.kernel.ai.core.voice
+
+import android.content.Context
+import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
+import com.kernel.ai.core.voice.kokoro.KokoroCheckProgress
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import com.kernel.ai.core.voice.kokoro.KOKORO_CHECK_UNAVAILABLE_MESSAGE
+import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+
+/** Outcome of the background Inflect check from setup (#2494), the counterpart of KokoroAutoCheckResult (#2173). */
+sealed interface InflectAutoCheckResult {
+    /** Inflect was selected on a pass. */
+    data object Passed : InflectAutoCheckResult
+
+    /** Too slow for Inflect; the voice stays on [stayingOn]. */
+    data class TooSlow(val measured: KokoroSpeedResult.Measured, val stayingOn: String) : InflectAutoCheckResult
+
+    /** Not enough free memory to load Inflect; the voice stays on [stayingOn]. */
+    data class MemoryShort(val unavailable: KokoroSpeedResult.Unavailable, val stayingOn: String) : InflectAutoCheckResult
+
+    /** The check could not run at all. */
+    data class CannotRun(val unavailable: KokoroSpeedResult.Unavailable) : InflectAutoCheckResult
+
+    fun message(): String = when (this) {
+        is Passed -> "Inflect Micro is on. This phone speaks it smoothly."
+        is TooSlow -> inflectTooSlowMessage(stayingOn)
+        is MemoryShort -> "${inflectLowMemoryMessage()} Staying on $stayingOn."
+        is CannotRun -> unavailable.message
+    }
+}
+
+/** What an automatic run does with its measured result: whether to select Inflect, and which result to show. */
+internal data class InflectAutoCheckDecision(val selectInflect: Boolean, val result: InflectAutoCheckResult?)
+
+/**
+ * Decides the automatic run's effect. A voice the user changed while the check ran stands: no selection, no result.
+ * [measured] is null when a pass stored on this build was reused without measuring.
+ */
+internal fun decideInflectAutoCheck(
+    engineAtStart: VoiceOutputEngine,
+    engineNow: VoiceOutputEngine,
+    measured: KokoroSpeedResult?,
+): InflectAutoCheckDecision {
+    if (engineNow != engineAtStart) return InflectAutoCheckDecision(selectInflect = false, result = null)
+    val stayingOn = VoiceOutputCopy.title(engineAtStart)
+    val result = when (measured) {
+        null -> InflectAutoCheckResult.Passed
+        is KokoroSpeedResult.Measured ->
+            if (inflectCheckPasses(measured)) InflectAutoCheckResult.Passed
+            else InflectAutoCheckResult.TooSlow(measured, stayingOn)
+        is KokoroSpeedResult.Unavailable ->
+            if (measured.memoryShort) InflectAutoCheckResult.MemoryShort(measured, stayingOn)
+            else InflectAutoCheckResult.CannotRun(measured)
+    }
+    return InflectAutoCheckDecision(selectInflect = result is InflectAutoCheckResult.Passed, result = result)
+}
+
+/**
+ * The once-only check that runs after an Inflect pick in setup (#2494), the counterpart of KokoroAutoCheck (#2173). It
+ * waits until the Inflect graphs and the chat model are ready, measures with the same speed and memory gate, and selects
+ * Inflect on a pass. The pending flag is cleared after the run, so it never repeats.
+ */
+@Singleton
+class InflectMicroAutoCheck @Inject constructor(
+    private val voiceOutputPreferences: VoiceOutputPreferences,
+    private val inflectController: InflectMicroVoiceOutputController,
+    @ApplicationContext private val context: Context,
+) {
+    private val _progress = MutableStateFlow<KokoroCheckProgress?>(null)
+    /** Progress of a running check, for the Settings card. */
+    val progress: StateFlow<KokoroCheckProgress?> = _progress.asStateFlow()
+
+    private val _result = MutableStateFlow<InflectAutoCheckResult?>(null)
+    val result: StateFlow<InflectAutoCheckResult?> = _result.asStateFlow()
+
+    /** Returns the pending result and clears it, so only the first screen that shows it gets it. */
+    fun takeResult(): InflectAutoCheckResult? = _result.getAndUpdate { null }
+
+    /** Starts waiting for the pending check; [loadChatModel] is called once the conditions hold. */
+    fun start(
+        scope: CoroutineScope,
+        chatModelReady: Flow<Boolean>,
+        graphsReady: Flow<Boolean>,
+        inferenceIdle: Flow<Boolean>,
+        loadChatModel: suspend () -> KokoroChatModelState,
+    ) {
+        scope.launch {
+            combine(chatModelReady, graphsReady, voiceOutputPreferences.pendingInflectCheck) { chat, graphs, pending ->
+                chat && graphs && pending
+            }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect { runOnce(loadChatModel, inferenceIdle) }
+        }
+    }
+
+    internal suspend fun runOnce(
+        loadChatModel: suspend () -> KokoroChatModelState,
+        inferenceIdle: Flow<Boolean>,
+    ): InflectAutoCheckResult? {
+        if (!voiceOutputPreferences.pendingInflectCheck.first()) return null
+        val engineAtStart = voiceOutputPreferences.selectedEngine.first()
+        val passKey = inflectSpeedCheckKey(context)
+        // A pass stored on this build stands: no measurement, straight to Inflect (as Kokoro's cache does, #2174).
+        val alreadyPassed = voiceOutputPreferences.inflectSpeedPass.first() == passKey
+        val measured: KokoroSpeedResult? = if (alreadyPassed) null else voiceSpeedCheckLock.withLock {
+            measureWithProgress(loadChatModel, inferenceIdle)
+        }
+        when {
+            measured == null -> Unit
+            inflectCheckPasses(measured) -> voiceOutputPreferences.setInflectSpeedPass(passKey)
+            else -> voiceOutputPreferences.setInflectSpeedPass(null)
+        }
+        val engineNow = voiceOutputPreferences.selectedEngine.first()
+        val decision = decideInflectAutoCheck(engineAtStart, engineNow, measured)
+        if (decision.selectInflect) {
+            voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental)
+        } else if (engineNow != VoiceOutputEngine.InflectMicroExperimental) {
+            // Frees the runner the check loaded. An engine the user chose during the check keeps it loaded.
+            inflectController.unloadEngine()
+        }
+        voiceOutputPreferences.setPendingInflectCheck(false)
+        decision.result?.let { _result.value = it }
+        return decision.result
+    }
+
+    private suspend fun measureWithProgress(
+        loadChatModel: suspend () -> KokoroChatModelState,
+        inferenceIdle: Flow<Boolean>,
+    ): KokoroSpeedResult =
+        try {
+            _progress.value = KokoroCheckProgress(0, KOKORO_SPEED_TEST_RUNS)
+            when (loadChatModel()) {
+                KokoroChatModelState.READY -> {
+                    inferenceIdle.first { it }
+                    inflectController.measureSpeed { run, runs -> _progress.value = KokoroCheckProgress(run, runs) }
+                }
+                KokoroChatModelState.NO_MODEL -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
+                KokoroChatModelState.FAILED -> KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
+            }
+        } finally {
+            _progress.value = null
+        }
+}

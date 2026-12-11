@@ -1,6 +1,5 @@
 package com.kernel.ai.core.voice
 
-import com.kernel.ai.core.inference.hardware.HardwareTier
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -53,7 +52,6 @@ class VoiceOutputPreferencesTest {
     @Test
     fun `resolveForBuild keeps persisted Inflect on eligible release device`() {
         val inflectEligible = InflectMicroModelSpec.isReleaseEligible(
-            tier = HardwareTier.FLAGSHIP,
             supportedAbis = arrayOf("arm64-v8a"),
         )
         assertEquals(
@@ -69,7 +67,6 @@ class VoiceOutputPreferencesTest {
     @Test
     fun `resolveForBuild demotes persisted Inflect on flagship wrong ABI`() {
         val inflectEligible = InflectMicroModelSpec.isReleaseEligible(
-            tier = HardwareTier.FLAGSHIP,
             supportedAbis = arrayOf("x86_64"),
         )
         assertEquals(
