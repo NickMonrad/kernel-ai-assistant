@@ -30,7 +30,7 @@ LOG_TAGS = ["KernelAI:*", "KernelOOM:*", "LiteRtInferenceEngine:*"]
 TURN_DONE = re.compile(r"turn_context |retry also produced 0 tokens|Generation error|context_overflow_retry")
 NATIVE = re.compile(r"turn_context native_tokens=(\d+)")
 KEEP = re.compile(
-    r"turn_context|blank_response_guard|Generation complete|thinking_off_for_pass|context_overflow|"
+    r"turn_context|blank_response_guard|Generation complete|thinking_off_for_pass|thinking_budget_exceeded|thinking_wallclock_exceeded|thinking_trace|watchdog_no_callback|context_overflow|"
     r"generation_retry|Generation error|proactive|history_replay"
 )
 
