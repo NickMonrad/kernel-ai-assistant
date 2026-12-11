@@ -823,7 +823,6 @@ class PronunciationLexiconTest {
         Triple("mai", Accent.GB, "mˈI"),
         Triple("haere", Accent.US, "hˈIɾɛ"),
         Triple("haere", Accent.GB, "hˈIɾɛ"),
-        Triple("kite", Accent.US, "kˈɪtɛ"),
         Triple("anō", Accent.US, "ˈɐnO"),
         Triple("kaitiaki", Accent.US, "kˌItɪˈɐkɪ"),
         Triple("puku", Accent.US, "pˈʊkʊ"),
@@ -842,9 +841,8 @@ class PronunciationLexiconTest {
     private val roundTwoPiperPicks = listOf(
         "tēnā kōrua" to "tay-nah kaw-doo-uh",
         "mōrena" to "maw-reh-nuh",
-        "ata" to "uh-tuh",
-        "mārie" to "mah-dih-eh",
-        "pō" to "paw",
+        "ata mārie" to "uh-tuh mah-dih-eh",
+        "pō mārie" to "paw mah-dih-eh",
         "ka kite anō" to "kuh kih-teh uh-naw",
         "mā te wā" to "mah teh wah",
         "waiata" to "weye-uh-tuh",
@@ -867,6 +865,15 @@ class PronunciationLexiconTest {
         assertEquals("paw mah-dih-eh", piper("pō mārie"))
         assertEquals("kuh kih-teh uh-naw", piper("ka kite anō"))
         assertEquals("mah teh wah", piper("mā te wā"))
+    }
+
+    @Test
+    fun `round-two phrases leave Marie Curie and PO Box unchanged for Cori`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Marie Curie", piper("Marie Curie"))
+        assertEquals("marie curie", piper("marie curie"))
+        assertEquals("PO Box", piper("PO Box"))
+        assertEquals("Po box", piper("Po box"))
     }
 
     @Test
@@ -919,6 +926,9 @@ class PronunciationLexiconTest {
         // "ka" (Heart, W13 blank) and "rā" (Heart, W11 none) are held: no Heart entry.
         assertEquals(null, PronunciationLexicon.phonemesFor("ka", Engine.KOKORO, Accent.US))
         assertEquals(null, PronunciationLexicon.phonemesFor("rā", Engine.KOKORO, Accent.US))
+        // "kite" (Heart) is held: it would break the English word, and phonemes cannot be phrases yet (#2498).
+        assertEquals(null, PronunciationLexicon.phonemesFor("kite", Engine.KOKORO, Accent.US))
+        assertEquals("kite", kokoroUs("kite"))
         // "te" and "e" are held: a single-letter or article entry would also hit "Te Kuiti" and "e-mail".
         assertEquals(null, PronunciationLexicon.phonemesFor("te", Engine.KOKORO, Accent.US))
         assertEquals(null, PronunciationLexicon.phonemesFor("te", Engine.KOKORO, Accent.GB))
@@ -932,5 +942,31 @@ class PronunciationLexiconTest {
         // Kia ora keeps its shipped respelling; the koutou phonemes keep the word in the text.
         assertEquals("Kee-ora koutou", kokoroUs("kia ora koutou"))
         assertEquals("Kee-ora koutou", kokoroGb("kia ora koutou"))
+    }
+
+    @Test
+    fun `short all-capitals acronyms are never respelled, for any engine`() {
+        install("ma" to "mah", "wa" to "wah", "ra" to "dah", "po" to "paw", "ata" to "uh-tuh")
+        val acronyms = "MA WA RA PO Box ATA"
+        assertEquals(acronyms, piper(acronyms))
+        assertEquals(acronyms, kokoroUs(acronyms))
+        assertEquals(acronyms, kokoroGb(acronyms))
+        assertEquals(null, PronunciationLexicon.phonemesFor("MA", Engine.KOKORO, Accent.US))
+        // Ordinary case still matches: lower case, and a capital first letter.
+        assertEquals("mah wah dah paw uh-tuh", piper("ma wa ra po ata"))
+        assertEquals("mah", piper("Ma"))
+    }
+
+    @Test
+    fun `shipped asset keeps mā and wā matching in lower case and with a capital first letter`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("mˈɑː", PronunciationLexicon.phonemesFor("mā", Engine.KOKORO, Accent.US))
+        assertEquals("mˈɑː", PronunciationLexicon.phonemesFor("Mā", Engine.KOKORO, Accent.US))
+        assertEquals("wˈɑː", PronunciationLexicon.phonemesFor("wā", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("MA", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("WA", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("RA", Engine.KOKORO, Accent.GB))
+        assertEquals("MA WA RA", kokoroGb("MA WA RA"))
+        assertEquals("mā te wā", kokoroUs("mā te wā"))
     }
 }
