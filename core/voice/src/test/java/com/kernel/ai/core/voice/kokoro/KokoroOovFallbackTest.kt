@@ -230,8 +230,8 @@ class KokoroOovFallbackTest {
             )
             val known = mapOf("tena" to "tˈɛnə", "koutou" to "kˈuːtuː", "whanau" to "wˈænaʊ")
             val cases = listOf(
-                Triple(NativeKokoroPhonemizer.LOCALE_EN_GB, PronunciationLexicon.Accent.GB, "tˈenɑː kˈQtQ, fˈɑːnQ."),
-                Triple(NativeKokoroPhonemizer.LOCALE_EN_US, PronunciationLexicon.Accent.US, "tˈenɑː kˈOtO, fˈɑːnoʊ."),
+                Triple(NativeKokoroPhonemizer.LOCALE_EN_GB, PronunciationLexicon.Accent.GB, "tˈenɑː kˌQtˈQ, fˈɑːnQ."),
+                Triple(NativeKokoroPhonemizer.LOCALE_EN_US, PronunciationLexicon.Accent.US, "tˈenɑː kˌOtˈO, fˈɑːnoʊ."),
             )
             for ((locale, accent, expected) in cases) {
                 val input = KokoroTextFrontend.phonemizerInput("Tēnā koutou, whānau.", locale, false)
@@ -239,9 +239,67 @@ class KokoroOovFallbackTest {
                     DroppingPhonemis(known),
                     input,
                     phonemeOverride = { PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, accent) },
+                    phraseRuns = { PronunciationLexicon.phonemeRuns(it, PronunciationLexicon.Engine.KOKORO, accent) },
                 )
                 assertEquals(expected, result, "locale=$locale input=$input")
             }
+        } finally {
+            PronunciationLexicon.install(before)
+        }
+    }
+
+    @Test
+    fun phrase_phonemes_replace_the_phrase_words_together_and_keep_punctuation() {
+        // #2498: a phrase run takes the place of its two located words, and the punctuation after the second stays.
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                listOf(
+                    PronunciationLexicon.Entry(
+                        word = "tēnā koutou",
+                        say = "te-nah koh-toh",
+                        verify = false,
+                        accent = PronunciationLexicon.Accent.GB,
+                        phonemes = "tˈenɑː kˌQtˈQ",
+                    ),
+                ),
+            )
+            val result = KokoroOovFallback.phonemize(
+                DroppingPhonemis(mapOf("tena" to "tˈɛnə", "koutou" to "kˈuːtuː", "now" to "nˈW")),
+                "Tena koutou. Now",
+                phraseRuns = {
+                    PronunciationLexicon.phonemeRuns(it, PronunciationLexicon.Engine.KOKORO, PronunciationLexicon.Accent.GB)
+                },
+            )
+            assertEquals("tˈenɑː kˌQtˈQ. nˈW", result)
+        } finally {
+            PronunciationLexicon.install(before)
+        }
+    }
+
+    @Test
+    fun phrase_keep_token_leaves_its_word_to_phonemis_and_the_rest_take_the_phrase_phonemes() {
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                listOf(
+                    PronunciationLexicon.Entry(
+                        word = "kia kaha",
+                        say = "kee-uh kaha",
+                        verify = false,
+                        accent = PronunciationLexicon.Accent.GB,
+                        phonemes = "kˈiːə ${PronunciationLexicon.KEEP_PHONEME}",
+                    ),
+                ),
+            )
+            val result = KokoroOovFallback.phonemize(
+                DroppingPhonemis(mapOf("kia" to "xx", "kaha" to "kˈɑhɑ", "now" to "nˈW")),
+                "Kia kaha, now",
+                phraseRuns = {
+                    PronunciationLexicon.phonemeRuns(it, PronunciationLexicon.Engine.KOKORO, PronunciationLexicon.Accent.GB)
+                },
+            )
+            assertEquals("kˈiːə kˈɑhɑ, nˈW", result)
         } finally {
             PronunciationLexicon.install(before)
         }
