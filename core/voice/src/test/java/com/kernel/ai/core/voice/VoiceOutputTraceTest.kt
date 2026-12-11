@@ -45,11 +45,11 @@ class VoiceOutputTraceTest {
     fun `timing lines carry engine, memory and milliseconds`() {
         val proc = VoiceOutputTrace.ProcMem(rssMb = 2100L, hwmMb = 2300L)
         assertEquals(
-            "TTS first audio engine=inflect ms=812 firstSentenceMs=300 sentenceToPcmMs=512 rssMb=2100 hwmMb=2300",
+            "TTS first audio engine=inflect ms=812 firstSentenceMs=300 sentenceToPcmMs=512 chunkSynthMs=? chunkAudioMs=? rssMb=2100 hwmMb=2300",
             VoiceOutputTrace.firstAudioLine("inflect", 812L, 300L, proc),
         )
         assertEquals(
-            "TTS first audio engine=kokoro ms=812 firstSentenceMs=? sentenceToPcmMs=? rssMb=? hwmMb=?",
+            "TTS first audio engine=kokoro ms=812 firstSentenceMs=? sentenceToPcmMs=? chunkSynthMs=? chunkAudioMs=? rssMb=? hwmMb=?",
             VoiceOutputTrace.firstAudioLine("kokoro", 812L, null, VoiceOutputTrace.ProcMem(null, null)),
         )
         assertEquals(

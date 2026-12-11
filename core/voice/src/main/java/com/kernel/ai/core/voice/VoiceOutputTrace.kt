@@ -135,9 +135,17 @@ object VoiceOutputTrace {
      * First audio, split in two: [firstSentenceMs] is request to the first complete sentence text, and the
      * sentence-to-PCM part is the difference. Null when the sentence time was not recorded.
      */
-    internal fun firstAudioLine(engine: String, elapsedMs: Long, firstSentenceMs: Long?, proc: ProcMem): String =
+    internal fun firstAudioLine(
+        engine: String,
+        elapsedMs: Long,
+        firstSentenceMs: Long?,
+        proc: ProcMem,
+        chunkSynthMs: Long? = null,
+        chunkAudioMs: Long? = null,
+    ): String =
         "TTS first audio engine=$engine ms=$elapsedMs firstSentenceMs=${firstSentenceMs ?: "?"} " +
             "sentenceToPcmMs=${firstSentenceMs?.let { elapsedMs - it } ?: "?"} " +
+            "chunkSynthMs=${chunkSynthMs ?: "?"} chunkAudioMs=${chunkAudioMs ?: "?"} " +
             "rssMb=${proc.rssMb ?: "?"} hwmMb=${proc.hwmMb ?: "?"}"
 
     /** One starvation of the playback track: the next PCM was not ready when the previous one finished. */
@@ -163,10 +171,16 @@ object VoiceOutputTrace {
      * Time from the reply's request to its first PCM write, with process memory at that moment. [firstSentenceAtNanos]
      * is when the first complete sentence text was ready (0 when not recorded). Engine id is lowercase.
      */
-    fun logFirstAudio(engine: String, requestedAtNanos: Long, firstSentenceAtNanos: Long) {
+    fun logFirstAudio(
+        engine: String,
+        requestedAtNanos: Long,
+        firstSentenceAtNanos: Long,
+        chunkSynthMs: Long? = null,
+        chunkAudioMs: Long? = null,
+    ) {
         val elapsedMs = (System.nanoTime() - requestedAtNanos) / 1_000_000L
         val sentenceMs = firstSentenceAtNanos.takeIf { it > 0L }?.let { (it - requestedAtNanos) / 1_000_000L }
-        Log.i("KernelAI", firstAudioLine(engine, elapsedMs, sentenceMs, procMem()))
+        Log.i("KernelAI", firstAudioLine(engine, elapsedMs, sentenceMs, procMem(), chunkSynthMs, chunkAudioMs))
     }
 
     fun logGap(engine: String, gapNanos: Long) {

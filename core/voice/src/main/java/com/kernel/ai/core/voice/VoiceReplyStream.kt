@@ -83,6 +83,9 @@ class VoiceReplyStream<T>(
     private val requestedAtNanos = System.nanoTime()
     /** When the first complete sentence text was ready (its chunk was produced); 0 until then. */
     @Volatile private var firstSentenceAtNanos = 0L
+    /** Synthesis time and audio length of the first chunk; -1 until it is synthesized. */
+    @Volatile private var firstChunkSynthMs = -1L
+    @Volatile private var firstChunkAudioMs = -1L
     @Volatile private var playbackFailure: VoiceOutputResult.Unavailable? = null
     @Volatile private var underruns = 0
 
@@ -138,6 +141,7 @@ class VoiceReplyStream<T>(
             val unit = units.next()
             if (firstSentenceAtNanos == 0L) firstSentenceAtNanos = System.nanoTime()
             if (closed.get()) return
+            val synthStart = System.nanoTime()
             val waveform = try {
                 synthesize(unit) ?: return
             } catch (error: CancellationException) {
@@ -147,6 +151,10 @@ class VoiceReplyStream<T>(
             } catch (error: Throwable) {
                 unitFailed(error)
                 continue
+            }
+            if (queuedChunks == 0) {
+                firstChunkSynthMs = (System.nanoTime() - synthStart) / 1_000_000L
+                firstChunkAudioMs = waveform.size * 1_000L / sampleRate
             }
             if (!enqueue(finishChunkEdges(waveform, sampleRate))) return
             queuedChunks++
@@ -199,7 +207,15 @@ class VoiceReplyStream<T>(
                 val gap = gaps.onWaveform(System.nanoTime(), waveform.size)
                 if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
                 active.write(waveform, gain, isCurrent)
-                if (!audioWritten) VoiceOutputTrace.logFirstAudio(engine.lowercase(), requestedAtNanos, firstSentenceAtNanos)
+                if (!audioWritten) {
+                    VoiceOutputTrace.logFirstAudio(
+                        engine.lowercase(),
+                        requestedAtNanos,
+                        firstSentenceAtNanos,
+                        chunkSynthMs = firstChunkSynthMs.takeIf { it >= 0L },
+                        chunkAudioMs = firstChunkAudioMs.takeIf { it >= 0L },
+                    )
+                }
                 audioWritten = true
             }
             track?.let { active ->
