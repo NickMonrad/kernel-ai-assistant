@@ -2,8 +2,10 @@ package com.kernel.ai.core.skills.natives
 
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
+import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillParameter
@@ -25,7 +27,11 @@ class SaveMemorySkill @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val embeddingEngine: EmbeddingEngine,
     private val userProfileRepository: UserProfileRepository,
+    private val nativeIntentHandler: NativeIntentHandler,
 ) : Skill {
+
+    /** #2516 — one router for the dictated-list guard, created on first use (the router holds no mutable state). */
+    private val listRouter: QuickIntentRouter by lazy { QuickIntentRouter() }
 
     override val name = "save_memory"
     override val description =
@@ -87,9 +93,17 @@ bulk_add_to_list (two or more items) for that instead.
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }
-                // #2516 — a dictated list is asked about, never saved as a memory.
-                dictatedListPromptForSaveMemory(rawContent, userName)?.let { prompt ->
-                    return@withContext SkillResult.DirectReply(prompt)
+                // #2516 — on the LLM tool path only, a dictated list is never saved as a memory: a named list is added
+                // through the same add_to_list handler the router uses; an unnamed one is asked about, with the items.
+                if (call.route == IntentRoute.LLM_TOOL) {
+                    dictatedListIntent(listRouter, rawContent, userName)?.let { intent ->
+                        val listNamed = intent.params["list_name"]?.isNotBlank() == true
+                        return@withContext if (listNamed) {
+                            nativeIntentHandler.handle("add_to_list", intent.params, IntentRoute.LLM_TOOL)
+                        } else {
+                            SkillResult.DirectReply(dictatedListQuestion(intent.params["item"].orEmpty()))
+                        }
+                    }
                 }
                 // Defense-in-depth: normalise first-person pronouns even if E4B didn't convert
                 // them (e.g. "my mum's name is Susan" → "Nick's mum's name is Susan").

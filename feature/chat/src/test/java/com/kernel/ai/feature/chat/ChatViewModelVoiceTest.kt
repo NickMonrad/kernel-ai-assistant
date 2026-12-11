@@ -3943,7 +3943,7 @@ class ChatViewModelVoiceTest {
         val embeddings = mockk<EmbeddingEngine>(relaxed = true)
         coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
         every { skillRegistry.get("save_memory") } returns
-            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true))
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true))
         val realToolSet = realActionToolSet()
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.saveMemory("apples")
