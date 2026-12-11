@@ -27,4 +27,29 @@ class ThinkingBudgetTest {
         assertTrue(THINKING_BUDGET_TOKENS == 1536)
         assertTrue(THINKING_CHARS_PER_TOKEN == 3)
     }
+
+    @Test
+    fun `wall clock is not exceeded before the first thought callback`() {
+        assertFalse(isThinkingWallClockExceeded(visibleChunks = 0, thinkingStartedMs = null, nowMs = Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `wall clock is not exceeded just under the backstop`() {
+        assertFalse(isThinkingWallClockExceeded(visibleChunks = 0, thinkingStartedMs = 1_000L, nowMs = 1_000L + THINKING_WALL_CLOCK_MS - 1))
+    }
+
+    @Test
+    fun `wall clock is exceeded exactly at the backstop with no visible text`() {
+        assertTrue(isThinkingWallClockExceeded(visibleChunks = 0, thinkingStartedMs = 1_000L, nowMs = 1_000L + THINKING_WALL_CLOCK_MS))
+    }
+
+    @Test
+    fun `wall clock is never exceeded once visible text has started`() {
+        assertFalse(isThinkingWallClockExceeded(visibleChunks = 3, thinkingStartedMs = 1_000L, nowMs = 1_000L + THINKING_WALL_CLOCK_MS * 2))
+    }
+
+    @Test
+    fun `wall clock backstop is 100 seconds`() {
+        assertTrue(THINKING_WALL_CLOCK_MS == 100_000L)
+    }
 }

@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONException
 import org.json.JSONObject
 import com.google.gson.GsonBuilder
@@ -94,6 +95,21 @@ internal const val THINKING_CHARS_PER_TOKEN = 3
 /** True when a pass has produced thinking past [THINKING_BUDGET_TOKENS] and no visible text yet (#2419). */
 internal fun isThinkingBudgetExceeded(visibleChunks: Int, thinkingChars: Int): Boolean =
     visibleChunks == 0 && thinkingChars > THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN
+
+/**
+ * Wall-clock backstop for a thinking pass with no visible text (#2419). Timed from the first fed thought callback, so prefill
+ * is excluded. The char budget never fired on a real 164 s stall, so this runs on a timer and does not need a callback.
+ */
+internal const val THINKING_WALL_CLOCK_MS = 100_000L
+
+/** Debug-only trace cadence while a pass has no visible text (#2419). */
+internal const val THINKING_TRACE_EVERY_CHARS = 1_000
+internal const val THINKING_SILENCE_WATCHDOG_MS = 10_000L
+internal const val THINKING_WATCHDOG_TICK_MS = 1_000L
+
+/** True when a pass with no visible text has been thinking for [THINKING_WALL_CLOCK_MS] since its first fed thought callback. */
+internal fun isThinkingWallClockExceeded(visibleChunks: Int, thinkingStartedMs: Long?, nowMs: Long): Boolean =
+    visibleChunks == 0 && thinkingStartedMs != null && nowMs - thinkingStartedMs >= THINKING_WALL_CLOCK_MS
 /** Preferences for bounded, one-shot lifecycle probes in debuggable builds only (#1758). */
 private const val DEBUG_INIT_PROBE_PREFS = "pr1758_init_probe"
 private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
@@ -1609,11 +1625,16 @@ class LiteRtInferenceEngine @Inject constructor(
 
         val start = System.currentTimeMillis()
         var firstTokenMs: Long = -1
-        var visibleChunkCount = 0
+        // Read from the watchdog coroutine as well as the native callback thread, so these are atomic (#2419).
+        val visibleChunkCount = AtomicInteger(0)
         var thinkingCharCount = 0
         // Everything the stream has fed to the thinking parser before any visible text (#2419). Thought can arrive as raw text the
         // parser holds back, so thinkingCharCount alone can stay at zero on a runaway pass.
-        var fedCharsBeforeVisible = 0
+        val fedCharsBeforeVisible = AtomicInteger(0)
+        // Wall-clock backstop inputs (#2419): when the first thought callback arrived, and when any callback last arrived.
+        val thinkingStartedMs = AtomicLong(-1L)
+        val lastCallbackMs = AtomicLong(start)
+        var lastTracedFedChars = 0
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
         val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
@@ -1639,15 +1660,16 @@ class LiteRtInferenceEngine @Inject constructor(
                 firstTokenMs = System.currentTimeMillis() - start
                 Log.i(TAG, "TTFT (Time to First Token): ${firstTokenMs}ms [backend=${_activeBackend.value}]")
             }
-            visibleChunkCount++
+            visibleChunkCount.incrementAndGet()
             trySend(GenerationResult.Token(delta))
         }
 
-        fun cutRunawayThinking() {
+        // Shared by the char budget (reason thinking_budget_exceeded) and the wall-clock backstop (thinking_wallclock_exceeded).
+        fun cutRunawayThinking(reason: String = "thinking_budget_exceeded") {
             activeStreamGeneration.get()?.cutThinkingBudget {
                 Log.w(
                     TAG,
-                    "thinking_budget_exceeded thought_tokens=${maxOf(thinkingCharCount, fedCharsBeforeVisible) / THINKING_CHARS_PER_TOKEN} " +
+                    "$reason thought_tokens=${maxOf(thinkingCharCount, fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
                         "elapsed_ms=${System.currentTimeMillis() - start} budget_tokens=$THINKING_BUDGET_TOKENS " +
                         "visibleChunks=0",
                 )
@@ -1663,7 +1685,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 trySend(GenerationResult.Thinking(delta))
             }
             emission.responseDeltas.forEach(::emitVisibleToken)
-            if (isThinkingBudgetExceeded(visibleChunkCount, maxOf(thinkingCharCount, fedCharsBeforeVisible))) {
+            if (isThinkingBudgetExceeded(visibleChunkCount.get(), maxOf(thinkingCharCount, fedCharsBeforeVisible.get()))) {
                 cutRunawayThinking()
             }
         }
@@ -1672,6 +1694,34 @@ class LiteRtInferenceEngine @Inject constructor(
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
         val stream = ActiveStreamGeneration(conv) { cause -> close(cause) }
         activeStreamGeneration.set(stream)
+
+        // Timer-based watchdog (#2419). A stuck native stream sends no callbacks, so this cannot depend on one.
+        // Debug builds log a trace line every THINKING_TRACE_EVERY_CHARS fed chars and when callbacks go silent. Every build
+        // cuts a pass that has thought past THINKING_WALL_CLOCK_MS with no visible text.
+        val thinkingWatchdog = launch {
+            var lastSilenceLogMs = 0L
+            while (true) {
+                delay(THINKING_WATCHDOG_TICK_MS)
+                if (visibleChunkCount.get() > 0 || !stream.isActive()) return@launch
+                val now = System.currentTimeMillis()
+                if (BuildConfig.DEBUG) {
+                    val silentMs = now - lastCallbackMs.get()
+                    if (silentMs >= THINKING_SILENCE_WATCHDOG_MS && now - lastSilenceLogMs >= THINKING_SILENCE_WATCHDOG_MS) {
+                        lastSilenceLogMs = now
+                        Log.w(
+                            TAG,
+                            "thinking_trace watchdog_no_callback silent_ms=$silentMs fed_chars=${fedCharsBeforeVisible.get()} " +
+                                "elapsed_ms=${now - start} thought_started=${thinkingStartedMs.get() >= 0}",
+                        )
+                    }
+                }
+                val thoughtStarted = thinkingStartedMs.get().takeIf { it >= 0 }
+                if (isThinkingWallClockExceeded(visibleChunkCount.get(), thoughtStarted, now)) {
+                    cutRunawayThinking(reason = "thinking_wallclock_exceeded")
+                    return@launch
+                }
+            }
+        }
 
         val toolCallCount = AtomicInteger(0)
         val sendAttemptCounter = if (BuildConfig.DEBUG) AtomicInteger(0) else null
@@ -1782,8 +1832,22 @@ class LiteRtInferenceEngine @Inject constructor(
                                             "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
-                                    if (visibleChunkCount == 0) {
-                                        fedCharsBeforeVisible += (channelDelta?.length ?: 0) + raw.length
+                                    lastCallbackMs.set(System.currentTimeMillis())
+                                    if (visibleChunkCount.get() == 0) {
+                                        val addedChars = (channelDelta?.length ?: 0) + raw.length
+                                        val fed = fedCharsBeforeVisible.addAndGet(addedChars)
+                                        if (addedChars > 0 && thinkingStartedMs.get() < 0) {
+                                            thinkingStartedMs.set(System.currentTimeMillis())
+                                        }
+                                        if (BuildConfig.DEBUG && fed - lastTracedFedChars >= THINKING_TRACE_EVERY_CHARS) {
+                                            lastTracedFedChars = fed
+                                            Log.i(
+                                                TAG,
+                                                "thinking_trace fed_chars=$fed thinking_chars=$thinkingCharCount " +
+                                                    "elapsed_ms=${System.currentTimeMillis() - start} " +
+                                                    "since_thought_ms=${System.currentTimeMillis() - thinkingStartedMs.get()}",
+                                            )
+                                        }
                                     }
                                     emitEmission(
                                         thinkingStateMachine.consume(
@@ -1840,12 +1904,12 @@ class LiteRtInferenceEngine @Inject constructor(
                                         Log.i(
                                             TAG,
                                             "Generation complete: total=${durationMs}ms, TTFT=${firstTokenMs}ms, " +
-                                                "visibleChunks=$visibleChunkCount [backend=${_activeBackend.value}]",
+                                                "visibleChunks=${visibleChunkCount.get()} [backend=${_activeBackend.value}]",
                                         )
                                         Log.d(
                                             TAG,
                                             "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=complete " +
-                                                "callbacks=$visibleChunkCount thinkingChars=$thinkingCharCount",
+                                                "callbacks=${visibleChunkCount.get()} thinkingChars=$thinkingCharCount",
                                         )
                                         if (BuildConfig.DEBUG) Log.d(TAG, "VoiceTiming lastToken epochMs=${System.currentTimeMillis()}")
                                         trySend(
@@ -1962,6 +2026,7 @@ class LiteRtInferenceEngine @Inject constructor(
 
         try {
             awaitClose {
+                thinkingWatchdog.cancel()
                 stream.cancelFromCollector()
             }
         } finally {
