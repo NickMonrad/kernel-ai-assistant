@@ -44,7 +44,7 @@ class KokoroReplyMemoryGateTest {
         every { voiceOutputPreferences.selectedKokoroVoice } returns flowOf(KokoroVoice.EMMA)
         every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
         every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
-        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1f)
+        every { voiceOutputPreferences.kokoroSpeechSpeed } returns flowOf(1f)
     }
 
     private fun controller() = KokoroVoiceOutputController(

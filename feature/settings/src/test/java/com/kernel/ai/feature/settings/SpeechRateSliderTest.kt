@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.settings
 
 import com.kernel.ai.core.voice.VoiceOutputEngine
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -18,6 +19,28 @@ class SpeechRateSliderTest {
     @Test
     fun `the speech rate slider stays hidden for the Android voice`() {
         assertFalse(showsSpeechRateSlider(VoiceOutputEngine.AndroidTts))
+    }
+
+    @Test
+    fun `a finished Kokoro or Inflect drag sends only the Kokoro speed, rounded to 0_05 (#2509)`() {
+        val kokoro = mutableListOf<Float>()
+        val sherpa = mutableListOf<Float>()
+
+        dispatchSpeechRate(kokoroRate = true, value = 1.23f, onKokoro = { kokoro += it }, onSherpa = { sherpa += it })
+
+        assertEquals(listOf(1.25f), kokoro)
+        assertTrue(sherpa.isEmpty())
+    }
+
+    @Test
+    fun `a finished Sherpa drag sends only the Sherpa speed (#2509)`() {
+        val kokoro = mutableListOf<Float>()
+        val sherpa = mutableListOf<Float>()
+
+        dispatchSpeechRate(kokoroRate = false, value = 0.82f, onKokoro = { kokoro += it }, onSherpa = { sherpa += it })
+
+        assertEquals(listOf(0.8f), sherpa)
+        assertTrue(kokoro.isEmpty())
     }
 
     @Test

@@ -519,7 +519,7 @@ class VoiceViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            voiceOutputPreferences.kokoroSpeed.collect { speed ->
+            voiceOutputPreferences.kokoroSpeechSpeed.collect { speed ->
                 _uiState.update { it.copy(kokoroSpeechSpeed = speed) }
             }
         }
@@ -1190,7 +1190,7 @@ class VoiceViewModel @Inject constructor(
     fun setKokoroSpeechSpeed(speed: Float) {
         _uiState.update { it.copy(kokoroSpeechSpeed = speed) }
         viewModelScope.launch {
-            voiceOutputPreferences.setKokoroSpeed(speed)
+            voiceOutputPreferences.setKokoroSpeechSpeed(speed)
         }
     }
 

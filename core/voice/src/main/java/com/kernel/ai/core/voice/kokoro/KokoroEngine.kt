@@ -32,6 +32,12 @@ internal open class KokoroEngine(
     private var voice: FloatArray? = null
     private val closed = AtomicBoolean(false)
 
+    /** Raw predicted tick total of the last chunk, before the 296-tick cap, and whether that cap applied (#2509). */
+    @Volatile var lastRawTicks: Int = 0
+        private set
+    @Volatile var lastTicksClamped: Boolean = false
+        private set
+
     /** Loads both programs and the voice embedding. Call once before [synthesizeChunk]. */
     open fun initialize(voiceFile: File) {
         check(durationModel == null && synthesizerModel == null) { "Kokoro engine already initialized" }
@@ -45,8 +51,11 @@ internal open class KokoroEngine(
         voice = KokoroTts.parseVoice(voiceFile.readBytes())
     }
 
-    /** Phonemizes [phonemizerInput] (already normalised text) and partitions it within the duration token limit. */
-    fun splitText(phonemizerInput: String): List<String> {
+    /**
+     * Phonemizes [phonemizerInput] (already normalised text) and partitions it within the duration token limit. [speed]
+     * shrinks the chunks at slow speeds (#2509) so their durations stay under the tick cap; the speed check uses 1.0.
+     */
+    fun splitText(phonemizerInput: String, speed: Float = SPEED): List<String> {
         require(phonemizerInput.isNotBlank()) { "Kokoro input text is blank" }
         val phonemes = KokoroOovFallback.phonemize(
             phonemizer,
@@ -55,7 +64,7 @@ internal open class KokoroEngine(
                 PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, phonemizer.accent)
             },
         )
-        val chunks = KokoroTts.partition(phonemes, KokoroTts.MAX_TOKENS - 2)
+        val chunks = KokoroTts.partition(phonemes, KokoroTts.phonemeLimitForSpeed(speed))
         require(chunks.isNotEmpty()) { "Kokoro phonemization produced no chunks" }
         return chunks
     }
@@ -112,7 +121,10 @@ internal open class KokoroEngine(
             maxOf(totalDuration, KokoroTts.MIN_DURATION_TICKS),
             KokoroTts.MAX_DURATION_TICKS,
         )
-        if (clampedDuration != totalDuration) KokoroTts.scaleDurations(tokenDurations, clampedDuration)
+        // Debug evidence (#2509): the raw tick total before the cap, and whether the cap squeezed it.
+        lastRawTicks = totalDuration
+        lastTicksClamped = clampedDuration != totalDuration
+        if (lastTicksClamped) KokoroTts.scaleDurations(tokenDurations, clampedDuration)
 
         // Index tensor length = sum of the scaled durations (<= 296). Audio beyond the effective duration is cut below.
         val indices = LongArray(tokenDurations.sum())

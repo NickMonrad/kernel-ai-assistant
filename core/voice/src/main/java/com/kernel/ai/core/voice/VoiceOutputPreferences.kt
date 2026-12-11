@@ -55,7 +55,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val selectedSherpaVoiceKey = stringPreferencesKey("selected_sherpa_piper_voice")
     private val selectedKokoroVoiceKey = stringPreferencesKey("selected_kokoro_voice")
     private val sherpaSpeedKey = floatPreferencesKey("sherpa_speed")
-    private val kokoroSpeedKey = floatPreferencesKey("kokoro_speed")
+    private val kokoroSpeechSpeedKey = floatPreferencesKey("kokoro_speech_speed")
     private val voicePitchKey = floatPreferencesKey("voice_pitch")
     private val voiceGainKey = floatPreferencesKey("voice_gain")
     private val autoSpeakKey = booleanPreferencesKey("voice_auto_speak")
@@ -165,7 +165,7 @@ class VoiceOutputPreferences @Inject constructor(
         .map { prefs -> (prefs[sherpaSpeedKey] ?: 0.85f).coerceIn(0.5f, 1.5f) }
 
     /** Speech speed for Kokoro and Inflect Micro (#2509). Separate from [sherpaSpeed]: Kokoro's natural rate is 1.0. */
-    val kokoroSpeed: Flow<Float> = context.voiceOutputPrefsDataStore.data
+    val kokoroSpeechSpeed: Flow<Float> = context.voiceOutputPrefsDataStore.data
         .catch { e ->
             if (e is IOException) {
                 Log.e(TAG, "Failed reading voice output preferences; using defaults", e)
@@ -174,7 +174,7 @@ class VoiceOutputPreferences @Inject constructor(
                 throw e
             }
         }
-        .map { prefs -> resolveKokoroSpeed(prefs[kokoroSpeedKey]) }
+        .map { prefs -> resolveKokoroSpeed(prefs[kokoroSpeechSpeedKey]) }
 
     suspend fun setSpokenResponsesEnabled(enabled: Boolean) {
         context.voiceOutputPrefsDataStore.edit { prefs ->
@@ -327,9 +327,9 @@ class VoiceOutputPreferences @Inject constructor(
         }
     }
 
-    suspend fun setKokoroSpeed(speed: Float) {
+    suspend fun setKokoroSpeechSpeed(speed: Float) {
         context.voiceOutputPrefsDataStore.edit { prefs ->
-            prefs[kokoroSpeedKey] = resolveKokoroSpeed(speed)
+            prefs[kokoroSpeechSpeedKey] = resolveKokoroSpeed(speed)
         }
     }
 

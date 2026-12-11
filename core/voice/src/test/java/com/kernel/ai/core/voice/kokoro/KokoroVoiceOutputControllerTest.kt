@@ -171,7 +171,7 @@ class KokoroVoiceOutputControllerTest {
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
         every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
-        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1f)
+        every { voiceOutputPreferences.kokoroSpeechSpeed } returns flowOf(1f)
         every { voiceOutputPreferences.selectedKokoroVoice } returns flowOf(KokoroVoice.EMMA)
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 4L * GIB, 4L * GIB)
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
@@ -204,7 +204,7 @@ class KokoroVoiceOutputControllerTest {
         KokoroVoiceOutputController(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, sink).apply {
             phonemizerFactory = { FakePhonemizer() }
             engineFactory = { phonemizer -> FakeEngine(phonemizer, modelsDir).also { engines += it } }
-            synthesisBudgetMs = { 5_000L }
+            synthesisBudgetMs = { _, _ -> 5_000L }
             loadBudgetMs = 5_000L
         }
 
@@ -222,7 +222,7 @@ class KokoroVoiceOutputControllerTest {
 
     @Test
     fun `the Settings speech speed reaches the Kokoro reply chunks (#2509)`() = runBlocking {
-        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1.3f)
+        every { voiceOutputPreferences.kokoroSpeechSpeed } returns flowOf(1.3f)
         val controller = controller(FakeSink())
 
         val result = withTimeout(10_000) { controller.speak(VoiceSpeakRequest(text = "Hello there.")) }
@@ -234,7 +234,7 @@ class KokoroVoiceOutputControllerTest {
 
     @Test
     fun `the speed check measures at 1_0 whatever the Settings speech speed is (#2509)`() = runBlocking {
-        every { voiceOutputPreferences.kokoroSpeed } returns flowOf(1.3f)
+        every { voiceOutputPreferences.kokoroSpeechSpeed } returns flowOf(1.3f)
         val controller = controller(FakeSink())
 
         withTimeout(10_000) { controller.measureSpeed() }

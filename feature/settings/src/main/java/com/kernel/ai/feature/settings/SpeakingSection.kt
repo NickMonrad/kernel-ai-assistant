@@ -76,6 +76,20 @@ internal fun showsSpeechRateSlider(engine: VoiceOutputEngine): Boolean =
         engine == VoiceOutputEngine.KokoroExperimental ||
         engine == VoiceOutputEngine.InflectMicroExperimental
 
+/**
+ * Routes a finished Speech rate drag (#2509) to one setting, rounded to 0.05 steps. A Kokoro or Inflect drag writes only
+ * the Kokoro speed; a Sherpa drag writes only the Sherpa speed.
+ */
+internal fun dispatchSpeechRate(
+    kokoroRate: Boolean,
+    value: Float,
+    onKokoro: (Float) -> Unit,
+    onSherpa: (Float) -> Unit,
+) {
+    val rounded = (value * 20).roundToInt() / 20f
+    if (kokoroRate) onKokoro(rounded) else onSherpa(rounded)
+}
+
 /** Kokoro and Inflect Micro read the shared Kokoro speed; Sherpa keeps its own (#2509). */
 internal fun usesKokoroSpeechRate(engine: VoiceOutputEngine): Boolean =
     engine == VoiceOutputEngine.KokoroExperimental || engine == VoiceOutputEngine.InflectMicroExperimental
@@ -617,8 +631,7 @@ internal fun SpeakingSection(
                     },
                     steps = if (kokoroRate) 13 else 19,
                     onValueChangeFinished = { newVal ->
-                        val rounded = (newVal * 20).roundToInt() / 20f
-                        if (kokoroRate) onKokoroSpeechSpeedChanged(rounded) else onSherpaSpeedChanged(rounded)
+                        dispatchSpeechRate(kokoroRate, newVal, onKokoroSpeechSpeedChanged, onSherpaSpeedChanged)
                     },
                 )
             }

@@ -104,7 +104,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             val gain = voiceOutputPreferences.voiceGain.first()
             val pitch = voiceOutputPreferences.voicePitch.first()
             // The Settings speech speed (#2509) is shared with Kokoro; the speed check still measures at 1.0.
-            val speed = voiceOutputPreferences.kokoroSpeed.first()
+            val speed = voiceOutputPreferences.kokoroSpeechSpeed.first()
             val preparation = synthesisLock.withLock { prepare() }
             val currentRunner = runner
             val dataDirectory = frontendDataDirectory
@@ -232,7 +232,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 if (!isCurrent(generation)) null else {
                     val waveform = withNativeSynthesisWatchdog(
                         "Inflect",
-                        nativeSynthesisBudgetMs(phonemes.length),
+                        nativeSynthesisBudgetMs(phonemes.length, prepared.speed),
                         onStuck = { abandonRunner(prepared.runner) },
                         onLateResult = { prepared.runner.close() },
                     ) { prepared.runner.synthesize(phonemes, speed = prepared.speed) }.waveform
