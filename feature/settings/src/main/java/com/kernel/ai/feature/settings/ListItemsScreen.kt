@@ -1128,6 +1128,9 @@ fun ListItemsScreen(
                             .fillMaxSize()
                             .onGloballyPositioned { listRootTop = it.positionInRoot().y },
                         state = lazyListState,
+                        // No user scroll while a drag is accepted: a still finger at the edge would otherwise
+                        // start a user drag that refuses the autoscroll step (#2529). Autoscroll is programmatic.
+                        userScrollEnabled = dragSession == null,
                         // Mic FAB (40dp) + 12dp gap + add FAB (56dp), 16dp FAB margin, 16dp clearance = 140dp;
                         // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
                         contentPadding = PaddingValues(bottom = 144.dp),

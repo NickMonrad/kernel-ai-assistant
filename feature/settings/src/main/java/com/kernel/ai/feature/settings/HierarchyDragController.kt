@@ -1,6 +1,7 @@
 package com.kernel.ai.feature.settings
 
 import androidx.compose.foundation.gestures.scrollBy
+import android.util.Log
 import androidx.compose.foundation.lazy.LazyListState
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.EffectiveHierarchyGroup
@@ -204,6 +205,7 @@ internal suspend fun LazyListState.autoscrollBy(deltaPx: Float): Float {
         scroll { consumed = scrollBy(deltaPx) }
     } catch (interrupted: CancellationException) {
         coroutineContext.ensureActive()
+        Log.d("KernelAI", "drag autoscroll step interrupted: ${interrupted.message}")
         consumed = 0f
     }
     return consumed
