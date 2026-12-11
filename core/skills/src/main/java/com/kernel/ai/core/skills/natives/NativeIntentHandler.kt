@@ -48,6 +48,8 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
+import com.kernel.ai.core.skills.bareHourIn
+import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
@@ -944,12 +946,13 @@ class NativeIntentHandler @Inject constructor(
             dateStr
         }
         // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
-        val date = resolveCalendarDateReply(dateStr, clock) ?: return null
+        val reply = readCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr)
         val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
+            ?: reply.time
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
-        return date to timeStr
+        return reply.date to timeStr
     }
 
     private fun createCalendarEvent(params: Map<String, String>): SkillResult {
@@ -3945,9 +3948,49 @@ internal fun parseImportantDateInput(input: String): ParsedImportantDateInput? {
  * The date a create_calendar_event date reply resolves to, read the way the handler reads it (#2414): the same hint
  * extraction, then the same date resolver. Null when the reply names no date the handler can resolve.
  */
-internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate? {
+internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate? = readCalendarDateReply(dateStr, clock)?.date
+
+/** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
+internal data class CalendarDateReply(val date: LocalDate, val time: String?)
+
+/**
+ * Reads a date reply as [resolveCalendarDateReply] does. When the whole reply is not a date ("Tues at 3pm",
+ * "tonight 7pm", "25/12 at 3pm"), the time is split off at the first word where the words before it are a date and
+ * the words after it are a time, and only the date part goes to [resolveCalendarDate].
+ */
+internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateReply? {
     val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(dateStr)
     val cleaned = if (isoTimeMatch != null) dateStr.replace(Regex("""[T ].*$"""), "") else dateStr
     val normalized = QuickIntentRouter.extractCalendarHints(cleaned)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
-    return resolveCalendarDate(normalized, clock)
+    resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
+    return splitCalendarDateTimeReply(cleaned, clock)
+}
+
+private fun splitCalendarDateTimeReply(reply: String, clock: Clock): CalendarDateReply? {
+    val words = reply.trim().split(" ").filter { it.isNotEmpty() }
+    for (i in 1 until words.size) {
+        val dateWords = words.subList(0, i).joinToString(" ")
+        val date = resolveCalendarDate(dateWords, clock) ?: continue
+        val time = calendarTimeOfDay(words.subList(i, words.size).joinToString(" "), eveningCue = hasEveningCue(dateWords))
+            ?: continue
+        return CalendarDateReply(date, time)
+    }
+    return null
+}
+
+/**
+ * A time after a date reply as "HH:mm", or null when the words are not a clock time. With the evening cue ("tonight"),
+ * a bare hour 5 to 11 is pm, so "tonight at 7" is 19:00. A bare 1 to 4 after "tonight" is ambiguous and not guessed.
+ */
+private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
+    val timeText = phrase.trim().lowercase()
+        .removePrefix("at ").removePrefix("by ").removePrefix("@").trim()
+    // A year or other long number ("Christmas 2027") is not a clock time.
+    if (timeText.isEmpty() || !timeText[0].isDigit() || timeText.takeWhile { it.isDigit() }.length > 2) return null
+    if (eveningCue) {
+        bareHourIn(timeText, evening = true)?.let { bare ->
+            return if (bare.hour in 5..11) "%02d:%02d".format(bare.hour + 12, bare.minute) else null
+        }
+    }
+    return QuickIntentRouter.parseClockTime(timeText).params["time"]
 }
