@@ -13,12 +13,18 @@ import java.time.LocalDate
 /**
  * #2478 on device: a calendar date keeps its year, and a date followed by a bare hour or a clock time keeps the time.
  * The date and time come from the calendar slot regexes, which run on the Android ICU engine here; the JVM unit tests
- * cannot cover that (#1968). The year bounds use the device clock, so the years used here are from 2027 on.
+ * cannot cover that (#1968).
+ *
+ * The years are relative to the device clock (this year, next year, last year), so the cases stay valid as time
+ * passes. [QuickIntentRouter.route] reads the system clock and takes no clock argument, so the device run uses it.
  */
 @RunWith(AndroidJUnit4::class)
 class QuickIntentCalendarYearDeviceTest {
 
     private val router = QuickIntentRouter()
+    private val thisYear = LocalDate.now().year
+    private val nextYear = thisYear + 1
+    private val nextYearTwoDigits = "%02d".format(nextYear % 100)
 
     private fun calendarParams(input: String): Map<String, String> {
         val result = router.route(input)
@@ -30,18 +36,18 @@ class QuickIntentCalendarYearDeviceTest {
 
     @Test
     fun monthDayFourDigitYearIsKept() {
-        assertEquals("25 Dec 2027", calendarParams("add dentist on Dec 25 2027 to my calendar")["date"])
+        assertEquals("25 Dec $nextYear", calendarParams("add dentist on Dec 25 $nextYear to my calendar")["date"])
     }
 
     @Test
     fun dayMonthTwoDigitYearIsKept() {
-        assertEquals("25 Dec 2027", calendarParams("add dentist on 25 Dec 27 to my calendar")["date"])
+        assertEquals("25 Dec $nextYear", calendarParams("add dentist on 25 Dec $nextYearTwoDigits to my calendar")["date"])
     }
 
     @Test
     fun apostropheYearIsKeptStraightAndCurly() {
-        assertEquals("25 Dec 2027", calendarParams("add dentist on 25 Dec '27 to my calendar")["date"])
-        assertEquals("25 Dec 2027", calendarParams("add dentist on 25 Dec ’27 to my calendar")["date"])
+        assertEquals("25 Dec $nextYear", calendarParams("add dentist on 25 Dec '$nextYearTwoDigits to my calendar")["date"])
+        assertEquals("25 Dec $nextYear", calendarParams("add dentist on 25 Dec ’$nextYearTwoDigits to my calendar")["date"])
     }
 
     @Test
@@ -80,13 +86,13 @@ class QuickIntentCalendarYearDeviceTest {
 
     @Test
     fun christmasWithAYearResolvesToThatYear() {
-        assertEquals(LocalDate.of(2027, 12, 25), resolveCalendarDateReplyOnDevice("Christmas 2027"))
+        assertEquals(LocalDate.of(nextYear, 12, 25), resolveCalendarDateReplyOnDevice("Christmas $nextYear"))
     }
 
     @Test
     fun anExplicitPastYearIsRefused() {
-        assertNull(resolveCalendarDateReplyOnDevice("Christmas 2025"))
-        assertNull(resolveCalendarDateReplyOnDevice("Dec 25 2025"))
+        assertNull(resolveCalendarDateReplyOnDevice("Christmas ${thisYear - 1}"))
+        assertNull(resolveCalendarDateReplyOnDevice("Dec 25 ${thisYear - 1}"))
     }
 
     @Test

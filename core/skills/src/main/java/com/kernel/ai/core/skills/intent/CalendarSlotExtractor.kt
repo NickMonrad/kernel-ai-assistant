@@ -220,7 +220,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
 
         /**
          * Reads the number after a day and month (#2478), with [nowYear] the current year.
-         * - 4 digits: a year from [nowYear] to +10, or an earlier year from 2000 (kept so a past date is refused
+         * - 4 digits: a year from [nowYear] to +10, or one of the two years before it (kept so a past date is refused
          *   downstream). Otherwise a valid HHMM ("1530" is 15:30, "1930" is 19:30). Anything else is ignored.
          * - 2 digits, or an apostrophe ('27): a year from the current 2-digit year to +10 (26 to 36 now). Without an
          *   apostrophe, 0 to 23 is a bare hour, read like a bare "at 3". Anything else is ignored.
@@ -246,7 +246,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                     val n = digits.toInt()
                     when {
                         n in nowYear..(nowYear + 10) -> TrailingNumber(digits, null)
-                        n in 2000 until nowYear -> TrailingNumber(digits, null)
+                        n in (nowYear - 2) until nowYear -> TrailingNumber(digits, null)
                         else -> {
                             val hh = n / 100
                             val mm = n % 100

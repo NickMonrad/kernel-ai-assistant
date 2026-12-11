@@ -264,4 +264,13 @@ class CalendarSlotExtractorTest {
     fun `an explicit past year is kept, so the reply can be refused`() {
         assertEquals("25 Dec 2025", extractParams("add dentist on Dec 25 2025")["date"])
     }
+
+    @Test
+    fun `a year older than two years back reads as a clock time`() {
+        // 2026 now: 2024 and 2025 are kept as past years; 2023 and earlier are HHMM (20:23 here).
+        assertEquals("25 Dec 2024", extractParams("add dentist on Dec 25 2024")["date"])
+        val params = extractParams("add dentist on Dec 25 2023")
+        assertEquals("25 Dec", params["date"])
+        assertEquals("20:23", params["time"])
+    }
 }

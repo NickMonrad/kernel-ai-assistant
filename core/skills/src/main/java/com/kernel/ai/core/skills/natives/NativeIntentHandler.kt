@@ -3972,7 +3972,9 @@ internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate?
  * The date a calendar date reply resolves to on the device clock, or null (#2478). Public only so the app's device
  * tests can reach the resolver, which the app module cannot see as internal.
  */
-fun resolveCalendarDateReplyOnDevice(dateStr: String): LocalDate? = resolveCalendarDateReply(dateStr, Clock.systemDefaultZone())
+@androidx.annotation.VisibleForTesting
+fun resolveCalendarDateReplyOnDevice(dateStr: String, clock: Clock = Clock.systemDefaultZone()): LocalDate? =
+    resolveCalendarDateReply(dateStr, clock)
 
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)
