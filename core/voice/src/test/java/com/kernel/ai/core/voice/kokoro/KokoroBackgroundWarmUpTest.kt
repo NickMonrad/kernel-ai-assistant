@@ -79,7 +79,7 @@ class KokoroBackgroundWarmUpTest {
         runCurrent()
 
         coVerify(exactly = 0) { kokoro.warmUp() }
-        verify(exactly = 1) { kokoro.unloadEngine(any()) }
+        verify(exactly = 1) { kokoro.unloadEngine("warm-up-engine-not-kokoro") }
     }
 
     @Test
@@ -89,7 +89,7 @@ class KokoroBackgroundWarmUpTest {
         runCurrent()
 
         coVerify(exactly = 0) { kokoro.warmUp() }
-        verify(exactly = 1) { kokoro.unloadEngine(any()) }
+        verify(exactly = 1) { kokoro.unloadEngine("warm-up-spoken-off") }
     }
 
     @Test

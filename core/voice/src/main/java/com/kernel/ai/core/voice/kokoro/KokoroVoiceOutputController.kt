@@ -290,7 +290,7 @@ class KokoroVoiceOutputController internal constructor(
      * the pack is deleted. Runs after any chunk already synthesizing. A reply still playing finds its engine gone and
      * hands its unspoken rest to Inflect Micro.
      */
-    fun unloadEngine(reason: String = "unspecified") {
+    fun unloadEngine(reason: String) {
         playbackScope.launch(Dispatchers.IO) {
             synthesisLock.withLock {
                 releaseEngine(reason)
@@ -317,11 +317,15 @@ class KokoroVoiceOutputController internal constructor(
      */
     private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming): VoiceOutputResult {
         if (!needsFullLoad(voice)) return prepare(voice, timing)
+        val snapshot = memoryGate.snapshot()
         if (debugBypassReplyMemoryGate) {
-            Log.w(TAG, "Kokoro reply load: memory gate bypassed (debug measurement, #2522)")
+            Log.w(
+                TAG,
+                "Kokoro reply load: debug bypass skips the memory threshold and the lowMemory veto (#2522): " +
+                    snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES),
+            )
             return prepare(voice, timing)
         }
-        val snapshot = memoryGate.snapshot()
         if (kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) return prepare(voice, timing)
         Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)}")
         return VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)

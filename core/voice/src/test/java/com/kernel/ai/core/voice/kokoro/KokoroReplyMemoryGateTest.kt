@@ -79,7 +79,7 @@ class KokoroReplyMemoryGateTest {
             result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "),
             "expected the bypass to reach the model-file check, got $result",
         )
-        verify(exactly = 0) { memoryGate.snapshot() }
+        verify(exactly = 1) { memoryGate.snapshot() }
     }
 
     @Test
