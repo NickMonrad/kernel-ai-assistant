@@ -177,6 +177,22 @@ class CalendarBareHourTest {
         }
 
         @Test
+        fun `the full sentence forms from the device run read the same time`() {
+            assertEquals("15:00", QuickIntentRouter.extractCalendarHints("add dentist on Tues at 3 to my calendar", friday)["time"])
+            assertEquals("15:00", QuickIntentRouter.extractCalendarHints("add dentist tomorrow afternoon at 3 to my calendar", friday)["time"])
+            assertEquals("15:00", QuickIntentRouter.extractCalendarHints("add afternoon tea on Tuesday at 3 to my calendar", friday)["time"])
+            assertEquals("15:00", QuickIntentRouter.extractCalendarHints("add dentist on Tues at 3 if I am free to my calendar", friday)["time"])
+            assertEquals("true", QuickIntentRouter.extractCalendarHints("add dentist tonight at 3 to my calendar", friday)[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
+        }
+
+        @Test
+        fun `the router path reads the same bare hour as the extractor`() {
+            val routed = QuickIntentRouter().route("add dentist on Tues at 3 to my calendar")
+            val params = (routed as QuickIntentRouter.RouteResult.NeedsSlot).intent.params
+            assertEquals("15:00", params["time"], "router params: $params")
+        }
+
+        @Test
         fun `a model time that is a bare hour reads as the calendar rule`() {
             assertEquals("15:00", calendarModelTime("3"))
             assertEquals("15:00", calendarModelTime("3:00"))

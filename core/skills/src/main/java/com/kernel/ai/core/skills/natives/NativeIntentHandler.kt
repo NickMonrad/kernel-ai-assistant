@@ -4069,12 +4069,15 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
         }
     }
     // A day part before the hour ("afternoon at 3") is read here as the extractor reads it (#2510).
-    val leadingPart = Regex("""^(morning|afternoon|evening|night)\s+(?:at|by)\s+""").find(timeText)
-    val core = leadingPart?.let { timeText.substring(it.range.last + 1) } ?: timeText
+    val words = CalendarSlotExtractor.wordsOf(timeText)
+    val leadingPart = words.takeIf {
+        it.size >= 3 && it[0] in setOf("morning", "afternoon", "evening", "night") && it[1] in setOf("at", "by")
+    }?.get(0)
+    val core = if (leadingPart != null) words.drop(2).joinToString(" ") else timeText
     // A year or other long number ("Christmas 2027") is not a clock time.
     if (core.isEmpty() || !core[0].isDigit() || core.takeWhile { it.isDigit() }.length > 2) return null
     // The day part is "tonight" with the evening cue, else the day part before or after the hour.
-    val dayPart = if (eveningCue) "tonight" else (leadingPart?.groupValues?.get(1) ?: CalendarSlotExtractor.dayPartEndingTime(core))
+    val dayPart = if (eveningCue) "tonight" else (leadingPart ?: CalendarSlotExtractor.dayPartEndingTime(core))
     when (val bare = CalendarSlotExtractor.calendarBareHour(core, dayPart)) {
         is CalendarHour.Time -> return bare.hhmm
         CalendarHour.Ask -> return null

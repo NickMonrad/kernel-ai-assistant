@@ -223,33 +223,42 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             """(?:at|@|for)\s+(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))""",
         )
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
-        private val REGEX_CALENDAR_BARE_HOUR = Regex("""^([1-9]|1[0-2])(?::([0-5]\d))?(?![\d:])""")
-        /** The am or pm straight after the hour ("3 pm", "3am"). "am" further along ("if I am free") is not a cue. */
-        private val REGEX_CALENDAR_AM_PM_AFTER_HOUR = Regex("""^\s*[ap]\.?m(?!\p{L})""", RegexOption.IGNORE_CASE)
-
-        /** A day part at the end of a time phrase: "3 in the afternoon" (the text is matched with a leading space). */
-        private val REGEX_DAY_PART_ENDING_TIME =
-            Regex("""\s(?:in\s+the\s+)?(morning|afternoon|evening|night)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+        /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
+        private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")
 
         /** Set on the params when a bare hour next to an evening cue is asked, not guessed ("tonight at 3"). */
         internal const val AMBIGUOUS_TIME_KEY = "ambiguous_time"
 
+        /** The day parts that cue a bare hour (#2510). Read by word, not by regex. */
+        internal val DAY_PART_WORDS = setOf("morning", "afternoon", "evening", "night", "tonight")
+
+        /** The lowercase words of [text], with trailing sentence punctuation dropped. */
+        internal fun wordsOf(text: String): List<String> =
+            text.lowercase().split(' ').map { it.trimEnd('.', ',', '!', '?') }.filter { it.isNotEmpty() }
+
         /**
          * The day part next to [time] in [lower] (#2510): "tomorrow afternoon at 3" and "at 3 in the afternoon" are
          * "afternoon". A day part in the title ("afternoon tea on Tuesday at 3") is not next to the time. Null when none.
+         * Read by word, so no regex is built from the time.
          */
         internal fun dayPartNearTime(lower: String, time: String): String? {
-            val t = Regex.escape(time)
-            Regex("""\b(morning|afternoon|evening|night|tonight)\s+(?:at|by)\s+$t(?![\d:])""").find(lower)?.let {
-                return it.groupValues[1]
+            val words = wordsOf(lower)
+            for (i in words.indices) {
+                if (words[i] != time) continue
+                // "tomorrow afternoon at 3" and "afternoon at 3"
+                if (i >= 2 && words[i - 1] in setOf("at", "by") && words[i - 2] in DAY_PART_WORDS) return words[i - 2]
+                // "at 3 afternoon" and "at 3 in the afternoon"
+                if (i + 1 < words.size && words[i + 1] in DAY_PART_WORDS) return words[i + 1]
+                if (i + 3 < words.size && words[i + 1] == "in" && words[i + 2] == "the" && words[i + 3] in DAY_PART_WORDS) {
+                    return words[i + 3]
+                }
             }
-            return Regex("""(?<![\d:])$t\s*(?:in\s+the\s+)?(morning|afternoon|evening|night)\b""").find(lower)
-                ?.groupValues?.get(1)
+            return null
         }
 
-        /** The day part that ends a time phrase ("3 in the afternoon" is "afternoon"), or null. */
+        /** The day part that ends a time phrase ("3 in the afternoon" is "afternoon"), or null. "tonight" is not one. */
         internal fun dayPartEndingTime(timeText: String): String? =
-            REGEX_DAY_PART_ENDING_TIME.find(" $timeText")?.groupValues?.get(1)?.lowercase()
+            wordsOf(timeText).lastOrNull()?.takeIf { it in DAY_PART_WORDS && it != "tonight" }
 
         /**
          * A calendar bare hour (#2479, #2510): "3" or "3:30" with no am/pm and no leading zero. [dayPart] is the day part
@@ -260,10 +269,17 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          */
         internal fun calendarBareHour(raw: String, dayPart: String? = null): CalendarHour? {
             val text = raw.trim()
-            val match = REGEX_CALENDAR_BARE_HOUR.find(text) ?: return null
-            if (REGEX_CALENDAR_AM_PM_AFTER_HOUR.containsMatchIn(text.substring(match.range.last + 1))) return null
-            val hour = match.groupValues[1].toInt()
-            val minutes = match.groupValues[2].ifEmpty { "00" }
+            // The hour token is read by hand, so no regex engine decides it: 1 to 12, no leading zero, then an optional
+            // ":mm" with 00 to 59. A token that runs on into more digits or a colon is not a bare hour.
+            val token = text.takeWhile { it.isDigit() || it == ':' }
+            val hourText = token.substringBefore(':')
+            val minutes = if (':' in token) token.substringAfter(':') else "00"
+            val hour = hourText.toIntOrNull() ?: return null
+            if (hourText.length !in 1..2 || hourText[0] == '0' || hour !in 1..12) return null
+            if (minutes.length != 2 || minutes.any { !it.isDigit() } || minutes.toInt() > 59) return null
+            // Am or pm straight after the hour is a cue, so it is not a bare hour. "am" further along ("if I am free") is not.
+            val rest = text.substring(token.length).trimStart().lowercase()
+            if (AM_PM_WORDS.any { rest.startsWith(it) && rest.getOrNull(it.length)?.isLetter() != true }) return null
             fun at(h: Int) = CalendarHour.Time("%02d:%s".format(h, minutes))
             return when (dayPart) {
                 "tonight", "evening", "night" -> if (hour in 5..11) at(hour + 12) else CalendarHour.Ask
