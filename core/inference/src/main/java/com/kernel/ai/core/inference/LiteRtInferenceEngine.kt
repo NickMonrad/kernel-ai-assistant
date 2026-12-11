@@ -1611,6 +1611,9 @@ class LiteRtInferenceEngine @Inject constructor(
         var firstTokenMs: Long = -1
         var visibleChunkCount = 0
         var thinkingCharCount = 0
+        // Everything the stream has fed to the thinking parser before any visible text (#2419). Thought can arrive as raw text the
+        // parser holds back, so thinkingCharCount alone can stay at zero on a runaway pass.
+        var fedCharsBeforeVisible = 0
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
         val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
@@ -1644,7 +1647,7 @@ class LiteRtInferenceEngine @Inject constructor(
             activeStreamGeneration.get()?.cutThinkingBudget {
                 Log.w(
                     TAG,
-                    "thinking_budget_exceeded thought_tokens=${thinkingCharCount / THINKING_CHARS_PER_TOKEN} " +
+                    "thinking_budget_exceeded thought_tokens=${maxOf(thinkingCharCount, fedCharsBeforeVisible) / THINKING_CHARS_PER_TOKEN} " +
                         "elapsed_ms=${System.currentTimeMillis() - start} budget_tokens=$THINKING_BUDGET_TOKENS " +
                         "visibleChunks=0",
                 )
@@ -1660,7 +1663,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 trySend(GenerationResult.Thinking(delta))
             }
             emission.responseDeltas.forEach(::emitVisibleToken)
-            if (isThinkingBudgetExceeded(visibleChunkCount, thinkingCharCount)) {
+            if (isThinkingBudgetExceeded(visibleChunkCount, maxOf(thinkingCharCount, fedCharsBeforeVisible))) {
                 cutRunawayThinking()
             }
         }
@@ -1779,6 +1782,9 @@ class LiteRtInferenceEngine @Inject constructor(
                                             "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
+                                    if (visibleChunkCount == 0) {
+                                        fedCharsBeforeVisible += (channelDelta?.length ?: 0) + raw.length
+                                    }
                                     emitEmission(
                                         thinkingStateMachine.consume(
                                             channelDelta = channelDelta,
