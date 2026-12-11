@@ -75,6 +75,8 @@ private const val SCREEN_INTERACTIVE_TIMEOUT_MS = 10_000L
 private const val GPU_INIT_TIMEOUT_MS = 60_000L
 /** Debug-only global setting for same-build A/B; releases never restart periodically. */
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
+/** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
+private const val DEBUG_THINKING_WALL_CLOCK_SETTING = "pr2419_thinking_wallclock_ms"
 /** Historical #1293 cadence, retained only for the debug comparison. */
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
 /** Mirrors LiteRT-LM's per-conversation tool-call limit. */
@@ -1371,6 +1373,16 @@ class LiteRtInferenceEngine @Inject constructor(
         return shouldEnableGpuEngineRestart(BuildConfig.DEBUG, enabled)
     }
 
+    /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
+    private fun debugThinkingWallClockMs(): Long? {
+        if (!BuildConfig.DEBUG) return null
+        return try {
+            Settings.Global.getLong(context.contentResolver, DEBUG_THINKING_WALL_CLOCK_SETTING, 0L).takeIf { it > 0 }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     override suspend fun resetConversation() {
         withContext(LlmDispatcher) {
             val eng = engine ?: return@withContext
@@ -1746,6 +1758,7 @@ class LiteRtInferenceEngine @Inject constructor(
         // here, never inside a native callback, so native cancel is not called from LiteRT-LM's own callback thread.
         // Debug builds log a trace line every THINKING_TRACE_EVERY_CHARS fed chars and when callbacks go silent. Every build
         // cuts a pass with no visible text that has thought past THINKING_BUDGET_TOKENS or THINKING_WALL_CLOCK_MS.
+        val wallClockMs = thinkingWallClockOverrideMs ?: debugThinkingWallClockMs() ?: THINKING_WALL_CLOCK_MS
         val thinkingWatchdog = launch {
             var lastSilenceLogMs = 0L
             while (true) {
@@ -1771,12 +1784,8 @@ class LiteRtInferenceEngine @Inject constructor(
                     // A side-effecting tool ran: a cut would make the blank-response retry run it again.
                     sideEffectToolRan.get() -> null
                     isThinkingBudgetExceeded(visibleChunkCount.get(), fedCharsBeforeVisible.get()) -> "thinking_budget_exceeded"
-                    isThinkingWallClockExceeded(
-                        visibleChunkCount.get(),
-                        thoughtStarted,
-                        now,
-                        thinkingWallClockOverrideMs ?: THINKING_WALL_CLOCK_MS,
-                    ) -> "thinking_wallclock_exceeded"
+                    isThinkingWallClockExceeded(visibleChunkCount.get(), thoughtStarted, now, wallClockMs) ->
+                        "thinking_wallclock_exceeded"
                     else -> null
                 }
                 if (reason != null) {
