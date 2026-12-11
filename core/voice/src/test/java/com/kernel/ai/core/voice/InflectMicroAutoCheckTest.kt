@@ -1,0 +1,99 @@
+package com.kernel.ai.core.voice
+
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+/** The setup-time Inflect check's decision (#2494): pass selects, fail and refusal keep the voice, a change stands. */
+class InflectMicroAutoCheckTest {
+
+    private fun measured(rtf: Double) = KokoroSpeedResult.Measured(
+        audioSeconds = 10.0,
+        synthesisSeconds = 10.0 * rtf,
+        firstChunkSeconds = 0.2,
+        peakMemoryMb = 1_000L,
+    )
+
+    @Test
+    fun `a pass selects Inflect and shows the pass`() {
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.SherpaExperimental,
+            engineNow = VoiceOutputEngine.SherpaExperimental,
+            measured = measured(INFLECT_SELECT_MAX_MEDIAN_RTF - 0.1),
+        )
+
+        assertTrue(decision.selectInflect)
+        assertEquals(InflectAutoCheckResult.Passed, decision.result)
+        assertEquals("Inflect Micro is on. This phone speaks it smoothly.", decision.result!!.message())
+    }
+
+    @Test
+    fun `a pass reused from the stored check selects Inflect without a measurement`() {
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.AndroidTts,
+            engineNow = VoiceOutputEngine.AndroidTts,
+            measured = null,
+        )
+
+        assertTrue(decision.selectInflect)
+        assertEquals(InflectAutoCheckResult.Passed, decision.result)
+    }
+
+    @Test
+    fun `a median over the threshold keeps the voice and shows the too-slow message`() {
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.SherpaExperimental,
+            engineNow = VoiceOutputEngine.SherpaExperimental,
+            measured = measured(INFLECT_SELECT_MAX_MEDIAN_RTF + 0.2),
+        )
+
+        assertFalse(decision.selectInflect)
+        val result = decision.result as InflectAutoCheckResult.TooSlow
+        assertEquals(VoiceOutputCopy.title(VoiceOutputEngine.SherpaExperimental), result.stayingOn)
+        assertTrue(decision.result!!.message().startsWith("This phone isn't fast enough for Inflect Micro"))
+    }
+
+    @Test
+    fun `a memory refusal keeps the voice and names the memory problem`() {
+        val refused = KokoroSpeedResult.Unavailable(message = inflectLowMemoryMessage(), memoryShort = true)
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.AndroidTts,
+            engineNow = VoiceOutputEngine.AndroidTts,
+            measured = refused,
+        )
+
+        assertFalse(decision.selectInflect)
+        assertTrue(decision.result is InflectAutoCheckResult.MemoryShort)
+        assertEquals(
+            "${inflectLowMemoryMessage()} Staying on ${VoiceOutputCopy.title(VoiceOutputEngine.AndroidTts)}.",
+            decision.result!!.message(),
+        )
+    }
+
+    @Test
+    fun `a check that cannot run keeps the voice`() {
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.SherpaExperimental,
+            engineNow = VoiceOutputEngine.SherpaExperimental,
+            measured = KokoroSpeedResult.Unavailable("Inflect runner is not initialized."),
+        )
+
+        assertFalse(decision.selectInflect)
+        assertTrue(decision.result is InflectAutoCheckResult.CannotRun)
+    }
+
+    @Test
+    fun `a voice the user changed during the check stands, with no selection and no result`() {
+        val decision = decideInflectAutoCheck(
+            engineAtStart = VoiceOutputEngine.SherpaExperimental,
+            engineNow = VoiceOutputEngine.KokoroExperimental,
+            measured = measured(INFLECT_SELECT_MAX_MEDIAN_RTF - 0.1),
+        )
+
+        assertFalse(decision.selectInflect)
+        assertNull(decision.result)
+    }
+}

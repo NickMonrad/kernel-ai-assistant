@@ -386,6 +386,9 @@ class KokoroVoiceOutputController internal constructor(
         if (wedgedState.value) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
         // A native abort here cannot be caught; the marker keeps the next launch from repeating it (#1449).
         loadMarker.loading()
+        val loadStart = System.nanoTime()
+        val memBefore = VoiceOutputTrace.memAvailableMiB()
+        val procBefore = VoiceOutputTrace.procMem()
         // A timed-out load keeps running natively; its late release clears the marker, not the finally below (#2327).
         var abandoned = false
         try {
@@ -425,6 +428,7 @@ class KokoroVoiceOutputController internal constructor(
                 engine = candidate
                 engineVoice = voice
             }
+            VoiceOutputTrace.logLoad("kokoro", memBefore, procBefore, loadStart)
             return primeInference(candidate, voice)
         } finally {
             if (!abandoned) loadMarker.loaded()

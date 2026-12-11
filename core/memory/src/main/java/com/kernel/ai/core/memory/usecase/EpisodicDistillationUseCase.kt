@@ -3,10 +3,16 @@ package com.kernel.ai.core.memory.usecase
 import android.util.Log
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
+import com.kernel.ai.core.inference.OneShotOutcome
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
@@ -25,11 +31,17 @@ class EpisodicDistillationUseCase @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val inferenceEngine: InferenceEngine,
     private val embeddingEngine: EmbeddingEngine,
+    private val mealPlanSessionRepository: MealPlanSessionRepository,
 ) {
 
     companion object {
         private const val TAG = "KernelAI"
-        private const val MIN_TURNS = 4
+        /** Minimum messages (after filtering) before a chat is distilled. */
+        const val MIN_TURNS = 4
+        /** Distillations the engine is asked to run per sweep, so a backlog never holds the engine for long (#2499). */
+        const val SWEEP_LIMIT = 3
+        /** Failed runs per chat before the sweep skips it until the next app start (#2499). */
+        const val MAX_FAILED_ATTEMPTS = 2
         /** Minimum character length for a distilled sentence to be worth embedding and storing. */
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
@@ -73,6 +85,27 @@ class EpisodicDistillationUseCase @Inject constructor(
         )
     }
 
+    /** One distillation at a time: the chat-close run and the sweep share the engine (#2499). */
+    private val distilLock = Mutex()
+
+    /** Failed runs per conversation id, this process only. Reaching [MAX_FAILED_ATTEMPTS] skips the chat until restart. */
+    private val failedRuns = ConcurrentHashMap<String, Int>()
+
+    /** How one distillation run ended. */
+    private sealed interface Step {
+        /**
+         * The chat was resolved, or there was nothing to store. [generated] is true when the engine was asked to
+         * generate, which is what the sweep counts against its cap.
+         */
+        data class Settled(val generated: Boolean) : Step
+
+        /** The engine could not run the one-shot (busy, not ready, service refused). The chat stays eligible. */
+        data object Deferred : Step
+
+        /** The run timed out or failed. The chat stays eligible and counts toward [MAX_FAILED_ATTEMPTS]. */
+        data object Failed : Step
+    }
+
     /**
      * Distil the conversation identified by [conversationId].
      *
@@ -80,6 +113,40 @@ class EpisodicDistillationUseCase @Inject constructor(
      * @param lastDistilledAt Timestamp of the last distillation run, or null to distil everything.
      */
     suspend fun distil(conversationId: String, lastDistilledAt: Long?) {
+        distilLock.withLock { distilOne(conversationId, lastDistilledAt) }
+    }
+
+    /**
+     * Re-distils chats whose distillation never completed, because it was cancelled, deferred or came back blank
+     * (#2499). Such chats keep `lastDistilledAt` unset or older than `updatedAt`, so each sweep retries them, one at a time.
+     *
+     * Only runs the engine was asked to generate count against [limit]. The sweep stops at the first chat that was
+     * deferred or failed, so the rest wait for a later window instead of being tried against a busy engine. Skips
+     * [excludeConversationIds] (open chats), meal-planner chats, and chats at [MAX_FAILED_ATTEMPTS] failed runs.
+     *
+     * @return the number of distillations the engine was asked to run.
+     */
+    suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationIds: Set<String> = emptySet()): Int =
+        distilLock.withLock {
+            var generated = 0
+            for (candidate in conversationDao.getUndistilledCandidates(MIN_TURNS)) {
+                if (generated >= limit) break
+                if (candidate.id in excludeConversationIds) continue
+                if ((failedRuns[candidate.id] ?: 0) >= MAX_FAILED_ATTEMPTS) continue
+                if (mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)) continue
+                when (val step = distilOne(candidate.id, candidate.lastDistilledAt)) {
+                    is Step.Settled -> if (step.generated) generated++
+                    Step.Failed -> {
+                        generated++
+                        break
+                    }
+                    Step.Deferred -> break
+                }
+            }
+            generated
+        }
+
+    private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?): Step {
         try {
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (
@@ -91,8 +158,9 @@ class EpisodicDistillationUseCase @Inject constructor(
                 ).filterNot { isInterruptedTurnNotice(it.role, it.content) }
 
             if (messages.size < MIN_TURNS) {
+                // Not marked: these messages must stay in the window until the chat has enough of them.
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${messages.size} messages (min $MIN_TURNS)")
-                return
+                return Step.Settled(generated = false)
             }
 
             // Drop device-action assistant turns: they carry ephemeral device state ("Torch
@@ -103,7 +171,8 @@ class EpisodicDistillationUseCase @Inject constructor(
             }
             if (nonEphemeral.size < MIN_TURNS) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
-                return
+                markAttempted(conversationId)
+                return Step.Settled(generated = false)
             }
 
             // Only user turns feed distillation (#1823). Assistant turns, tool results and
@@ -112,7 +181,8 @@ class EpisodicDistillationUseCase @Inject constructor(
             val userTurns = nonEphemeral.filter { it.role == "user" }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
-                return
+                markAttempted(conversationId)
+                return Step.Settled(generated = false)
             }
 
             val transcript = userTurns.joinToString("\n") { "User: ${it.content}" }
@@ -131,21 +201,37 @@ $transcript
 [END CONVERSATION]
             """.trimIndent()
 
-            // Distillation runs when the chat VM is closing. Reset the system prompt first so the
-            // summariser only sees the transcript below rather than the active chat session's
-            // user profile or prior KV-cache context.
-            inferenceEngine.updateSystemPrompt(
-                """
+            // Distillation runs when the chat VM is closing. Pass its system prompt to the one-shot so
+            // the summariser only sees the transcript below rather than the active chat session's
+            // user profile or prior KV-cache context. generateOnce swaps and restores the config
+            // without resetting the live conversation, so an open chat's reply is not cancelled (#2499).
+            val response = when (
+                val outcome = inferenceEngine.generateOnceOutcome(
+                    prompt,
+                    systemPrompt = """
 You are distilling a conversation transcript into episodic memories.
 Use ONLY facts explicitly present in the transcript provided by the user.
 Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
 Return only standalone memory sentences, one per line, with no bullets or numbering.
-                """.trimIndent()
-            )
-            val response = inferenceEngine.generateOnce(prompt, thinkingEnabled = false)
+                    """.trimIndent(),
+                    thinkingEnabled = false,
+                )
+            ) {
+                is OneShotOutcome.Completed -> outcome.text
+                OneShotOutcome.TimedOut -> {
+                    Log.w(TAG, "Episodic distillation timed out for $conversationId")
+                    recordFailure(conversationId)
+                    return Step.Failed
+                }
+                OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped -> {
+                    Log.i(TAG, "Episodic distillation deferred for $conversationId: engine ${outcome.javaClass.simpleName}")
+                    return Step.Deferred
+                }
+            }
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
-                return
+                markAttempted(conversationId)
+                return Step.Settled(generated = true)
             }
 
             val transcriptTokens = tokenize(transcript)
@@ -163,7 +249,8 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
             if (sentences.isEmpty()) {
                 Log.w(TAG, "Episodic distillation: no sentences parsed for $conversationId")
-                return
+                markAttempted(conversationId)
+                return Step.Settled(generated = true)
             }
 
             sentences.forEach { sentence ->
@@ -173,9 +260,27 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
             conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
             Log.i(TAG, "Episodic distillation complete for $conversationId: ${sentences.size} memories stored")
+            return Step.Settled(generated = true)
+        } catch (e: CancellationException) {
+            // A user action or teardown stopped this run. The chat stays eligible for the next window (#2499).
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Episodic distillation failed for $conversationId: ${e.message}")
+            recordFailure(conversationId)
+            return Step.Failed
         }
+    }
+
+    /**
+     * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or
+     * unparseable output reaches here. Busy, not-ready, timed-out and cancelled runs stay eligible.
+     */
+    private suspend fun markAttempted(conversationId: String) {
+        conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
+    }
+
+    private fun recordFailure(conversationId: String) {
+        failedRuns.merge(conversationId, 1, Int::plus)
     }
 
     private fun tokenize(text: String): Set<String> =

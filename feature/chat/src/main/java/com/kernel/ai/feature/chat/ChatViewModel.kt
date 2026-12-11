@@ -55,6 +55,7 @@ import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -212,6 +213,15 @@ private fun launchOutlivingTurn(block: suspend CoroutineScope.() -> Unit) {
 
 internal fun shouldWaitForAppForegroundAfterEviction(currentState: Lifecycle.State): Boolean =
     currentState < Lifecycle.State.STARTED
+
+/**
+ * Runs the auto-title job on the main thread, so it reads and writes ViewModel state where that state lives. It is not
+ * tied to the ViewModel's scope, so leaving the chat does not cancel it (#2499).
+ */
+@OptIn(DelicateCoroutinesApi::class)
+private fun launchOutlivingTitle(block: suspend CoroutineScope.() -> Unit) {
+    GlobalScope.launch(Dispatchers.Main.immediate + NonCancellable, block = block)
+}
 
 /** True only when a permission request returned results and all were granted. A cancelled request returns an empty map. */
 internal fun calendarPermissionsGranted(results: Map<String, Boolean>): Boolean =
@@ -409,6 +419,15 @@ class ChatViewModel @Inject constructor(
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
     private val _conversationTitle = MutableStateFlow<String?>(null)
     private var conversationId: String? = null
+        set(value) {
+            field = value
+            EpisodicSweepActivity.chatConversation(this, value)
+        }
+
+    init {
+        // The sweep must not distil the chat that is open (#2499).
+        EpisodicSweepActivity.chatOpened(this)
+    }
     private val contextWindowManager = ContextWindowManager()
     private var activeContextWindowSize: Int = 4096
     private val fallbackNativeToolDeclarationTokenEstimate by lazy {
@@ -1321,13 +1340,14 @@ class ChatViewModel @Inject constructor(
     }
 
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
-    private fun logBlankFallback(afterToolWithoutRetry: Boolean) {
+    private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
         Log.w(
             "KernelAI",
-            if (afterToolWithoutRetry) {
-                "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
-            } else {
-                "blank_response_guard: retry also produced 0 tokens — showing fallback"
+            when {
+                afterToolWithoutRetry && toolConfirmationShown ->
+                    "blank_response_guard: 0 tokens after a tool ran — no retry, showing the tool's confirmation"
+                afterToolWithoutRetry -> "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
+                else -> "blank_response_guard: retry also produced 0 tokens — showing fallback"
             },
         )
     }
@@ -2216,6 +2236,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun startVoiceInput(mode: VoiceMode) {
+        EpisodicSweepActivity.userActed()
         if (inferenceEngine.isGenerating.value || _isLoadingModel.value) return
         if (_voiceCaptureState.value != VoiceCaptureState.Idle) return
         // #1850: one hint use per user tap; retries and re-arms do not come through here.
@@ -2635,6 +2656,8 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun sendMessage(submitMode: SubmitMode) {
+        // A typed send or voice submit cancels a running episodic sweep at once (#2499).
+        EpisodicSweepActivity.userActed()
         if (submitMode == SubmitMode.Text) cancelPendingChatRetryPrompt()
         val submittedText = _inputText.value.trim()
         val loadSkillAbortProbe = BuildConfig.DEBUG &&
@@ -4621,8 +4644,17 @@ class ChatViewModel @Inject constructor(
                                     // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
                                     overflowRecoveryPending = true
                                 } else {
-                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted)
-                                    val fallback = "I lost my train of thought there — could you say that again?"
+                                    // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
+                                    // Read-only tools never reach here, so their instructions are never shown.
+                                    val toolConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
+                                    val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
+                                    // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
+                                    val spokenFallback = if (toolConfirmation != null) {
+                                        kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                    } else {
+                                        fallback
+                                    }
                                     _messages.update { msgs ->
                                         msgs.map {
                                             if (it.id == assistantMsgId) it.copy(content = fallback, isStreaming = false) else it
@@ -4636,7 +4668,7 @@ class ChatViewModel @Inject constructor(
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
                                         ragRepository.indexMessage(savedUserMsgId, convId, text)
                                     }
-                                    finalizeVoicePlaybackForResponse(fallback)
+                                    finalizeVoicePlaybackForResponse(spokenFallback)
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
@@ -4968,8 +5000,6 @@ class ChatViewModel @Inject constructor(
                             // but only if the conversation is still untitled (or holds a
                             // first-message placeholder). Uses >= to avoid missing the trigger
                             // if the count jumps past 4.
-                            // Small delay lets the generate() flow fully release the
-                            // single-threaded LlmDispatcher before generateOnce() claims it.
                             val messageCount = _messages.value.size
                             if (!safeRunIntentTest &&
                                 !isLoadSkillAbortProbeFollowUp &&
@@ -4978,9 +5008,13 @@ class ChatViewModel @Inject constructor(
                                 !titleGenerationStarted
                             ) {
                                 titleGenerationStarted = true
-                                viewModelScope.launch {
-                                    kotlinx.coroutines.delay(500L)
-                                    generateTitle()
+                                // Outlives the VM: leaving the chat right after the reply must still title it (#2499).
+                                // No pre-delay: generateOnce() waits on generationMutex with retries, so it
+                                // claims the engine once this turn releases it.
+                                launchOutlivingTitle {
+                                    // Silent failure by design: a title that fails must not crash from a scope nobody observes.
+                                    runCatching { generateTitle() }
+                                        .onFailure { Log.w("KernelAI", "Auto-title job failed: ${it.message}") }
                                 }
                             }
                         }
@@ -5530,6 +5564,7 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        EpisodicSweepActivity.chatClosed(this)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
@@ -5583,6 +5618,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun submitVoiceTranscript(rawTranscript: String) {
+        EpisodicSweepActivity.userActed()
         val transcript = rawTranscript.trim()
         if (transcript.isBlank()) {
             // Nothing useful captured — stop the loop conservatively regardless of mode.

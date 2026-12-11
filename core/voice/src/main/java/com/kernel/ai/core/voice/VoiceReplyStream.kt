@@ -80,6 +80,12 @@ class VoiceReplyStream<T>(
     private var queuedChunks = 0
     @Volatile private var lastSynthesisError: String? = null
     @Volatile private var audioWritten = false
+    private val requestedAtNanos = System.nanoTime()
+    /** When the first complete sentence text was ready (its chunk was produced); 0 until then. */
+    @Volatile private var firstSentenceAtNanos = 0L
+    /** Synthesis time and audio length of the first chunk; -1 until it is synthesized. */
+    @Volatile private var firstChunkSynthMs = -1L
+    @Volatile private var firstChunkAudioMs = -1L
     @Volatile private var playbackFailure: VoiceOutputResult.Unavailable? = null
     @Volatile private var underruns = 0
 
@@ -133,7 +139,9 @@ class VoiceReplyStream<T>(
         val units = chunker(text) { error -> unitFailed(error) }.iterator()
         while (!closed.get() && units.hasNext()) {
             val unit = units.next()
+            if (firstSentenceAtNanos == 0L) firstSentenceAtNanos = System.nanoTime()
             if (closed.get()) return
+            val synthStart = System.nanoTime()
             val waveform = try {
                 synthesize(unit) ?: return
             } catch (error: CancellationException) {
@@ -143,6 +151,10 @@ class VoiceReplyStream<T>(
             } catch (error: Throwable) {
                 unitFailed(error)
                 continue
+            }
+            if (queuedChunks == 0) {
+                firstChunkSynthMs = (System.nanoTime() - synthStart) / 1_000_000L
+                firstChunkAudioMs = waveform.size * 1_000L / sampleRate
             }
             if (!enqueue(finishChunkEdges(waveform, sampleRate))) return
             queuedChunks++
@@ -187,10 +199,24 @@ class VoiceReplyStream<T>(
 
     private suspend fun playAudio() {
         var track: VoicePcmTrack? = null
+        val gaps = PlaybackGapMeter(sampleRate)
         try {
             for (waveform in audio) {
                 if (!isCurrent()) break
                 val active = track ?: openTrack().also { track = it }
+                val gap = gaps.onWaveform(System.nanoTime(), waveform.size)
+                if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
+                // Logged before the write: AudioTrack.write blocks until the whole chunk is queued, so a time taken after
+                // it counts the chunk's own playback length as delay.
+                if (!audioWritten) {
+                    VoiceOutputTrace.logFirstAudio(
+                        engine.lowercase(),
+                        requestedAtNanos,
+                        firstSentenceAtNanos,
+                        chunkSynthMs = firstChunkSynthMs.takeIf { it >= 0L },
+                        chunkAudioMs = firstChunkAudioMs.takeIf { it >= 0L },
+                    )
+                }
                 active.write(waveform, gain, isCurrent)
                 audioWritten = true
             }
@@ -210,6 +236,7 @@ class VoiceReplyStream<T>(
                 underruns = active.underrunCount()
                 active.release()
             }
+            if (gaps.chunks > 0) VoiceOutputTrace.logReplySummary(engine.lowercase(), gaps, underruns)
             hooks.onPlaybackEnded(generation)
         }
     }

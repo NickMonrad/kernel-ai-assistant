@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -122,15 +123,29 @@ class NativeSynthesisWatchdogTest {
         val release = CountDownLatch(1)
         val slot = NativeCallSlot()
         val stuckCalls = AtomicInteger()
+        // A fake clock for the stuck deadline: a loaded runner cannot push the check past it (#2490).
+        val nowNs = AtomicLong(0L)
         try {
             assertThrows(TimeoutException::class.java) {
-                runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 300L, capMs = 300L, slot = slot) { release.await(); 0 } }
+                runBlocking {
+                    withNativeSynthesisWatchdog("Test", budgetMs = 300L, capMs = 300L, slot = slot, nanoTime = nowNs::get) {
+                        release.await()
+                        0
+                    }
+                }
             }
-            // About 450 ms from the call's start: past its cap of 300 ms, short of its stuck deadline of 600 ms.
-            Thread.sleep(150L)
+            // 450 ms from the call's start: past its cap of 300 ms, short of its stuck deadline of 600 ms.
+            nowNs.set(TimeUnit.MILLISECONDS.toNanos(450L))
             runCatching {
                 runBlocking {
-                    withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, capMs = 300L, slot = slot) { 0 }
+                    withNativeSynthesisWatchdog(
+                        "Test",
+                        budgetMs = 5_000L,
+                        onStuck = { stuckCalls.incrementAndGet() },
+                        capMs = 300L,
+                        slot = slot,
+                        nanoTime = nowNs::get,
+                    ) { 0 }
                 }
             }
             assertEquals(0, stuckCalls.get())
@@ -143,22 +158,40 @@ class NativeSynthesisWatchdogTest {
     fun `a timed-out call ends its reply, and the next call on the instance runs once the first returns`() {
         val slot = NativeCallSlot()
         val stuckCalls = AtomicInteger()
+        // The first call runs until the test releases it, on a fake clock that stays inside its stuck deadline, so a
+        // loaded runner cannot let it return or turn stuck before the busy check (#2490).
+        val release = CountDownLatch(1)
+        val nowNs = AtomicLong(0L)
         assertThrows(TimeoutException::class.java) {
             runBlocking {
-                withNativeSynthesisWatchdog("Test", budgetMs = 100L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) {
-                    Thread.sleep(400L)
+                withNativeSynthesisWatchdog(
+                    "Test",
+                    budgetMs = 100L,
+                    onStuck = { stuckCalls.incrementAndGet() },
+                    slot = slot,
+                    nanoTime = nowNs::get,
+                ) {
+                    release.await()
                     0
                 }
             }
         }
         // The first call is still running and inside its stuck deadline: the next call is refused, not run beside it.
         assertThrows(NativeCallBusyException::class.java) {
-            runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) { 42 } }
+            runBlocking {
+                withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot, nanoTime = nowNs::get) { 42 }
+            }
         }
-        // Once the first call returns, the next call runs.
+        // Once the first call returns, the next call runs. The slot clears on the native thread just after it returns.
+        release.countDown()
         val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L)
         while (slot.current() != null && System.nanoTime() < deadlineNs) Thread.sleep(10L)
-        assertEquals(42, runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) { 42 } })
+        assertEquals(
+            42,
+            runBlocking {
+                withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot, nanoTime = nowNs::get) { 42 }
+            },
+        )
         assertEquals(0, stuckCalls.get())
     }
 
@@ -167,14 +200,28 @@ class NativeSynthesisWatchdogTest {
         val neverReturns = CountDownLatch(1)
         val slot = NativeCallSlot()
         val stuckCalls = AtomicInteger()
+        val nowNs = AtomicLong(0L)
         try {
             assertThrows(TimeoutException::class.java) {
-                runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 100L, capMs = 100L, slot = slot) { neverReturns.await(); 0 } }
+                runBlocking {
+                    withNativeSynthesisWatchdog("Test", budgetMs = 100L, capMs = 100L, slot = slot, nanoTime = nowNs::get) {
+                        neverReturns.await()
+                        0
+                    }
+                }
             }
             // Stuck deadline = max(cap, 2 × budget) = 200 ms from the call's start.
-            Thread.sleep(300L)
+            nowNs.set(TimeUnit.MILLISECONDS.toNanos(300L))
             assertThrows(TimeoutException::class.java) {
-                runBlocking { withNativeSynthesisWatchdog("Test", budgetMs = 5_000L, onStuck = { stuckCalls.incrementAndGet() }, slot = slot) { 0 } }
+                runBlocking {
+                    withNativeSynthesisWatchdog(
+                        "Test",
+                        budgetMs = 5_000L,
+                        onStuck = { stuckCalls.incrementAndGet() },
+                        slot = slot,
+                        nanoTime = nowNs::get,
+                    ) { 0 }
+                }
             }
             assertEquals(1, stuckCalls.get())
         } finally {
