@@ -745,7 +745,7 @@ class VoiceViewModelTest {
         assertEquals(VoiceOutputEngine.KokoroExperimental, viewModel.uiState.value.selectedOutputEngine)
         assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
         coVerify(exactly = 1) { kokoroVoiceOutputController.speak(any()) }
-        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -776,7 +776,7 @@ class VoiceViewModelTest {
             ),
             viewModel.uiState.value.kokoroSpeed,
         )
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -895,7 +895,7 @@ class VoiceViewModelTest {
         viewModel.checkKokoroSpeed()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -916,7 +916,7 @@ class VoiceViewModelTest {
 
         assertEquals(other, viewModel.uiState.value.selectedOutputEngine)
         assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test

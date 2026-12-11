@@ -69,6 +69,20 @@ class KokoroReplyMemoryGateTest {
     }
 
     @Test
+    fun `the debug bypass skips the memory refusal for measurement`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        val controller = controller().apply { debugBypassReplyMemoryGate = true }
+
+        val result = controller.speak(VoiceSpeakRequest(text = "Hello there."))
+
+        assertTrue(
+            result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "),
+            "expected the bypass to reach the model-file check, got $result",
+        )
+        verify(exactly = 0) { memoryGate.snapshot() }
+    }
+
+    @Test
     fun `a reply with enough memory reaches the model-file check instead of the memory refusal`() = runBlocking {
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 4L * GIB, 4L * GIB)
 

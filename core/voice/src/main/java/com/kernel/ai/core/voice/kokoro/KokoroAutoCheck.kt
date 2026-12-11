@@ -137,7 +137,7 @@ class KokoroAutoCheck @Inject constructor(
             voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental)
         } else if (engineNow != VoiceOutputEngine.KokoroExperimental) {
             // Frees the engine the check loaded. A voice the user chose as Kokoro during the check keeps it loaded.
-            kokoroVoiceOutputController.unloadEngine()
+            kokoroVoiceOutputController.unloadEngine("auto-check-not-selected")
         }
         voiceOutputPreferences.setPendingKokoroCheck(false)
         decision.result?.let { shown -> _result.value = shown }

@@ -38,7 +38,7 @@ class KokoroBackgroundWarmUpTest {
         every { memoryGate.hasHeadroom() } returns true
         every { loadMarker.unfinishedAtLaunch } returns false
         coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
-        justRun { kokoro.unloadEngine() }
+        justRun { kokoro.unloadEngine(any()) }
     }
 
     @Test
@@ -79,7 +79,7 @@ class KokoroBackgroundWarmUpTest {
         runCurrent()
 
         coVerify(exactly = 0) { kokoro.warmUp() }
-        verify(exactly = 1) { kokoro.unloadEngine() }
+        verify(exactly = 1) { kokoro.unloadEngine(any()) }
     }
 
     @Test
@@ -89,7 +89,7 @@ class KokoroBackgroundWarmUpTest {
         runCurrent()
 
         coVerify(exactly = 0) { kokoro.warmUp() }
-        verify(exactly = 1) { kokoro.unloadEngine() }
+        verify(exactly = 1) { kokoro.unloadEngine(any()) }
     }
 
     @Test
