@@ -63,6 +63,13 @@ class TeReoSoundMatcherTest {
             "more and more",
             "hair raw",
             "the tenor sang",
+            "Call Tina Correa",
+            "Text Teena Corey",
+            "Message Tana Correa",
+            "Tina Correa called",
+            "Tina Korea",
+            "Kick Kate Ann no",
+            "Ten neck out too I",
         ).forEach { phrase ->
             assertEquals(phrase, TeReoSoundMatcher.correct(phrase), phrase)
         }

@@ -17,13 +17,14 @@ import java.util.Locale
  *   are left to exact [SttGlossary] entries.
  * - Only a span of words at the start or end of the transcript can be replaced, and only one span per call.
  *   A greeting in the middle of a sentence is never touched.
- * - A span containing an English function word (are, a, it, my, you, the, to, ...) or a digit never matches.
+ * - A span containing an English function word (are, a, it, my, you, the, to, too, no, ...) or a digit never matches.
  * - A single word matches only when it is the whole transcript. A multi-word span needs at least as many
  *   words as the greeting.
  * - Keys (see [phoneticKey]) keep h and w and keep each vowel's identity, so they are not folded away.
  *   Weighted cost: vowel-for-vowel 1, consonant-for-consonant 2, vowel-for-consonant 3, insert or delete 2.
- *   A greeting key of 6 to 8 letters must match exactly; a key of 9 or more may differ by at most one
- *   consonant edit or two vowel edits.
+ *   A greeting of one or two words must match its key exactly (key of 6 letters or more). A greeting of
+ *   three or more words with a key of 9 letters or more may differ by at most one edit (cost 2).
+ * - Not run while a slot or did-you-mean question is pending; see [GreetingMatchGate].
  *
  * Why sound matching and not MiniLM or Arctic Embed (owner decision, 13 Dec): embeddings measure meaning,
  * and a mishearing has none. Both models are mostly English, so te reo splits into weak word-pieces.
@@ -50,6 +51,7 @@ object TeReoSoundMatcher {
     /** English function words. A span that contains any of them never matches. */
     private val FUNCTION_WORDS = setOf(
         "are", "a", "an", "it", "eh", "my", "you", "now", "on", "in", "the", "to", "is", "of", "me", "and",
+        "i", "too", "no", "at", "or", "for", "ann",
     )
 
     private class Greeting(val canonical: String, val key: String, val words: Int)
@@ -160,7 +162,7 @@ object TeReoSoundMatcher {
         for (greeting in greetings) {
             if (count > 1 && count < greeting.words) continue
             val cost = weightedCost(key, greeting.key)
-            if (!withinBudget(cost, greeting.key.length)) continue
+            if (!withinBudget(cost, greeting.key.length, greeting.words)) continue
             if (best == null || cost < best.cost) {
                 best = Candidate(start, end, count, cost, greeting.canonical, fromStart)
             }
@@ -168,9 +170,13 @@ object TeReoSoundMatcher {
         return best
     }
 
-    /** A 6 to 8 letter key must match exactly. A 9-letter or longer key may cost one edit. */
-    private fun withinBudget(cost: Int, greetingKeyLength: Int): Boolean = when {
-        greetingKeyLength >= ONE_EDIT_KEY_LENGTH -> cost <= ONE_EDIT_BUDGET
+    /**
+     * A greeting of three or more words with a key of 9 or more letters may cost one edit. Every other
+     * greeting with a key of 6 or more letters must match exactly, so two-word names such as "Tina Correa"
+     * never become "tēnā kōrua".
+     */
+    private fun withinBudget(cost: Int, greetingKeyLength: Int, greetingWords: Int): Boolean = when {
+        greetingWords >= 3 && greetingKeyLength >= ONE_EDIT_KEY_LENGTH -> cost <= ONE_EDIT_BUDGET
         greetingKeyLength >= EXACT_ONLY_KEY_LENGTH -> cost == 0
         else -> false
     }

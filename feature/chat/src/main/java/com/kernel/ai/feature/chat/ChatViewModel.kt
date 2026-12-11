@@ -296,8 +296,16 @@ class ChatViewModel @Inject constructor(
     private val startListeningCuePlayer: StartListeningCuePlayer,
     private val chatPreferences: ChatPreferences,
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
+    private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
 ) : ViewModel() {
     private enum class SubmitMode { Text, Voice }
+
+    init {
+        // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
+        greetingMatchGate.register(this) {
+            conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
+        }
+    }
 
     /**
      * The explicit voice-interaction mode chosen by the user for the current session.
@@ -5555,6 +5563,7 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         EpisodicSweepActivity.chatClosed(this)
+        greetingMatchGate.unregister(this)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
