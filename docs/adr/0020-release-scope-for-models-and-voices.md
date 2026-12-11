@@ -38,7 +38,7 @@ so Kokoro had to be in release builds to be tested on the Honor. The owner confi
 | Gemma-4 E4B / E2B, Arctic Embed | Yes | Core models ([ADR-0004](0004-resident-gemma-on-litert-lm.md), [ADR-0005](0005-memory-room-sqlite-vec-arctic.md)) |
 | Speech input: Automatic, Android native, asr4all | Yes | #1980, PR #2044 |
 | Speech input: SenseVoice, Whisper tiny.en, Paraformer (as choices) | Debug only | PR #2044. Owner, 29 Nov 2026: asr4all supersedes them for NZ speech, their accuracy and latency on real speech weren't good enough to offer, and SenseVoice and Whisper don't stream. Whisper tiny.en still runs in release as the Hey Jandal verifier ([ADR-0011](0011-wake-word-openwakeword-whisper-verifier.md)). |
-| Speech output: Android TTS, Piper, Inflect Micro (flagship arm64 devices only), Kokoro (experimental, optional download, exception above) | Yes | #2024, #2117, #1510 ([ADR-0012](0012-tts-engines-and-cori-default.md)) |
+| Speech output: Android TTS, Piper, Inflect Micro (arm64 phones; selected only after the speed and memory check, #2494), Kokoro (experimental, optional download, exception above) | Yes | #2024, #2117, #1510 ([ADR-0012](0012-tts-engines-and-cori-default.md)) |
 | Piper voices | Cori only | #1665, #2024 ([`../legal/piper-voice-review.md`](../legal/piper-voice-review.md)) |
 | Semaine and VCTK speaker banks, other Piper voices | Debug only | #1258, #1268, #1793 |
 | Hey Jandal wake word | Yes (non-commercial basis) | #2024, #2025 |

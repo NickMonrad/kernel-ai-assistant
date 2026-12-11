@@ -55,6 +55,8 @@ import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.VoiceOutputCopy
+import com.kernel.ai.core.voice.inflectLowMemoryMessage
+import com.kernel.ai.core.voice.inflectTooSlowMessage
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoicePackDownloadState
 import kotlin.math.roundToInt
@@ -361,6 +363,26 @@ internal fun SpeakingSection(
                             },
                             subContent = {
                                 TermsOfUseLinkWithSheet()
+                                // Inflect's speed and memory check (#2494): same wording as Kokoro's card, with the engine name.
+                                when (val check = uiState.inflectSpeed) {
+                                    is KokoroSpeedUiState.Checking -> KokoroCheckProgress(check)
+                                    is KokoroSpeedUiState.Failed -> {
+                                        Text(
+                                            text = if (check.memoryShort) {
+                                                "${inflectLowMemoryMessage()} Staying on ${check.stayingOn}."
+                                            } else {
+                                                inflectTooSlowMessage(check.stayingOn)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        check.details?.let { CheckDetails(it) }
+                                    }
+                                    is KokoroSpeedUiState.CannotRun -> {
+                                        Text(text = check.reason, style = MaterialTheme.typography.bodySmall)
+                                        check.details?.let { CheckDetails(it) }
+                                    }
+                                    else -> Unit
+                                }
                                 if (state is ModelAvailabilityState.Ready) {
                                     VoiceSampleButton(
                                         playing = uiState.activeVoiceSample == VoiceSampleCard.INFLECT,

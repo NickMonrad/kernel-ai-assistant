@@ -1,6 +1,9 @@
 package com.kernel.ai.core.voice
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import io.mockk.every
 import io.mockk.mockk
 import java.io.File
@@ -28,6 +31,12 @@ class InflectMicroLoadWatchdogTest {
         every { context.getExternalFilesDir("models") } returns File(root, "models")
         every { context.filesDir } returns File(root, "files")
         every { voiceOutputPreferences.selectedSherpaVoice } returns flowOf(SherpaPiperVoice.JennyDioco)
+        // The load is reached only after a passing Inflect speed check on this build (#2494).
+        val packageManager: PackageManager = mockk()
+        every { context.packageName } returns "ai.jandal.test"
+        every { context.packageManager } returns packageManager
+        every { packageManager.getPackageInfo("ai.jandal.test", 0) } returns PackageInfo()
+        every { voiceOutputPreferences.inflectSpeedPass } returns flowOf(inflectSpeedCheckKey(context))
         InflectMicroModelSpec.requiredModels.forEach { model ->
             InflectMicroModelSpec.modelFile(context, model).apply { parentFile?.mkdirs(); writeText("x") }
         }
@@ -44,7 +53,7 @@ class InflectMicroLoadWatchdogTest {
 
     @Test
     fun `a runner whose load never returns is refused within the load budget`() = runBlocking {
-        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences).apply {
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, mockk<KokoroWarmUpMemoryGate>(relaxed = true)).apply {
             loadBudgetMs = 300L
             runnerFactory = {
                 release.await()

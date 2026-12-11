@@ -562,6 +562,12 @@ class SetupWizardViewModel @Inject constructor(
                 voiceOutputPreferences.setPendingKokoroCheck(true)
                 if (storedOutput == null) voiceOutputPreferences.setSelectedEngine(state.defaultOutput)
             }
+            // Inflect is selected only by its speed and memory check (#2494), as Kokoro is. Its graphs still queue on
+            // Skip or Finish; the check runs from Settings › Voice. Until then the output keeps its stored or tier value.
+            VoiceOutputEngine.InflectMicroExperimental -> {
+                voiceOutputPreferences.setPendingKokoroCheck(false)
+                if (storedOutput == null) voiceOutputPreferences.setSelectedEngine(state.defaultOutput)
+            }
             else -> {
                 voiceOutputPreferences.setPendingKokoroCheck(false)
                 voiceOutputPreferences.setSelectedEngine(output)

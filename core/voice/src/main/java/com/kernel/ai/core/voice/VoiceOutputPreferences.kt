@@ -38,7 +38,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val isReleaseBuild: Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private val inflectReleaseEligible: Boolean =
-        InflectMicroModelSpec.isReleaseEligible(hardwareProfileDetector.profile.tier)
+        InflectMicroModelSpec.isReleaseEligible()
     private val defaultEngine: VoiceOutputEngine =
         VoiceOutputEngine.defaultForTier(hardwareProfileDetector.profile.tier)
 
@@ -63,6 +63,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val placeDidYouMeanKey = booleanPreferencesKey("place_did_you_mean_enabled")
     private val pendingKokoroCheckKey = booleanPreferencesKey("pending_kokoro_check")
     private val kokoroSpeedPassKey = stringPreferencesKey("kokoro_speed_pass")
+    private val inflectSpeedPassKey = stringPreferencesKey("inflect_speed_pass")
     private val sherpaSpeedGateKey = stringPreferencesKey("sherpa_speed_gate_result")
     private val sherpaSpeedGateCandidateKey = stringPreferencesKey("sherpa_speed_gate_candidate")
     private val sherpaGateMediumRequestedKey = booleanPreferencesKey("sherpa_gate_medium_requested")
@@ -285,6 +286,24 @@ class VoiceOutputPreferences @Inject constructor(
     suspend fun setKokoroSpeedPass(key: String?) {
         context.voiceOutputPrefsDataStore.edit { prefs ->
             if (key == null) prefs.remove(kokoroSpeedPassKey) else prefs[kokoroSpeedPassKey] = key
+        }
+    }
+
+    /** The last Inflect speed-check pass (#2494), keyed like the Kokoro pass; null until a check on this build passes. */
+    val inflectSpeedPass: Flow<String?> = context.voiceOutputPrefsDataStore.data
+        .catch { e ->
+            if (e is IOException) {
+                Log.e(TAG, "Failed reading voice output preferences; using defaults", e)
+                emit(emptyPreferences())
+            } else {
+                throw e
+            }
+        }
+        .map { prefs -> prefs[inflectSpeedPassKey] }
+
+    suspend fun setInflectSpeedPass(key: String?) {
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            if (key == null) prefs.remove(inflectSpeedPassKey) else prefs[inflectSpeedPassKey] = key
         }
     }
 

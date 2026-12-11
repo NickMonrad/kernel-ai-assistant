@@ -24,6 +24,11 @@ import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
 import com.kernel.ai.core.voice.kokoro.KOKORO_WEDGED_MESSAGE
 import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
+import com.kernel.ai.core.voice.engineAfterInflectCheck
+import com.kernel.ai.core.voice.inflectCheckPasses
+import com.kernel.ai.core.voice.inflectLowMemoryMessage
+import com.kernel.ai.core.voice.inflectSpeedCheckKey
+import com.kernel.ai.core.voice.inflectTooSlowMessage
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.voice.SherpaPiperVoice
@@ -147,6 +152,9 @@ data class VoiceUiState(
     val kokoroSpeed: KokoroSpeedUiState = KokoroSpeedUiState.Idle,
     /** Set when the Kokoro sample could not play after a pass; cleared on the next check. */
     val kokoroSampleError: String? = null,
+    // ── Inflect Micro speed check (#2494) ────────────────────────────────────
+    /** Inflect is selected only after this check passes; a failure keeps the previous engine. */
+    val inflectSpeed: KokoroSpeedUiState = KokoroSpeedUiState.Idle,
     // ── Hey Jandal / Default Assistant ───────────────────────────────────────
     /** True when Jandal is the system's Default Digital Assistant (RoleManager.ROLE_ASSISTANT). */
     val isDefaultAssistant: Boolean = false,
@@ -372,7 +380,7 @@ class VoiceViewModel @Inject constructor(
     private val isReleaseBuild: Boolean =
         (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private val inflectReleaseEligible: Boolean =
-        InflectMicroModelSpec.isReleaseEligible(hardwareProfileDetector.profile.tier)
+        InflectMicroModelSpec.isReleaseEligible()
     private val visibleSherpaVoices: List<SherpaPiperVoice> =
         SherpaPiperVoice.entriesForBuild(isReleaseBuild)
     private val inflectModels: List<KernelModel> = InflectMicroSetup.kernelModels()
@@ -802,6 +810,12 @@ class VoiceViewModel @Inject constructor(
             checkKokoroSpeed()
             return
         }
+        if (engine == VoiceOutputEngine.InflectMicroExperimental && engine != previous) {
+            // Inflect is chosen only through its speed and memory check too (#2494). Without the graphs, the card's
+            // Download button runs first; a tap after that runs the check.
+            checkInflectSpeed()
+            return
+        }
         _uiState.update { it.copy(selectedOutputEngine = engine).withInflectAvailability() }
         viewModelScope.launch {
             voiceOutputPreferences.setSelectedEngine(engine)
@@ -900,6 +914,79 @@ class VoiceViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    /**
+     * Inflect card check (#2494): the same speed and memory gate as Kokoro, on Inflect's own runner. A pass selects
+     * Inflect; a failure or refusal keeps the engine selected before the tap. A pass already stored on this build is
+     * used without measuring, as Kokoro's is (#2174).
+     */
+    private fun checkInflectSpeed() {
+        if (_uiState.value.inflectSpeed is KokoroSpeedUiState.Checking) return
+        if (_uiState.value.inflectMicroAvailability !is ModelAvailabilityState.Ready) return
+        val previous = _uiState.value.selectedOutputEngine
+        viewModelScope.launch {
+            if (voiceOutputPreferences.inflectSpeedPass.first() == inflectSpeedCheckKey(context)) {
+                if (_uiState.value.selectedOutputEngine == previous) selectInflectEngine()
+                return@launch
+            }
+            _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking()) }
+            try {
+                val result = when (val loadResult = chatModelLoader.ensureLoaded()) {
+                    ChatModelLoadResult.Loaded -> inflectMicroVoiceOutputController.measureSpeed { run, runs ->
+                        _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
+                    }
+                    ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(KOKORO_NO_CHAT_MODEL_MESSAGE)
+                    is ChatModelLoadResult.Failed -> {
+                        Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model failed to load", loadResult.cause)
+                        KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
+                    }
+                }
+                applyInflectCheckResult(result, previous)
+            } finally {
+                // Also runs when leaving Settings cancels the check, so a runner loaded only for the check is freed.
+                withContext(NonCancellable) {
+                    if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.InflectMicroExperimental) {
+                        inflectMicroVoiceOutputController.unloadEngine()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun applyInflectCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
+        // The measurement is a fact even if the user changed the engine meanwhile, so the pass is stored either way.
+        voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
+        val current = _uiState.value.selectedOutputEngine
+        when {
+            result is KokoroSpeedResult.Unavailable && result.memoryShort ->
+                _uiState.update {
+                    it.copy(inflectSpeed = KokoroSpeedUiState.Failed(stayingOn = VoiceOutputCopy.title(current), memoryShort = true, details = result.details))
+                }
+            result is KokoroSpeedResult.Unavailable ->
+                _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.CannotRun(result.message, result.details)) }
+            // The user picked another engine during the check; their choice stands, so a pass is not applied.
+            current != previous -> _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Idle) }
+            engineAfterInflectCheck(result, previous) == VoiceOutputEngine.InflectMicroExperimental -> selectInflectEngine()
+            else -> _uiState.update {
+                it.copy(
+                    inflectSpeed = KokoroSpeedUiState.Failed(
+                        stayingOn = VoiceOutputCopy.title(current),
+                        details = (result as? KokoroSpeedResult.Measured)?.let(::speedCheckDetails),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Selects Inflect after a pass, from the check or a stored pass (#2494). */
+    private suspend fun selectInflectEngine() {
+        _uiState.update {
+            it.copy(selectedOutputEngine = VoiceOutputEngine.InflectMicroExperimental, inflectSpeed = KokoroSpeedUiState.Idle)
+                .withInflectAvailability()
+        }
+        voiceOutputPreferences.setSelectedEngine(VoiceOutputEngine.InflectMicroExperimental)
+        piperVoiceSetup.onEngineChosen(VoiceOutputEngine.InflectMicroExperimental)
     }
 
     /** Selects Kokoro after a pass, from the check or the cache. */

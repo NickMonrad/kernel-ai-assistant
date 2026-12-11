@@ -1220,8 +1220,10 @@ and the final fallback.
   while the voice downloads or if playback fails.
 - **Kokoro-82M** (`KokoroExperimental`): an optional, experimental download (#2117). Falls back to Inflect Micro,
   then Android TTS.
-- **Inflect Micro** (`InflectMicroExperimental`): opt-in on eligible high-memory devices (#1485, #1510). Falls back
-  to Android TTS.
+- **Inflect Micro** (`InflectMicroExperimental`): opt-in on any arm64 phone (#1485, #1510, #2494). It is selected
+  only after a passing speed and memory check, the same kind of check as Kokoro's (#2117, #2174); a refused or failed
+  check keeps the previous engine. Until a check passes on the build, Inflect is not used and replies fall back to
+  Android TTS.
 - **Android TTS**: works without a download.
 
 **Key properties:**

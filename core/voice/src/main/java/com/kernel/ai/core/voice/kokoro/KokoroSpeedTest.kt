@@ -32,7 +32,10 @@ sealed interface KokoroSpeedResult {
         }
 
         val realTimeFactor: Double get() = medianRealTimeFactor
-        val allowsKokoro: Boolean get() = medianRealTimeFactor <= KOKORO_SELECT_MAX_MEDIAN_RTF
+
+        /** Shared by every engine's speed gate (Kokoro #2117, Inflect #2494): the median must be at or under [maxRtf]. */
+        fun allowsWithin(maxRtf: Double): Boolean = medianRealTimeFactor <= maxRtf
+        val allowsKokoro: Boolean get() = allowsWithin(KOKORO_SELECT_MAX_MEDIAN_RTF)
     }
     /** [memoryShort]: no load was attempted because of free memory; [details] are the numbers the gate read. */
     data class Unavailable(val message: String, val details: String? = null, val memoryShort: Boolean = false) : KokoroSpeedResult

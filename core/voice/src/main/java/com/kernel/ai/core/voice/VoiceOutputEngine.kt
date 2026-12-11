@@ -24,7 +24,7 @@ enum class VoiceOutputEngine(
     ),
     InflectMicroExperimental(
         displayName = "Inflect Micro",
-        description = "Higher-quality local Inflect Micro v2 speech for supported high-memory devices; falls back to Android TTS if unavailable.",
+        description = "Higher-quality local Inflect Micro v2 speech on arm64 phones that pass a speed and memory check; falls back to Android TTS if unavailable.",
         debugOnly = false,
     ),
     ;

@@ -12,7 +12,7 @@ The owner rule recorded on #1263 is fail-closed: any Sherpa/Piper/eSpeak voice o
 The release build therefore uses:
 
 - Android native speech recognition for voice input;
-- Cori (Piper) and Android TTS for spoken output; Inflect Micro on flagship arm64 devices;
+- Cori (Piper) and Android TTS for spoken output; Inflect Micro on arm64 phones that pass the speed and memory check (#2494);
 - openWakeWord Stage 1/2 and Hey Jandal Stage 3 wake-word assets, plus the Whisper tiny.en verifier downloaded with Hey Jandal; the wake-word assets are CC BY-NC-SA 4.0 per the owner decision on #2017;
 - no Sherpa STT runtime or model, no Piper voice other than Cori, and no Kokoro runtime.
 
@@ -40,7 +40,7 @@ The verifier runs against the exact AAB produced by `bundleRelease`. CI evidence
 | Sherpa STT engines/models | SenseVoice and Paraformer: debug/internal only. Whisper tiny.en: release-visible as the wake verifier downloaded with Hey Jandal | SenseVoice/Paraformer stay excluded with the unresolved Sherpa runtime distribution path. Whisper's licence basis is the upstream attribution recorded in the Remaining release acceptance section. |
 | Android TTS | Release-visible | Android platform/installed-engine terms. |
 | Piper/Cori voices | Cori: release-visible, download on demand. Other Piper voices and Semaine: debug/internal only | Cori's basis is the trainer's public-domain statement and the LibriVox-derived dataset; the `rhasspy/piper-voices` MIT repository tag is not a grant (`docs/legal/piper-voice-review.md`). Other voices remain excluded: each one's Sherpa archive contains weights derived from Lessac or Ryan, so none of them is releasable as downloaded. |
-| Inflect Micro | Release-visible on flagship arm64 devices; download on demand | Upstream `owensong/Inflect-Micro-v2-ONNX` is Apache-2.0 (upstream repository). The runtime is the packaged custom Sherpa-ONNX JNI. |
+| Inflect Micro | Release-visible on arm64 phones; selected only after the speed and memory check (#2494); download on demand | Upstream `owensong/Inflect-Micro-v2-ONNX` is Apache-2.0 (upstream repository). The runtime is the packaged custom Sherpa-ONNX JNI. |
 | Kokoro | Debug/post-launch only | Sherpa package and upstream Kokoro lineage remain documented. |
 | openWakeWord Stage 1/2 and Hey Jandal Stage 3 | Release-visible under CC BY-NC-SA 4.0 (owner decision, #2017) | Upstream v0.5.1 models are stated as CC BY-NC-SA 4.0 in the upstream README; the Stage 1/2 files are unmodified. The Stage 3 classifier is Jandal-generated with provenance in `training/wakeword/README.md`. Draft PR #2020 records every file-level verdict as "unclear"; the owner decision overrides that review. |
 
