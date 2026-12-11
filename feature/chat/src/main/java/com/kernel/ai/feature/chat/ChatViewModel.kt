@@ -304,6 +304,7 @@ class ChatViewModel @Inject constructor(
     private val startListeningCuePlayer: StartListeningCuePlayer,
     private val chatPreferences: ChatPreferences,
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
+    private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
 ) : ViewModel() {
     private enum class SubmitMode { Text, Voice }
@@ -2828,6 +2829,8 @@ class ChatViewModel @Inject constructor(
         firstThinkingTextVisibleLogged = false
         firstAnswerTokenVisibleLogged = false
         activeTurnCommandId = commandId
+        // #2522: a Kokoro re-warm beside generation, never ahead of it. Silent: it emits no memory notice.
+        viewModelScope.launch(Dispatchers.IO) { kokoroBackgroundWarmUp.warmForTurn() }
         fun logTurnStage(stage: String) {
             val elapsedMs = (System.nanoTime() - turnAcceptedAtNanos) / 1_000_000
             Log.d("KernelAI", "TTFT_STAGE commandId=$commandId stage=$stage t_ms=$elapsedMs")
