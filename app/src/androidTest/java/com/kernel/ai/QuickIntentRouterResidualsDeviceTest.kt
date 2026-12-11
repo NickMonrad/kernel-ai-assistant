@@ -251,6 +251,18 @@ class QuickIntentRouterResidualsDeviceTest {
     }
 
     @Test
+    fun dictatedIsFormWithNameAddsToIt() {
+        assertRegexParam("my shopping list is milk, eggs", "add_to_list", "list_name", "shopping list")
+    }
+
+    @Test
+    fun dictatedListWithLeadInAndNoNameAsksWhichList() {
+        val result = router.route("ok, so here is my list: milk, eggs")
+        assertTrue("lead-in dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        assertEquals("list_name", (result as QuickIntentRouter.RouteResult.NeedsSlot).missingSlot.name)
+    }
+
+    @Test
     fun addAppleAndEggsToListKeepsTheItemText() {
         assertRegexParam("add apples and eggs to the shopping list", "add_to_list", "item", "apples and eggs")
     }

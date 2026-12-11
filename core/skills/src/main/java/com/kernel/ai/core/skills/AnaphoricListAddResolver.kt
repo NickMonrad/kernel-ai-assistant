@@ -102,7 +102,8 @@ object AnaphoricListAddResolver {
     /** #2511 — pairs that are one item ("mac and cheese"). Their "and" is hidden from the splitter. */
     private val KEPT_PAIR_RES = listOf(
         "mac and cheese", "salt and pepper", "fish and chips", "bread and butter", "peanut butter and jelly",
-        "sweet and sour", "rock and roll", "gin and tonic", "cheese and crackers",
+        "sweet and sour", "rock and roll", "gin and tonic", "cheese and crackers", "salt and vinegar",
+        "ben and jerry's", "mum and dad", "romeo and juliet",
     ).map { pair -> Regex("""\b${pair.split(" ").joinToString("""\s+""")}\b""", RegexOption.IGNORE_CASE) }
     private val AND_IN_PAIR_RE = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE)
     private const val KEPT_AND = "\u0001"

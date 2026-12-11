@@ -274,7 +274,7 @@ class QuickIntentRouter(
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
     // #2488 — dictated-list shapes. The lead-in is optional ("ok, so here is my ..."); modifiers are dropped from a list name.
     private val DICTATED_LEAD =
-        """(?:(?:ok|okay|so|right|alright)[,\s]+)*(?:(?:here(?:'s|\s+is)|this\s+is|these\s+are)\s+)?my\s+"""
+        """(?:(?:ok|okay|so|right|alright)[,\s]++){0,3}(?:(?:here(?:'s|\s++is)|this\s++is|these\s++are)\s++)?my\s++"""
     private val DICTATED_ITEM_MAX_WORDS = 4
     private val DICTATED_CLAUSE_WORDS = setOf(
         "i", "i'm", "i've", "i'd", "i'll", "im", "ive", "but", "so", "because", "want", "need", "am", "is", "are",
@@ -4737,7 +4737,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_to_list",
             regex = Regex(
-                """^$DICTATED_LEAD(?:([^:,.?!]{1,40}?)\s+)?list\s*[:,]\s*([^?]+)$""",
+                """^$DICTATED_LEAD(?:([^\s:,.?!][^:,.?!]{0,39}?)\s++)?list\s*+[:,]\s*+([^?\s][^?]*)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> dictatedListParams(match.groupValues[1], match.groupValues[2]) },
@@ -4748,7 +4748,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "add_to_list",
             regex = Regex(
-                """^$DICTATED_LEAD(?:([^:,.?!]{1,40}?)\s+)?list\s+(?:is|are)(?::|\s)\s*([^?]+)$""",
+                """^$DICTATED_LEAD(?:([^\s:,.?!][^:,.?!]{0,39}?)\s++)?list\s++(?:is|are)(?::|\s)\s*+([^?\s][^?]*)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> dictatedListParams(match.groupValues[1], match.groupValues[2]) },
@@ -5724,7 +5724,15 @@ class QuickIntentRouter(
         else -> null
     }
 
-    fun route(input: String): RouteResult {
+    fun route(input: String): RouteResult = try {
+        routeUnguarded(input)
+    } catch (_: StackOverflowError) {
+        // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
+        // command; it falls through to the model rather than crashing the caller.
+        RouteResult.FallThrough(input = input.trim())
+    }
+
+    private fun routeUnguarded(input: String): RouteResult {
         val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {

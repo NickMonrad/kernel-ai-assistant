@@ -236,6 +236,28 @@ class QuickIntentRouterDictatedListTest {
         assertTrue(elapsedMs < 200, "route took $elapsedMs ms on 20,000 spaces")
     }
 
+    @Test
+    fun `hostile whitespace shapes route in under 200 ms without adding`() {
+        val spaces = " ".repeat(20_000)
+        for (input in listOf("my$spaces" + "list is x?", "here is my$spaces" + "list x", "here is my list:$spaces" + "x?")) {
+            val started = System.nanoTime()
+            val result = router.route(input)
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+            assertFalse(intentOf(result) == "add_to_list", "'${input.take(20)}...' must not add: $result")
+            assertTrue(elapsedMs < 200, "route took $elapsedMs ms for '${input.take(20)}...'")
+        }
+    }
+
+    @Test
+    fun `a long run of lead-in words does not throw`() {
+        val input = "ok ".repeat(1500) + "my list: x"
+
+        val result = router.route(input)
+
+        assertFalse(intentOf(result) == "add_to_list", "lead-in run must not add: $result")
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [
@@ -270,6 +292,10 @@ class AnaphoricListAddSplitItemsTest {
     @Test
     fun `kept-together pairs stay one item (#2511)`() {
         assertEquals(listOf("mac and cheese"), AnaphoricListAddResolver.splitItems("mac and cheese"))
+        assertEquals(
+            listOf("salt and vinegar", "ben and jerry's", "mum and dad", "romeo and juliet", "fish and chips"),
+            AnaphoricListAddResolver.splitItems("salt and vinegar, ben and jerry's, mum and dad, romeo and juliet, fish and chips"),
+        )
         assertEquals(listOf("salt and pepper", "milk"), AnaphoricListAddResolver.splitItems("salt and pepper and milk"))
         assertEquals(
             listOf("mac and cheese", "salt and pepper", "bread"),
