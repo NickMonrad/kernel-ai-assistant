@@ -14,6 +14,26 @@ object Gemma4InitLock {
 }
 
 /**
+ * Result of a one-shot generation ([InferenceEngine.generateOnceOutcome]).
+ */
+sealed interface OneShotOutcome {
+    /** The run finished. [text] may be blank or unparseable; that is the model's answer, not an engine failure. */
+    data class Completed(val text: String) : OneShotOutcome
+
+    /** The shared generation slot stayed busy for the whole wait. Nothing ran. */
+    data object Busy : OneShotOutcome
+
+    /** The engine has no loaded model or conversation. Nothing ran. */
+    data object NotReady : OneShotOutcome
+
+    /** The run started but did not finish within its time budget. */
+    data object TimedOut : OneShotOutcome
+
+    /** The background service that keeps generation alive could not start (for example, a background start was refused). Nothing ran. */
+    data object ServiceRefused : OneShotOutcome
+}
+
+/**
  * Core interface for on-device LLM inference backed by LiteRT-LM.
  *
  * Lifecycle:
@@ -155,6 +175,22 @@ interface InferenceEngine {
         thinkingEnabled: Boolean? = null,
         stopOnFirstJsonObject: Boolean = false,
     ): String
+
+    /**
+     * [generateOnce] with the reason a run produced no text. Use this when a caller must tell "the model answered
+     * nothing" apart from "the engine could not run" (#2499). Same parameters and isolation as [generateOnce].
+     *
+     * The default wraps [generateOnce] and so never reports [OneShotOutcome.Busy], [OneShotOutcome.NotReady] or
+     * [OneShotOutcome.TimedOut]; implementations that can tell them apart override it.
+     */
+    suspend fun generateOnceOutcome(
+        prompt: String,
+        systemPrompt: String? = null,
+        thinkingEnabled: Boolean? = null,
+        stopOnFirstJsonObject: Boolean = false,
+    ): OneShotOutcome = OneShotOutcome.Completed(
+        generateOnce(prompt, systemPrompt, thinkingEnabled, stopOnFirstJsonObject),
+    )
     /**
      * Generate a response for [prompt] using an **isolated conversation** with
      * **schema-constrained decoding**. The model is forced to produce JSON that

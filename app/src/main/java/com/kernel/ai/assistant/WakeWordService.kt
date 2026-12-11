@@ -90,6 +90,7 @@ import java.lang.ref.WeakReference
 import java.security.MessageDigest
 import java.util.Locale
 import javax.inject.Inject
+import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 
 internal fun transcriptEvidenceSha256(text: String): String {
     val normalized = text
@@ -151,6 +152,8 @@ internal fun playWakeCue(
     journal: WakeSessionJournal,
     cuePlayer: StartListeningCuePlayer,
 ): StartListeningCueResult {
+    // A wake-word capture is a user action: it cancels a running episodic sweep at once, as a mic tap does (#2499).
+    EpisodicSweepActivity.userActed()
     journal.record(
         AcousticEventType.CUE_REQUESTED,
         metadata = {
