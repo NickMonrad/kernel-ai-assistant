@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -99,6 +99,8 @@ class VoiceReplyStreamTest {
         unavailable: VoiceOutputResult.Unavailable? = null,
     ) {
         val synthCalls = AtomicInteger()
+        /** Completes when the third synthesis starts: the event the tests wait for, instead of polling the counter. */
+        val thirdSynthesis = CompletableDeferred<Unit>()
         var synthesizer: suspend (String) -> Float = { synthCalls.get().toFloat() }
         var phonemizer: (String) -> String = { it }
         val myGeneration = generation.incrementAndGet()
@@ -112,7 +114,7 @@ class VoiceReplyStreamTest {
                 InflectMicroTextFrontend.speechPieces(text, false, onSkip) { phonemizer(it) }
             },
             synthesize = { piece ->
-                synthCalls.incrementAndGet()
+                if (synthCalls.incrementAndGet() == 3) thirdSynthesis.complete(Unit)
                 val index = synthesizer(piece.phonemes)
                 FloatArray(1000) { index }
             },
@@ -219,10 +221,8 @@ class VoiceReplyStreamTest {
         // Wait until the track is open and chunk 1 is blocked in write. Aborting before open is a valid silent path
         // (see VoiceReplyStream playback loop), so this test must not race the consumer's open.
         assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
-        // Chunk 2 sits in the one-slot channel, chunk 3 is blocked in send.
-        withTimeout(5_000) {
-            while (h.synthCalls.get() < 3) delay(1)
-        }
+        // Chunk 2 sits in the one-slot channel; chunk 3 is synthesizing or blocked in send.
+        withTimeout(5_000) { h.thirdSynthesis.await() }
         val synthesizedBeforeStop = h.synthCalls.get()
 
         generation.incrementAndGet()
@@ -407,10 +407,16 @@ class VoiceReplyStreamTest {
         val sink = FakeSink().apply { blockFirstWrite = CountDownLatch(1) }
         val h = harness(sink, FakeHooks(), generation)
 
-        val producer = launch(Dispatchers.Default) { h.stream.append(longReply, isFinal = true) }
-        withTimeout(5_000) {
-            while (h.synthCalls.get() < 3) delay(1)
+        // Chunk 3 is held in synthesis until the caller cancels. Held in send instead, it could still reach the channel:
+        // a send that is cancelled while blocked can deliver its element (seen under load, #2490).
+        h.synthesizer = {
+            val index = h.synthCalls.get()
+            if (index == 3) awaitCancellation()
+            index.toFloat()
         }
+
+        val producer = launch(Dispatchers.Default) { h.stream.append(longReply, isFinal = true) }
+        withTimeout(5_000) { h.thirdSynthesis.await() }
 
         producer.cancel()
         h.stream.cancel()

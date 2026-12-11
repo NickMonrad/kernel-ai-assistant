@@ -33,6 +33,7 @@ Whole-word respellings applied to text before the Piper and Kokoro voices speak 
   inside `xŌtaki`.
 - Macrons and case are folded: `Taupo`, `Taupō`, `TAUPO` and the decomposed `Tau\u0304po` all match
   one entry. Input is NFC-normalised; output is NFC text.
+- Acronym guard (#2274): a 2–3-letter word written entirely in capitals (KOE, MAI, NAU, RĀ, WĀ, ANŌ, and acronyms such as MA, PO and ATA) skips the lexicon for every engine, and Kokoro phonemes are not applied to it. Longer all-caps words (PETONE, TAUPO) are still respelled.
 - Punctuation is kept: `Petone, Lower Hutt.` becomes `Pih-toe-nee, Lower Hutt.`
 - One combined pattern, longest word first. Multi-word entries (`Te Awamutu`) match as one unit,
   across any whitespace between their words (several spaces, a tab, a line break or a no-break

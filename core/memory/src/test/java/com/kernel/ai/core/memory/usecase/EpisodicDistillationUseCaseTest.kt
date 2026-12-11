@@ -174,9 +174,9 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
-    fun `busy, not-ready and refused engine leave the chat eligible and mark nothing`() = runTest {
+    fun `busy, not-ready, refused and stopped engine leave the chat eligible and mark nothing`() = runTest {
         coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
-        listOf(OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused).forEach { outcome ->
+        listOf(OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped).forEach { outcome ->
             stubEngine(outcome)
             useCase.distil(conversationId, lastDistilledAt = null)
         }

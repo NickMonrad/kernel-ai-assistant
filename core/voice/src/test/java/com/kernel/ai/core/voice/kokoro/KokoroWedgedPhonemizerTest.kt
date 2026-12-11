@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -108,6 +109,9 @@ class KokoroWedgedPhonemizerTest {
         controller.loadWedgedEngine(KokoroVoice.EMMA)
 
         controller.unloadEngine()
+        // unloadEngine closes on a background coroutine. Wait for its stuck close to time out, or warmUp can take the
+        // lock first and find the engine still loaded (#2490).
+        withTimeout(10_000) { controller.wedged.first { it } }
 
         // warmUp needs the engine lock. Before the fix, the close inside unloadEngine held it forever.
         val result = withTimeout(10_000) { controller.warmUp() }
