@@ -1977,6 +1977,51 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `add_to_list uses item when items parses to no items`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "milk", "items" to "[]", "list_name" to "meal plan"),
+        )
+
+        coVerify(exactly = 0) { mutations.addItems(any(), any()) }
+        coVerify(exactly = 1) { mutations.addItem(42L, any(), any(), any()) }
+    }
+
+    @Test
+    fun `add_to_list with one item text splits and or commas into separate items (#2511)`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("apples", "eggs")) } returns listOf(8L, 9L)
+        coEvery { mutations.addItems(42L, listOf("milk", "eggs", "bread")) } returns listOf(8L, 9L, 10L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "apples and eggs", "list_name" to "meal plan"))
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "milk, eggs and bread", "list_name" to "meal plan"))
+
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("apples", "eggs")) }
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("milk", "eggs", "bread")) }
+    }
+
+    @Test
+    fun `add_to_list keeps kept-together pairs as one item (#2511)`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("salt and pepper", "milk")) } returns listOf(8L, 9L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "mac and cheese", "list_name" to "meal plan"))
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "salt and pepper and milk", "list_name" to "meal plan"))
+
+        coVerify(exactly = 1) { mutations.addItem(42L, any(), any(), any()) }
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("salt and pepper", "milk")) }
+    }
+
+    @Test
     fun `every handled intent name reaches a dispatch branch`() {
         val unhandled = NativeIntentHandler.HANDLED_INTENT_NAMES.filter { name ->
             val result = handleIntent(name, emptyMap())

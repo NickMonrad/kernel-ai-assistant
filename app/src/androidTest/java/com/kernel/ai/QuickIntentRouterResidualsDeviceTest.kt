@@ -224,4 +224,34 @@ class QuickIntentRouterResidualsDeviceTest {
     fun playTheWhiteAlbumPleaseKeepsTheTitle() {
         assertRegexParam("play the White Album please", "play_media_album", "album", "White Album")
     }
+
+    // #2488 / #2511 on device: dictated lists route to add_to_list on the ICU engine, and never to save_memory.
+    @Test
+    fun dictatedListWithoutNameAsksWhichList() {
+        val result = router.route("Here is my list: apples, bread, cheese, dates, eggs.")
+        assertTrue("dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        val needs = result as QuickIntentRouter.RouteResult.NeedsSlot
+        assertEquals("add_to_list", needs.intent.intentName)
+        assertEquals("list_name", needs.missingSlot.name)
+    }
+
+    @Test
+    fun dictatedListWithNameAddsToIt() {
+        assertRegexParam("here's my shopping list: milk and eggs", "add_to_list", "list_name", "shopping list")
+    }
+
+    @Test
+    fun dictatedListIsNeverSavedAsMemory() {
+        for (input in listOf("here is my list of reasons why I love the sea", "my list is what my dad is doing")) {
+            val result = router.route(input)
+            val intent = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+                ?: (result as? QuickIntentRouter.RouteResult.NeedsSlot)?.intent?.intentName
+            assertTrue("\"$input\" must not call save_memory: $result", intent != "save_memory")
+        }
+    }
+
+    @Test
+    fun addAppleAndEggsToListKeepsTheItemText() {
+        assertRegexParam("add apples and eggs to the shopping list", "add_to_list", "item", "apples and eggs")
+    }
 }

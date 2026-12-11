@@ -3,6 +3,7 @@ package com.kernel.ai.core.skills
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -80,6 +81,17 @@ class QuickIntentRouterDictatedListTest {
     }
 
     @Test
+    fun `add apples and eggs to the list routes with the whole item text for the splitter (#2511)`() {
+        val match = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("add apples and eggs to the shopping list"),
+        )
+        assertEquals("add_to_list", match.intent.intentName)
+        assertEquals("apples and eggs", match.intent.params["item"])
+        assertEquals("shopping list", match.intent.params["list_name"])
+    }
+
+    @Test
     fun `named dictated list uses the list name and every item`() {
         val result = router.route("here is my shopping list: milk, eggs and bread")
 
@@ -126,5 +138,149 @@ class QuickIntentRouterDictatedListTest {
         val result = router.route(input)
 
         assertFalse(intentOf(result) == "save_memory", "'$input' must not call save_memory: $result")
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "my to-do list is huge, I'm stressed",
+            "my bucket list is long, I want to do so much",
+            "here is my list: I'm stressed, eggs",
+            "here's my list: what do you think",
+            "here is my list: milk, I need to buy so many things",
+        ],
+    )
+    fun `parts that read as clauses fall through instead of becoming items`(input: String) {
+        val result = router.route(input)
+
+        assertFalse(intentOf(result) == "add_to_list", "'$input' must not add clauses: $result")
+        assertFalse(intentOf(result) == "save_memory", "'$input' must not call save_memory: $result")
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "here's my new list: milk, eggs",
+            "here is my full list: milk, eggs",
+            "here is my complete list: milk, eggs",
+        ],
+    )
+    fun `modifiers alone do not name a list`(input: String) {
+        val result = router.route(input)
+
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, input)
+        assertEquals("list_name", needs.missingSlot.name, input)
+        assertFalse(needs.intent.params.containsKey("list_name"), input)
+    }
+
+    @Test
+    fun `modifiers are dropped from a named list`() {
+        val updated = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("my updated shopping list: milk, eggs"),
+        )
+        assertEquals("shopping list", updated.intent.params["list_name"])
+
+        val latest = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("my latest shopping list is milk, eggs"),
+        )
+        assertEquals("shopping list", latest.intent.params["list_name"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "ok, so here is my list: milk, eggs",
+            "right, here is my list: milk, eggs",
+            "alright here's my list: milk, eggs",
+            "here is my list, milk, eggs",
+        ],
+    )
+    fun `lead-ins and comma after list still dictate items`(input: String) {
+        val result = router.route(input)
+
+        val needs = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, input)
+        assertEquals("add_to_list", needs.intent.intentName, input)
+        assertEquals("list_name", needs.missingSlot.name, input)
+    }
+
+    @Test
+    fun `is with a colon names the list`() {
+        val match = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("my shopping list is: milk, eggs"),
+        )
+        assertEquals("shopping list", match.intent.params["list_name"])
+        assertEquals("""["milk","eggs"]""", match.intent.params["items"])
+    }
+
+    @Test
+    fun `several dictated items ask which list to add them to`() {
+        val needs = assertInstanceOf(
+            QuickIntentRouter.RouteResult.NeedsSlot::class.java,
+            router.route("Here is my list: apples, bread, eggs"),
+        )
+        assertEquals("Which list should I add them to?", needs.missingSlot.promptTemplate)
+    }
+
+    @Test
+    fun `a long run of spaces after the colon is linear and falls through`() {
+        val input = "here is my list:" + " ".repeat(20_000)
+
+        val started = System.nanoTime()
+        val result = router.route(input)
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertFalse(intentOf(result) == "add_to_list", "no items, no add: $result")
+        assertTrue(elapsedMs < 200, "route took $elapsedMs ms on 20,000 spaces")
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "my list is what my dad is doing",
+            "my shopping list is long and my patience is short",
+        ],
+    )
+    fun `my list is sentences are never saved as a memory`(input: String) {
+        val result = router.route(input)
+
+        assertFalse(intentOf(result) == "save_memory", "'$input' must not call save_memory: $result")
+    }
+}
+
+class AnaphoricListAddSplitItemsTest {
+
+    @Test
+    fun `and splits only the last part when commas are present`() {
+        assertEquals(
+            listOf("mac and cheese", "salt and pepper", "bread"),
+            AnaphoricListAddResolver.splitItems("mac and cheese, salt and pepper, bread"),
+        )
+        assertEquals(listOf("milk", "eggs", "bread"), AnaphoricListAddResolver.splitItems("milk, eggs and bread"))
+        assertEquals(listOf("apples", "cheese"), AnaphoricListAddResolver.splitItems("apples, and cheese"))
+    }
+
+    @Test
+    fun `numeric commas are not item separators`() {
+        assertEquals(listOf("1,000 g flour", "eggs"), AnaphoricListAddResolver.splitItems("1,000 g flour, eggs"))
+    }
+
+    @Test
+    fun `kept-together pairs stay one item (#2511)`() {
+        assertEquals(listOf("mac and cheese"), AnaphoricListAddResolver.splitItems("mac and cheese"))
+        assertEquals(listOf("salt and pepper", "milk"), AnaphoricListAddResolver.splitItems("salt and pepper and milk"))
+        assertEquals(
+            listOf("mac and cheese", "salt and pepper", "bread"),
+            AnaphoricListAddResolver.splitItems("mac and cheese, salt and pepper, bread"),
+        )
+    }
+
+    @Test
+    fun `trailing politeness is dropped`() {
+        assertEquals(listOf("milk", "eggs"), AnaphoricListAddResolver.splitItems("milk, eggs please"))
+        assertEquals(listOf("milk", "eggs"), AnaphoricListAddResolver.splitItems("milk and eggs, thank you"))
+        assertEquals(emptyList<String>(), AnaphoricListAddResolver.splitItems("please"))
     }
 }
