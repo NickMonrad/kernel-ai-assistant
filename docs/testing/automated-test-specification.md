@@ -1099,8 +1099,8 @@ Each spec includes: screen, pre-conditions, actions, assertions, and complexity.
 | Field | Value |
 |-------|-------|
 | **Pre-condition** | App running |
-| **Screen** | Settings → People & Contacts |
-| **Actions** | Navigate to Settings. Tap "People & Contacts". Add alias "Mum" → phone number. |
+| **Screen** | Tools → People & Contacts |
+| **Actions** | Open Tools. Tap "People & Contacts". Add alias "Mum" → phone number. |
 | **Assertions** | Alias saved. Alias visible in list. |
 | **Complexity** | Medium |
 

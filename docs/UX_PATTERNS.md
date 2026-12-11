@@ -669,7 +669,7 @@ Quick Actions (`ActionsScreen`) shows a `PermissionOverlayDialog` titled with th
 "Choose what to do next.", one action per settings destination, and a **Not now** action.
 Chat (`ChatScreen`) shows the same dialog for the same failure, and the text reply carries the `error` guidance.
 
-- The `error` text always names the in-app next step (for example "Add them in Settings → People & Contacts."), so voice and model replies keep the guidance without the dialog.
+- The `error` text always names the in-app next step (for example "Add them in Tools, People and Contacts."), so voice and model replies keep the guidance without the dialog.
 - The dialog is dismissible from **Not now**, the scrim, and back. Test tags: `settings_action_dialog`, `settings_action_not_now`, `settings_action_<index>`.
 - Choosing an action deep-links into the destination. Prefill payloads (for example a contact alias) are consumed once so rotation does not reopen them.
 - Spoken confirmation ("yes" to "Call now?") is not part of this pattern yet; the dialog's buttons are the only confirmation path.
