@@ -156,7 +156,7 @@ class ContactLookupRecoveryTest {
     @Test
     fun `unknown name failure keeps Settings guidance and offers add and picker actions`() {
         val result = ContactLookupRecovery.notFoundResult("send_sms", "Sam")
-        assertEquals("Couldn't find Sam. Add them in Settings → People & Contacts.", result.error)
+        assertEquals("I couldn't find Sam in your contacts. Add them in Settings → People & Contacts.", result.error)
         assertEquals(
             listOf("Add in People & Contacts", "Pick from contacts"),
             result.actions.map { it.label },
@@ -184,7 +184,7 @@ class ContactLookupRecoveryTest {
             nearMatches = listOf("Laurelle Smith"),
         )
         assertEquals(
-            "I couldn't find Laurel. Closest contact: Laurelle Smith. Add them in Settings → People & Contacts.",
+            "I couldn't find Laurel in your contacts. Closest contact: Laurelle Smith. Add them in Settings → People & Contacts.",
             result.error,
         )
         val suggestion = result.actions.first()

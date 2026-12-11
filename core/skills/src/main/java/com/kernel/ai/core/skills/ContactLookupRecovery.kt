@@ -167,9 +167,9 @@ object ContactLookupRecovery {
         if (nearMatches.isNotEmpty()) {
             val single = nearMatches.size == 1
             val message = if (single) {
-                "I couldn't find $displayQuery. Closest contact: ${nearMatches.first()}. $GUIDANCE"
+                "I couldn't find $displayQuery in your contacts. Closest contact: ${nearMatches.first()}. $GUIDANCE"
             } else {
-                "I couldn't find $displayQuery. Closest contacts: ${nearMatches.joinToString(" or ")}. $GUIDANCE"
+                "I couldn't find $displayQuery in your contacts. Closest contacts: ${nearMatches.joinToString(" or ")}. $GUIDANCE"
             }
             val suggestions = nearMatches.map { name ->
                 SettingsAction(
@@ -190,7 +190,7 @@ object ContactLookupRecovery {
 
         return SkillResult.Failure(
             skillName = skillName,
-            error = "Couldn't find $displayQuery. $GUIDANCE",
+            error = "I couldn't find $displayQuery in your contacts. $GUIDANCE",
             technicalDetail = technical,
             actions = listOf(
                 SettingsAction("Add in People & Contacts", addLink),
