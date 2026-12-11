@@ -55,6 +55,8 @@ import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.SherpaPiperVoice
 import com.kernel.ai.core.voice.VoiceOutputCopy
+import com.kernel.ai.core.voice.inflectLowMemoryMessage
+import com.kernel.ai.core.voice.inflectTooSlowMessage
 import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoicePackDownloadState
 import kotlin.math.roundToInt
@@ -119,6 +121,7 @@ internal fun SpeakingSection(
     onDeleteKokoroPack: () -> Unit,
     onUseMobileDataForKokoro: () -> Unit = {},
     onCheckKokoroSpeed: () -> Unit = {},
+    onCheckInflectSpeedAgain: () -> Unit = {},
     onDownloadInflectMicro: () -> Unit,
     onCancelInflectMicro: () -> Unit,
     onDeleteInflectMicro: () -> Unit,
@@ -361,6 +364,34 @@ internal fun SpeakingSection(
                             },
                             subContent = {
                                 TermsOfUseLinkWithSheet()
+                                // Inflect's speed and memory check (#2494): same wording as Kokoro's card, with the engine name.
+                                when (val check = uiState.inflectSpeed) {
+                                    is KokoroSpeedUiState.Checking -> KokoroCheckProgress(check, engineName = "Inflect Micro")
+                                    is KokoroSpeedUiState.Failed -> {
+                                        Text(
+                                            text = if (check.memoryShort) {
+                                                "${inflectLowMemoryMessage()} Staying on ${check.stayingOn}."
+                                            } else {
+                                                inflectTooSlowMessage(check.stayingOn)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        check.details?.let { CheckDetails(it) }
+                                    }
+                                    is KokoroSpeedUiState.CannotRun -> {
+                                        Text(text = check.reason, style = MaterialTheme.typography.bodySmall)
+                                        check.details?.let { CheckDetails(it) }
+                                    }
+                                    else -> Unit
+                                }
+                                if (uiState.inflectSpeed is KokoroSpeedUiState.Failed ||
+                                    uiState.inflectSpeed is KokoroSpeedUiState.CannotRun
+                                ) {
+                                    TextButton(
+                                        onClick = onCheckInflectSpeedAgain,
+                                        modifier = Modifier.semantics { contentDescription = "Check Inflect Micro again" },
+                                    ) { Text("Check again") }
+                                }
                                 if (state is ModelAvailabilityState.Ready) {
                                     VoiceSampleButton(
                                         playing = uiState.activeVoiceSample == VoiceSampleCard.INFLECT,
@@ -604,7 +635,7 @@ private fun downloadedChip(): @Composable () -> Unit = {
  * The Kokoro speed check while it runs (#2173): the phone is timed on three passes, so the card names the pass in progress.
  */
 @Composable
-private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking) {
+private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking, engineName: String = "Kokoro") {
     val run = check.run.coerceIn(1, check.runs)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -612,7 +643,7 @@ private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking) {
             Spacer(modifier = Modifier.width(16.dp))
             Column {
                 Text(
-                    text = "Checking this phone can speak Kokoro smoothly",
+                    text = "Checking this phone can speak $engineName smoothly",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(

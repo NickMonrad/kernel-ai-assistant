@@ -33,7 +33,7 @@ internal object SetupSpeechOptions {
 
     /**
      * Release offers Piper (Cori), Kokoro and Android TTS, plus Inflect Micro on eligible devices. Debug builds also keep
-     * Inflect Micro everywhere, as Settings does. Kokoro is chosen here but only takes effect after its speed check (#2173).
+     * Inflect Micro everywhere, as Settings does. Kokoro and Inflect are chosen here but only take effect after their speed checks (#2173, #2494).
      */
     fun outputOptions(hasSystemTts: Boolean, isRelease: Boolean, inflectEligible: Boolean): List<VoiceOutputEngine> {
         val offered = VoiceOutputEngine.entriesForBuild(isRelease, inflectEligible)
