@@ -379,12 +379,14 @@ class KernelAIToolSetTest {
     }
 
     @Test
-    fun `unknown runIntent name still fails through skill validation`() = runTest {
+    fun `unknown runIntent name still fails through skill validation after the one hint`() = runTest {
         val runIntent = mockk<Skill>()
         every { runIntent.name } returns "run_intent"
         coEvery { runIntent.execute(any()) } returns SkillResult.Failure("run_intent", "Unknown intent")
         every { registry.get("run_intent") } returns runIntent
 
+        // #2424: the first unknown name gets the model-facing hint; the retry reaches the skill.
+        assertTrue(toolSet.runIntent("unknown_action", "{}")["error"]?.startsWith("unknown intent") == true)
         val result = toolSet.runIntent("unknown_action", "{}")
 
         assertEquals("Unknown intent", result["error"])
