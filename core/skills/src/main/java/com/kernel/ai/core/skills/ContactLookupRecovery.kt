@@ -5,7 +5,7 @@ import java.text.Normalizer
 /**
  * Turns a failed contact lookup into a [SkillResult.Failure] that carries in-app recovery actions.
  *
- * `error` always carries the text-only guidance ("…in Settings → People & Contacts"), because chat
+ * `error` always carries the text-only guidance ("…in Tools, People and Contacts"), because chat
  * and model replies print only `error`. `actions` are extra buttons for surfaces that render them.
  * Every result sets `technicalDetail`, so chat and Quick Actions show `error` as written instead of
  * adding their "I tried…" / "Action failed:" prefixes.
@@ -42,7 +42,7 @@ object ContactLookupRecovery {
     /** Upper bound on suggestions offered for one failed lookup. */
     const val MAX_SUGGESTIONS = 3
 
-    private const val GUIDANCE = "Add them in Settings → People & Contacts."
+    private const val GUIDANCE = "Add them in Tools, People and Contacts."
 
     private val RELATIONSHIP_WORDS = setOf(
         "wife", "husband", "partner", "girlfriend", "boyfriend", "fiance", "fiancee",
@@ -167,9 +167,9 @@ object ContactLookupRecovery {
         if (nearMatches.isNotEmpty()) {
             val single = nearMatches.size == 1
             val message = if (single) {
-                "I couldn't find $displayQuery. Closest contact: ${nearMatches.first()}. $GUIDANCE"
+                "I couldn't find $displayQuery in your contacts. Closest contact: ${nearMatches.first()}. $GUIDANCE"
             } else {
-                "I couldn't find $displayQuery. Closest contacts: ${nearMatches.joinToString(" or ")}. $GUIDANCE"
+                "I couldn't find $displayQuery in your contacts. Closest contacts: ${nearMatches.joinToString(" or ")}. $GUIDANCE"
             }
             val suggestions = nearMatches.map { name ->
                 SettingsAction(
@@ -190,7 +190,7 @@ object ContactLookupRecovery {
 
         return SkillResult.Failure(
             skillName = skillName,
-            error = "Couldn't find $displayQuery. $GUIDANCE",
+            error = "I couldn't find $displayQuery in your contacts. $GUIDANCE",
             technicalDetail = technical,
             actions = listOf(
                 SettingsAction("Add in People & Contacts", addLink),
