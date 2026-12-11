@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -61,9 +62,11 @@ fun launchIdleSweep(
     sweep: suspend () -> Unit,
 ): Job = scope.launch {
     val closedByUser = userActions.map { false }
-    merge(gate.distinctUntilChanged(), closedByUser).collectLatest { open ->
+    merge(gate.distinctUntilChanged().onEach { Log.d(SWEEP_TAG, "Episodic sweep gate ${if (it) "open" else "closed"}") }, closedByUser)
+        .collectLatest { open ->
         if (!open) return@collectLatest
         delay(idleMs)
+        Log.d(SWEEP_TAG, "Episodic sweep starting after idle")
         try {
             sweep()
         } catch (e: CancellationException) {
