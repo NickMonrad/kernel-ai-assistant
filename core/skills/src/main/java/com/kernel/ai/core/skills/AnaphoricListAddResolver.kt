@@ -81,7 +81,8 @@ object AnaphoricListAddResolver {
         }
     }
 
-    private fun splitItems(raw: String): List<String> {
+    /** Splits a list of items on commas and "and", the same way the anaphoric and dictated list adds do (#2488). */
+    internal fun splitItems(raw: String): List<String> {
         val clause = raw.trim().trimEnd(',', '.')
         if (clause.isBlank()) return emptyList()
         val commaParts = clause.split(Regex("\\s*,\\s*"))

@@ -2353,6 +2353,13 @@ class NativeIntentHandler @Inject constructor(
         SkillResult.DirectReply("I found more than one matching list. Which list did you mean?")
 
     private fun addToList(params: Map<String, String>): SkillResult {
+        // #2488 — a dictated list sends every item in "items" and the joined text in "item"; "items" wins.
+        if (params["items"]?.isNotBlank() == true) {
+            if (params["list_name"]?.isNotBlank() != true) {
+                return SkillResult.Failure("add_to_list", "No list name specified")
+            }
+            return bulkAddToList(params)
+        }
         val item = params["item"]?.trim()?.takeIf { it.isNotBlank() }
         if (item == null) {
             if (params["items"]?.isNotBlank() != true) {

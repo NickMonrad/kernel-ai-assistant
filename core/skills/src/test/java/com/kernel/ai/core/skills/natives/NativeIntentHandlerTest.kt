@@ -1960,6 +1960,23 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `add_to_list with dictated items adds each item rather than the joined text`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("apples", "bread")) } returns listOf(8L, 9L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "apples, bread", "items" to """["apples","bread"]""", "list_name" to "meal plan"),
+        )
+
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("apples", "bread")) }
+        coVerify(exactly = 0) { mutations.addItems(42L, listOf("apples, bread")) }
+    }
+
+    @Test
     fun `every handled intent name reaches a dispatch branch`() {
         val unhandled = NativeIntentHandler.HANDLED_INTENT_NAMES.filter { name ->
             val result = handleIntent(name, emptyMap())

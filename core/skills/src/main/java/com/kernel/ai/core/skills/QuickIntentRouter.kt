@@ -4718,6 +4718,28 @@ class QuickIntentRouter(
             },
             requiredSlots = slotContract("add_to_list"),
         ),
+        // #2488 — "here is my list: apples, bread, eggs" / "here is my shopping list: milk, eggs" / "my grocery list is milk, eggs
+        // and bread" are dictated items for a list, never a memory. No list named → ask which list (list_name slot).
+        IntentPattern(
+            intentName = "add_to_list",
+            regex = Regex(
+                """^(?:here(?:'s|\s+is)|this\s+is|these\s+are)\s+my\s+(?:((?:(?![:.?!](?:\s|$)).)+?)\s+)?list\s*:\s*([^?]+?)\s*[.!]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ -> dictatedListParams(match.groupValues[1], match.groupValues[2]) },
+            requiredSlots = slotContract("add_to_list"),
+        ),
+        // The "is" form needs a comma, so "my list is on the fridge" or "my list is long and boring" fall through.
+        IntentPattern(
+            intentName = "add_to_list",
+            regex = Regex(
+                """^(?:(?:here(?:'s|\s+is)|this\s+is|these\s+are)\s+)?my\s+(?:((?:(?![.?!](?:\s|$)).)+?)\s+)?list\s+(?:is|are)\s+([^?]+?)\s*[.!]*$""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ -> dictatedListParams(match.groupValues[1], match.groupValues[2]) },
+            requiredSlots = slotContract("add_to_list"),
+            reject = { match -> !match.groupValues[2].contains(',') },
+        ),
         // "create a list" / "make a new list" / "start my list" / "add a list" → ask for the list name
         IntentPattern(
             intentName = "create_list",
@@ -5071,6 +5093,8 @@ class QuickIntentRouter(
                 mapOf("content" to raw.trim())
             },
             requiredSlots = slotContract("save_memory"),
+            // #2488 — "my (X )?list is a, b" is a list, never a memory. Falls through so it is not saved as a memory.
+            reject = { match -> match.groupValues[1].trim().endsWith("list", ignoreCase = true) },
         ),
         // ── Notes ──
         // Pattern: bare "make a note" / "take a note" / "save a note" — no content → create_note slot-fill.
@@ -5382,6 +5406,23 @@ class QuickIntentRouter(
             return com.kernel.ai.core.skills.slot.PendingSlotRequest(intentName, params - slotName, spec)
         }
         return null
+    }
+
+    /**
+     * #2488 — params for a dictated list. "item" carries the joined items so the add_to_list contract is met; "items" is the
+     * JSON array the native handler adds in one go. The list name is absent when the user did not name one.
+     */
+    private fun dictatedListParams(name: String, rawItems: String): Map<String, String> {
+        val items = AnaphoricListAddResolver.splitItems(rawItems)
+        if (items.isEmpty()) return emptyMap()
+        val params = mutableMapOf(
+            "item" to items.joinToString(", "),
+            "items" to items.joinToString(",", "[", "]") { item ->
+                "\"" + item.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            },
+        )
+        name.trim().takeIf { it.isNotEmpty() }?.let { params.putAll(listNameWithDescriptor(it, "list")) }
+        return params
     }
 
     private fun listNameWithDescriptor(name: String, descriptor: String): Map<String, String> {
