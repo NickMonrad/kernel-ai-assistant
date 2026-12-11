@@ -206,7 +206,8 @@ class VoiceReplyStream<T>(
                 val active = track ?: openTrack().also { track = it }
                 val gap = gaps.onWaveform(System.nanoTime(), waveform.size)
                 if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
-                active.write(waveform, gain, isCurrent)
+                // Logged before the write: AudioTrack.write blocks until the whole chunk is queued, so a time taken after
+                // it counts the chunk's own playback length as delay.
                 if (!audioWritten) {
                     VoiceOutputTrace.logFirstAudio(
                         engine.lowercase(),
@@ -216,6 +217,7 @@ class VoiceReplyStream<T>(
                         chunkAudioMs = firstChunkAudioMs.takeIf { it >= 0L },
                     )
                 }
+                active.write(waveform, gain, isCurrent)
                 audioWritten = true
             }
             track?.let { active ->
