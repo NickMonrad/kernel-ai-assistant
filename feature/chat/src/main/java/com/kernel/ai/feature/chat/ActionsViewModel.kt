@@ -144,7 +144,13 @@ class ActionsViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
 ) : ViewModel() {
+
+    init {
+        // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
+        greetingMatchGate.register(this) { _pendingSlot.value != null || pendingPlaceQuestion != null }
+    }
 
     // ── Action history ──────────────────────────────────────────────────────
 
@@ -2349,6 +2355,7 @@ class ActionsViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        greetingMatchGate.unregister(this)
         // QuickIntentRouter is a @Singleton — no cleanup needed here.
         // startListeningCuePlayer is also a @Singleton that intentionally outlives this ViewModel
         // (it is process-scoped). Its release() hook exists for audio-system recovery scenarios
