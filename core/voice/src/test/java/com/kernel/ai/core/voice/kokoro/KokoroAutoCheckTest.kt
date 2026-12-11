@@ -99,7 +99,7 @@ class KokoroAutoCheckTest {
         coVerify(exactly = 0) { preferences.setSelectedKokoroVoice(any()) }
         coVerify { preferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
         coVerify { preferences.setPendingKokoroCheck(false) }
-        verify(exactly = 0) { controller.unloadEngine() }
+        verify(exactly = 0) { controller.unloadEngine(any()) }
     }
 
     @Test
@@ -116,7 +116,7 @@ class KokoroAutoCheckTest {
 
         assertInstanceOf(KokoroAutoCheckResult.TooSlow::class.java, result)
         coVerify(exactly = 0) { preferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
-        verify { controller.unloadEngine() }
+        verify { controller.unloadEngine(any()) }
         assertEquals(result, check.takeResult())
         assertNull(check.takeResult())
     }

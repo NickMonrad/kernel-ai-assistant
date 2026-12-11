@@ -47,11 +47,11 @@ class KokoroBackgroundWarmUp @Inject constructor(
 
     private suspend fun warmIfAllowed(request: Request) {
         if (request.engine != VoiceOutputEngine.KokoroExperimental) {
-            kokoro.unloadEngine()
+            kokoro.unloadEngine("warm-up-engine-not-kokoro")
             return
         }
         if (!request.spokenEnabled) {
-            kokoro.unloadEngine()
+            kokoro.unloadEngine("warm-up-spoken-off")
             Log.i(TAG, "kokoro background warm skipped: spoken responses off")
             return
         }

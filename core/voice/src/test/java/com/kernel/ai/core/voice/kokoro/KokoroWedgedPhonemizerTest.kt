@@ -108,7 +108,7 @@ class KokoroWedgedPhonemizerTest {
         val controller = controller(KokoroVoice.EMMA)
         controller.loadWedgedEngine(KokoroVoice.EMMA)
 
-        controller.unloadEngine()
+        controller.unloadEngine("test")
         // unloadEngine closes on a background coroutine. Wait for its stuck close to time out, or warmUp can take the
         // lock first and find the engine still loaded (#2490).
         withTimeout(10_000) { controller.wedged.first { it } }
