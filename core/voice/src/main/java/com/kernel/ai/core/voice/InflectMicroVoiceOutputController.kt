@@ -7,6 +7,12 @@ import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
+import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
+import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_SENTENCES
+import com.kernel.ai.core.voice.kokoro.kokoroHasHeadroom
+import com.kernel.ai.core.voice.kokoro.measureKokoroSpeed
+import com.kernel.ai.core.voice.kokoro.readPeakMemoryMb
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.TimeoutException
@@ -19,6 +25,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -34,6 +42,7 @@ internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stay
 class InflectMicroVoiceOutputController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val voiceOutputPreferences: VoiceOutputPreferences,
+    private val memoryGate: KokoroWarmUpMemoryGate,
 ) : VoiceOutputController {
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
@@ -147,6 +156,69 @@ class InflectMicroVoiceOutputController @Inject constructor(
 
     private fun isCurrent(generation: Long): Boolean = !stopped && playbackGeneration.get() == generation
 
+    /**
+     * Speed and memory check for Settings (#2494), the Inflect counterpart of Kokoro's measureSpeed. It shares the
+     * measurement loop and memory gate with Kokoro and never plays audio. Runs under the synthesis lock.
+     */
+    suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
+        val cancellation = currentCoroutineContext()
+        synthesisLock.withLock {
+            val snapshot = memoryGate.snapshot()
+            val details = snapshot.describe(INFLECT_LOAD_MIN_AVAILABLE_BYTES)
+            Log.i(TAG, "Inflect check memory: $details")
+            if (!kokoroHasHeadroom(snapshot, INFLECT_LOAD_MIN_AVAILABLE_BYTES)) {
+                return@withLock KokoroSpeedResult.Unavailable(
+                    message = inflectLowMemoryMessage(),
+                    details = details,
+                    memoryShort = true,
+                )
+            }
+            val preparation = prepare()
+            if (preparation is VoiceOutputResult.Unavailable) {
+                return@withLock KokoroSpeedResult.Unavailable(preparation.message)
+            }
+            val currentRunner = runner ?: return@withLock KokoroSpeedResult.Unavailable("Inflect runner is not initialized.")
+            val dataDirectory = frontendDataDirectory ?: return@withLock KokoroSpeedResult.Unavailable("Inflect eSpeak data is unavailable.")
+            val result = measureKokoroSpeed(
+                engineName = "Inflect Micro",
+                sentences = KOKORO_SPEED_TEST_SENTENCES,
+                splitText = { sentence ->
+                    InflectMicroTextFrontend.speechPieces(sentence, DateTimeDisplaySettings.current().twentyFourHour, onSkip = {}) { chunkText ->
+                        InflectMicroTextFrontend.applyPhonemeOverrides(
+                            withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
+                                InflectPhonemizer.phonemize(chunkText, dataDirectory)
+                            },
+                        )
+                    }.map { it.phonemes }.toList()
+                },
+                synthesizeChunk = { phonemes ->
+                    currentRunner.resetCancellation()
+                    withNativeSynthesisWatchdogBlocking(
+                        "Inflect",
+                        nativeSynthesisBudgetMs(phonemes.length),
+                        onStuck = { abandonRunner(currentRunner) },
+                        onLateResult = { currentRunner.close() },
+                    ) { currentRunner.synthesize(phonemes) }.waveform
+                },
+                sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
+                peakMemoryMb = ::readPeakMemoryMb,
+                ensureActive = { cancellation.ensureActive() },
+                selectMaxRtf = INFLECT_SELECT_MAX_MEDIAN_RTF,
+                onRun = onRun,
+            )
+            if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
+        }
+    }
+
+    /** Frees the Inflect runner a speed check loaded, when Inflect is not the selected engine (#2494). */
+    suspend fun unloadEngine() = withContext(Dispatchers.IO) {
+        synthesisLock.withLock {
+            runner?.close()
+            runner = null
+            runnerDirectory = null
+        }
+    }
+
     /** Returns null when the reply was superseded before or during synthesis. */
     private suspend fun synthesizeChunk(prepared: PreparedSynthesis, phonemes: String, generation: Long): FloatArray? =
         synthesisLock.withLock {
@@ -208,7 +280,16 @@ class InflectMicroVoiceOutputController @Inject constructor(
         }
         val modelDirectory = InflectMicroModelSpec.modelDirectory(context)
         if (runner == null || runnerDirectory?.absolutePath != modelDirectory.absolutePath) {
+            // Reply-time load gate, as Kokoro's (#2170): a full load needs free memory, or the reply falls back (#2494).
+            val snapshot = memoryGate.snapshot()
+            if (!kokoroHasHeadroom(snapshot, INFLECT_LOAD_MIN_AVAILABLE_BYTES)) {
+                Log.w(TAG, "Inflect load refused: ${snapshot.describe(INFLECT_LOAD_MIN_AVAILABLE_BYTES)}")
+                return VoiceOutputResult.Unavailable(inflectLowMemoryMessage())
+            }
             runner?.close()
+            val loadStart = System.nanoTime()
+            val memBefore = VoiceOutputTrace.memAvailableMiB()
+            val procBefore = VoiceOutputTrace.procMem()
             runner = try {
                 withNativeSynthesisWatchdogBlocking(
                     "Inflect", loadBudgetMs, onStuck = { runnerWedged = true }, onLateResult = { it.getOrNull()?.close() },
@@ -221,6 +302,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 return VoiceOutputResult.Unavailable("Inflect model initialization failed: ${error.message}")
             }
             runnerDirectory = modelDirectory
+            VoiceOutputTrace.logLoad("inflect", memBefore, procBefore, loadStart)
         }
         if (frontendDataDirectory?.absolutePath != dataDirectory.absolutePath) {
             try {

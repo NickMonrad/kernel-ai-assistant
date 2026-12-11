@@ -41,6 +41,8 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
+import com.kernel.ai.core.voice.InflectMicroAutoCheck
+import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
@@ -93,6 +95,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp
     @Inject lateinit var kokoroVoiceOutputController: KokoroVoiceOutputController
     @Inject lateinit var kokoroAutoCheck: KokoroAutoCheck
+    @Inject lateinit var inflectMicroAutoCheck: InflectMicroAutoCheck
     @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
@@ -290,6 +293,16 @@ class KernelAIApplication : Application(), Configuration.Provider {
             inferenceIdle = inferenceEngine.isGenerating.map { !it },
             packReady = modelDownloadManager.downloadStates.map { states ->
                 KokoroSetup.kernelModels().all { states[it] is DownloadState.Downloaded }
+            },
+            loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
+        )
+        // Runs the Inflect speed check a setup pick left pending, once the chat model and the Inflect graphs are ready (#2494).
+        inflectMicroAutoCheck.start(
+            scope = kokoroWarmUpScope,
+            chatModelReady = inferenceEngine.isReady,
+            inferenceIdle = inferenceEngine.isGenerating.map { !it },
+            graphsReady = modelDownloadManager.downloadStates.map { states ->
+                InflectMicroSetup.kernelModels().all { states[it] is DownloadState.Downloaded }
             },
             loadChatModel = { chatModelLoader.ensureLoaded().toKokoroChatModelState() },
         )

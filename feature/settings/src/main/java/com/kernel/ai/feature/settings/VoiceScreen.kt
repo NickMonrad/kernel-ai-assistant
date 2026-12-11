@@ -341,6 +341,7 @@ fun VoiceScreen(
         onDownloadInflectMicro = viewModel::downloadInflectMicro,
         onCancelInflectMicro = viewModel::cancelInflectMicroDownload,
         onDeleteInflectMicro = viewModel::deleteInflectMicro,
+        onCheckInflectSpeedAgain = viewModel::checkInflectSpeedAgain,
     )
 
     if (showMicRepairDialog) {
@@ -556,6 +557,7 @@ private fun VoiceScreenContent(
     onDownloadInflectMicro: () -> Unit = {},
     onCancelInflectMicro: () -> Unit = {},
     onDeleteInflectMicro: () -> Unit = {},
+    onCheckInflectSpeedAgain: () -> Unit = {},
 ) {
     val context = LocalContext.current
     Scaffold(
@@ -837,6 +839,7 @@ private fun VoiceScreenContent(
                 onDownloadInflectMicro = onDownloadInflectMicro,
                 onCancelInflectMicro = onCancelInflectMicro,
                 onDeleteInflectMicro = onDeleteInflectMicro,
+                onCheckInflectSpeedAgain = onCheckInflectSpeedAgain,
             )
         }
     }

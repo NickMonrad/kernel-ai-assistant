@@ -178,19 +178,30 @@ object ReleaseAssetAttributionCatalog {
         )
     }
 
+    /** Licence and lineage text for each Piper voice that is release-visible. Other voices are excluded. */
+    private val releasePiperDetails: Map<SherpaPiperVoice, Details> = mapOf(
+        SherpaPiperVoice.CoriHigh to Details(
+            source = SherpaPiperVoice.CoriHigh.downloadUrl,
+            licence = "Public domain per the trainer's statement (brycebeattie.com/files/tts) on the LibriVox-derived dataset; the repository MIT tag is not a grant",
+            lineage = "rhasspy/piper-voices at 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd (pre-retrain card); trained from scratch on LibriVox; packaged as Sherpa archive vits-piper-en_GB-cori-high",
+        ),
+        SherpaPiperVoice.NorthernEnglishMale to Details(
+            source = SherpaPiperVoice.NorthernEnglishMale.downloadUrl,
+            licence = "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/) on the OpenSLR 83 dataset; model weights are derived from it",
+            lineage = "Fine-tuned from en_US-lessac-medium, trained on the Blizzard 2013 Lessac dataset (research-only licence; no permission from its rights holders); not retrained upstream. rhasspy/piper-voices at 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd; converted to ONNX and repackaged for sherpa-onnx",
+        ),
+    )
+
     private val piperRows = SherpaPiperVoice.entries.map { voice ->
+        val d = releasePiperDetails[voice]
         ReleaseAssetAttribution(
             id = "piper:${voice.name}",
             name = "${voice.displayName} Piper voice pack",
             purposeCategory = "Speech synthesis (TTS) voice",
-            sourceDisplay = voice.downloadUrl,
-            licenceDisplay = if (voice == SherpaPiperVoice.CoriHigh) {
-                "Public domain per the trainer's statement (brycebeattie.com/files/tts) on the LibriVox-derived dataset; the repository MIT tag is not a grant"
-            } else null,
-            lineageDisplay = if (voice == SherpaPiperVoice.CoriHigh) {
-                "rhasspy/piper-voices at 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd (pre-retrain card); trained from scratch on LibriVox; packaged as Sherpa archive vits-piper-en_GB-cori-high"
-            } else null,
-            releaseStatus = if (voice == SherpaPiperVoice.CoriHigh) "Download on demand" else EXCLUDED,
+            sourceDisplay = if (d != null) d.source else voice.downloadUrl,
+            licenceDisplay = d?.licence,
+            lineageDisplay = d?.lineage,
+            releaseStatus = if (d != null) "Download on demand" else EXCLUDED,
         )
     }
 
@@ -210,7 +221,7 @@ object ReleaseAssetAttributionCatalog {
         ReleaseAssetAttribution("stt:AndroidNative", "Android native speech recognizer", "Speech recognition (STT) service", "Android platform speech recognition service", "Platform terms; device/provider-specific", "Runs on the device platform; offline availability varies", "Release-exposed platform service"),
         ReleaseAssetAttribution("tts:AndroidTts", "Android text-to-speech", "Speech synthesis (TTS) service", "Android platform text-to-speech service", "Platform terms; installed engine-specific", "Runs on the device platform", "Release fallback"),
         ReleaseAssetAttribution("tts:SherpaExperimental", "Sherpa-ONNX Piper runtime", "Speech synthesis (TTS) engine", "Inflect-enabled Sherpa-ONNX Android library (1.13.0 build) and Sherpa-ONNX v1.13.0 source", "Apache-2.0 (Sherpa-ONNX); GPL-3.0-or-later (eSpeak-ng, statically linked in the packaged JNI library); MIT (piper-phonemize); public domain (uni-algo)", "Packaged libsherpa-onnx-jni.so for four ABIs; GPL-3.0 corresponding-source terms apply to the eSpeak-ng code in it", "Release-visible · Piper voices download on demand"),
-        ReleaseAssetAttribution("tts:InflectMicroExperimental", "Inflect Micro v2 TTS", "Speech synthesis (TTS) engine", "owensong/Inflect-Micro-v2-ONNX", "Apache License 2.0 (upstream model repository)", "Two ONNX graphs require the Inflect-enabled Sherpa-ONNX JNI extension", "Release-visible · flagship arm64 devices only"),
+        ReleaseAssetAttribution("tts:InflectMicroExperimental", "Inflect Micro v2 TTS", "Speech synthesis (TTS) engine", "owensong/Inflect-Micro-v2-ONNX", "Apache License 2.0 (upstream model repository)", "Two ONNX graphs require the Inflect-enabled Sherpa-ONNX JNI extension", "Release-visible · arm64 phones that pass the speed and memory check"),
         ReleaseAssetAttribution("tts:KokoroExperimental", "Kokoro (experimental)", "Speech synthesis (TTS) engine", "On-demand Kokoro pack (see kokoro:pack)", "Apache-2.0 (Software Mansion ExecuTorch Kokoro export and Kokoro-82M model)", "hexgrad/Kokoro-82M; optional Brown Corpus-derived KOKORO_TAGS is non-commercial only, not cleared for commercial use, and treated as optional by Phonemis", "Release-visible · optional on-demand pack, experimental"),
         ReleaseAssetAttribution("tts:KokoroPhonemis", "Kokoro phonemiser native library", "Speech synthesis (TTS) text frontend", "software-mansion-labs/Phonemis 5ec260e33127de044bda7147f52cea27a7e2e491 and software-mansion-labs/Verbalis b14f1b3f96e759326935de12f81b35b87ec57f6a, fetched at build time", "MIT (Phonemis, Verbalis); Unicode-3.0 (Unicode data); xsimd BSD-3-Clause; nlohmann-json MIT", "Packaged in the core/voice JNI library; no runtime download. Optional Brown Corpus-derived part-of-speech tagger is non-commercial only and not cleared for commercial use; Phonemis treats it as optional", "Release-visible · Kokoro engine"),
         ReleaseAssetAttribution("wakeword:openwakeword-melspectrogram", "openWakeWord melspectrogram stage", "Wake-word audio preprocessing", "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx", "CC BY-NC-SA 4.0, used as published", "Unmodified upstream v0.5.1 asset", "Bundled in release · CC BY-NC-SA 4.0"),
