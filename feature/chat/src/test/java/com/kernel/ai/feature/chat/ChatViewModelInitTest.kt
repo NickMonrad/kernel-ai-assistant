@@ -79,8 +79,8 @@ import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
-import io.mockk.clearMocks
 import io.mockk.verify
+import io.mockk.clearMocks
 import io.mockk.slot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -342,6 +342,52 @@ class ChatViewModelInitTest {
 
         coVerify(exactly = 1) { conversationRepository.createConversation() }
         coVerify(exactly = 1) { inferenceEngine.resetConversation() }
+    }
+
+    @Test
+    fun `chat registers a greeting question check on init and unregisters on clear`() = runTest(dispatcher) {
+        val greetingMatchGate = mockk<com.kernel.ai.core.voice.GreetingMatchGate>(relaxed = true)
+        val viewModel = ChatViewModel(
+          savedStateHandle = SavedStateHandle(),
+          speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
+          chatPreferences = chatPreferences,
+          voiceInputPreferences = voiceInputPreferences,
+          authRepository = authRepository,
+          inferenceEngine = inferenceEngine,
+          downloadManager = downloadManager,
+          conversationRepository = conversationRepository,
+          ragRepository = ragRepository,
+          userProfileRepository = userProfileRepository,
+          memoryRepository = memoryRepository,
+          episodicDistillationUseCase = episodicDistillationUseCase,
+          modelSettingsRepository = modelSettingsRepository,
+          skillRegistry = skillRegistry,
+          skillExecutor = skillExecutor,
+          quickIntentRouter = quickIntentRouter,
+          intentRecoveryOrchestrator = intentRecoveryOrchestrator,
+          intentContractRegistry = IntentContractRegistry(),
+          slotFillerManager = slotFillerManager,
+            slotValidationRegistry = slotValidationRegistry,
+          kernelAIToolSet = kernelAIToolSet,
+          toolProvider = toolProvider,
+          embeddingEngine = embeddingEngine,
+          voiceInputController = voiceInputController,
+          voiceOutputController = voiceOutputController,
+          voiceOutputPreferences = voiceOutputPreferences,
+          jandalPersona = jandalPersona,
+          nzTruthSeedingService = nzTruthSeedingService,
+          verboseLoggingPreferenceUseCase = verboseLoggingPreferenceUseCase,
+          gatedModelStatusRepository = gatedModelStatusRepository,
+          startListeningCuePlayer = startListeningCuePlayer,
+          mealPlanSessionRepository = mealPlanSessionRepository,
+          mealPlannerCoordinator = mealPlannerCoordinator,
+          greetingMatchGate = greetingMatchGate,
+        )
+
+        advanceUntilIdle()
+        verify(exactly = 1) { greetingMatchGate.register(viewModel, any()) }
+        androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+        verify(exactly = 1) { greetingMatchGate.unregister(viewModel) }
     }
 
     @Test

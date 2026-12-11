@@ -1684,17 +1684,17 @@ class SelectableVoiceInputControllerTest {
     @Test
     fun `a partial transcript never gets the greeting matcher`() = runTest {
         val seen = deliveredTranscripts(VoiceCaptureMode.Command, GreetingMatchGate()) {
-            VoiceInputEvent.PartialTranscript(it, "Tena Correa", 1L)
+            VoiceInputEvent.PartialTranscript(it, "tena koe", 1L)
         }
-        assertTrue(seen.contains(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "Tena Correa", 1L)))
+        assertTrue(seen.contains(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "tena koe", 1L)))
     }
 
     @Test
     fun `a SlotReply final keeps a name unchanged`() = runTest {
         val seen = deliveredTranscripts(VoiceCaptureMode.SlotReply, GreetingMatchGate()) {
-            VoiceInputEvent.Transcript(it, "Tena Correa", 1L)
+            VoiceInputEvent.Transcript(it, "tena koe", 1L)
         }
-        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "Tena Correa", 1L)))
+        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "tena koe", 1L)))
     }
 
     @Test
@@ -1702,9 +1702,9 @@ class SelectableVoiceInputControllerTest {
         val gate = GreetingMatchGate()
         gate.register(this) { true }
         val seen = deliveredTranscripts(VoiceCaptureMode.Command, gate) {
-            VoiceInputEvent.Transcript(it, "Tena Correa", 1L)
+            VoiceInputEvent.Transcript(it, "tena koe", 1L)
         }
-        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Tena Correa", 1L)))
+        assertTrue(seen.contains(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "tena koe", 1L)))
     }
 
     @Test

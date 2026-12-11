@@ -1066,7 +1066,8 @@ class SelectableVoiceInputController @Inject constructor(
         is VoiceInputEvent.Transcript -> {
             // #2285: the sound-alike matcher runs on final transcripts only, never in SlotReply mode and never
             // while a slot or did-you-mean question is pending (Chat captures those answers in Command mode).
-            val matchGreetings = event.mode != VoiceCaptureMode.SlotReply && greetingMatchGate.allowsGreetingMatch()
+            val matchGreetings = event.mode != VoiceCaptureMode.SlotReply &&
+                runCatching { greetingMatchGate.allowsGreetingMatch() }.getOrDefault(false)
             val corrected = correctSttText(event.text, matchGreetings)
             Log.i(TAG, "STT glossary raw=\"${event.text}\" corrected=\"$corrected\"")
             event.copy(text = corrected)
