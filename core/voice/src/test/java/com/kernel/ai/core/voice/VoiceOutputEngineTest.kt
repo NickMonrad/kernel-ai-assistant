@@ -60,9 +60,8 @@ class VoiceOutputEngineTest {
     }
 
     @Test
-    fun `flagship wrong ABI catalogue excludes Inflect`() {
+    fun `wrong ABI catalogue excludes Inflect`() {
         val inflectEligible = InflectMicroModelSpec.isReleaseEligible(
-            tier = HardwareTier.FLAGSHIP,
             supportedAbis = arrayOf("x86_64"),
         )
         assertFalse(
@@ -95,30 +94,27 @@ class VoiceOutputEngineTest {
     }
 
     @Test
-    fun `flagship arm64 support is release eligible`() {
+    fun `arm64 support is release eligible`() {
         assertTrue(
             InflectMicroModelSpec.isReleaseEligible(
-                tier = HardwareTier.FLAGSHIP,
                 supportedAbis = arrayOf("arm64-v8a"),
             ),
         )
     }
 
     @Test
-    fun `flagship non-arm64 support is not release eligible`() {
+    fun `non-arm64 support is not release eligible`() {
         assertFalse(
             InflectMicroModelSpec.isReleaseEligible(
-                tier = HardwareTier.FLAGSHIP,
                 supportedAbis = arrayOf("x86_64"),
             ),
         )
     }
 
     @Test
-    fun `mid-range arm64 support is not release eligible`() {
-        assertFalse(
+    fun `mid-range arm64 support is release eligible (#2494)`() {
+        assertTrue(
             InflectMicroModelSpec.isReleaseEligible(
-                tier = HardwareTier.MID_RANGE,
                 supportedAbis = arrayOf("arm64-v8a"),
             ),
         )

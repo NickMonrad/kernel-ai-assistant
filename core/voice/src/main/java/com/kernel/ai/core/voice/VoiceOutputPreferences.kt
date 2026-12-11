@@ -38,7 +38,7 @@ class VoiceOutputPreferences @Inject constructor(
     private val isReleaseBuild: Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private val inflectReleaseEligible: Boolean =
-        InflectMicroModelSpec.isReleaseEligible(hardwareProfileDetector.profile.tier)
+        InflectMicroModelSpec.isReleaseEligible()
     private val defaultEngine: VoiceOutputEngine =
         VoiceOutputEngine.defaultForTier(hardwareProfileDetector.profile.tier)
 
@@ -62,7 +62,9 @@ class VoiceOutputPreferences @Inject constructor(
     private val activeSpeakerIdKey = intPreferencesKey("voice_active_speaker_id")
     private val placeDidYouMeanKey = booleanPreferencesKey("place_did_you_mean_enabled")
     private val pendingKokoroCheckKey = booleanPreferencesKey("pending_kokoro_check")
+    private val pendingInflectCheckKey = booleanPreferencesKey("pending_inflect_check")
     private val kokoroSpeedPassKey = stringPreferencesKey("kokoro_speed_pass")
+    private val inflectSpeedPassKey = stringPreferencesKey("inflect_speed_pass")
     private val sherpaSpeedGateKey = stringPreferencesKey("sherpa_speed_gate_result")
     private val sherpaSpeedGateCandidateKey = stringPreferencesKey("sherpa_speed_gate_candidate")
     private val sherpaGateMediumRequestedKey = booleanPreferencesKey("sherpa_gate_medium_requested")
@@ -288,6 +290,24 @@ class VoiceOutputPreferences @Inject constructor(
         }
     }
 
+    /** The last Inflect speed-check pass (#2494), keyed like the Kokoro pass; null until a check on this build passes. */
+    val inflectSpeedPass: Flow<String?> = context.voiceOutputPrefsDataStore.data
+        .catch { e ->
+            if (e is IOException) {
+                Log.e(TAG, "Failed reading voice output preferences; using defaults", e)
+                emit(emptyPreferences())
+            } else {
+                throw e
+            }
+        }
+        .map { prefs -> prefs[inflectSpeedPassKey] }
+
+    suspend fun setInflectSpeedPass(key: String?) {
+        context.voiceOutputPrefsDataStore.edit { prefs ->
+            if (key == null) prefs.remove(inflectSpeedPassKey) else prefs[inflectSpeedPassKey] = key
+        }
+    }
+
     suspend fun setSherpaSpeed(speed: Float) {
         context.voiceOutputPrefsDataStore.edit { prefs ->
             prefs[sherpaSpeedKey] = speed.coerceIn(0.5f, 1.5f)
@@ -445,5 +465,21 @@ class VoiceOutputPreferences @Inject constructor(
         } else {
             stored
         }
+    }
+
+    /** True while a setup Inflect pick waits for its background speed check (#2494). */
+    val pendingInflectCheck: Flow<Boolean> = context.voiceOutputPrefsDataStore.data
+        .catch { e ->
+            if (e is IOException) {
+                Log.e(TAG, "Failed reading voice output preferences; using defaults", e)
+                emit(emptyPreferences())
+            } else {
+                throw e
+            }
+        }
+        .map { prefs -> prefs[pendingInflectCheckKey] ?: false }
+
+    suspend fun setPendingInflectCheck(pending: Boolean) {
+        context.voiceOutputPrefsDataStore.edit { prefs -> prefs[pendingInflectCheckKey] = pending }
     }
 }

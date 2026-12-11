@@ -12,7 +12,7 @@ Speech output uses several engines, chosen per device tier (`VoiceOutputEngine.d
 |---|---|---|
 | Piper (sherpa-onnx VITS), voice **Cori** | Default on mid-range and flagship devices (PR #1810) | Runs across those tiers. Cori is a British English voice, which suits Kiwi speech better than an American one (owner, 29 Nov 2026). |
 | Android `TextToSpeech` | Default on low-power devices; fallback everywhere | No download, and runs on any device. |
-| Inflect Micro | Opt-in on eligible high-memory devices (#1510) | Passed validation as "materially better" than the Piper/Prudence baseline on the fixed corpus (#1485). Not the default because it needs more memory than many devices have, and its voice is American (owner, 29 Nov 2026). |
+| Inflect Micro | Opt-in on arm64 phones that pass the speed and memory check (#1510, #2494). Offered on any arm64 phone, not only flagship tier | Passed validation as "materially better" than the Piper/Prudence baseline on the fixed corpus (#1485). Not the default because it needs more memory than many devices have, and its voice is American (owner, 29 Nov 2026). |
 | Kokoro | Optional "experimental" download (#2117), on ExecuTorch ([ADR-0001](0001-executorch-shared-runtime.md)) | The most natural-sounding voice (#854), but slow: real-time factor 0.70–0.94 against Inflect's ~0.24, and about 1 GB more memory (#2105). |
 
 Piper replaced Android TTS as the main engine in May (#729; engine #759; voice catalogue #764). The voice review
