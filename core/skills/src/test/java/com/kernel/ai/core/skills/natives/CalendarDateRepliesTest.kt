@@ -221,4 +221,28 @@ class CalendarDateRepliesTest {
     fun `a bare hour without an evening cue is zero-padded`() {
         assertReadsAt("2027-01-05", "03:00", "the 5th at 3")
     }
+
+    @Test
+    fun `tonight at 12 is not guessed when a word after it contains am or pm`() {
+        assertNull(readCalendarDateReply("tonight at 12 with sam", friday))
+        assertNull(readCalendarDateReply("tonight at 12 for the game", friday))
+    }
+
+    @Test
+    fun `tonight at 7 with words after the hour is still 19_00`() {
+        assertReadsAt("2026-12-11", "19:00", "tonight at 7 for the game")
+    }
+
+    @Test
+    fun `tonight at 12am is not guessed, like midnight`() {
+        assertNull(readCalendarDateReply("tonight at 12am", friday))
+    }
+
+    @Test
+    fun `trailing sentence punctuation is ignored`() {
+        assertReadsAt("2026-12-25", "00:00", "Christmas at midnight.")
+        assertReadsAt("2026-12-25", "12:00", "Christmas at noon!")
+        assertReadsAt("2026-12-25", "15:00", "25/12 at 3pm?")
+        assertReadsAt("2026-12-15", "15:00", "Tues at 3pm,")
+    }
 }

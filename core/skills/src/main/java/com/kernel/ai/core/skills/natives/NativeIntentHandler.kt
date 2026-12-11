@@ -3959,8 +3959,10 @@ internal data class CalendarDateReply(val date: LocalDate, val time: String?)
  * the words after it are a time, and only the date part goes to [resolveCalendarDate].
  */
 internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateReply? {
-    val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(dateStr)
-    val cleaned = if (isoTimeMatch != null) dateStr.replace(Regex("""[T ].*$"""), "") else dateStr
+    // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
+    val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
+    val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)
+    val cleaned = if (isoTimeMatch != null) unpunctuated.replace(Regex("""[T ].*$"""), "") else unpunctuated
     val normalized = QuickIntentRouter.extractCalendarHints(cleaned)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
     resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
     return splitCalendarDateTimeReply(cleaned, clock)
@@ -4004,7 +4006,8 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
     val parsed = QuickIntentRouter.parseClockTime(timeText).params
     val hours = parsed["hours"]?.toIntOrNull() ?: return null
     val minutes = parsed["minutes"]?.toIntOrNull() ?: return null
-    val hasMeridiem = listOf("am", "pm", "a.m", "p.m").any { timeText.contains(it) }
-    if (eveningCue && hours == 12 && !hasMeridiem) return null
+    // With the evening cue, an hour of 12 or 0 (after am/pm) is noon or midnight: "tonight at 12", "tonight at 12am"
+    // are not guessed, like "tonight at midnight". Checking the converted hour means no scan for am/pm in the words.
+    if (eveningCue && (hours == 0 || hours == 12)) return null
     return "%02d:%02d".format(hours, minutes)
 }
