@@ -484,14 +484,14 @@ class LiteRtInferenceEngineCancellationTest {
         val runtime = installReplacementRuntime()
         every { runtime.createConversation(any()) } returns swapped andThen mockk<Conversation>(relaxed = true)
 
-        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("title", systemPrompt = "title prompt") }
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("title", systemPrompt = "title prompt") }
         assertTrue(closing.await(3, TimeUnit.SECONDS))
 
         inferenceEngine.cancelGeneration()
         assertTrue(inferenceEngine.isGenerating.value, "a skipped Stop cleared isGenerating under a running one-shot")
 
         releaseClose.countDown()
-        assertEquals("", withTimeout(3_000) { oneShot.await() })
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
         assertFalse(inferenceEngine.isGenerating.value)
         verify(exactly = 0) {
             swapped.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
@@ -511,8 +511,8 @@ class LiteRtInferenceEngineCancellationTest {
             }
         }
 
-        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("extract") }
-        assertEquals("", withTimeout(3_000) { oneShot.await() })
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("extract") }
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
         watcher.cancel()
 
         assertTrue(stopped.isCompleted)
@@ -541,8 +541,8 @@ class LiteRtInferenceEngineCancellationTest {
         installReplacementRuntime()
 
         // No callback is ever driven by the test: without the post-send check this waits for the 30 s timeout.
-        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("extract") }
-        assertEquals("", withTimeout(3_000) { oneShot.await() })
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("extract") }
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
 
         // Once by the Stop (no task yet), once by the one-shot's finally, which settles the sent task.
         verify(exactly = 2) { conversation.cancelProcess() }

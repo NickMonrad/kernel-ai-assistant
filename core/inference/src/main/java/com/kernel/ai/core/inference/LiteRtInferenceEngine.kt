@@ -2423,7 +2423,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 currentCoroutineContext().ensureActive()
                 if (pendingOneShotCancelId.get() == oneShotId) {
                     Log.d(TAG, "generateOnce: stopped before send")
-                    return@withContext ""
+                    return@withContext OneShotOutcome.Stopped
                 }
                 conversationDirty = true
                 try {
@@ -2446,7 +2446,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // cancels the sent task and waits for it to settle (#2490).
                 if (pendingOneShotCancelId.get() == oneShotId) {
                     Log.d(TAG, "generateOnce: stopped during send")
-                    return@withContext ""
+                    return@withContext OneShotOutcome.Stopped
                 }
                 try {
                     OneShotOutcome.Completed(withTimeout(timeoutMs) { latch.await() })
