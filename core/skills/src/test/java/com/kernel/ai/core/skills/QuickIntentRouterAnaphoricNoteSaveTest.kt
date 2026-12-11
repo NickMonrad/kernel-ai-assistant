@@ -56,6 +56,35 @@ class QuickIntentRouterAnaphoricNoteSaveTest {
         assertEquals(null, intentName, input)
     }
 
+    // #2450 review: the save_memory lookahead rejects a following preposition or a short noun, so "that" is never
+    // stored as content together with its destination or object.
+    @ParameterizedTest(name = "anaphoric save with destination is not save_memory: {0}")
+    @ValueSource(
+        strings = [
+            "save that as a new note",
+            "save that to a new note",
+            "save that to my to do list",
+            "save that to my grocery shopping list",
+            "save that to my notebook",
+            "save that to my journal",
+            "save that to my memory",
+            "save that in my phone",
+            "save that in my reminders",
+            "save that for later",
+            "keep that in mind",
+            "save that note to my notes",
+            "save that list to my notes",
+            "save that one",
+            "save that answer",
+            "save that recipe to my notes",
+        ],
+    )
+    fun `anaphoric save with a destination or object is not save_memory`(input: String) {
+        val result = router.route(input)
+        val intentName = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+        assertNotEquals("save_memory", intentName, input)
+    }
+
     @ParameterizedTest(name = "existing save_memory still routes: {0}")
     @ValueSource(
         strings = [
@@ -63,6 +92,7 @@ class QuickIntentRouterAnaphoricNoteSaveTest {
             "save to memory: important note",
             "save to memory that I like green tea",
             "save that I prefer dark mode",
+            "save that my notes are in the drawer",
             "note that my dog is called Biscuit",
         ],
     )
