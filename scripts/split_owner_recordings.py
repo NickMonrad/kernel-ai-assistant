@@ -6,13 +6,16 @@ signed 16-bit PCM wav.
 
 Modes
   wake   One "Hey Jandal" per utterance. Writes <out>/wake/<recording>_<n>.wav and <out>/wake/manifest.json. Clips
-         shorter than 0.6 s or longer than 2.0 s go to <out>/wake/rejected/ and are left out of the manifest. Lengths are
-         the written clip lengths, padding included. --expect N (per recording) checks the utterance count; a recording
+         shorter than 0.6 s or longer than 2.5 s go to <out>/wake/rejected/ and are left out of the manifest. Lengths are
+         the written clip lengths, padding included. Clips that touch the first or last frame of a recording also go to rejected/.
+         --expect N (per recording) checks the utterance count; a recording
          that fails is skipped on its own (its timings are printed, nothing is written for it), the others are still
          written, and the script exits 2 naming the skipped files. If one recording fails the count, rerun it without
          --expect. The manifest accumulates: entries for recordings in this run replace their old entries, others stay.
+         Double phrases and fragments pass the length filter, so the ASR gate (tiny.en, the #2236 rule) must run on the
+         clips before any training.
   tereo  One recording that follows scripts/stt_te_reo_words.json in order, each word said twice: first alone, then in
-         the carrier "I said <word>". The recording must hold exactly 2 x 34 = 68 utterances after edits. Utterance 2k is
+         the carrier "I said <word>". The recording must hold exactly two utterances per word in the words file (one alone, one in the carrier) after edits. Utterance 2k is
          word k alone, utterance 2k+1 is word k in the carrier. Writes <out>/owner/<id>.wav (alone),
          <out>/owner/<id>_carrier.wav (carrier) and <out>/manifest.json, the #2361 schema that
          `stt_word_capture.py run --voices owner` reads, with `variant` and `spoken` added.
@@ -21,7 +24,11 @@ Modes
            --drop 12,40    remove utterances (comma list); merges are applied first, then drops, then the count check.
          Pair check: every carrier must be at least 0.2 s longer than its alone clip. Otherwise the table is printed and
          the script exits 2; --force writes anyway.
-         If the count is still not 68, the script prints every utterance's timings and exits 2 without writing a clip.
+         If the count is still wrong, the script prints every utterance's timings and exits 2 without writing a clip.
+
+Wake grouping (wake mode only): with --expect N the N-1 largest gaps between runs are the cuts; without it, a gap
+  of at least --min-silence is a cut, and a group longer than 2.5 s is cut at its largest internal gap. Tereo keeps
+  the 0.5 s silence rule.
 
 Segmentation: energy-based voice activity, standard library only
   Frames are 30 ms. A span starts at a frame above max(floor + 12 dB, -62 dBFS), where floor is the 10th percentile of
@@ -66,7 +73,8 @@ PAD_S = 0.1
 MIN_SPEECH_S = 0.1
 MIN_SILENCE_S = 0.5
 WAKE_MIN_S = 0.6
-WAKE_MAX_S = 2.0
+WAKE_MAX_S = 2.5
+RUN_RANGE_DB = 30.0
 PAIR_MIN_GAP_S = 0.2
 WAKE_TEXT = "Hey Jandal"
 VOICE = "owner"
@@ -127,30 +135,47 @@ def frame_stats(pcm: array.array, rate: int = RATE) -> tuple[list[float], list[f
 
 
 def find_frame_runs(levels: list[float], min_silence: float = MIN_SILENCE_S) -> list[tuple[int, int]]:
-    """Merged runs as [first, end) frame indices, before the voiced and length checks."""
+    """Merged runs as [first, end) frame indices, before the voiced and length checks.
+
+    A global run is found with the global continuation level. Each global run then gets its own level,
+    max(global, run peak - RUN_RANGE_DB), and is split wherever the frames fall below that level. So a reverb tail or a
+    noisy pause that is above the global level but well below the phrase cannot bridge two phrases. min_silence 0
+    returns the raw runs without bridging."""
     if not levels:
         return []
-    floor = sorted(levels)[len(levels) // 10]
+    n = len(levels)
+    floor = sorted(levels)[n // 10]
     start_thr = max(floor + START_MARGIN_DB, MIN_START_DB)
     cont_thr = max(floor + CONT_MARGIN_DB, MIN_CONT_DB)
     above = [db > cont_thr for db in levels]
-    runs: list[list[int]] = []
-    covered = -1
-    for seed, db in enumerate(levels):
-        if db <= start_thr or seed <= covered:
+    global_runs: list[tuple[int, int]] = []
+    i = 0
+    while i < n:
+        if not above[i]:
+            i += 1
             continue
-        a = seed
-        while a > 0 and above[a - 1]:
-            a -= 1
-        b = seed
-        while b + 1 < len(levels) and above[b + 1]:
-            b += 1
-        runs.append([a, b + 1])
-        covered = b
+        a = i
+        while i < n and above[i]:
+            i += 1
+        global_runs.append((a, i))
+    runs: list[list[int]] = []
+    for a, b in global_runs:
+        local = max(cont_thr, max(levels[a:b]) - RUN_RANGE_DB)
+        k = a
+        while k < b:
+            if levels[k] <= local:
+                k += 1
+                continue
+            s0 = k
+            while k < b and levels[k] > local:
+                k += 1
+            if max(levels[s0:k]) > start_thr:
+                runs.append([s0, k])
+    runs.sort()
     merged: list[list[int]] = []
     for a, b in runs:
         if merged and (a - merged[-1][1]) * FRAME_S < min_silence:
-            merged[-1][1] = b
+            merged[-1][1] = max(merged[-1][1], b)
         else:
             merged.append([a, b])
     return [(a, b) for a, b in merged]
@@ -177,6 +202,79 @@ def find_utterances(pcm: array.array, rate: int = RATE, min_silence: float = MIN
             continue
         spans.append((max(0.0, a * FRAME_S - PAD_S), min(total, b * FRAME_S + PAD_S)))
     return spans
+
+
+def find_wake_spans(pcm: array.array, expect: int | None, merge_gap: float = MIN_SILENCE_S,
+                    stats: tuple[list[float], list[float]] | None = None) -> list[tuple[Span, bool]]:
+    """Wake spans as (span, touches_edge). Raw runs are first filtered by the speech checks, then grouped:
+
+    - expect N: cut at the N-1 largest gaps between runs (every gap when there are at most N runs).
+    - no expect: a gap of at least merge_gap is a cut, and any group longer than WAKE_MAX_S is cut at its largest
+      internal gap, until every group fits. A casual phrase with a 0.35 s pause stays one clip; a run of short pauses
+      that is too long splits into its phrases.
+    touches_edge is True when the speech starts on the first frame or runs to the last frame of the recording: the
+    phrase may be cut off, so the caller flags it."""
+    levels, zcrs = stats if stats is not None else frame_stats(pcm)
+    if not levels:
+        return []
+    floor = sorted(levels)[len(levels) // 10]
+    cont_thr = max(floor + CONT_MARGIN_DB, MIN_CONT_DB)
+    voiced_frames_min = round(VOICED_MIN_S / FRAME_S)
+    total = len(pcm) / RATE
+    units: list[tuple[int, int]] = []
+    for a, b in find_frame_runs(levels, min_silence=0.0):
+        if (b - a) * FRAME_S < MIN_SPEECH_S:
+            continue
+        voiced = sum(1 for k in range(a, b) if zcrs[k] < ZCR_VOICED and levels[k] > cont_thr)
+        if voiced < voiced_frames_min:
+            continue
+        units.append((a, b))
+    if not units:
+        return []
+    gaps = [(units[i + 1][0] - units[i][1]) * FRAME_S for i in range(len(units) - 1)]
+
+    if expect is not None:
+        if len(units) > expect:
+            keep = sorted(range(len(gaps)), key=lambda i: gaps[i], reverse=True)[:expect - 1]
+            cuts = set(keep)
+        else:
+            cuts = set(range(len(gaps)))
+        groups = _group_by_cuts(units, cuts)
+    else:
+        cuts = {i for i, g in enumerate(gaps) if g >= merge_gap}
+        groups = []
+        for g in _group_by_cuts(units, cuts):
+            groups.extend(_split_long_group(g, units, gaps))
+
+    out: list[tuple[Span, bool]] = []
+    last = len(levels)
+    for g in groups:
+        a, b = g[0][0], g[-1][1]
+        span = (max(0.0, a * FRAME_S - PAD_S), min(total, b * FRAME_S + PAD_S))
+        out.append((span, a == 0 or b >= last))
+    return out
+
+
+def _group_by_cuts(units: list[tuple[int, int]], cuts: set[int]) -> list[list[tuple[int, int]]]:
+    groups: list[list[tuple[int, int]]] = [[units[0]]]
+    for i in range(1, len(units)):
+        if (i - 1) in cuts:
+            groups.append([units[i]])
+        else:
+            groups[-1].append(units[i])
+    return groups
+
+
+def _split_long_group(group: list[tuple[int, int]], units: list[tuple[int, int]],
+                      gaps: list[float]) -> list[list[tuple[int, int]]]:
+    length = (group[-1][1] - group[0][0]) * FRAME_S
+    if length <= WAKE_MAX_S or len(group) == 1:
+        return [group]
+    first = units.index(group[0])
+    internal = [first + k for k in range(len(group) - 1)]
+    cut = max(internal, key=lambda i: gaps[i])
+    left, right = group[: cut - first + 1], group[cut - first + 1:]
+    return _split_long_group(left, units, gaps) + _split_long_group(right, units, gaps)
 
 
 def _sample_bounds(span: Span, rate: int = RATE) -> tuple[int, int]:
@@ -234,7 +332,10 @@ def check_out_location(out: Path) -> None:
     if top.returncode != 0:
         return
     repo = Path(top.stdout.strip()).resolve()
-    target = out.resolve()
+    existing = out.absolute()
+    while not existing.exists() and existing != existing.parent:
+        existing = existing.parent
+    target = existing.resolve() / out.absolute().relative_to(existing)
     if not target.is_relative_to(repo):
         return
     ignored = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", "--", str(target)])
@@ -253,22 +354,28 @@ def split_wake(recordings: list[Path], out: Path, min_silence: float,
                expect: int | None) -> tuple[dict, list[str]]:
     """Write the wake clips. Returns (manifest, skipped recording names).
 
-    A recording whose utterance count differs from `expect` is skipped on its own: its timings are printed, nothing is
-    written for it, and the others are still written. The manifest accumulates across runs: entries for the recordings
-    in this run are replaced, and every other recording's entries are kept."""
+    A recording whose utterance count differs from `expect`, or that ffmpeg cannot read, is skipped on its own: its
+    timings are printed where there are any, nothing is written for it, and the others are still written. The manifest
+    accumulates across runs: entries for the recordings in this run are replaced, and every other recording's entries
+    are kept. A clip that touches the first or last frame of its recording is written to rejected/ and counted."""
     check_stems_unique(recordings)
-    analysed: list[tuple[str, array.array, list[Span]]] = []
+    analysed: list[tuple[str, array.array, list[tuple[Span, bool]]]] = []
     skipped: list[str] = []
     for rec in recordings:
-        with tempfile.TemporaryDirectory(dir=out) as work:
-            pcm = load_pcm(rec, Path(work))
-        spans = find_utterances(pcm, min_silence=min_silence, stats=frame_stats(pcm))
-        if expect is not None and len(spans) != expect:
-            print(f"{rec.name}: found {len(spans)} utterances, expected {expect}. Skipped; nothing written for it.")
-            print_timings(spans)
+        try:
+            with tempfile.TemporaryDirectory(dir=out) as work:
+                pcm = load_pcm(rec, Path(work))
+        except subprocess.CalledProcessError as e:
+            print(f"{rec.name}: ffmpeg could not read it (exit {e.returncode}). Skipped; nothing written for it.")
             skipped.append(rec.name)
             continue
-        analysed.append((safe_stem(rec), pcm, spans))
+        found = find_wake_spans(pcm, expect, merge_gap=min_silence, stats=frame_stats(pcm))
+        if expect is not None and len(found) != expect:
+            print(f"{rec.name}: found {len(found)} utterances, expected {expect}. Skipped; nothing written for it.")
+            print_timings([span for span, _ in found])
+            skipped.append(rec.name)
+            continue
+        analysed.append((safe_stem(rec), pcm, found))
 
     wake = out / "wake"
     rejected_dir = wake / "rejected"
@@ -281,13 +388,17 @@ def split_wake(recordings: list[Path], out: Path, min_silence: float,
     }
     clips: list[dict] = [c for c in previous.get("clips", []) if c.get("recording") not in processed]
 
-    for stem, pcm, spans in analysed:
+    for stem, pcm, found in analysed:
         remove_stale(wake, stem)
         remove_stale(rejected_dir, stem)
-        counts: Counter = Counter({"utterances": len(spans)})
-        for n, span in enumerate(spans, 1):
+        counts: Counter = Counter({"utterances": len(found)})
+        for n, (span, edge) in enumerate(found, 1):
             name = f"{stem}_{n}.wav"
             length = span_duration(span)
+            if edge:
+                counts["touches_edge"] += 1
+                write_clip(rejected_dir / name, pcm, span)
+                continue
             if length < WAKE_MIN_S:
                 counts["rejected_short"] += 1
                 write_clip(rejected_dir / name, pcm, span)
@@ -303,7 +414,7 @@ def split_wake(recordings: list[Path], out: Path, min_silence: float,
         recordings_meta[stem] = dict(counts)
         print(f"{stem}: {counts['utterances']} utterances; kept {counts['kept']}, rejected short "
               f"(<{WAKE_MIN_S} s) {counts.get('rejected_short', 0)}, rejected long (>{WAKE_MAX_S} s) "
-              f"{counts.get('rejected_long', 0)}")
+              f"{counts.get('rejected_long', 0)}, touches an edge {counts.get('touches_edge', 0)}")
 
     totals: Counter = Counter()
     for meta in recordings_meta.values():
