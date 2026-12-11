@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.natives
 
 import android.util.Log
 import com.kernel.ai.core.memory.rag.RagRepository
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.MemorySearchResult
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.Skill
@@ -171,11 +172,23 @@ remember about me" queries, present the returned saved user facts as a concise l
                         }
                         filterSearchMemoryResults(query, episodicFallback, emptyList()).memoryResults
                     }
-                    if (savedMemories.isEmpty()) {
-                        return@withContext SkillResult.DirectReply("No relevant memories found.")
+                    val profile = runCatching { userProfileRepository.getStructuredOrParsed() }.getOrElse { e ->
+                        Log.w(TAG, "getStructuredOrParsed failed: ${e.message}", e)
+                        UserProfileYaml()
                     }
-                    Log.d(TAG, "SearchMemorySkill: generic self-query '$query' → ${savedMemories.size} saved memories")
-                    return@withContext SkillResult.DirectReply(buildSavedMemoryList(savedMemories))
+                    // Profile facts first (the name, then the parsed facts), then saved memories; each line once.
+                    val lines = LinkedHashMap<String, String>()
+                    (listOfNotNull(userName?.let { "Name: $it" }) + profile.facts + savedMemories.map { it.content })
+                        .forEach { line -> lines.putIfAbsent(line.trim().trimEnd('.').lowercase(), line) }
+                    if (lines.isEmpty()) {
+                        return@withContext SkillResult.DirectReply(NOTHING_SAVED_REPLY)
+                    }
+                    Log.d(
+                        TAG,
+                        "SearchMemorySkill: generic self-query '$query' → ${lines.size} profile/memory lines " +
+                            "(${profile.facts.size} profile facts, ${savedMemories.size} saved memories)",
+                    )
+                    return@withContext SkillResult.DirectReply(buildSavedMemoryList(lines.values.toList()))
                 }
 
                 val isPreferenceRecall = containsPersonalPreferenceCue(query)
@@ -242,10 +255,13 @@ remember about me" queries, present the returned saved user facts as a concise l
     }
 }
 
-private fun buildSavedMemoryList(memories: List<MemorySearchResult>): String = buildString {
+private const val NOTHING_SAVED_REPLY =
+    "Nothing is saved about you yet. You can add details in Settings, then User Profile."
+
+private fun buildSavedMemoryList(lines: List<String>): String = buildString {
     appendLine("Here's what I remember about you:")
     appendLine()
-    memories.forEach { memory -> appendLine("• ${memory.content.take(300)}") }
+    lines.forEach { line -> appendLine("• ${line.take(300)}") }
 }.trimEnd()
 
 /**
