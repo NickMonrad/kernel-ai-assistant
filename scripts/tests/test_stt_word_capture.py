@@ -268,14 +268,26 @@ class RouteFromRealLogTest(unittest.TestCase):
 class PlayerWakeTest(unittest.TestCase):
     def test_play_wakes_the_player_before_starting_vlc(self):
         # 2026-12-11: a dozing S21 with the shade down denied VLC's audio focus, so the clip never played (NO_TRANSCRIPT).
-        with mock.patch.object(sw, "adb") as adb:
-            sw.play("player-serial", "stt2285/af_heart_W01.wav")
+        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout="", stderr="", returncode=0)) as adb:
+            ok = sw.play("player-serial", "stt2285/af_heart_W01.wav")
         calls = [c.args[1:] for c in adb.call_args_list]
         self.assertEqual(calls[0], ("shell", "input", "keyevent", "KEYCODE_WAKEUP"))
         self.assertEqual(calls[1], ("shell", "wm", "dismiss-keyguard"))
         self.assertEqual(calls[2], ("shell", "cmd", "statusbar", "collapse"))
-        self.assertEqual(calls[3][:4], ("shell", "am", "start", "-n"))
-        self.assertIn("file:///sdcard/Music/stt2285/af_heart_W01.wav", calls[3])
+        self.assertEqual(calls[3], ("shell", "dumpsys", "window"))
+        self.assertEqual(calls[4][:4], ("shell", "am", "start", "-n"))
+        self.assertIn("file:///sdcard/Music/stt2285/af_heart_W01.wav", calls[4])
+        self.assertTrue(ok)
+
+
+def fake_adb(am_stdout: str = "", am_rc: int = 0, window: str = ""):
+    def run(serial, *args, **kwargs):
+        if args[:2] == ("shell", "am"):
+            return SimpleNamespace(stdout=am_stdout, stderr="", returncode=am_rc)
+        if args[:3] == ("shell", "dumpsys", "window"):
+            return SimpleNamespace(stdout=window, stderr="", returncode=0)
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+    return run
 
 
 VLC_GRANT_LINE = ("12-11 10:23:25:294 requestAudioFocus() from uid/pid 10292/16573 AA=USAGE_UNKNOWN/CONTENT_TYPE_MUSIC "
@@ -286,19 +298,77 @@ SUMMARY_LINE = ("1796948852.594 30891 30891 D KernelAI: asr4all capture summary 
                 "peak_rms=0.0123 vad=false text=false chars=0")
 
 
-class PlayerFocusTest(unittest.TestCase):
-    def test_counts_vlc_grants_and_denials_and_takes_the_audio_focus_block(self):
-        dump = "Audio Focus stack entries (last is top of stack):\n\nMultiFocusStack:\nsize:0\n" + VLC_GRANT_LINE + "\n" \
-               + VLC_DENIED_LINE + "\n"
-        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=dump)):
-            got = sw.player_focus("player")
-        self.assertEqual((got["grants"], got["denials"]), (1, 1))
-        self.assertTrue(got["block"].startswith("Audio Focus stack entries"))
+VLC_NEW_GRANT = VLC_GRANT_LINE.replace("12-11 10:23:25:294", "12-11 10:25:00:000")
 
-    def test_other_apps_focus_lines_are_not_counted_as_vlc(self):
+
+class PlayerFocusTest(unittest.TestCase):
+    def test_newest_event_is_chosen_by_stamp_not_by_position(self):
+        # The grant (10:23) is newer than the denial (10:22), though the denial is listed after it.
+        dump = "Audio Focus stack entries:\n" + VLC_GRANT_LINE + "\n" + VLC_DENIED_LINE + "\n"
+        self.assertEqual(sw.newest_vlc_focus(dump)[1], "grant")
+
+    def test_other_apps_focus_lines_are_not_vlc(self):
         other = VLC_GRANT_LINE.replace("org.videolan.vlc", "com.example.other")
-        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=other)):
-            self.assertEqual(sw.player_focus("player")["grants"], 0)
+        self.assertIsNone(sw.newest_vlc_focus(other))
+
+    def test_a_new_grant_after_the_snapshot_is_seen(self):
+        before = VLC_DENIED_LINE + "\n"
+        after = before + VLC_NEW_GRANT + "\n"
+        replies = [SimpleNamespace(stdout=before), SimpleNamespace(stdout=before), SimpleNamespace(stdout=after)]
+        with mock.patch.object(sw, "adb", side_effect=replies), mock.patch.object(sw.time, "sleep"):
+            snap = sw.player_focus("player")["newest"]
+            got = sw.await_player_focus("player", snap)
+        self.assertEqual(got["event"], "grant")
+
+    def test_rollover_with_unchanged_counts_still_sees_the_new_event(self):
+        # The dump is bounded: the oldest grant drops out as a new denial arrives. Counts are 1 grant and 1 denial on both
+        # sides, so a count difference would miss it; the newest stamp moved from the denial to the new grant.
+        before = VLC_GRANT_LINE + "\n" + VLC_DENIED_LINE + "\n"
+        after = VLC_DENIED_LINE + "\n" + VLC_NEW_GRANT + "\n"
+        replies = [SimpleNamespace(stdout=before), SimpleNamespace(stdout=before), SimpleNamespace(stdout=after)]
+        with mock.patch.object(sw, "adb", side_effect=replies), mock.patch.object(sw.time, "sleep"):
+            snap = sw.player_focus("player")["newest"]
+            got = sw.await_player_focus("player", snap)
+        self.assertEqual(got["event"], "grant")
+
+    def test_no_new_event_within_the_wait_is_none(self):
+        self.assertEqual(sw.FOCUS_WAIT_S, 3.0)
+        dump = VLC_DENIED_LINE + "\n"
+        # Four polls at 0, 1, 2 and 3.5 s: the 3 s budget ends on the fourth check.
+        clock = [0.0, 0.0, 1.0, 2.0, 3.5, 3.5]
+        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=dump)), \
+                mock.patch.object(sw.time, "time", side_effect=clock), mock.patch.object(sw.time, "sleep"):
+            got = sw.await_player_focus("player", sw.newest_vlc_focus(dump))
+        self.assertEqual(got["event"], "none")
+
+
+class KeyguardAndInstallTest(unittest.TestCase):
+    def test_keyguard_showing_is_detected_from_the_window_dump(self):
+        self.assertTrue(sw.keyguard_showing("  isStatusBarKeyguardShowing=true"))
+        self.assertFalse(sw.keyguard_showing("  isStatusBarKeyguardShowing=false"))
+
+    def test_wake_aborts_with_a_clear_message_when_the_keyguard_stays_up(self):
+        clock = iter([0.0, 0.0, 2.5])
+        with mock.patch.object(sw, "adb", side_effect=fake_adb(window="isStatusBarKeyguardShowing=true")), \
+                mock.patch.object(sw.time, "time", side_effect=lambda: next(clock)), mock.patch.object(sw.time, "sleep"):
+            with self.assertRaises(SystemExit) as cm:
+                sw.wake_player("player")
+        self.assertIn("Keyguard still up", str(cm.exception))
+
+    def test_a_missing_vlc_package_fails_the_preflight(self):
+        self.assertFalse(sw.player_installed(""))
+        self.assertFalse(sw.player_installed("Error: package not found\n"))
+
+    def test_an_installed_vlc_package_passes_the_preflight(self):
+        self.assertTrue(sw.player_installed("package:/data/app/org.videolan.vlc-1/base.apk\n"))
+
+    def test_am_start_error_text_is_a_failed_launch(self):
+        with mock.patch.object(sw, "adb", side_effect=fake_adb(am_stdout="Error: Activity not started, unable to resolve")):
+            self.assertFalse(sw.play("player", "stt2285/x.wav"))
+
+    def test_am_start_nonzero_exit_is_a_failed_launch(self):
+        with mock.patch.object(sw, "adb", side_effect=fake_adb(am_rc=1)):
+            self.assertFalse(sw.play("player", "stt2285/x.wav"))
 
 
 class CaptureSummaryTest(unittest.TestCase):
@@ -312,25 +382,53 @@ class CaptureSummaryTest(unittest.TestCase):
 
 
 class PlaybackOutcomeTest(unittest.TestCase):
+    def test_no_summary_lines_give_no_label(self):
+        # AndroidNative does not log the summary, so there is nothing to judge the recogniser on.
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"event": "grant"}, "captures": []}
+        self.assertEqual(sw.playback_outcome(rec), "")
+
     def test_denied_focus_is_playback_failed(self):
-        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"grants": 0, "denials": 1},
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"event": "denied"}, "captures": [{"vad": True, "chars": 0}]}
+        self.assertEqual(sw.playback_outcome(rec), "playback failed")
+
+    def test_no_focus_event_is_playback_failed(self):
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"event": "none"}, "captures": [{"vad": False, "chars": 0}]}
+        self.assertEqual(sw.playback_outcome(rec), "playback failed")
+
+    def test_failed_am_start_is_playback_failed_even_with_a_grant(self):
+        rec = {"result": "NO_TRANSCRIPT", "am_start": "failed", "player_focus": {"event": "grant"},
                "captures": [{"vad": True, "chars": 0}]}
         self.assertEqual(sw.playback_outcome(rec), "playback failed")
 
-    def test_vad_silent_in_every_capture_is_playback_failed(self):
-        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"grants": 1, "denials": 0},
+    def test_vad_miss_with_focus_granted_is_a_recogniser_finding_not_playback_failed(self):
+        rec = {"result": "NO_TRANSCRIPT", "am_start": "ok", "player_focus": {"event": "grant"},
                "captures": [{"vad": False, "chars": 0}, {"vad": False, "chars": 0}]}
-        self.assertEqual(sw.playback_outcome(rec), "playback failed")
+        self.assertEqual(sw.playback_outcome(rec), "recogniser: no speech detected")
 
     def test_audible_speech_with_empty_text_is_a_recogniser_finding(self):
-        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"grants": 1, "denials": 0},
-               "captures": [{"vad": True, "chars": 0}]}
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"event": "grant"}, "captures": [{"vad": True, "chars": 0}]}
         self.assertEqual(sw.playback_outcome(rec), "recogniser returned empty on audible speech")
 
-    def test_a_trial_with_a_transcript_has_no_failure_label(self):
-        rec = {"result": "OK", "player_focus": {"grants": 1, "denials": 0},
-               "captures": [{"vad": True, "chars": 4}]}
+    def test_a_trial_with_a_transcript_has_no_label(self):
+        rec = {"result": "OK", "player_focus": {"event": "grant"}, "captures": [{"vad": True, "chars": 4}]}
         self.assertEqual(sw.playback_outcome(rec), "")
+
+
+class PlaybackFailedTest(unittest.TestCase):
+    def test_denied_or_missing_focus_or_failed_am_start_is_a_playback_failure(self):
+        self.assertTrue(sw.playback_failed({"player_focus": {"event": "denied"}}))
+        self.assertTrue(sw.playback_failed({"player_focus": {"event": "none"}}))
+        self.assertTrue(sw.playback_failed({"am_start": "failed", "player_focus": {"event": "grant"}}))
+
+    def test_granted_focus_is_not_a_playback_failure(self):
+        self.assertFalse(sw.playback_failed({"am_start": "ok", "player_focus": {"event": "grant"}}))
+
+    def test_a_trial_that_never_played_is_not_a_playback_failure(self):
+        self.assertFalse(sw.playback_failed({"result": "MIC_NOT_OPEN"}))
+
+    def test_three_in_a_row_aborts_the_run(self):
+        self.assertFalse(sw.playback_abort(2))
+        self.assertTrue(sw.playback_abort(3))
 
 
 class ValidTrialTest(unittest.TestCase):
@@ -339,6 +437,9 @@ class ValidTrialTest(unittest.TestCase):
 
     def test_route_mismatch_is_invalid(self):
         self.assertFalse(is_valid_trial({"result": "ROUTE_MISMATCH"}))
+
+    def test_playback_failed_is_invalid(self):
+        self.assertFalse(is_valid_trial({"result": "PLAYBACK_FAILED"}))
 
     def test_no_ptt_button_is_invalid(self):
         self.assertFalse(is_valid_trial({"result": "NO_PTT_BUTTON"}))

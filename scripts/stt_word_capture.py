@@ -88,6 +88,9 @@ ASR4ALL_ROUTE = re.compile(r"Asr4allSTT: (asr4all engine loaded|asr4all capture 
                            r"SelectableVoiceInput: .*(handing capture to asr4all|trying asr4all)|"
                            r"requestAudioFocus\(\).*clientId=\S*Asr4allVoiceInputController")
 NO_PTT_ABORT_STREAK = 3
+PLAYBACK_ABORT_STREAK = 3
+FOCUS_WAIT_S = 3.0
+VLC_PKG = "org.videolan.vlc"
 WORDS = Path(__file__).with_name("stt_te_reo_words.json")
 
 
@@ -266,6 +269,12 @@ def wake_player(player: str) -> None:
     adb(player, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb(player, "shell", "wm", "dismiss-keyguard")
     adb(player, "shell", "cmd", "statusbar", "collapse")
+    t0 = time.time()
+    while keyguard_showing(adb(player, "shell", "dumpsys", "window").stdout):
+        if time.time() - t0 >= 2.0:
+            raise SystemExit(f"Keyguard still up on the player {player} after wake (a PIN or lock screen?). VLC cannot "
+                             f"take audio focus behind it. Unlock the phone or remove its PIN, then re-run.")
+        time.sleep(0.25)
 
 
 VLC_GRANT = re.compile(r"requestAudioFocus\(\) from uid/pid \d+/\d+ .*callingPack=org\.videolan\.vlc")
@@ -274,13 +283,56 @@ CAPTURE_SUMMARY = re.compile(r"asr4all capture summary id=\d+ end=(\S+) audio_ms
                              r"vad=(true|false) text=(true|false) chars=(\d+)")
 
 
+PLAYER_STAMP = re.compile(r"^(\d{2}-\d{2} \d{2}:\d{2}:\d{2}:\d{3})")  # logcat-style stamp on a dumpsys line
+KEYGUARD_UP = re.compile(r"isStatusBarKeyguardShowing=true|mShowingLockscreen=true")
+
+
+def player_installed(pm_path_stdout: str) -> bool:
+    """`pm path` prints `package:<apk path>` when the package is installed, and nothing when it is not."""
+    return pm_path_stdout.strip().startswith("package:")
+
+
+def keyguard_showing(window_dump: str) -> bool:
+    return KEYGUARD_UP.search(window_dump) is not None
+
+
+def newest_vlc_focus(dump: str):
+    """Newest VLC audio-focus event in a `dumpsys audio` dump, as (stamp, "grant" | "denied", line), or None.
+
+    Chosen by the line's own timestamp, not by counting: the dump is a bounded history, so the counts can stay the same
+    while the newest entry changes. Unstamped lines keep dump order, so the last one wins among equal stamps."""
+    events = []
+    for raw in dump.splitlines():
+        line = raw.strip()
+        kind = "grant" if VLC_GRANT.search(line) else "denied" if VLC_DENIED.search(line) else None
+        if kind:
+            m = PLAYER_STAMP.match(line)
+            events.append((m.group(1) if m else "", kind, line))
+    return max(reversed(events), key=lambda e: e[0]) if events else None
+
+
 def player_focus(player: str) -> dict:
-    """Player audio-focus state from `dumpsys audio`: VLC grants and denials logged so far, and the `Audio Focus` block.
-    Counts are taken before and after each play, so the difference is what this clip did. The dump is a bounded history."""
+    """Newest VLC audio-focus event on the player, and the `Audio Focus` block for the record (#2361)."""
     out = adb(player, "shell", "dumpsys", "audio").stdout
     lines = out.splitlines()
     block = next((" | ".join(x.strip() for x in lines[i:i + 4]) for i, x in enumerate(lines) if "Audio Focus" in x), "")
-    return {"grants": len(VLC_GRANT.findall(out)), "denials": len(VLC_DENIED.findall(out)), "block": block}
+    return {"newest": newest_vlc_focus(out), "block": block}
+
+
+def await_player_focus(player: str, before) -> dict:
+    """Poll for up to FOCUS_WAIT_S for a VLC focus event that is not `before`, the newest one seen before play.
+    event is "none" when nothing new appeared: VLC never asked for focus, so the clip did not play."""
+    t0 = time.time()
+    while True:
+        snap = player_focus(player)
+        if snap["newest"] is not None and snap["newest"] != before:
+            event = snap["newest"][1]
+            break
+        if time.time() - t0 >= FOCUS_WAIT_S:
+            event = "none"
+            break
+        time.sleep(0.25)
+    return {"event": event, "block": snap["block"], "waited_s": round(time.time() - t0, 2)}
 
 
 def capture_summaries(lines: list[str]) -> list[dict]:
@@ -295,22 +347,43 @@ def capture_summaries(lines: list[str]) -> list[dict]:
     return out
 
 
+def playback_failed(rec: dict) -> bool:
+    """True when the clip did not reach the recogniser through the player: `am start` errored, or VLC's newest focus
+    event after play was not a grant (denied, or no request within FOCUS_WAIT_S). A VAD miss with focus granted is not
+    a playback failure."""
+    if rec.get("am_start") == "failed":
+        return True
+    pf = rec.get("player_focus")
+    return pf is not None and pf.get("event") != "grant"
+
+
 def playback_outcome(rec: dict) -> str:
-    """Label for one trial. playback failed: VLC was denied focus or never granted it, or the VAD heard no speech in any
-    capture. recogniser returned empty on audible speech: the VAD heard speech and the decoder returned nothing."""
-    pf = rec.get("player_focus", {})
+    """Label for a trial. Empty when there are no summary lines (AndroidNative does not log them). "playback failed" comes
+    from focus only (playback_failed). With focus granted: no speech in any capture's VAD is a recogniser finding, and
+    audible speech that the decoder left empty is another."""
     caps = rec.get("captures", [])
-    if pf.get("denials", 0) > 0 or pf.get("grants", 0) == 0 or not any(c["vad"] for c in caps):
+    if not caps:
+        return ""
+    if playback_failed(rec):
         return "playback failed"
-    if any(c["vad"] and c["chars"] == 0 for c in caps) and rec.get("result") != "OK":
+    if not any(c["vad"] for c in caps):
+        return "recogniser: no speech detected"
+    if rec.get("result") != "OK" and any(c["vad"] and c["chars"] == 0 for c in caps):
         return "recogniser returned empty on audible speech"
     return ""
 
 
-def play(player: str, remote_name: str) -> None:
+def play(player: str, remote_name: str) -> bool:
+    """Start the clip in VLC. False when `am start` reported an error rather than launching the activity."""
     wake_player(player)
-    adb(player, "shell", "am", "start", "-n", "org.videolan.vlc/.StartActivity",
-        "-a", "android.intent.action.VIEW", "-d", f"file:///sdcard/Music/{remote_name}", "-t", "audio/wav")
+    r = adb(player, "shell", "am", "start", "-n", f"{VLC_PKG}/.StartActivity",
+            "-a", "android.intent.action.VIEW", "-d", f"file:///sdcard/Music/{remote_name}", "-t", "audio/wav")
+    return r.returncode == 0 and re.search(r"\bError\b", r.stdout + r.stderr) is None
+
+
+def playback_abort(streak: int) -> bool:
+    """True after PLAYBACK_ABORT_STREAK PLAYBACK_FAILED trials in a row: the player is not playing, so stop the run."""
+    return streak >= PLAYBACK_ABORT_STREAK
 
 
 def device_epoch(serial: str) -> float:
@@ -445,6 +518,8 @@ def run(args: argparse.Namespace) -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     results_path = out / f"results_{args.label}.jsonl"
+    if not player_installed(adb(args.player, "shell", "pm", "path", VLC_PKG).stdout):
+        raise SystemExit(f"{VLC_PKG} is not installed on the player {args.player}. Install VLC there and re-run.")
     prev_engine, prev_size = probe(args.listener, args.engine, args.size)
     remote_dir = "/sdcard/Music/stt2285"
     lc = Logcat(args.listener, device_epoch(args.listener))
@@ -454,6 +529,7 @@ def run(args: argparse.Namespace) -> None:
             raise SystemExit(f"{PKG} is not running on {args.listener}; open a chat with a PTT button first")
         adb(args.player, "shell", "mkdir", "-p", remote_dir)
         no_ptt_streak = 0
+        playback_streak = 0
         for clip in clips:
             local = Path(args.clips) / clip["file"]
             rel = f"stt2285/{clip['file'].replace('/', '_')}"
@@ -483,17 +559,10 @@ def run(args: argparse.Namespace) -> None:
                     listen_s, open_idx = opened
                     rec["listen_ms"] = round(listen_s * 1000)
                     time.sleep(0.15)
-                    focus_before = player_focus(args.player)
-                    play(args.player, rel)
-                    focus_at_play = player_focus(args.player)
-                    time.sleep(1.0)
-                    focus_1s = player_focus(args.player)
-                    rec["player_focus"] = {
-                        "grants": focus_1s["grants"] - focus_before["grants"],
-                        "denials": focus_1s["denials"] - focus_before["denials"],
-                        "block_at_play": focus_at_play["block"],
-                        "block_1s": focus_1s["block"],
-                    }
+                    before_focus = player_focus(args.player)["newest"]
+                    am_ok = play(args.player, rel)
+                    rec["am_start"] = "ok" if am_ok else "failed"
+                    rec["player_focus"] = await_player_focus(args.player, before_focus)
                     final = lc.wait_for(FINAL, open_idx, args.timeout)
                     if final is None:
                         rec["result"] = "NO_TRANSCRIPT"
@@ -509,10 +578,16 @@ def run(args: argparse.Namespace) -> None:
                 # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
                 if route_mismatch(args.engine, rec["route"], rec["result"]):
                     rec["result"] = "ROUTE_MISMATCH"
+                elif playback_failed(rec):
+                    rec["result"] = "PLAYBACK_FAILED"
             with results_path.open("a") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
             print(json.dumps({k: rec.get(k) for k in ("word_id", "voice", "result", "route", "corrected")},
                              ensure_ascii=False))
+            playback_streak = playback_streak + 1 if rec["result"] == "PLAYBACK_FAILED" else 0
+            if playback_abort(playback_streak):
+                raise SystemExit(f"{PLAYBACK_ABORT_STREAK} consecutive PLAYBACK_FAILED trials: VLC is not getting audio "
+                                 f"focus on {args.player}. Stopped after {clip['file']}; results so far are kept.")
             if no_ptt_abort(no_ptt_streak):
                 raise SystemExit(f"{NO_PTT_ABORT_STREAK} consecutive NO_PTT_BUTTON trials: the app is probably off the chat "
                                  f"screen (lmkd restart?). Stopped after {clip['file']}; results so far are kept.")
@@ -536,7 +611,7 @@ def run(args: argparse.Namespace) -> None:
 # Results that are not a measurement of the engine under test. NO_PTT_BUTTON: the tap missed. MIC_NOT_OPEN: no capture
 # started. ROUTE_MISMATCH: another recogniser answered. NO_TRANSCRIPT and OK stay valid: the mic opened and this engine
 # answered (or stayed silent).
-INVALID_RESULTS = frozenset({"NO_PTT_BUTTON", "MIC_NOT_OPEN", "ROUTE_MISMATCH"})
+INVALID_RESULTS = frozenset({"NO_PTT_BUTTON", "MIC_NOT_OPEN", "ROUTE_MISMATCH", "PLAYBACK_FAILED"})
 
 
 def is_valid_trial(rec: dict) -> bool:
