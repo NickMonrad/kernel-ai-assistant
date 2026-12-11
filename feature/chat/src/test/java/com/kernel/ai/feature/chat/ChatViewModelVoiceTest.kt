@@ -113,6 +113,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -3290,6 +3291,51 @@ class ChatViewModelVoiceTest {
         advanceUntilIdle()
 
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `a Stop during a replacement day ends the planner turn with a reply and no working state`() = runTest(dispatcher) {
+        // #2504: the planner's cancel must end the turn with a reply. Before, the planner stayed WORKING and the
+        // typing indicator stayed on until the next turn.
+        val workingActivity = MealPlannerActivity(
+            title = "Generating meal plan",
+            subtitle = "Replacing day 2.",
+            state = MealPlannerActivityState.WORKING,
+        )
+        val waitingActivity = MealPlannerActivity(
+            title = "Meal plan ready",
+            subtitle = "Say 'show current plan' or 'done meal planning'.",
+            state = MealPlannerActivityState.WAITING,
+        )
+        every { quickIntentRouter.route("replace day 2") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "replace day 2")
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation("conv-existing") } returns true
+        coEvery { mealPlannerCoordinator.activeSessionActivity("conv-existing") } returnsMany listOf(null, waitingActivity)
+        coEvery {
+            mealPlannerCoordinator.ingestUserMessage(
+                conversationId = "conv-existing",
+                text = "replace day 2",
+                onPlannerMessage = any(),
+                onPlannerActivityChanged = any(),
+            )
+        } coAnswers {
+            @Suppress("UNCHECKED_CAST")
+            val onPlannerActivityChanged = invocation.args[3] as (suspend (MealPlannerActivity) -> Unit)
+            onPlannerActivityChanged(workingActivity)
+            throw kotlinx.coroutines.CancellationException("one-shot stopped")
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("replace day 2")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(waitingActivity, viewModel.mealPlannerActivity.value)
+        val ready = viewModel.uiState.first { it is ChatUiState.Ready } as ChatUiState.Ready
+        assertFalse(ready.isPreparingResponse)
+        assertEquals("Stopped.", ready.messages.last().content)
     }
 
     @Test

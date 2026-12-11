@@ -22,6 +22,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -48,6 +51,7 @@ class LiteRtInferenceEngineCancellationTest {
     private val conversation = mockk<Conversation>(relaxed = true)
     private val callbacks = Channel<MessageCallback>(Channel.UNLIMITED)
     private val inferenceEngine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+    private val stopScope = CoroutineScope(SupervisorJob() + LlmDispatcher)
 
     @BeforeEach
     fun setUp() {
@@ -77,6 +81,7 @@ class LiteRtInferenceEngineCancellationTest {
 
     @AfterEach
     fun tearDown() {
+        stopScope.cancel()
         callbacks.close()
         unmockkStatic(Log::class)
         unmockkStatic(Settings.Global::class)
@@ -323,14 +328,19 @@ class LiteRtInferenceEngineCancellationTest {
     @Test
     fun `cancelGeneration with no chat stream cancels a running one-shot and the next turn replaces the conversation`() =
         runBlocking {
-            stubNativeCancelAndOneShotService()
+            // The send is held until the Stop is recorded, so the post-send check sees it (#2504). generateOnce then throws
+            // CancellationException rather than returning "".
+            val sendHeld = CountDownLatch(1)
+            stubNativeCancelAndOneShotService(holdSend = sendHeld)
             val runtime = installReplacementRuntime()
 
             val oneShot = async { runCatching { inferenceEngine.generateOnce("extract") } }
             nextCallback()
             inferenceEngine.cancelGeneration()
+            sendHeld.countDown()
 
-            assertTrue(withTimeout(3_000) { oneShot.await() }.isFailure)
+            val failure = withTimeout(3_000) { oneShot.await() }.exceptionOrNull()
+            assertInstanceOf(kotlinx.coroutines.CancellationException::class.java, failure)
             verify(exactly = 1) { conversation.cancelProcess() }
 
             val nextResults = async { inferenceEngine.generate("next turn").toList() }
@@ -549,6 +559,41 @@ class LiteRtInferenceEngineCancellationTest {
         assertFalse(inferenceEngine.isGenerating.value)
     }
 
+    @Test
+    fun `a Stop before the send makes generateOnce throw CancellationException and never sends`() = runBlocking {
+        stubNativeCancelAndOneShotService()
+        installReplacementRuntime()
+        val stopped = CompletableDeferred<Unit>()
+        val watcher = launch(Dispatchers.Unconfined) {
+            inferenceEngine.isGenerating.collect { generating ->
+                if (generating && stopped.complete(Unit)) inferenceEngine.cancelGeneration()
+            }
+        }
+
+        val oneShot = async(Dispatchers.Default) { runCatching { inferenceEngine.generateOnce("extract") } }
+        val failure = withTimeout(3_000) { oneShot.await() }.exceptionOrNull()
+        watcher.cancel()
+
+        assertInstanceOf(kotlinx.coroutines.CancellationException::class.java, failure)
+        verify(exactly = 0) {
+            conversation.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        }
+    }
+
+    @Test
+    fun `a Stop that lands after the post-send check is found by the await and returns Stopped`() = runBlocking {
+        // #2504: generateOnceOutcome checks for a Stop before the send and after it. This Stop is queued during the send
+        // and runs once the one-shot suspends in its await, so it lands after the post-send check.
+        stubNativeCancelAndOneShotService(queueStopAfterSend = true)
+        installReplacementRuntime()
+
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnceOutcome("extract") }
+
+        assertEquals(OneShotOutcome.Stopped, withTimeout(3_000) { oneShot.await() })
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertFalse(inferenceEngine.isGenerating.value)
+    }
+
     /** A conversation that hands each sent callback to [callbacks] and whose cancel reports onError. */
     private fun callbackConversation(): Conversation {
         var inFlight: MessageCallback? = null
@@ -637,7 +682,7 @@ class LiteRtInferenceEngineCancellationTest {
     }
 
     /** A native conversation whose cancelProcess() fails the in-flight callback, as LiteRT does for a cancelled task. */
-    private fun stubNativeCancelAndOneShotService() {
+    private fun stubNativeCancelAndOneShotService(holdSend: CountDownLatch? = null, queueStopAfterSend: Boolean = false) {
         var inFlight: MessageCallback? = null
         every {
             conversation.sendMessageAsync(
@@ -648,6 +693,11 @@ class LiteRtInferenceEngineCancellationTest {
         } answers {
             inFlight = secondArg<MessageCallback>()
             callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+            // Bounded: a test that never releases the hold must not hang the dispatcher thread.
+            holdSend?.await(3, TimeUnit.SECONDS)
+            // LlmDispatcher is single-threaded: a Stop queued here runs only once the one-shot suspends after its
+            // post-send check, so it lands after that check (#2504).
+            if (queueStopAfterSend) stopScope.launch { inferenceEngine.cancelGeneration() }
         }
         every { conversation.cancelProcess() } answers {
             inFlight?.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
