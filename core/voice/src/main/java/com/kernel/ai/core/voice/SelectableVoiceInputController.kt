@@ -1071,7 +1071,7 @@ class SelectableVoiceInputController @Inject constructor(
         else -> event
     }
 
-    private fun correctSttText(text: String): String = runCatching { sttGlossary.apply(text) }
+    private fun correctSttText(text: String): String = runCatching { TeReoSoundMatcher.correct(sttGlossary.apply(text)) }
         .getOrElse { error ->
             Log.e(TAG, "STT glossary failed; delivering raw text", error)
             text
