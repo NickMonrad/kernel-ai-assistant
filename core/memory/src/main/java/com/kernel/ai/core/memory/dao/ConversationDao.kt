@@ -49,12 +49,18 @@ interface ConversationDao {
     @Query("UPDATE conversations SET lastDistilledAt = :timestamp WHERE id = :id")
     suspend fun updateLastDistilledAt(id: String, timestamp: Long)
 
-    /** Chats never distilled, or changed since their last distillation, newest first (#2499). */
+    /**
+     * Chats never distilled, or changed since their last distillation, with at least [minMessages] messages in the
+     * same window distillation reads (since `lastDistilledAt`, or all messages if never distilled), newest first (#2499).
+     * The window matches [MessageDao.getByConversationSince], so a chat counted here is one the run can distil.
+     */
     @Query(
-        "SELECT * FROM conversations WHERE lastDistilledAt IS NULL OR updatedAt > lastDistilledAt " +
-            "ORDER BY updatedAt DESC LIMIT 50",
+        "SELECT * FROM conversations c WHERE (c.lastDistilledAt IS NULL OR c.updatedAt > c.lastDistilledAt) " +
+            "AND (SELECT COUNT(*) FROM messages m WHERE m.conversationId = c.id " +
+            "AND (c.lastDistilledAt IS NULL OR m.timestamp > c.lastDistilledAt)) >= :minMessages " +
+            "ORDER BY c.updatedAt DESC",
     )
-    suspend fun getUndistilledCandidates(): List<ConversationEntity>
+    suspend fun getUndistilledCandidates(minMessages: Int): List<ConversationEntity>
 
     @Query("SELECT * FROM conversations WHERE title IS NULL OR title LIKE '%' || :query || '%' ESCAPE '\\' ORDER BY updatedAt DESC")
     fun searchByTitle(query: String): Flow<List<ConversationEntity>>

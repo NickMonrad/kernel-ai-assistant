@@ -55,6 +55,7 @@ import com.kernel.ai.core.memory.repository.ModelSettingsRepository
 import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
 import com.kernel.ai.core.memory.prefs.ChatPreferences
 import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.KernelAIToolSet
@@ -418,6 +419,15 @@ class ChatViewModel @Inject constructor(
     val events: SharedFlow<UiEvent> = _events.asSharedFlow()
     private val _conversationTitle = MutableStateFlow<String?>(null)
     private var conversationId: String? = null
+        set(value) {
+            field = value
+            EpisodicSweepActivity.chatConversation(this, value)
+        }
+
+    init {
+        // The sweep must not distil the chat that is open (#2499).
+        EpisodicSweepActivity.chatOpened(this)
+    }
     private val contextWindowManager = ContextWindowManager()
     private var activeContextWindowSize: Int = 4096
     private val fallbackNativeToolDeclarationTokenEstimate by lazy {
@@ -2225,6 +2235,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun startVoiceInput(mode: VoiceMode) {
+        EpisodicSweepActivity.userActed()
         if (inferenceEngine.isGenerating.value || _isLoadingModel.value) return
         if (_voiceCaptureState.value != VoiceCaptureState.Idle) return
         // #1850: one hint use per user tap; retries and re-arms do not come through here.
@@ -2644,6 +2655,8 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun sendMessage(submitMode: SubmitMode) {
+        // A typed send or voice submit cancels a running episodic sweep at once (#2499).
+        EpisodicSweepActivity.userActed()
         if (submitMode == SubmitMode.Text) cancelPendingChatRetryPrompt()
         val submittedText = _inputText.value.trim()
         val loadSkillAbortProbe = BuildConfig.DEBUG &&
@@ -5541,6 +5554,7 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        EpisodicSweepActivity.chatClosed(this)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
@@ -5594,6 +5608,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun submitVoiceTranscript(rawTranscript: String) {
+        EpisodicSweepActivity.userActed()
         val transcript = rawTranscript.trim()
         if (transcript.isBlank()) {
             // Nothing useful captured — stop the loop conservatively regardless of mode.
