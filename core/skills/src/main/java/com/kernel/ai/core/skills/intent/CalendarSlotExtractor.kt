@@ -143,8 +143,14 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         }
 
         // ── Time ──
-        // An "at <time>" wins over a "for <number>" before it: "book a table for 4 tonight at 7" is 19:00 (#2521 review).
-        (REGEX_TIME_AT.find(lower) ?: REGEX_TIME.find(lower))?.groupValues?.get(1)?.trim()
+        // An "at <time>" wins over a bare "for <number>" before it: "book a table for 4 tonight at 7" is 19:00, and
+        // "schedule a meeting for 30 minutes at 3" is 15:00. An explicit "for 7pm" or "for noon" keeps priority (#2521 review).
+        run {
+            val first = REGEX_TIME.find(lower)
+            val atTime = REGEX_TIME_AT.find(lower)
+            val chosen = if (first != null && atTime != null && BARE_CLOCK.matches(first.groupValues[1].trim())) atTime else first
+            chosen?.groupValues?.get(1)?.trim()
+        }
             ?.takeIf { it.isNotBlank() }
             ?.let { t ->
                 // A day part next to the hour decides a bare hour (#2479, #2510). A day part in the title does not.
@@ -244,6 +250,8 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         /** The "at <time>" form alone, which [extract] reads before a "for <time>" (#2521 review). */
         private val REGEX_TIME_AT = Regex("""(?:at|@)\s+$TIME_CLOCK_GROUP""")
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
+        /** A clock time with no am, pm or day part ("3", "30", "7:30"), which an "at <time>" may replace (#2521 review). */
+        private val BARE_CLOCK = Regex("""\d{1,2}(?::\d{2})?""")
         /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
         private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")
 

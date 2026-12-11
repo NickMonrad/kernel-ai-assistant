@@ -197,6 +197,19 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
+    fun `an explicit for time with am or pm beats an at address number (#2521 review)`() {
+        assertEquals("7pm", extractParams("add dinner on June 5 for 7pm at 12 Queen St to my calendar")["time"])
+        assertEquals("7pm", extractParams("add dinner for 7pm at 12 Queen St to my calendar")["time"])
+        assertEquals("12:00pm", extractParams("add lunch for noon at 3 Queen St")["time"])
+    }
+
+    @Test
+    fun `a bare for number before at keeps the at time (#2521 review)`() {
+        assertEquals("19:00", extractParams("book a table for 4 tonight at 7")["time"])
+        assertEquals("15:00", extractParams("schedule a meeting tomorrow for 30 minutes at 3")["time"])
+    }
+
+    @Test
     fun `the day part next to a trailing bare hour decides it (#2514)`() {
         assertEquals("03:00", extractParams("add dentist on June 5 3 in the morning")["time"])
         assertEquals("15:00", extractParams("add dentist on June 5 3 in the afternoon")["time"])

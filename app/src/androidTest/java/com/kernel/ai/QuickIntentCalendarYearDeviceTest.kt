@@ -200,6 +200,13 @@ class QuickIntentCalendarYearDeviceTest {
         assertEquals("true", calendarParams("add dinner for 4 tonight at 3")["ambiguous_time"])
     }
 
+    @Test
+    fun anExplicitForTimeBeatsAnAddressNumber() {
+        // An explicit "for 7pm" keeps priority over the house number after "at" (#2521 review).
+        assertEquals("7pm", calendarParams("add dinner for 7pm at 12 Queen St to my calendar")["time"])
+        assertEquals("7pm", calendarParams("add dinner on June 5 for 7pm at 12 Queen St to my calendar")["time"])
+    }
+
     private fun QuickIntentRouter.RouteResult.isCalendar(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "create_calendar_event"
         is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName == "create_calendar_event"
