@@ -145,4 +145,58 @@ class CalendarSlotExtractorTest {
         val params = extractParams("meeting at 10")
         assertEquals("10:00", params["time"])
     }
+
+    // #2478: a year after a day and month is kept; a bare hour after it is the time.
+
+    @Test
+    fun `keeps a four digit year after month and day`() {
+        val params = extractParams("add dentist on Dec 25 2027")
+        assertEquals("25 Dec 2027", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `keeps a four digit year after day and month`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 2027")["date"])
+    }
+
+    @Test
+    fun `reads a two digit year from 24 up after day and month`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 27")["date"])
+        assertEquals("25 Dec 2030", extractParams("add dentist on 25 Dec 30")["date"])
+    }
+
+    @Test
+    fun `reads an apostrophe year after day and month`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec '27")["date"])
+    }
+
+    @Test
+    fun `reads a bare hour after day and month as the time`() {
+        val june = extractParams("add dentist on June 5 3")
+        assertEquals("5 June", june["date"])
+        assertEquals("03:00", june["time"])
+        val fiveJune = extractParams("add dentist on 5 June 10")
+        assertEquals("5 June", fiveJune["date"])
+        assertEquals("10:00", fiveJune["time"])
+    }
+
+    @Test
+    fun `a two digit hour from 0 to 23 is a time, not a year`() {
+        assertEquals("23:00", extractParams("add dentist on Dec 25 23")["time"])
+        assertEquals("25 Dec", extractParams("add dentist on Dec 25 23")["date"])
+    }
+
+    @Test
+    fun `an am or pm after the number is not a bare hour`() {
+        val params = extractParams("add dentist on June 5 3pm")
+        assertEquals("5 June", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `an at time phrase still wins and keeps its own time`() {
+        assertEquals("3pm", extractParams("add dentist on Dec 25 2027 at 3pm")["time"])
+        assertEquals("3pm", extractParams("add dentist June 5 at 3pm")["time"])
+    }
 }

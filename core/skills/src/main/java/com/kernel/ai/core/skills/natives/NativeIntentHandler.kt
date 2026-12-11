@@ -3739,6 +3739,13 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
 
     // Named holidays, shared with get_date_diff: "Christmas" is the next 25 December (#2453).
     resolveHolidayDate(input, today, preferPast = false)?.let { return it }
+    // "Christmas 2027": the holiday in that year. Looked up from 1 January, so the in-year occurrence is returned (#2478).
+    Regex("""^(.+?)\s+(\d{4})$""").matchEntire(input)?.let { m ->
+        val year = m.groupValues[2].toInt()
+        resolveHolidayDate(m.groupValues[1], LocalDate.of(year, 1, 1), preferPast = false)
+            ?.takeIf { it.year == year }
+            ?.let { return it }
+    }
 
     // "the 5th": the next 5th, this month or next. The ordinal suffix is required, so a bare "5" stays unresolved.
     val ordinal = dateStr.trim().lowercase().removePrefix("the ").trim()

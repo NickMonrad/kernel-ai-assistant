@@ -180,7 +180,7 @@ class CalendarDateRepliesTest {
 
     @Test
     fun `a year after a date is not read as a time`() {
-        assertNull(readCalendarDateReply("Christmas 2027", friday))
+        assertReadsAt("2027-12-25", null, "Christmas 2027")
     }
 
     @Test
@@ -244,5 +244,55 @@ class CalendarDateRepliesTest {
         assertReadsAt("2026-12-25", "12:00", "Christmas at noon!")
         assertReadsAt("2026-12-25", "15:00", "25/12 at 3pm?")
         assertReadsAt("2026-12-15", "15:00", "Tues at 3pm,")
+    }
+
+    // #2478: an explicit year is kept. Two digits are a year from 24 up, or with an apostrophe; below that they are an hour.
+
+    @Test
+    fun `Dec 25 2027 keeps the year`() {
+        assertResolves("2027-12-25", "Dec 25 2027")
+    }
+
+    @Test
+    fun `25 Dec 27 is a year, not an hour, and keeps the year`() {
+        assertResolves("2027-12-25", "25 Dec 27")
+    }
+
+    @Test
+    fun `an apostrophe marks a two digit year`() {
+        assertResolves("2027-12-25", "25 Dec '27")
+    }
+
+    @Test
+    fun `a four digit year after a named month is kept`() {
+        assertResolves("2027-12-25", "25 December 2027")
+    }
+
+    @Test
+    fun `an explicit year in the past is read as written, not moved to the next year`() {
+        // Pinned, not endorsed: a past explicit year is accepted as typed (see #2478 notes in the PR).
+        assertResolves("2025-12-25", "Dec 25 2025")
+    }
+
+    @Test
+    fun `June 5 3 and 5 June 10 are 5 June in the next year, their hours are read by the slot extractor`() {
+        assertResolves("2027-06-05", "June 5 3")
+        assertResolves("2027-06-05", "5 June 10")
+    }
+
+    @Test
+    fun `a bare hour after a date is not read as a year`() {
+        assertResolves("2026-12-25", "25 Dec 10")
+        assertResolves("2026-12-25", "Dec 25 23")
+    }
+
+    @Test
+    fun `already working date forms are unchanged`() {
+        assertResolves("2026-12-25", "25/12")
+        assertResolves("2026-12-25", "Christmas")
+        assertResolves("2027-01-05", "the 5th")
+        assertResolves("2026-12-15", "Tues")
+        assertResolves("2026-12-11", "tonight")
+        assertResolves("2026-12-25", "25 December")
     }
 }
