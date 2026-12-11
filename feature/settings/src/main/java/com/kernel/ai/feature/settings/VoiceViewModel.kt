@@ -1046,7 +1046,7 @@ class VoiceViewModel @Inject constructor(
     /** Frees the engine a speed test or gate loaded, unless Kokoro is the selected engine. Safe during cancellation. */
     private fun releaseKokoroUnlessSelected() {
         if (_uiState.value.selectedOutputEngine != VoiceOutputEngine.KokoroExperimental) {
-            kokoroVoiceOutputController.unloadEngine()
+            kokoroVoiceOutputController.unloadEngine("settings-release-kokoro-not-selected")
         }
     }
 
@@ -1260,7 +1260,7 @@ class VoiceViewModel @Inject constructor(
     }
 
     fun deleteKokoroPack() = viewModelScope.launch(Dispatchers.IO) {
-        kokoroVoiceOutputController.unloadEngine()
+        kokoroVoiceOutputController.unloadEngine("delete-kokoro-pack")
         deleteModelFiles(KokoroSetup.kernelModels())
     }
     // ── Hey Jandal ────────────────────────────────────────────────────────────

@@ -302,14 +302,19 @@ class KokoroVoiceOutputController internal constructor(
      * the pack is deleted. Runs after any chunk already synthesizing. A reply still playing finds its engine gone and
      * hands its unspoken rest to Inflect Micro.
      */
-    fun unloadEngine() {
+    fun unloadEngine(reason: String) {
         playbackScope.launch(Dispatchers.IO) {
             synthesisLock.withLock {
-                if (engine != null) Log.i(TAG, "Kokoro engine unloaded")
-                releaseEngine()
+                releaseEngine(reason)
             }
         }
     }
+
+    /**
+     * Measurement only (#2522): when true, the reply-time memory refusal is skipped so a reply can force a Kokoro load.
+     * Only a debug-build receiver sets it; release builds leave it false.
+     */
+    @Volatile var debugBypassReplyMemoryGate: Boolean = false
 
     /**
      * A full load (not a cached engine, not a same-locale voice swap) is the only step that needs headroom. A wedged
@@ -325,6 +330,14 @@ class KokoroVoiceOutputController internal constructor(
     private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming): VoiceOutputResult {
         if (!needsFullLoad(voice)) return prepare(voice, timing)
         val snapshot = memoryGate.snapshot()
+        if (debugBypassReplyMemoryGate) {
+            Log.w(
+                TAG,
+                "Kokoro reply load: debug bypass skips the memory threshold and the lowMemory veto (#2522): " +
+                    snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES),
+            )
+            return prepare(voice, timing)
+        }
         if (kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) return prepare(voice, timing)
         Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)}")
         return VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
@@ -388,12 +401,12 @@ class KokoroVoiceOutputController internal constructor(
             } catch (_: TimeoutException) {
                 VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
             } catch (error: Throwable) {
-                releaseEngine()
+                releaseEngine("voice-swap-failed")
                 loadFailure("Kokoro voice failed to load", error)
             }
         }
         PronunciationLexicon.ensureLoaded(context)
-        releaseEngine()
+        releaseEngine("load-new-engine")
         // A close that outlived its budget marks the engine wedged; a second engine must not load beside it (N1).
         if (wedgedState.value) return VoiceOutputResult.Unavailable(KOKORO_WEDGED_MESSAGE)
         // A native abort here cannot be caught; the marker keeps the next launch from repeating it (#1449).
@@ -452,8 +465,9 @@ class KokoroVoiceOutputController internal constructor(
      * phonemiser whose native call is still running blocks its close on the same monitor, so a close that outlives its
      * budget marks the engine wedged instead of holding [synthesisLock] forever (review N1).
      */
-    private fun releaseEngine() {
+    private fun releaseEngine(reason: String) {
         val old = engine ?: return
+        Log.i(TAG, "Kokoro engine unloaded: reason=$reason")
         synchronized(stateLock) {
             engine = null
             engineVoice = null
