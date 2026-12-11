@@ -223,7 +223,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
                     recordFailure(conversationId)
                     return Step.Failed
                 }
-                OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused -> {
+                OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped -> {
                     Log.i(TAG, "Episodic distillation deferred for $conversationId: engine ${outcome.javaClass.simpleName}")
                     return Step.Deferred
                 }

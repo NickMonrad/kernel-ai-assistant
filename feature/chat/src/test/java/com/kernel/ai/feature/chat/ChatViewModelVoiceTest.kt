@@ -32,6 +32,7 @@ import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.VerboseLoggingPreferenceUseCase
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.Skill
 import com.kernel.ai.core.skills.SkillCall
@@ -3670,6 +3671,80 @@ class ChatViewModelVoiceTest {
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
 )
+
+    /**
+     * #2473 — a real KernelAIToolSet records the action, so the blank reply's confirmations come from the
+     * real tool outcome. The toolset's three reply predicates delegate to it; nothing mocks the spoken text.
+     */
+    private fun realActionToolSet(): KernelAIToolSet {
+        val realToolSet = KernelAIToolSet(
+            object : dagger.Lazy<SkillRegistry> {
+                override fun get(): SkillRegistry = skillRegistry
+            },
+        )
+        every { kernelAIToolSet.wasToolCalled() } answers { realToolSet.wasToolCalled() }
+        every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } answers { realToolSet.actionSuccessTextInCurrentAttempt() }
+        every { kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt() } answers {
+            realToolSet.actionSuccessSpokenTextInCurrentAttempt()
+        }
+        return realToolSet
+    }
+
+    @Test
+    fun `voice turn after a blank reply to save_memory speaks the saved fact, never the check mark or quotes`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Remember apples") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Remember apples")
+        // The real SaveMemorySkill, with its repositories mocked, produces the success text.
+        val embeddings = mockk<EmbeddingEngine>(relaxed = true)
+        coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
+        every { skillRegistry.get("save_memory") } returns
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true))
+        val realToolSet = realActionToolSet()
+        every { inferenceEngine.generate(any()) } returns flow {
+            realToolSet.saveMemory("apples")
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Remember apples", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("You: Remember apples\nJandal: \u2713 Saved: \"apples\".", viewModel.getConversationAsText())
+        assertEquals(listOf("Saved. apples." to true), streamedChunks)
+    }
+
+    @Test
+    fun `voice turn after a blank reply to run_intent speaks its confirmation when the skill gives no spoken summary`() =
+        runTest(dispatcher) {
+            every { quickIntentRouter.route("Set an alarm for 7") } returns
+                QuickIntentRouter.RouteResult.FallThrough(input = "Set an alarm for 7")
+            every { skillRegistry.get("run_intent") } returns object : Skill {
+                override val name = "run_intent"
+                override val description = "Run intent"
+                override val schema = SkillSchema(required = listOf("intent_name"))
+
+                override suspend fun execute(call: SkillCall): SkillResult = SkillResult.Success("Alarm set for 7 AM.")
+            }
+            val realToolSet = realActionToolSet()
+            every { inferenceEngine.generate(any()) } returns flow {
+                realToolSet.runIntent("set_alarm", """{"hour":"7"}""")
+                emit(GenerationResult.Complete(durationMs = 0))
+            }
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.startVoiceInput()
+            voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Set an alarm for 7", captureSessionId = 1L))
+            advanceUntilIdle()
+
+            assertEquals("You: Set an alarm for 7\nJandal: Alarm set for 7 AM.", viewModel.getConversationAsText())
+            assertEquals(listOf("Alarm set for 7 AM." to true), streamedChunks)
+        }
+
 }
 
 private class ChatAdmissionAwareVoiceInputController(

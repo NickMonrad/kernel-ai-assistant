@@ -31,6 +31,9 @@ sealed interface OneShotOutcome {
 
     /** The background service that keeps generation alive could not start (for example, a background start was refused). Nothing ran. */
     data object ServiceRefused : OneShotOutcome
+
+    /** A Stop (cancelGeneration) ended the run before it sent or while it was being sent. No answer was produced (#2490). */
+    data object Stopped : OneShotOutcome
 }
 
 /**
