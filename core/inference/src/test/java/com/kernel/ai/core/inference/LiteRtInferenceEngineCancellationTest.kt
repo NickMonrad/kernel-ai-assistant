@@ -411,6 +411,110 @@ class LiteRtInferenceEngineCancellationTest {
     }
 
     @Test
+    fun `a finished one-shot is not cancelled and its conversation is not closed before its callback returns`() =
+        runBlocking {
+            // #2490 review: the waiter must neither cancel a task whose terminal callback has run, nor close the
+            // conversation while that callback is still on the stack.
+            every { InferenceGenerationService.startInternal(any()) } just runs
+            every { InferenceGenerationService.stopInternal(any()) } just runs
+            val swapped = callbackConversation()
+            val closed = CountDownLatch(1)
+            every { swapped.close() } answers { closed.countDown() }
+            val runtime = installReplacementRuntime()
+            every { runtime.createConversation(any()) } returns swapped andThen mockk<Conversation>(relaxed = true)
+            var closedDuringCallback = false
+            // Bounded: the close waits for the callback, so the wait runs out and this reads false.
+            inferenceEngine.terminalCallbackTestHook = {
+                closedDuringCallback = closed.await(CLOSE_OVERLAP_WINDOW_MS, TimeUnit.MILLISECONDS)
+            }
+
+            val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("title", systemPrompt = "title prompt") }
+            nextCallback().onDone()
+            withTimeout(3_000) { oneShot.await() }
+
+            assertFalse(closedDuringCallback, "the conversation was closed while its terminal callback ran")
+            verify(exactly = 0) { swapped.cancelProcess() }
+            verify(exactly = 1) { swapped.close() }
+        }
+
+    @Test
+    fun `a finished structured one-shot is not cancelled and is not closed before its callback returns`() =
+        runBlocking {
+            every { InferenceGenerationService.startInternal(any()) } just runs
+            every { InferenceGenerationService.stopInternal(any()) } just runs
+            val structured = callbackConversation()
+            val closed = CountDownLatch(1)
+            every { structured.close() } answers { closed.countDown() }
+            val runtime = installReplacementRuntime()
+            every { runtime.createConversation(any()) } returns structured
+            var closedDuringCallback = false
+            inferenceEngine.terminalCallbackTestHook = {
+                closedDuringCallback = closed.await(CLOSE_OVERLAP_WINDOW_MS, TimeUnit.MILLISECONDS)
+            }
+
+            val result = async(Dispatchers.Default) {
+                inferenceEngine.generateStructuredOnce(
+                    prompt = "plan meals",
+                    spec = StructuredOutputSpec("meal_plan", "Plan meals", "{}"),
+                )
+            }
+            nextCallback().onDone()
+            withTimeout(3_000) { result.await() }
+
+            assertFalse(closedDuringCallback, "the structured conversation was closed while its terminal callback ran")
+            verify(exactly = 0) { structured.cancelProcess() }
+            verify(exactly = 1) { structured.close() }
+        }
+
+    @Test
+    fun `a Stop that lands during a conversation close is kept and stops the one-shot before its send`() = runBlocking {
+        // #2490 review: cancelGeneration skips the native cancel while a close holds the lock. It must not clear
+        // isGenerating then, and the one-shot must still stop before it sends.
+        every { InferenceGenerationService.startInternal(any()) } just runs
+        every { InferenceGenerationService.stopInternal(any()) } just runs
+        val closing = CountDownLatch(1)
+        val releaseClose = CountDownLatch(1)
+        // The one-shot's swap closes the chat's conversation first; hold that close, under the lock.
+        every { conversation.close() } answers {
+            closing.countDown()
+            releaseClose.await(3, TimeUnit.SECONDS)
+        }
+        val swapped = callbackConversation()
+        val runtime = installReplacementRuntime()
+        every { runtime.createConversation(any()) } returns swapped andThen mockk<Conversation>(relaxed = true)
+
+        val oneShot = async(Dispatchers.Default) { inferenceEngine.generateOnce("title", systemPrompt = "title prompt") }
+        assertTrue(closing.await(3, TimeUnit.SECONDS))
+
+        inferenceEngine.cancelGeneration()
+        assertTrue(inferenceEngine.isGenerating.value, "a skipped Stop cleared isGenerating under a running one-shot")
+
+        releaseClose.countDown()
+        assertEquals("", withTimeout(3_000) { oneShot.await() })
+        assertFalse(inferenceEngine.isGenerating.value)
+        verify(exactly = 0) {
+            swapped.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        }
+    }
+
+    /** A conversation that hands each sent callback to [callbacks] and whose cancel reports onError. */
+    private fun callbackConversation(): Conversation {
+        var inFlight: MessageCallback? = null
+        val conv = mockk<Conversation>(relaxed = true)
+        every {
+            conv.sendMessageAsync(any<com.google.ai.edge.litertlm.Contents>(), any<MessageCallback>(), any<Map<String, Any>>())
+        } answers {
+            inFlight = secondArg<MessageCallback>()
+            callbacks.trySend(secondArg<MessageCallback>()).getOrThrow()
+        }
+        every { conv.cancelProcess() } answers {
+            inFlight?.onError(kotlinx.coroutines.CancellationException("Task cancelled"))
+            inFlight = null
+        }
+        return conv
+    }
+
+    @Test
     fun `cancelGeneration while idle leaves the shared conversation reusable`() = runBlocking {
         val runtime = installReplacementRuntime()
 

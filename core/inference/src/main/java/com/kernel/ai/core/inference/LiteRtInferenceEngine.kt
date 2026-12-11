@@ -1154,6 +1154,19 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     private val conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
 
+    /** Id of the one-shot holding [generationMutex], or 0. Read by [cancelGeneration] (#2490). */
+    private val activeOneShotId = java.util.concurrent.atomic.AtomicLong(0L)
+    private val oneShotIds = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /**
+     * Id of a one-shot that [cancelGeneration] asked to stop. The one-shot checks it after its install and before its
+     * send, so a Stop that could not cancel native work (no send yet, or a close in progress) is not lost (#2490).
+     */
+    private val pendingOneShotCancelId = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** Test seam: runs at the end of a one-shot's terminal callback, before it settles (#2490). Null in production. */
+    internal var terminalCallbackTestHook: (() -> Unit)? = null
+
     /**
      * A conversation whose cancelled native task did not settle after a thinking cut (#2419). [safeClose] leaves it open
      * once (a leak) rather than closing it under a running decode.
@@ -1547,10 +1560,11 @@ class LiteRtInferenceEngine @Inject constructor(
         withContext(LlmDispatcher) {
             _isReady.value = false
             _isGenerating.value = false
-            safeCancel(conversation)
-            safeClose(conversation, "conversation")
+            // Detached before it is closed, so cancelGeneration never reaches it while the engine goes (#2490).
+            val conv = detachConversation()
+            safeCancel(conv)
+            safeClose(conv, "conversation")
             safeClose(engine, "engine")
-            conversation = null
             installedConfig = null
             engine = null
             _activeBackend.value = null
@@ -1574,10 +1588,10 @@ class LiteRtInferenceEngine @Inject constructor(
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
         _conversationEpoch.update { it + 1 }
         CoroutineScope(LlmDispatcher + SupervisorJob()).launch {
-            safeCancel(conversation)
-            safeClose(conversation, "conversation")
+            val conv = detachConversation()
+            safeCancel(conv)
+            safeClose(conv, "conversation")
             safeClose(engine, "engine")
-            conversation = null
             installedConfig = null
             engine = null
             _activeBackend.value = null
@@ -2191,8 +2205,12 @@ class LiteRtInferenceEngine @Inject constructor(
             activeStream.cancelAndClose()
             return
         }
-        // No chat stream: a one-shot generation may be running on the shared conversation. A close in progress means
-        // the one-shot is already finishing, so skip rather than block the caller (#2490).
+        // No chat stream: a one-shot generation may be running on the shared conversation. Record the Stop first, so a
+        // one-shot that has not sent yet stops before its send (#2490).
+        activeOneShotId.get().takeIf { it != 0L }?.let { pendingOneShotCancelId.set(it) }
+        // A close in progress holds the lock: never block the caller on it. The one-shot then still owns _isGenerating
+        // and clears it when it ends. Clearing it here would let a later Stop or a teardown treat a running decode as
+        // idle (#2490).
         if (conversationCloseLock.tryLock()) {
             try {
                 val conv = conversation
@@ -2203,8 +2221,10 @@ class LiteRtInferenceEngine @Inject constructor(
             } finally {
                 conversationCloseLock.unlock()
             }
+            _isGenerating.value = false
+        } else {
+            Log.d(TAG, "cancelGeneration: conversation close in progress; one-shot stop deferred to its send")
         }
-        _isGenerating.value = false
         InferenceGenerationService.stop(context)
     }
 
@@ -2251,9 +2271,14 @@ class LiteRtInferenceEngine @Inject constructor(
                 return@withContext ""
             }
             _isGenerating.value = true
+            val oneShotId = oneShotIds.incrementAndGet()
+            activeOneShotId.set(oneShotId)
             var serviceStarted = false
             var sentConversation: Conversation? = null
             val nativeSettled = CompletableDeferred<Unit>()
+            // Set by a terminal callback before it wakes the waiter: native work has ended, so the waiter must not cancel
+            // it, only wait for the callback to return (#2490).
+            val nativeTerminal = AtomicBoolean(false)
             try {
                 installConversationLocked(
                     requestedConfig,
@@ -2328,40 +2353,56 @@ class LiteRtInferenceEngine @Inject constructor(
                                 }
                             }
 
-                            // Terminal callbacks complete nativeSettled before the latch. The waiter resumes on the
-                            // latch; if it found the finished task unsettled it would cancel it, poisoning a cleanly
-                            // finished conversation and forcing a needless rebuild on restore (#2490).
+                            // A terminal callback sets nativeTerminal before it wakes the waiter, and completes
+                            // nativeSettled last, in finally. The waiter then never cancels a task that has ended, and
+                            // never closes the conversation before this callback has done its work (#2418, #2490).
                             override fun onDone() {
                                 // Terminal unless a tool continuation was sent: its own callback settles then (#2418, #2419).
-                                val toolResponse = pendingToolResponse
-                                if (toolResponse != null && !continuationScheduled && !finished.get()) {
-                                    continuationScheduled = true
-                                    val sendError = try {
-                                        sendMessage { callback ->
-                                            conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                var continuationSent = false
+                                try {
+                                    val toolResponse = pendingToolResponse
+                                    if (toolResponse != null) {
+                                        if (continuationScheduled || finished.get()) {
+                                            nativeTerminal.set(true)
+                                            return
                                         }
-                                        null
-                                    } catch (e: Exception) {
-                                        e
+                                        continuationScheduled = true
+                                        try {
+                                            sendMessage { callback ->
+                                                conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                            }
+                                            continuationSent = true
+                                        } catch (e: Exception) {
+                                            nativeTerminal.set(true)
+                                            if (finished.compareAndSet(false, true)) {
+                                                latch.completeExceptionally(e)
+                                            }
+                                        }
+                                        return
                                     }
-                                    if (sendError == null) return
-                                    nativeSettled.complete(Unit)
+                                    nativeTerminal.set(true)
+                                    if (continuationScheduled) return
                                     if (finished.compareAndSet(false, true)) {
-                                        latch.completeExceptionally(sendError)
+                                        latch.complete(response.toString())
                                     }
-                                    return
-                                }
-                                nativeSettled.complete(Unit)
-                                if (toolResponse == null && !continuationScheduled && finished.compareAndSet(false, true)) {
-                                    latch.complete(response.toString())
+                                } finally {
+                                    if (!continuationSent) {
+                                        terminalCallbackTestHook?.invoke()
+                                        nativeSettled.complete(Unit)
+                                    }
                                 }
                             }
 
                             override fun onError(throwable: Throwable) {
-                                markConversationPoisoned(conv)
-                                nativeSettled.complete(Unit)
-                                if (!continuationScheduled && finished.compareAndSet(false, true)) {
-                                    latch.completeExceptionally(throwable)
+                                try {
+                                    nativeTerminal.set(true)
+                                    markConversationPoisoned(conv)
+                                    if (!continuationScheduled && finished.compareAndSet(false, true)) {
+                                        latch.completeExceptionally(throwable)
+                                    }
+                                } finally {
+                                    terminalCallbackTestHook?.invoke()
+                                    nativeSettled.complete(Unit)
                                 }
                             }
                         }
@@ -2369,6 +2410,10 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
 
                 currentCoroutineContext().ensureActive()
+                if (pendingOneShotCancelId.get() == oneShotId) {
+                    Log.d(TAG, "generateOnce: stopped before send")
+                    return@withContext ""
+                }
                 conversationDirty = true
                 InferenceGenerationService.startInternal(context)
                 serviceStarted = true
@@ -2391,7 +2436,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // its terminal callback before the conversation is closed or restored (#2418).
                 withContext(NonCancellable) {
                     try {
-                        sentConversation?.let { cancelAndSettle(it, nativeSettled, "generateOnce") }
+                        sentConversation?.let { cancelAndSettle(it, nativeSettled, "generateOnce", nativeTerminal) }
                     } finally {
                         _isGenerating.value = false
                         try {
@@ -2403,6 +2448,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                     installConversationLocked(it, freshHistory = shouldSwapConfig, reason = "generateOnceRestore")
                                 }
                             } finally {
+                                activeOneShotId.set(0L)
+                                pendingOneShotCancelId.compareAndSet(oneShotId, 0L)
                                 generationMutex.unlock()
                             }
                         }
@@ -2505,6 +2552,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             return@withContext ""
                         }
                         val nativeSettled = CompletableDeferred<Unit>()
+                        val nativeTerminal = AtomicBoolean(false)
                         var structuredSent = false
                         _isGenerating.value = true
                         try {
@@ -2589,10 +2637,15 @@ class LiteRtInferenceEngine @Inject constructor(
                                             }
                                         }
                                     }
-                                    // Settle before completing the latch, so the waiter never cancels a finished task (#2490).
+                                    // Terminal: marked before the waiter wakes, settled last (#2490).
                                     override fun onDone() {
-                                        nativeSettled.complete(Unit)
-                                        onDoneInner()
+                                        try {
+                                            nativeTerminal.set(true)
+                                            onDoneInner()
+                                        } finally {
+                                            terminalCallbackTestHook?.invoke()
+                                            nativeSettled.complete(Unit)
+                                        }
                                     }
 
                                     private fun onDoneInner() {
@@ -2612,8 +2665,13 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onError(throwable: Throwable) {
-                                        nativeSettled.complete(Unit)
-                                        onErrorInner(throwable)
+                                        try {
+                                            nativeTerminal.set(true)
+                                            onErrorInner(throwable)
+                                        } finally {
+                                            terminalCallbackTestHook?.invoke()
+                                            nativeSettled.complete(Unit)
+                                        }
                                     }
 
                                     private fun onErrorInner(throwable: Throwable) {
@@ -2645,7 +2703,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             _isGenerating.value = false
                             // Parent cancellation can leave decode running: stop it and wait before closing (#2418).
                             withContext(NonCancellable) {
-                                if (structuredSent) cancelAndSettle(conv, nativeSettled, "generateStructuredOnce")
+                                if (structuredSent) cancelAndSettle(conv, nativeSettled, "generateStructuredOnce", nativeTerminal)
                             }
                             safeClose(conv, "structured-conv")
                         }
@@ -2927,6 +2985,16 @@ class LiteRtInferenceEngine @Inject constructor(
         // createEngineWithFallback() — it does not need to be reset here.
     }
 
+    /** Clears [conversation] under [conversationCloseLock] and returns it, so a teardown closes a detached handle. */
+    private fun detachConversation(): Conversation? {
+        conversationCloseLock.lock()
+        try {
+            return conversation.also { conversation = null }
+        } finally {
+            conversationCloseLock.unlock()
+        }
+    }
+
     private fun safeCancel(conv: com.google.ai.edge.litertlm.Conversation?) {
         try { conv?.cancelProcess() } catch (e: Exception) { Log.w(TAG, "cancelProcess: ${e.message}") }
     }
@@ -2969,14 +3037,23 @@ class LiteRtInferenceEngine @Inject constructor(
      * callback, so the conversation is not closed under a running decode (#2418). Returns at once when [settled] is
      * already complete.
      */
-    private suspend fun cancelAndSettle(conv: Conversation, settled: CompletableDeferred<Unit>, label: String) {
+    private suspend fun cancelAndSettle(
+        conv: Conversation,
+        settled: CompletableDeferred<Unit>,
+        label: String,
+        nativeTerminal: AtomicBoolean? = null,
+    ) {
         if (settled.isCompleted) return
-        try {
-            cancelConversation(conv)
-        } catch (e: Exception) {
-            // cancelProcess threw, so no terminal callback is coming; waiting would only add the full bound.
-            Log.w(TAG, "$label: cancelProcess failed before close", e)
-            return
+        // A task whose terminal callback has run is not cancelled: that would poison a cleanly finished conversation
+        // (#2490). Its callback may still be on the stack, so it is still waited for below.
+        if (nativeTerminal?.get() != true) {
+            try {
+                cancelConversation(conv)
+            } catch (e: Exception) {
+                // cancelProcess threw, so no terminal callback is coming; waiting would only add the full bound.
+                Log.w(TAG, "$label: cancelProcess failed before close", e)
+                return
+            }
         }
         val settleMs = nativeSettleTimeoutOverrideMs ?: NATIVE_SETTLE_TIMEOUT_MS
         if (withTimeoutOrNull(settleMs) { settled.await() } == null) {
