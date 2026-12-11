@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 
 /**
@@ -193,20 +194,41 @@ class CalendarBareHourTest {
         }
 
         @Test
-        fun `a model time that is a bare hour reads as the calendar rule`() {
-            assertEquals("15:00", calendarModelTime("3"))
-            assertEquals("15:00", calendarModelTime("3:00"))
-            assertEquals("09:00", calendarModelTime("9"))
-            assertEquals("12:00", calendarModelTime("12"))
+        fun `a model bare hour follows the user's own bare hour, by the calendar rule`() {
+            assertEquals("15:00", calendarModelTime("3", "Tues at 3"))
+            assertEquals("09:00", calendarModelTime("9", "at 9 on Friday"))
+            assertEquals("12:00", calendarModelTime("12", "at 12"))
+            assertEquals("19:00", calendarModelTime("7", "tonight at 7"))
+        }
+
+        @Test
+        fun `a model time with a colon is 24-hour, so 7 00 after breakfast at 7am stays 07 00`() {
+            assertEquals("7:00", calendarModelTime("7:00", "breakfast at 7am"))
+            assertEquals(LocalTime.of(7, 0), resolveTime("7:00"))
+            assertEquals("15:00", calendarModelTime("15:00", "Tues at 3"))
+        }
+
+        @Test
+        fun `a model bare hour with an explicit am in the user's text is 24-hour as written, 03 00`() {
+            assertEquals("03:00", calendarModelTime("3", "at 3am"))
+            assertEquals(LocalTime.of(3, 0), resolveTime(calendarModelTime("3", "at 3am")!!))
+            assertEquals("03:00", calendarModelTime("3", null))
         }
 
         @Test
         fun `a model time with a leading zero, a 24-hour time or am pm is kept as given`() {
-            assertEquals("03:00", calendarModelTime("03:00"))
-            assertEquals("15:00", calendarModelTime("15:00"))
-            assertEquals("3pm", calendarModelTime("3pm"))
-            assertNull(calendarModelTime(null))
-            assertNull(calendarModelTime("  "))
+            assertEquals("03:00", calendarModelTime("03:00", "Tues at 3"))
+            assertEquals("15:00", calendarModelTime("15:00", null))
+            assertEquals("3pm", calendarModelTime("3pm", "Tues at 3"))
+            assertNull(calendarModelTime(null, "Tues at 3"))
+            assertNull(calendarModelTime("  ", "Tues at 3"))
+        }
+
+        @Test
+        fun `this afternoon and this morning are today, like this evening`() {
+            assertEquals(LocalDate.of(2026, 12, 11), resolveCalendarDate("this afternoon", friday))
+            assertEquals(LocalDate.of(2026, 12, 11), resolveCalendarDate("this morning", friday))
+            assertEquals(LocalDate.of(2026, 12, 11), resolveCalendarDate("this evening", friday))
         }
 
         @Test
@@ -217,8 +239,8 @@ class CalendarBareHourTest {
         }
 
         @Test
-        fun `reminders keep their own bare-hour question, so remind me at 3 asks morning or evening`() {
-            // Reminders read the hour with bareHourIn, which is not the calendar rule: 3 stays hour 3 and is asked.
+        fun `bareHourIn reads a bare 3 as hour 3, not the calendar rule`() {
+            // Reminders read the hour with bareHourIn, which is not the calendar rule: 3 stays hour 3.
             assertEquals(3, bareHourIn("3", evening = false)?.hour)
         }
 

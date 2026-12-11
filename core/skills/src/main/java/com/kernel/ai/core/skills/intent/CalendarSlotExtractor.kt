@@ -20,12 +20,6 @@ import javax.inject.Singleton
  * are filtered out unless they conflict with a for-title.
  */
 @Singleton
-/** A calendar bare hour read as a time, or asked for because it is not guessed (#2510). Null is not a bare hour at all. */
-internal sealed interface CalendarHour {
-    data class Time(val hhmm: String) : CalendarHour
-    object Ask : CalendarHour
-}
-
 class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
 
     override fun supports(intentName: String): Boolean =
@@ -261,6 +255,50 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             wordsOf(timeText).lastOrNull()?.takeIf { it in DAY_PART_WORDS && it != "tonight" }
 
         /**
+         * The first word that is a bare hour ("3", "7:30"), read by [calendarBareHour] with no day part (#2510). Am or pm
+         * straight after the hour ("3pm") is not a bare hour, so no word with one is returned. Null when none is.
+         */
+        internal fun bareHourToken(text: String): String? =
+            wordsOf(text).firstOrNull { it.isNotEmpty() && it[0].isDigit() && calendarBareHour(it) != null }
+
+        /**
+         * The bare hour a user's own text names, for the model's bare time (#2510). Null when the text has an am, pm,
+         * morning or night cue, since the model's hour is then kept as given.
+         */
+        internal fun userBareHour(text: String): String? =
+            if (wordsOf(text).any { isAmPmOrNightCue(it) }) null else bareHourToken(text)
+
+        private fun isAmPmOrNightCue(word: String): Boolean =
+            word.dropWhile { it.isDigit() || it == ':' } in AM_PM_WORDS || word == "morning" || word == "night"
+
+        /**
+         * The clock time a reply to the am/pm question gives (#2510), for the bare [hourText] that was asked about. "pm",
+         * "afternoon" or "3pm" is pm and "am", "morning" or "3am" is am; the reply's own hour wins over [hourText]. Null
+         * when the reply has no am, pm or day-part cue, so the question is asked again.
+         */
+        internal fun calendarAmPmAnswer(reply: String, hourText: String): String? {
+            val words = wordsOf(reply)
+            val cue = words.firstNotNullOfOrNull { word ->
+                val suffix = word.dropWhile { it.isDigit() || it == ':' }
+                when {
+                    suffix == "am" || suffix == "a.m" || word == "morning" -> "am"
+                    suffix == "pm" || suffix == "p.m" || word in setOf("afternoon", "evening", "tonight", "night") -> "pm"
+                    else -> null
+                }
+            } ?: return null
+            val hourWord = words.firstOrNull { it.isNotEmpty() && it[0].isDigit() } ?: hourText
+            val token = hourWord.takeWhile { it.isDigit() || it == ':' }
+            val hour = token.substringBefore(':').toIntOrNull() ?: return null
+            val minutes = if (':' in token) token.substringAfter(':').toIntOrNull() ?: return null else 0
+            if (hour !in 1..12 || minutes !in 0..59) return null
+            val hour24 = when (cue) {
+                "am" -> if (hour == 12) 0 else hour
+                else -> if (hour == 12) 12 else hour + 12
+            }
+            return "%02d:%02d".format(hour24, minutes)
+        }
+
+        /**
          * A calendar bare hour (#2479, #2510): "3" or "3:30" with no am/pm and no leading zero. [dayPart] is the day part
          * next to the hour, or null. With no cue a bare 1 to 7 is pm, 8 to 11 stay am and 12 is noon. "afternoon" is pm
          * for 1 to 11, and 12 stays noon. "morning" is am, and asks for 12. "tonight", "this evening", "evening" and
@@ -352,4 +390,10 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             "booking", "entry", "something",
         )
     }
+}
+
+/** A calendar bare hour read as a time, or asked for because it is not guessed (#2510). Null is not a bare hour at all. */
+internal sealed interface CalendarHour {
+    data class Time(val hhmm: String) : CalendarHour
+    object Ask : CalendarHour
 }

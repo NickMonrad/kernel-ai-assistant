@@ -949,7 +949,7 @@ class NativeIntentHandler @Inject constructor(
         // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
         val reply = readCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr, clock)
-        val timeStr = calendarModelTime(explicitTimeStr)
+        val timeStr = explicitTimeStr
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
             ?: reply.time
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
@@ -967,7 +967,7 @@ class NativeIntentHandler @Inject constructor(
         }
         val (date, timeStr) = resolveCalendarSchedule(
             dateStr = dateStr,
-            explicitTimeStr = params["time"],
+            explicitTimeStr = calendarModelTime(params["time"], params["raw_query"]),
         ) ?: return SkillResult.Failure(
             "run_intent",
             if (isPastCalendarDateReply(dateStr, clock)) {
@@ -3718,10 +3718,11 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     val normalized = input.lowercase()
     val today = LocalDate.now(clock)
 
-    // Relative keywords. "tonight" and "this evening" are today; the calendar handler has no evening time default, so
+    // Relative keywords. "tonight", "this evening", "this afternoon" and "this morning" are today; the calendar handler
+    // has no day-part time default, so
     // without a time it is the date only.
     when (normalized) {
-        "today", "tonight", "this evening" -> return today
+        "today", "tonight", "this evening", "this afternoon", "this morning" -> return today
         "tomorrow" -> return today.plusDays(1)
     }
 
@@ -4008,13 +4009,19 @@ internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateR
 internal const val CALENDAR_DATE_PASSED = "That date has already passed"
 
 /**
- * The model's time param for a calendar event (#2510). A bare hour with no am/pm and no leading zero reads as a calendar
- * bare hour, so "3" and "3:00" are 15:00. Anything else ("03:00", "15:00", "3pm") is kept as given.
+ * The model's time param for a calendar event (#2510). An "H:MM" is 24-hour and is kept as given, so "7:00" stays 07:00
+ * even after "breakfast at 7am". A bare hour with no colon ("3") is read by the calendar rule only when the user's own
+ * text also names a bare hour with no am, pm, morning or night cue: "Tues at 3" gives 15:00. Otherwise it is 24-hour as
+ * written, so "3" with "at 3am" is 03:00.
  */
-internal fun calendarModelTime(raw: String?): String? =
-    raw?.takeIf { it.isNotBlank() }?.let { r ->
-        (CalendarSlotExtractor.calendarBareHour(r) as? CalendarHour.Time)?.hhmm ?: r
-    }
+internal fun calendarModelTime(raw: String?, userText: String?): String? {
+    val r = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (':' in r || r.length > 2 || r.any { !it.isDigit() } || r[0] == '0') return r
+    val asWritten = "%02d:00".format(r.toInt())
+    val userHour = userText?.let { CalendarSlotExtractor.userBareHour(it) } ?: return asWritten
+    val dayPart = CalendarSlotExtractor.dayPartNearTime(userText.lowercase(), userHour)
+    return (CalendarSlotExtractor.calendarBareHour(r, dayPart) as? CalendarHour.Time)?.hhmm ?: asWritten
+}
 
 /** The reply to a calendar event whose time is before now (#2510). Shown to the user and given to the model. */
 internal const val CALENDAR_TIME_PASSED = "That time has already passed"

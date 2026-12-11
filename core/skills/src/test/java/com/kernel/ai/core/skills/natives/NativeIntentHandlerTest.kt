@@ -6033,8 +6033,9 @@ class NativeIntentHandlerTest {
             every { calendarEventStore.hasWritePermission() } returns true
             every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
 
-            val today = LocalDate.now().toString()
-            val result = handler.handle("create_calendar_event", params + ("date" to today) + ("time" to "00:00"))
+            // Pinned to 2pm on 11 Dec 2026, so 00:00 that day has already passed. The date is fixed, not today (#2510).
+            val pinned = handlerAt(LocalDateTime.of(2026, 12, 11, 14, 0))
+            val result = pinned.handle("create_calendar_event", params + ("date" to "2026-12-11") + ("time" to "00:00"))
 
             val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
             assertEquals("That time has already passed.", failure.error)

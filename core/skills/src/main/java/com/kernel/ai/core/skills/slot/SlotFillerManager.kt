@@ -1,9 +1,17 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
+import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
+import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
+import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** The bare hour a create_calendar_event am/pm question asks about, kept in the pending params (#2510). */
+private const val CALENDAR_HOUR_PARAM = "calendar_bare_hour"
 
 /**
  * State machine that manages multi-turn slot-filling for quick intents in conversation mode.
@@ -91,6 +99,8 @@ class SlotFillerManager @Inject constructor(
             dropPending(conversationId)
             return SlotFillResult.Cancelled(SLOT_CANCELLED_REPLY)
         }
+        // create_calendar_event with a bare hour next to an evening cue: the day is kept and am/pm is asked on its own (#2510).
+        calendarAmPmReply(conversationId, pending, message, now)?.let { return it }
         // A reply to the am/pm question that is not an answer asks it again, with an apology; nothing is stored.
         if (reminderReply?.unanswered == true) {
             val reask = countMiss(
@@ -220,6 +230,50 @@ class SlotFillerManager @Inject constructor(
         // The schedule alone answered the asked slot (e.g. the am/pm question) and nothing else is missing.
         pendingRequests.remove(conversationId)
         return SlotFillResult.Completed(pending.intentName, completedSlotParams(mergedParams))
+    }
+
+    /**
+     * create_calendar_event with a bare hour next to an evening cue ("tonight at 3"): the day is kept, and the am/pm
+     * question is asked on its own. Then "pm", "3pm" or "afternoon" completes the event (#2510). Null for any other reply.
+     */
+    private fun calendarAmPmReply(
+        conversationId: String,
+        pending: PendingSlotRequest,
+        message: String,
+        now: LocalDateTime,
+    ): SlotFillResult? {
+        if (pending.intentName != "create_calendar_event") return null
+        val zone = ZoneId.systemDefault()
+        val clock = Clock.fixed(now.atZone(zone).toInstant(), zone)
+        val text = message.trim()
+        if (pending.missingSlot.name == "date") {
+            if (!isAmbiguousCalendarTime(text, clock)) return null
+            val hour = CalendarSlotExtractor.bareHourToken(text) ?: return null
+            // The day is the words before the time: "tonight" in "tonight at 3". Resolved now, so the question keeps it.
+            val dayWords = CalendarSlotExtractor.wordsOf(text).takeWhile { it != "at" && it != "by" }
+            val day = resolveCalendarDateReply(dayWords.joinToString(" "), clock) ?: return null
+            val request = PendingSlotRequest(
+                intentName = pending.intentName,
+                existingParams = pending.existingParams - CalendarSlotExtractor.AMBIGUOUS_TIME_KEY +
+                    mapOf("date" to day.toString(), CALENDAR_HOUR_PARAM to hour),
+                missingSlot = SlotSpec(name = "time", promptTemplate = "What time — ${hour}am or ${hour}pm?"),
+                isRecovery = pending.isRecovery,
+            )
+            pendingRequests[conversationId] = request
+            return SlotFillResult.NeedsMore(request)
+        }
+        if (pending.missingSlot.name != "time") return null
+        val hour = pending.existingParams[CALENDAR_HOUR_PARAM] ?: return null
+        val time = CalendarSlotExtractor.calendarAmPmAnswer(text, hour)
+        if (time == null) {
+            val retry = pending.missingSlot.copy(promptTemplate = withRetryApology(pending.missingSlot.promptTemplate))
+            val reask = countMiss(conversationId, pending, retry) ?: return SlotFillResult.Abandoned
+            return SlotFillResult.NeedsMore(reask)
+        }
+        pendingRequests.remove(conversationId)
+        val params = pending.existingParams - CALENDAR_HOUR_PARAM - CalendarSlotExtractor.AMBIGUOUS_TIME_KEY +
+            mapOf("time" to time)
+        return SlotFillResult.Completed(pending.intentName, completedSlotParams(params))
     }
 
     fun cancel() {
