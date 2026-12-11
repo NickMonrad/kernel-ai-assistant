@@ -97,7 +97,8 @@ Add one of these per voice:
 
 The owner listened to 12 male Piper voices against Cori on 12 Dec and picked Northern English Male (`en_GB-northern_english_male-medium`, `NorthernEnglishMale`) as the male voice to offer. Ryan and the ten VCTK speakers were rejected.
 
-- Jandal is non-commercial. The owner's licensing policy accepts these terms (OpenSLR 83, CC BY-SA 4.0, and the Lessac-lineage base) provided the notices ship. This is the same basis as Cori.
+- Basis: Jandal is non-commercial, and the owner's policy accepts non-commercial and attribution terms when the notices ship. The voice's terms are OpenSLR 83 (CC BY-SA 4.0) and a Lessac-lineage base (Lessac data is research-only). The owner accepts shipping knowingly with that Lessac-lineage note.
+- The Lessac-lineage question and upstream #113 stay open. This decision does not close them.
 - Northern English Male is therefore `releaseVisible = true` (`core/voice/.../SherpaPiperVoice.kt`). Its notices are in `NOTICE`, `app/src/main/assets/legal/NOTICE.txt` (kept identical) and the `voice_assets` entry in `app/release-attribution-metadata.json`. The upstream `MODEL_CARD` is at revision `5041a7a4…`.
 - This decision overrides the "Not releasable" verdict in the table above for release. The verdict stays as the record of the upstream position.
 - Upstream [discussion #113](https://huggingface.co/rhasspy/piper-voices/discussions/113), which asks about commercial use of this voice, is still open. The decision does not depend on it being answered.
