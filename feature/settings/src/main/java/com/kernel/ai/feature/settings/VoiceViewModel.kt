@@ -387,6 +387,8 @@ class VoiceViewModel @Inject constructor(
     private var autoInflectCheckShown = false
     private var inflectDownloadSeen = false
     private var sampleJob: Job? = null
+    /** Bumped per sample: a cancelled sample must not unload the engine a newer sample is using (#2522). */
+    private var sampleGeneration = 0L
     private val isReleaseBuild: Boolean =
         (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0
     private val inflectReleaseEligible: Boolean =
@@ -1087,6 +1089,7 @@ class VoiceViewModel @Inject constructor(
 
     private fun startSample(card: VoiceSampleCard, sherpaVoice: SherpaPiperVoice? = null) {
         _uiState.update { it.copy(activeVoiceSample = card, activeSampleVoice = sherpaVoice, voiceSampleError = null) }
+        val generation = ++sampleGeneration
         sampleJob = viewModelScope.launch {
             val result = when (card) {
                 VoiceSampleCard.PIPER -> sherpaVoiceOutputController.speak(
@@ -1098,7 +1101,7 @@ class VoiceViewModel @Inject constructor(
                         VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.selectedKokoroVoice),
                     )
                 } finally {
-                    releaseKokoroAfterSample()
+                    releaseKokoroAfterSample(generation)
                 }
                 VoiceSampleCard.PHONE -> androidTextToSpeechController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
             }
@@ -1122,7 +1125,8 @@ class VoiceViewModel @Inject constructor(
      * Frees the Kokoro engine a sample loaded, once the sample ends or is cancelled, when Kokoro is not the selected
      * engine (#2522). Runs under NonCancellable so a cancelled sample still releases it.
      */
-    private suspend fun releaseKokoroAfterSample() = withContext(NonCancellable) {
+    private suspend fun releaseKokoroAfterSample(generation: Long) = withContext(NonCancellable) {
+        if (generation != sampleGeneration) return@withContext // a newer sample is active and will release it
         if (voiceOutputPreferences.selectedEngine.first() != VoiceOutputEngine.KokoroExperimental) {
             kokoroVoiceOutputController.unloadEngine("sample")
         }

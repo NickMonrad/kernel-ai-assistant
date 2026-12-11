@@ -1223,6 +1223,25 @@ class SetupWizardViewModelTest {
     }
 
     @Test
+    fun `a stopped Kokoro sample does not unload the engine a newer sample is using`() {
+        storedOutput(VoiceOutputEngine.AndroidTts)
+        var calls = 0
+        coEvery { kokoroVoiceOutputController.speak(any()) } coAnswers {
+            calls++
+            if (calls == 1) CompletableDeferred<Unit>().await()
+            VoiceOutputResult.Spoken
+        }
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample() // stops the first sample
+        vm.toggleKokoroSample() // starts a second sample
+        dispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
     fun `leaving the speech step stops a playing Kokoro sample`() {
         val sampling = CompletableDeferred<Unit>()
         coEvery { kokoroVoiceOutputController.speak(any()) } coAnswers {

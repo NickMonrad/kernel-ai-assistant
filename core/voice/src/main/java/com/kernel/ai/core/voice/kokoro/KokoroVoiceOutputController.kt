@@ -128,8 +128,24 @@ class KokoroVoiceOutputController internal constructor(
     }
 
     /**
-     * Warm-up for a fallback reply (#2522): the same load as [warmUp], but gated by [prepareForReply], so a refused
-     * full load falls back to another voice and emits the one-time notice. Used by the reply and turn-start paths.
+     * Fallback-chain warm-up (#2522): the same load as [warmUp], but a full load needs the tiered warm-up floor free.
+     * A refusal is Unavailable with no notice, so the chain moves on to Inflect Micro, then Android TTS.
+     */
+    suspend fun warmUpIfHeadroom(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        val voice = voiceOutputPreferences.selectedKokoroVoice.first()
+        synthesisLock.withLock {
+            if (needsFullLoad(voice) && !memoryGate.hasHeadroom()) {
+                Log.i(TAG, "Kokoro warm-up refused: low memory; falling back without notice (#2522)")
+                return@withLock VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+            }
+            prepare(voice)
+        }
+    }
+
+    /**
+     * Warm-up for a reply (#2522): the same load as [warmUp], but gated by [prepareForReply], so a refused full load
+     * falls back to another voice and emits the one-time notice. Used by the reply paths. Turn-start uses [warmUp]
+     * behind `loadIfHeadroom` in KokoroBackgroundWarmUp.
      */
     suspend fun warmUpForReply(): VoiceOutputResult = withContext(Dispatchers.IO) {
         val voice = voiceOutputPreferences.selectedKokoroVoice.first()

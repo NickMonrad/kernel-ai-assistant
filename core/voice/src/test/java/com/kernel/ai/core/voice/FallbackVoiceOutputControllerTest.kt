@@ -115,6 +115,36 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `warmUp with Kokoro selected and low memory never loads Kokoro and falls back without a notice`() =
+        runTest(dispatcher) {
+            selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+            coEvery { kokoro.warmUpIfHeadroom() } returns VoiceOutputResult.Unavailable("low memory")
+            coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+
+            val controller = buildController()
+            val result = controller.warmUp()
+
+            assertEquals(VoiceOutputResult.Spoken, result)
+            coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
+            coVerify(exactly = 0) { kokoro.warmUp() }
+            coVerify(exactly = 0) { kokoro.warmUpForReply() }
+            coVerify(exactly = 1) { inflect.warmUp() }
+        }
+
+    @Test
+    fun `warmUp with Kokoro selected and enough memory uses the Kokoro load`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        coEvery { kokoro.warmUpIfHeadroom() } returns VoiceOutputResult.Spoken
+
+        val controller = buildController()
+        val result = controller.warmUp()
+
+        assertEquals(VoiceOutputResult.Spoken, result)
+        coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
+        coVerify(exactly = 0) { inflect.warmUp() }
+    }
+
+    @Test
     fun `speak routes to Android TTS when Android engine is selected`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.AndroidTts
         val request = VoiceSpeakRequest("Hello fallback")

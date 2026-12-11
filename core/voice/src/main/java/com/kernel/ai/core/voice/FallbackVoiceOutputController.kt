@@ -292,7 +292,8 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     private suspend fun warmUpKokoroOrFallback(): VoiceOutputResult {
-        val result = kokoro.warmUp()
+        // Memory-checked (#2522): a low-memory refusal here falls back without a notice, and never loads Kokoro unchecked.
+        val result = kokoro.warmUpIfHeadroom()
         if (result !is VoiceOutputResult.Unavailable) {
             activate(kokoro)
             return result

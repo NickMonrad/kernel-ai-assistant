@@ -178,6 +178,8 @@ class SetupWizardViewModel @Inject constructor(
 
     /** The Kokoro sample in progress; cancelled by [stopKokoroSample]. */
     private var kokoroSampleJob: Job? = null
+    /** Bumped per Kokoro sample: a cancelled sample must not unload the engine a newer sample is using (#2522). */
+    private var kokoroSampleGeneration = 0L
 
     init {
         viewModelScope.launch {
@@ -411,13 +413,14 @@ class SetupWizardViewModel @Inject constructor(
             return
         }
         _uiState.value = _uiState.value.copy(kokoroSamplePlaying = true, kokoroSampleError = null)
+        val generation = ++kokoroSampleGeneration
         kokoroSampleJob = viewModelScope.launch {
             val result = try {
                 kokoroVoiceOutputController.speak(
                     VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.kokoroVoice),
                 )
             } finally {
-                releaseKokoroAfterSample()
+                releaseKokoroAfterSample(generation)
             }
             ensureActive()
             _uiState.value = _uiState.value.copy(
@@ -435,7 +438,8 @@ class SetupWizardViewModel @Inject constructor(
      * Frees the Kokoro engine a sample loaded, once the sample ends or is cancelled, when Kokoro is not the selected
      * engine (#2522). Runs under NonCancellable so a cancelled sample still releases it.
      */
-    private suspend fun releaseKokoroAfterSample() = withContext(NonCancellable) {
+    private suspend fun releaseKokoroAfterSample(generation: Long) = withContext(NonCancellable) {
+        if (generation != kokoroSampleGeneration) return@withContext // a newer sample is active and will release it
         if (voiceOutputPreferences.selectedEngine.first() != VoiceOutputEngine.KokoroExperimental) {
             kokoroVoiceOutputController.unloadEngine("sample")
         }
