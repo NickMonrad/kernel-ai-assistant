@@ -530,9 +530,10 @@ class LiteRtInferenceEngineToolContinuationTest {
     fun `one-shot generation skips foreground service when conversation is unavailable`() = runBlocking {
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
 
         assertEquals("", inferenceEngine.generateOnce("generate a note title"))
 
@@ -558,9 +559,10 @@ class LiteRtInferenceEngineToolContinuationTest {
     fun `structured generation skips foreground service when runtime is unavailable`() = runBlocking {
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
 
         assertEquals(
             "",
@@ -578,9 +580,10 @@ class LiteRtInferenceEngineToolContinuationTest {
     fun `cancellation while waiting for generation mutex does not start foreground service`() = runBlocking {
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
         setPrivateField(inferenceEngine, "conversation", mockk<Conversation>(relaxed = true))
         val mutex = inferenceEngine.javaClass.getDeclaredField("generationMutex")
             .apply { isAccessible = true }
@@ -725,13 +728,18 @@ class LiteRtInferenceEngineToolContinuationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(
                 modelPath = "/models/test.litertlm",
                 backendType = BackendType.CPU,
                 toolProvider = provider,
             ),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(
+                modelPath = "/models/test.litertlm",
+                backendType = BackendType.CPU,
+                toolProvider = provider,
+            ))
         return Fixture(manager, initialConversation, replacementConversation, configSlot)
     }
 
