@@ -3971,6 +3971,47 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `get_date_diff resolves Christmas with no stored dates`() {
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Christmas"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff with an unparseable target falls through to the model without the developer string`() {
+        // #2436: "When's the best time to visit" reached get_date_diff with a non-date target. Hand it to Gemma.
+        // No stored important dates: the relaxed mock would return a blank date (month 0) for these lookups.
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "best time to visit"))
+
+        assertTrue(result is SkillResult.Failure, "result=$result")
+        val failure = result as SkillResult.Failure
+        assertEquals("get_date_diff", failure.skillName, "result=$failure")
+        assertTrue(failure.fallThroughToModel, "result=$failure")
+        assertFalse(failure.error.contains("Could not parse"), "error=${failure.error}")
+        assertEquals("get_date_diff: could not parse \"best time to visit\"", failure.technicalDetail)
+    }
+
+    @Test
+    fun `get_date_diff resolves a stored custom label and a next weekday for when-questions`() {
+        // #2436: the "when is" route keeps custom labels and weekday targets; they resolve, not fall through.
+        coEvery { importantDateRepository.findByLabel(any()) } returns null
+        coEvery { importantDateRepository.getAll() } returns emptyList()
+        coEvery { importantDateRepository.findByLabel("payday") } returns
+            ImportantDateEntity(label = "payday", normalizedLabel = "payday", month = 12, day = 25)
+
+        val payday = handleIntent("get_date_diff", mapOf("target_date" to "payday"))
+        val nextFriday = handleIntent("get_date_diff", mapOf("target_date" to "next Friday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, payday, "payday=$payday")
+        assertInstanceOf(SkillResult.DirectReply::class.java, nextFriday, "nextFriday=$nextFriday")
+    }
+
+    @Test
     fun `get_date_diff since uses the most recent recurring important date`() {
         val today = LocalDate.now()
         val expected = LocalDate.of(today.year, 3, 1).let {
@@ -4816,7 +4857,7 @@ class NativeIntentHandlerTest {
     @Test
     fun `parseImportantDateInput parses ordinal date with leading the`() {
         // "the 13th of June" → strip "the ", strip ordinal → "13 of June" → match "d 'of' MMMM"
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
+        val method = Class.forName("com.kernel.ai.core.skills.natives.NativeIntentHandlerKt").getDeclaredMethod(
             "parseImportantDateInput",
             String::class.java,
         ).also { it.isAccessible = true }
@@ -4833,7 +4874,7 @@ class NativeIntentHandlerTest {
             Triple("twenty second of March", 3, 22),
         )
         for ((input, expectedMonth, expectedDay) in cases) {
-            val result = method.invoke(handler, input)
+            val result = method.invoke(null, input)
             assertNotNull(result, "Expected non-null for '$input'")
             val monthField = result!!.javaClass.getDeclaredField("month").also { it.isAccessible = true }
             val dayField = result.javaClass.getDeclaredField("day").also { it.isAccessible = true }
@@ -4844,7 +4885,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `parseImportantDateInput corrects misspelled month names via fuzzy matching`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
+        val method = Class.forName("com.kernel.ai.core.skills.natives.NativeIntentHandlerKt").getDeclaredMethod(
             "parseImportantDateInput",
             String::class.java,
         ).also { it.isAccessible = true }
@@ -4860,7 +4901,7 @@ class NativeIntentHandlerTest {
         )
 
         for ((input, expectedMonth, expectedDay) in cases) {
-            val result = method.invoke(handler, input)
+            val result = method.invoke(null, input)
             assertNotNull(result, "Expected non-null for '$input'")
             val monthField = result!!.javaClass.getDeclaredField("month").also { it.isAccessible = true }
             val dayField = result.javaClass.getDeclaredField("day").also { it.isAccessible = true }
@@ -4871,7 +4912,7 @@ class NativeIntentHandlerTest {
 
     @Test
     fun `parseImportantDateInput does not correct blocklisted common English words`() {
-        val method = NativeIntentHandler::class.java.getDeclaredMethod(
+        val method = Class.forName("com.kernel.ai.core.skills.natives.NativeIntentHandlerKt").getDeclaredMethod(
             "parseImportantDateInput",
             String::class.java,
         ).also { it.isAccessible = true }
@@ -4879,7 +4920,7 @@ class NativeIntentHandlerTest {
         // "junk 15" and "jane 15" are within edit-distance 1 of "June" but must NOT be corrected.
         // They should return null (unparseable date) rather than silently becoming "June 15".
         listOf("junk 15", "jane 15", "jive 10", "jibe 20").forEach { input ->
-            val result = method.invoke(handler, input)
+            val result = method.invoke(null, input)
             assertNull(result, "Expected null (no correction) for blocklisted word in '$input'")
         }
     }
@@ -5283,6 +5324,26 @@ class NativeIntentHandlerTest {
         }
 
         @Test
+        fun `add_reminder reads a day reply the calendar parser resolves, like the 5th, to the next 5th (#2453)`() {
+            val insertedItemSlot = slot<ListItemEntity>()
+            coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
+            coEvery { listItemDao.getByList(1L) } answers {
+                if (insertedItemSlot.isCaptured) listOf(insertedItemSlot.captured.copy(id = 42L)) else emptyList()
+            }
+            val zone = java.time.ZoneId.systemDefault()
+            val result = handleIntent(
+                handlerAt(LocalDateTime.of(2026, 12, 11, 10, 0), zone),
+                "add_reminder",
+                mapOf("item" to "dentist", "day" to "the 5th", "time" to "9:00"),
+            )
+            assertInstanceOf(SkillResult.DirectReply::class.java, result)
+            assertEquals(
+                LocalDate.of(2027, 1, 5).atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                insertedItemSlot.captured.notificationTime,
+            )
+        }
+
+        @Test
         fun `add_reminder confirmation says today or tomorrow when the day is defaulted`() {
             val insertedItemSlot = slot<ListItemEntity>()
             coEvery { listItemDao.insert(capture(insertedItemSlot)) } just Runs
@@ -5431,7 +5492,9 @@ class NativeIntentHandlerTest {
         val result = method.invoke(handler, "9th June")
         assertNotNull(result, "Expected non-null for '9th June'")
         val localDate = result as java.time.LocalDate
-        assertEquals(today.year, localDate.year, "Year defaults to current year")
+        // No year: this year's 9 June, or next year's once it has passed (#2453).
+        val expectedYear = if (java.time.LocalDate.of(today.year, 6, 9).isBefore(today)) today.year + 1 else today.year
+        assertEquals(expectedYear, localDate.year, "Year is this year until 9 June has passed")
         assertEquals(6, localDate.monthValue, "Month should be June (6)")
         assertEquals(9, localDate.dayOfMonth, "Day should be 9")
     }

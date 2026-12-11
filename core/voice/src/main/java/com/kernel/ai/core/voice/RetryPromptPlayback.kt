@@ -1,5 +1,6 @@
 package com.kernel.ai.core.voice
 
+import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -34,8 +35,14 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
         events.collect { event ->
             when (event) {
                 is VoiceOutputEvent.SpeakingStarted ->
-                    if (event.text == prompt || event.text == SpeechCardText.speakable(prompt)) started.complete(Unit)
-                VoiceOutputEvent.SpeakingStopped -> if (started.isCompleted) stopped.complete(Unit)
+                    if (event.text == prompt || event.text == SpeechCardText.speakable(prompt)) {
+                        if (VoiceOutputTrace.enabled) Log.d("KernelAI", "RetryPrompt speaking_started chars=${prompt.length}")
+                        started.complete(Unit)
+                    }
+                VoiceOutputEvent.SpeakingStopped -> if (started.isCompleted) {
+                    if (VoiceOutputTrace.enabled && !stopped.isCompleted) Log.d("KernelAI", "RetryPrompt speaking_done")
+                    stopped.complete(Unit)
+                }
             }
         }
     }

@@ -65,7 +65,7 @@ class KernelAIToolSetTest {
         ).toString()
         coEvery { runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
             "Andy Samberg\n\nAndy Samberg is an American comedian."
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner)
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         toolSet.resetTurnState(userMessage = "Is Andy Samberg Jewish?")
         val questionResult = toolSet.queryWikipedia("Andy Samberg")
@@ -79,8 +79,9 @@ class KernelAIToolSetTest {
         toolSet.resetTurnState()
         val summaryResult = toolSet.queryWikipedia("Andy Samberg")
 
-        assertTrue(toolSet.lastToolWasDirectReply())
-        assertEquals("Andy Samberg\n\nAndy Samberg is an American comedian.", summaryResult["result"])
+        // Owner decision (#2437): ordinary lookups go to the model as context, not as a direct reply.
+        assertFalse(toolSet.lastToolWasDirectReply())
+        assertTrue(summaryResult["result"]!!.startsWith("Andy Samberg\n\nAndy Samberg is an American comedian."))
     }
 
     @Test
@@ -93,7 +94,7 @@ class KernelAIToolSetTest {
             url = "https://en.wikipedia.org/wiki/Andy_Samberg",
             extract = "== Early life ==\nSamberg was raised in a Jewish family.",
         )
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner)
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         toolSet.resetTurnState(userMessage = "Search Wikipedia for is Andy Samberg Jewish?")
         val result = toolSet.queryWikipedia("Andy Samberg")
@@ -112,7 +113,7 @@ class KernelAIToolSetTest {
             url = "https://en.wikipedia.org/wiki/Constantinople",
             extract = "== History ==\nConstantinople was founded in 330 AD by Constantine the Great.",
         )
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner)
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         toolSet.resetTurnState(userMessage = "Look up when was Constantinople founded on Wikipedia")
         val result = toolSet.queryWikipedia("Constantinople")
@@ -122,18 +123,18 @@ class KernelAIToolSetTest {
     }
 
     @Test
-    fun `queryWikipedia keeps the article summary for non-question explicit Wikipedia requests`() = runTest {
+    fun `queryWikipedia passes the article summary to the model for non-question explicit Wikipedia requests`() = runTest {
         val runner = mockk<com.kernel.ai.core.skills.js.JsSkillRunner>()
         coEvery { runner.execute("query-wikipedia", mapOf("query" to "Andy Samberg")) } returns
             "Andy Samberg\n\nAndy Samberg is an American comedian."
-        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner)
+        every { registry.get("query_wikipedia") } returns QueryWikipediaSkill(runner, mockk<HomeCountryProvider> { every { homeCountryCode() } returns null })
 
         for (userMessage in listOf("Look up Andy Samberg on Wikipedia", "Tell me about Andy Samberg on Wikipedia")) {
             toolSet.resetTurnState(userMessage = userMessage)
             val result = toolSet.queryWikipedia("Andy Samberg")
 
-            assertTrue(toolSet.lastToolWasDirectReply(), userMessage)
-            assertEquals("Andy Samberg\n\nAndy Samberg is an American comedian.", result["result"], userMessage)
+            assertFalse(toolSet.lastToolWasDirectReply(), userMessage)
+            assertTrue(result["result"]!!.startsWith("Andy Samberg\n\nAndy Samberg is an American comedian."), userMessage)
         }
     }
 
@@ -378,12 +379,14 @@ class KernelAIToolSetTest {
     }
 
     @Test
-    fun `unknown runIntent name still fails through skill validation`() = runTest {
+    fun `unknown runIntent name still fails through skill validation after the one hint`() = runTest {
         val runIntent = mockk<Skill>()
         every { runIntent.name } returns "run_intent"
         coEvery { runIntent.execute(any()) } returns SkillResult.Failure("run_intent", "Unknown intent")
         every { registry.get("run_intent") } returns runIntent
 
+        // #2424: the first unknown name gets the model-facing hint; the retry reaches the skill.
+        assertTrue(toolSet.runIntent("unknown_action", "{}")["error"]?.startsWith("unknown intent") == true)
         val result = toolSet.runIntent("unknown_action", "{}")
 
         assertEquals("Unknown intent", result["error"])

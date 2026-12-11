@@ -136,6 +136,27 @@ class RunIntentSkill @Inject constructor(
         internal val MODEL_CALLABLE_INTENTS =
             MODEL_ACTION_CATEGORIES.flatMap { category -> category.actions.map { it.name } }
 
+        // #2424 — the compact instruction text, shared with the unknown-intent hint budget check.
+        internal val COMPACT_INSTRUCTIONS: String = buildString {
+            appendLine("run_intent: use one exact catalogue intent_name and a JSON object string of parameters.")
+            appendLine("After successful load_skill, call run_intent once for the original request before replying.")
+            appendLine("For set_alarm, label may be a name given with called/named/labelled or a purpose after 'for'; never use a time, day, or part of day as the label.")
+            appendLine("For bulk_add_to_list, include all items in one JSON array and the requested list_name.")
+            appendLine("If a list-add pronoun is unclear, ask instead of guessing; never create a list from a pronoun.")
+            appendLine("Callable intents and parameter hints:")
+            MODEL_ACTION_CATEGORIES.forEach { category ->
+                appendLine(
+                    category.actions.joinToString("; ") { action ->
+                        if (action.parameterHelp.isBlank()) {
+                            action.name
+                        } else {
+                            "${action.name}(${action.parameterHelp})"
+                        }
+                    },
+                )
+            }
+        }
+
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(
             "get_weather" to "Dedicated top-level tool; use get_weather.",
             "get_system_info" to "Dedicated top-level tool; use get_system_info.",
@@ -208,25 +229,7 @@ class RunIntentSkill @Inject constructor(
         examples.forEach { appendLine(it) }
     }
 
-    override val compactInstructions: String = buildString {
-        appendLine("run_intent: use one exact catalogue intent_name and a JSON object string of parameters.")
-        appendLine("After successful load_skill, call run_intent once for the original request before replying.")
-        appendLine("For set_alarm, label may be a name given with called/named/labelled or a purpose after 'for'; never use a time, day, or part of day as the label.")
-        appendLine("For bulk_add_to_list, include all items in one JSON array and the requested list_name.")
-        appendLine("If a list-add pronoun is unclear, ask instead of guessing; never create a list from a pronoun.")
-        appendLine("Callable intents and parameter hints:")
-        MODEL_ACTION_CATEGORIES.forEach { category ->
-            appendLine(
-                category.actions.joinToString("; ") { action ->
-                    if (action.parameterHelp.isBlank()) {
-                        action.name
-                    } else {
-                        "${action.name}(${action.parameterHelp})"
-                    }
-                },
-            )
-        }
-    }
+    override val compactInstructions: String = COMPACT_INSTRUCTIONS
 
     // Success: action result — delegates to NativeIntentHandler; LLM narration appropriate
     override suspend fun execute(call: SkillCall): SkillResult {

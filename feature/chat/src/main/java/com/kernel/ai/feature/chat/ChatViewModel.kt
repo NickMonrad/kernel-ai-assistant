@@ -97,6 +97,7 @@ import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.isSlotCancelReply
 import com.kernel.ai.core.skills.slot.nextMissCount
+import com.kernel.ai.core.skills.slot.withRetryApology
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestionComposeMode
 import com.kernel.ai.core.permissions.DenialOutcome
@@ -976,19 +977,27 @@ class ChatViewModel @Inject constructor(
                         // #2413: a silent miss on an open question counts against its cap, the one typed misses use.
                         // Past the cap the question ends quietly. A command gets one silent re-prompt (#2070).
                         val slotId = conversationId?.takeIf { slotFillerManager.hasPendingFor(it) }
+                        if (BuildConfig.DEBUG) {
+                            Log.d(TAG, "ChatVoiceError handedOff=$handedOff slotPending=${slotId != null} placePending=${pendingPlaceDidYouMean != null}")
+                        }
                         if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
                             val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
                             if (reprompt != null) {
-                                retryChatVoice("Sorry, I didn't catch that. $reprompt", event.message)
+                                // #2416: one apology, even when the question already carries one from a non-answer.
+                                retryChatVoice(withRetryApology(reprompt), event.message, reason = "slotReask")
                             } else {
-                                endOpenQuestion(if (slotId != null) SLOT_LEFT_REPLY else PLACE_QUESTION_DROPPED_REPLY)
+                                val reply = if (slotId != null) SLOT_LEFT_REPLY else PLACE_QUESTION_DROPPED_REPLY
+                                if (BuildConfig.DEBUG) {
+                                    Log.d(TAG, "ChatVoiceGiveUp kind=${if (slotId != null) "slot" else "place"} reply=\"$reply\"")
+                                }
+                                endOpenQuestion(reply)
                             }
                             return@collect
                         }
                         if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !handedOff) {
                             chatCommandVoiceRetryCount++
                             Log.d(TAG, "ChatViewModel: voice error — silent retry $chatCommandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES")
-                            retryChatVoice("Sorry, I didn't catch that. Please try again.", event.message)
+                            retryChatVoice("Sorry, I didn't catch that. Please try again.", event.message, reason = "commandRetry")
                         } else if (pendingPlaceDidYouMean != null) {
                             // #2079: an error after a hand-off drops the question. Nothing is acted on without a yes.
                             endOpenQuestion(PLACE_QUESTION_DROPPED_REPLY)
@@ -2022,6 +2031,7 @@ class ChatViewModel @Inject constructor(
 
     private fun launchChatVoiceAttempt(
         attemptId: Long,
+        reason: String,
         beforeStart: suspend () -> String? = { null },
     ) {
         chatVoiceStartJob = viewModelScope.launch {
@@ -2037,6 +2047,7 @@ class ChatViewModel @Inject constructor(
                 _error.value = refusal
                 return@launch
             }
+            if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceCapture start reason=$reason attempt=$attemptId")
             when (
                 val result = voiceInputController.startListening(chatCaptureMode()) { sessionId ->
                     bindChatVoiceSession(sessionId, attemptId)
@@ -2065,10 +2076,10 @@ class ChatViewModel @Inject constructor(
     }
 
     /** #2070/#2241/#2413: speaks [retry], the re-prompt, then reopens the mic. A re-prompt that never plays surfaces [errorMessage]. */
-    private fun retryChatVoice(retry: String, errorMessage: String) {
+    private fun retryChatVoice(retry: String, errorMessage: String, reason: String) {
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
-        launchChatVoiceAttempt(attemptId) {
+        launchChatVoiceAttempt(attemptId, reason = reason) {
             _error.value = null
             // #2070: speak the re-prompt, then reopen the mic. Off when spoken responses are off.
             // #2241: the mic reopens only after the re-prompt has started and stopped. A re-prompt
@@ -2076,7 +2087,9 @@ class ChatViewModel @Inject constructor(
             if (!spokenResponsesEnabled) return@launchChatVoiceAttempt null
             chatRetryPromptPending = true
             try {
-                if (voiceOutputController.speakRetryPrompt(retry)) null else errorMessage
+                val spoken = voiceOutputController.speakRetryPrompt(retry)
+                if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask text=\"$retry\" spoken=$spoken")
+                if (spoken) null else errorMessage
             } finally {
                 chatRetryPromptPending = false
             }
@@ -2084,8 +2097,11 @@ class ChatViewModel @Inject constructor(
     }
 
     /** #2413: one silent miss on the open slot. The re-ask, or null once the cap has dropped the slot. */
-    private fun silentSlotMiss(slotId: String): String? =
-        (slotFillerManager.onMissedReply(slotId) as? SlotFillResult.NeedsMore)?.request?.promptMessage
+    private fun silentSlotMiss(slotId: String): String? {
+        val reask = slotFillerManager.onMissedReply(slotId) as? SlotFillResult.NeedsMore
+        if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceSilence kind=slot misses=${reask?.request?.misses ?: "dropped"}")
+        return reask?.request?.promptMessage
+    }
 
     /** #2413: one silent miss on the open place question. The re-ask, or null once the cap has dropped it. */
     private fun silentPlaceMiss(): String? {
@@ -2140,7 +2156,7 @@ class ChatViewModel @Inject constructor(
         _voiceMode.value = mode
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
-        launchChatVoiceAttempt(attemptId) {
+        launchChatVoiceAttempt(attemptId, reason = "tap") {
             // Synthesis of the first chunk has no playback state yet; a mic tap must cancel it too.
             if (_voicePlaybackState.value != VoicePlaybackState.Idle || assistantSpeechJob?.isActive == true) {
                 stopChatSpeech()
@@ -2162,7 +2178,7 @@ class ChatViewModel @Inject constructor(
         chatCommandVoiceRetryCount = 0
         val attemptId = beginChatVoiceAttempt()
         _voiceCaptureState.value = VoiceCaptureState.Preparing
-        launchChatVoiceAttempt(attemptId) {
+        launchChatVoiceAttempt(attemptId, reason = "rearm") {
             _error.value = null
             null
         }
@@ -2639,6 +2655,8 @@ class ChatViewModel @Inject constructor(
             // Set by the Tier 2 intercept when a skill executes successfully; injected into
             // the E4B prompt so it can generate a natural conversational wrapper.
             var systemContext: String? = null
+            // #2437: the fetched Wikipedia result, shown only if Gemma fails to load.
+            var wikipediaFallbackText: String? = null
             var isToolQueryForTurn = false
             // Tracks whether this turn had a conversation reset (independent command).
             // Used by the history replay section to exclude previous independent-command
@@ -3467,7 +3485,11 @@ class ChatViewModel @Inject constructor(
                             }
                             systemContext = "[System: ${matchedIntent.intentName} — ${skillResult.content}]"
                             // E4B not loaded yet: show action result directly and skip the wrapper.
-                            if (!inferenceEngine.isReady.value) {
+                            // #2437: a Wikipedia turn waits for Gemma like any other turn (initGemma4 below); the
+                            // fetched result is kept as the fallback if the model cannot load.
+                            if (!inferenceEngine.isReady.value && matchedIntent.intentName == "query_wikipedia") {
+                                wikipediaFallbackText = com.kernel.ai.core.skills.wikipediaModelFallback(skillResult.content)
+                            } else if (!inferenceEngine.isReady.value) {
                                 appendAssistantMessage(
                                     convId,
                                     skillResult.content,
@@ -3491,6 +3513,13 @@ class ChatViewModel @Inject constructor(
                                         "checking the spelling; never state current conditions or a forecast. If it is fictional " +
                                         "or not a place, answer the question as asked. Do not call get_weather for it.]"
                                     Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_weather")
+                                }
+                                // #2436: a date phrase whose target no date lookup resolved. The model answers it as asked.
+                                if (matchedIntent.intentName == "get_date_diff") {
+                                    val target = callParams["target_date"].orEmpty()
+                                    systemContext = "[System: \"$target\" is not a date the date tool can resolve. " +
+                                        "Answer the question as asked; do not call get_date_diff for it.]"
+                                    Log.d("KernelAI", "ADB_ROUTE_DECISION commandId=$commandId result=skill_fallthrough intent=get_date_diff")
                                 }
                             } else {
                                 val missingListReply = if (
@@ -3676,7 +3705,7 @@ class ChatViewModel @Inject constructor(
                     // Model still not ready (e.g. file absent) — tell the user and bail.
                     appendAssistantMessage(
                         convId,
-                        "Still loading the AI model, please try again in a moment.",
+                        wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
                         shouldIndex = false,
                         speak = !safeRunIntentTest,
                         persist = !safeRunIntentTest,
@@ -4953,7 +4982,8 @@ class ChatViewModel @Inject constructor(
                         kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
                         incompleteChainContinuationPending ||
                         kernelAIToolSet.loadSkillSucceededInCurrentAttempt()) &&
-                    kernelAIToolSet.terminalToolName() == null
+                    // An unknown-intent hint executed nothing, so it counts as no terminal call (#2424).
+                    (kernelAIToolSet.terminalToolName() == null || kernelAIToolSet.terminalToolIsIntentHint())
                 ) {
                     localToolDiagnosticCapture.recordGenerationAttempt(
                         accumulatedContent.toString(),
@@ -4980,14 +5010,14 @@ class ChatViewModel @Inject constructor(
                     // A native overflow is not a user cancel: tell the user what happened and persist it (#2409).
                     persistHonestActionFailure(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
-                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else CONTEXT_OVERFLOW_REPLY,
+                        if (kernelAIToolSet.actionRanInTurn()) TOOL_RAN_REPLY_UNFINISHED else CONTEXT_OVERFLOW_REPLY,
                     )
                 } else if (e !is CancellationException && !turnCancellationRequest.get()) {
                     // A failure the user did not cause is not a cancel: say what happened and persist it (#1703, review M4).
                     // After a tool ran, "try again" would invite a duplicate action, so say the action ran (review L2).
                     persistHonestActionFailure(
                         accumulatedThinking.toString().takeIf { it.isNotBlank() },
-                        if (kernelAIToolSet.wasToolCalled()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
+                        if (kernelAIToolSet.actionRanInTurn()) TOOL_RAN_REPLY_UNFINISHED else GENERATION_FAILED_REPLY,
                     )
                     // The generic failure path exits voice mode too: a failed reply must not leave voice capture running (N10).
                     exitVoiceModeAfterFailure()
