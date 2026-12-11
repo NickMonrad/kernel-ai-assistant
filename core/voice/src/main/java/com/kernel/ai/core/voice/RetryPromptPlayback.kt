@@ -43,6 +43,7 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
                     if (VoiceOutputTrace.enabled && !stopped.isCompleted) Log.d("KernelAI", "RetryPrompt speaking_done")
                     stopped.complete(Unit)
                 }
+                VoiceOutputEvent.KokoroMemoryFallback -> Unit
             }
         }
     }

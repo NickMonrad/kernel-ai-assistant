@@ -13,7 +13,7 @@ val voiceSpeedCheckLock = Mutex()
 
 /**
  * Inflect Micro is offered on any arm64 phone (#2494) and is selected only after the same speed and memory check Kokoro
- * uses (#2117, #2174). Matches Kokoro's limit. Moto g54 (8 GB), Gemma E-2B loaded, CPU backend: median 0.58x real time
+ * uses (#2117, #2174). Set on its own: Kokoro's limit moved to 0.75 (#2522) and this one did not. Moto g54 (8 GB), Gemma E-2B loaded, CPU backend: median 0.58x real time
  * over three runs, so 0.70 leaves about 20% headroom. S21 (8 GB), Gemma E-2B loaded, GPU backend: median 1.24 s to first
  * audio over five replies; the Inflect load moved MemAvailable by +4 MiB.
  */

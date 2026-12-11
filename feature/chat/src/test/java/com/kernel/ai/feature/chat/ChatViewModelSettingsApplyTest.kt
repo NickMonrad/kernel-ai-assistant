@@ -38,6 +38,7 @@ import com.kernel.ai.core.skills.slot.SlotValidationResult
 import com.kernel.ai.feature.chat.model.ChatUiState
 import com.kernel.ai.core.voice.VoiceInputController
 import com.kernel.ai.core.voice.VoiceOutputController
+import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.StartListeningCuePlayer
 import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
@@ -52,11 +53,14 @@ import io.mockk.runs
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -509,6 +513,33 @@ class ChatViewModelSettingsApplyTest {
         val prompt = systemPrompts.last()
         assertTrue(prompt.contains("x".repeat(700)))
         assertFalse(prompt.contains("x".repeat(701)), "Profile must be capped at the effective 7000 window, not the saved 32000")
+        clearViewModel(viewModel)
+    }
+
+    @Test
+    fun `a Kokoro memory notice with no screen listening does not use up the one notice`() = runTest(dispatcher) {
+        // #2522: the notice is once per process, counted when it is delivered to a listening screen.
+        setupInitPrerequisites()
+        ChatViewModel.memoryNoticeShown.set(false)
+        val voiceEvents = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = 8)
+        every { voiceOutputController.events } returns voiceEvents
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        voiceEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
+        assertFalse(ChatViewModel.memoryNoticeShown.get(), "an event with no listener must not spend the notice")
+
+        val received = mutableListOf<ChatViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect { received += it } }
+        voiceEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
+        voiceEvents.emit(VoiceOutputEvent.KokoroMemoryFallback)
+        advanceUntilIdle()
+
+        assertEquals(listOf<ChatViewModel.UiEvent>(ChatViewModel.UiEvent.KokoroMemoryFallbackNotice), received)
+        ChatViewModel.memoryNoticeShown.set(false)
         clearViewModel(viewModel)
     }
 

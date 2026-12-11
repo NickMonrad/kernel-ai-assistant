@@ -46,6 +46,8 @@ class SpeechStopCoordinator @Inject constructor(
     }
 
     internal fun onEvent(event: VoiceOutputEvent) {
+        // A notice is not speech: it must not end or start a session (#2522).
+        if (event == VoiceOutputEvent.KokoroMemoryFallback) return
         synchronized(lock) {
             val started = event is VoiceOutputEvent.SpeakingStarted
             // Count before the flag: a collector that sees one write must not open, then re-arm (#2327 review).

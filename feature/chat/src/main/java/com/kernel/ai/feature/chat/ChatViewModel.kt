@@ -345,6 +345,9 @@ class ChatViewModel @Inject constructor(
         data object RequestWeatherLocationPermission : UiEvent
         data object RepairWeatherLocationPermission : UiEvent
         data class RequestCalendarPermission(val permissions: List<String>) : UiEvent
+
+        /** A Kokoro reply fell back to the phone voice for lack of memory; the chat shows it once (#2522). */
+        data object KokoroMemoryFallbackNotice : UiEvent
     }
 
     /** State for the contextual local-weather location permission dialog. */
@@ -423,6 +426,11 @@ class ChatViewModel @Inject constructor(
     private var modelInitializationWatchdogJob: Job? = null
     private val _microphoneState = MutableStateFlow<MicrophoneState?>(null)
     private val _weatherLocationState = MutableStateFlow<WeatherLocationState?>(null)
+    companion object {
+        /** Set once the Kokoro memory notice is delivered, for the whole app process (#2522). Internal for tests. */
+        internal val memoryNoticeShown = AtomicBoolean(false)
+    }
+
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 1)
     private var pendingWeatherLocationAction: PendingWeatherLocationAction? = null
     private var pendingCalendarPermissionAction: PendingCalendarPermissionAction? = null
@@ -1055,6 +1063,13 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputController.events.collect { event ->
                 when (event) {
+                    // Once per process, counted only when someone is listening: an event with no screen subscribed
+                    // must not spend the one notice (#2522).
+                    VoiceOutputEvent.KokoroMemoryFallback -> if (
+                        _events.subscriptionCount.value > 0 && memoryNoticeShown.compareAndSet(false, true)
+                    ) {
+                        _events.emit(UiEvent.KokoroMemoryFallbackNotice)
+                    }
                     is VoiceOutputEvent.SpeakingStarted -> {
                         // The dropped hold's stop is emitted before the next reply's start (SpeakingStopGate), so its
                         // flag is spent here; a later stop belongs to this reply.

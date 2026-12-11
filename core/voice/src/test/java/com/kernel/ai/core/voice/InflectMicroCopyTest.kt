@@ -17,8 +17,10 @@ class InflectMicroCopyTest {
     }
 
     @Test
-    fun `inflect select limit matches Kokoro's limit`() {
-        assertEquals(KOKORO_SELECT_MAX_MEDIAN_RTF, INFLECT_SELECT_MAX_MEDIAN_RTF, 0.0)
+    fun `inflect select limit stays at 0_70 and is not tied to Kokoro's limit`() {
+        // #2522 moved Kokoro's limit to 0.75 and left Inflect's own limit alone.
+        assertEquals(0.70, INFLECT_SELECT_MAX_MEDIAN_RTF, 0.0)
+        assertEquals(0.75, KOKORO_SELECT_MAX_MEDIAN_RTF, 0.0)
     }
 
     @Test

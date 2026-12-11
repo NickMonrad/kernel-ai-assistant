@@ -140,6 +140,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import com.kernel.ai.core.inference.InferenceGenerationService
+import com.kernel.ai.core.voice.kokoro.KOKORO_MEMORY_FALLBACK_MESSAGE
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -520,6 +521,10 @@ fun ChatScreen(
                         ChatViewModel.UiEvent.RepairWeatherLocationPermission ->
                             openRuntimePermissionRepair(Manifest.permission.ACCESS_COARSE_LOCATION)
                         is ChatViewModel.UiEvent.RequestCalendarPermission -> requestCalendarPermissions(event.permissions)
+                        // Launched, so the snackbar does not hold up permission events collected in this loop (#2522).
+                        ChatViewModel.UiEvent.KokoroMemoryFallbackNotice -> launch {
+                            snackbarHostState.showSnackbar(KOKORO_MEMORY_FALLBACK_MESSAGE)
+                        }
                     }
                 }
             }

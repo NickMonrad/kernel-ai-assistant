@@ -772,7 +772,7 @@ class VoiceViewModelTest {
         assertEquals(
             KokoroSpeedUiState.Failed(
                 stayingOn = com.kernel.ai.core.voice.VoiceOutputCopy.title(previous),
-                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.70 or less.",
+                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.75 or less.",
             ),
             viewModel.uiState.value.kokoroSpeed,
         )
