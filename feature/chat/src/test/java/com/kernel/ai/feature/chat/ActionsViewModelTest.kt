@@ -300,9 +300,10 @@ class ActionsViewModelTest {
         assertEquals(1, runIntentSkill.calls.size)
         assertEquals(1, insertedActions.size)
         assertEquals(false, insertedActions.single().isSuccess)
+        assertEquals("Tap below to sort it.", insertedActions.single().resultText)
         assertEquals(
             "I couldn't find Zorblax in your contacts. Add them in Tools, People and Contacts.",
-            insertedActions.single().resultText,
+            viewModel.settingsActionState.value?.message,
         )
     }
 
