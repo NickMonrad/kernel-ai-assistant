@@ -418,6 +418,54 @@ class TereoTest(unittest.TestCase):
                 so.main(["tereo", "--out", str(tmp / "out"), str(a), str(b)])
 
 
+class AdaptiveWakeTest(unittest.TestCase):
+    def _spans(self, samples: list[int], expect: int | None) -> list:
+        return so.find_wake_spans(pcm_of(samples), expect)
+
+    def test_reverb_tail_with_rt60_half_a_second_gives_ten_of_ten(self):
+        # Each phrase is followed by a tail that falls 60 dB in 0.5 s (amplitude 10^(-6 t)). The gaps are 1.5 s of room.
+        tail = lambda t: 10 ** (-6 * t)  # noqa: E731
+        phrases = [hey_jandal() + tone(1.0, db=-25, envelope=tail) for _ in range(10)]
+        found = self._spans(phrase_recording(phrases, floor_db=-72), expect=10)
+        self.assertEqual(len(found), 10)
+
+    def test_pause_noise_twelve_db_above_the_lead_in_floor_does_not_bridge_phrases(self):
+        # Floor -72 dBFS; the pauses inside the run are noise at -60 dBFS (12 dB above the floor), 0.4 s each.
+        samples = noise(1.5, -72, seed=1)
+        for k in range(10):
+            samples += hey_jandal()
+            samples += noise(0.4, -60, seed=10 + k) if k < 9 else noise(1.5, -72, seed=50)
+        self.assertEqual(len(self._spans(samples, expect=10)), 10)
+
+    def test_casual_hey_with_a_035_s_internal_pause_stays_one_clip(self):
+        samples = noise(1.5, -72, seed=2) + casual_hey_jandal() + noise(1.5, -72, seed=3)
+        self.assertEqual(len(self._spans(samples, expect=None)), 1)
+
+    def test_ten_reps_with_short_04_s_pauses_split_to_ten(self):
+        samples = silence(1.5)
+        for k in range(10):
+            samples += hey_jandal() + silence(0.4 if k < 9 else 1.5)
+        self.assertEqual(len(self._spans(samples, expect=10)), 10)
+        self.assertEqual(len(self._spans(samples, expect=None)), 10)
+
+    def test_a_phrase_touching_the_first_frame_is_flagged(self):
+        found = self._spans(hey_jandal() + silence(1.5), expect=None)
+        self.assertEqual([edge for _, edge in found], [True])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+    def test_an_unreadable_recording_is_skipped_and_the_others_are_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bad = tmp / "bad.m4a"
+            bad.write_bytes(b"not audio at all")
+            good = write_wav(tmp / "good.wav", silence(1.5) + tone(1.0) + silence(1.5))
+            out = tmp / "out"
+            code, text = run_main(["wake", "--out", str(out), str(bad), str(good)])
+            self.assertEqual(code, 2, text)
+            self.assertIn("ffmpeg could not read it", text)
+            self.assertTrue((out / "wake" / "good_1.wav").exists())
+
+
 class OutLocationTest(unittest.TestCase):
     def test_outside_the_repository_is_allowed(self):
         with tempfile.TemporaryDirectory() as tmp:
