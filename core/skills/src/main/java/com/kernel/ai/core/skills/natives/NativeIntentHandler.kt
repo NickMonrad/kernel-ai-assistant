@@ -943,9 +943,9 @@ class NativeIntentHandler @Inject constructor(
         } else {
             dateStr
         }
+        // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
+        val date = resolveCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr)
-        val normalizedDateStr = extractedDateTime["date"]?.takeIf { it.isNotBlank() } ?: cleanedDateStr
-        val date = resolveDate(normalizedDateStr) ?: return null
         val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
@@ -2787,12 +2787,6 @@ class NativeIntentHandler @Inject constructor(
 
     // ── Important Dates ─────────────────────────────────────────────────────────
 
-    private data class ParsedImportantDateInput(
-        val month: Int,
-        val day: Int,
-        val year: Int?,
-    )
-
     private fun saveImportantDate(params: Map<String, String>): SkillResult {
         val label = params["label"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("save_important_date", "No label specified")
@@ -3225,144 +3219,6 @@ class NativeIntentHandler @Inject constructor(
         return JandalDateTimeFormat.formatDayMonth(LocalDate.of(2000, month, day), DateTimeDisplaySettings.current())
     }
 
-    /**
-     * Corrects common month name misspellings (e.g. "Jone" → "June", "Febuary" → "February").
-     * Uses Levenshtein edit distance on each word-boundary token:
-     *  - words < 4 chars: no correction (too risky — "day", "of", "the" etc.)
-     *  - words 4–5 chars: correct only at distance 1; blocklisted common words are excluded
-     *  - words ≥ 6 chars: correct at distance ≤ 2
-     * Also requires the word to start with the same letter as the matched month.
-     *
-     * Blocklist guards against the specific false positives identified for short j-words:
-     * "junk"→June (dist 1) and "jane"→June (dist 1) are the main risk cases.
-     */
-    private fun correctMonthSpelling(input: String): String {
-        val months = listOf(
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December",
-        )
-        // Common English words within edit-distance 1 of a month name that must not be corrected.
-        // J-initial words (june, july) have the most risk at length 4-5. M-initial words like
-        // "marsh", "marco", "marcy" are within dist-1 of "March" but are not blocklisted here
-        // because this function is only called on date slot values (e.g. "26th of Marsh"),
-        // where those proper nouns would never appear in practice.
-        val blocklist = setOf("junk", "jane", "jive", "jibe")
-
-        fun levenshtein(a: String, b: String): Int {
-            val dp = Array(a.length + 1) { IntArray(b.length + 1) }
-            for (i in 0..a.length) dp[i][0] = i
-            for (j in 0..b.length) dp[0][j] = j
-            for (i in 1..a.length) for (j in 1..b.length) {
-                dp[i][j] = if (a[i - 1].equals(b[j - 1], ignoreCase = true)) {
-                    dp[i - 1][j - 1]
-                } else {
-                    1 + minOf(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
-                }
-            }
-            return dp[a.length][b.length]
-        }
-
-        return input.replace(Regex("""\b([A-Za-z]{4,})\b""")) { match ->
-            val word = match.groupValues[1]
-            months.firstOrNull { it.equals(word, ignoreCase = true) }?.let { canonicalMonth ->
-                return@replace canonicalMonth
-            }
-            if (word.lowercase() in blocklist) return@replace word
-            val maxDist = if (word.length >= 6) 2 else 1
-            val best = months
-                .filter { it[0].equals(word[0], ignoreCase = true) }
-                .minByOrNull { levenshtein(word, it) }
-                ?: return@replace word
-            val dist = levenshtein(word, best)
-            if (dist in 1..maxDist) best else word
-        }
-    }
-
-    private fun normalizeOrdinalWordDatePrefix(input: String): String {
-        val normalized = input.lowercase()
-            .replace("-", " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-        val ordinalWords = mapOf(
-            "first" to 1,
-            "second" to 2,
-            "third" to 3,
-            "fourth" to 4,
-            "fifth" to 5,
-            "sixth" to 6,
-            "seventh" to 7,
-            "eighth" to 8,
-            "ninth" to 9,
-            "tenth" to 10,
-            "eleventh" to 11,
-            "twelfth" to 12,
-            "thirteenth" to 13,
-            "fourteenth" to 14,
-            "fifteenth" to 15,
-            "sixteenth" to 16,
-            "seventeenth" to 17,
-            "eighteenth" to 18,
-            "nineteenth" to 19,
-            "twentieth" to 20,
-            "twenty first" to 21,
-            "twenty second" to 22,
-            "twenty third" to 23,
-            "twenty fourth" to 24,
-            "twenty fifth" to 25,
-            "twenty sixth" to 26,
-            "twenty seventh" to 27,
-            "twenty eighth" to 28,
-            "twenty ninth" to 29,
-            "thirtieth" to 30,
-            "thirty first" to 31,
-        )
-        val matched = ordinalWords.entries
-            .sortedByDescending { it.key.length }
-            .firstOrNull { normalized == it.key || normalized.startsWith("${it.key} ") }
-            ?: return input
-        return input.replaceFirst(Regex("""(?i)^${Regex.escape(matched.key)}\b"""), matched.value.toString())
-    }
-
-
-    private fun parseImportantDateInput(input: String): ParsedImportantDateInput? {
-        val sanitized = normalizeOrdinalWordDatePrefix(
-            correctMonthSpelling(input).trim()
-                .replace(Regex("""\b(\d{1,2})(st|nd|rd|th)\b""", RegexOption.IGNORE_CASE), "$1")
-                .replace(",", "")
-                .replace(Regex("""^(the|a|an)\s+""", RegexOption.IGNORE_CASE), ""),
-        )
-        val fullDateFormatters = listOf(
-            DateTimeFormatter.ISO_LOCAL_DATE,
-            DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("d 'of' MMMM yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("MMMM d yyyy", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("d/M/yyyy"),
-            DateTimeFormatter.ofPattern("M/d/yyyy"),
-            DateTimeFormatter.ofPattern("d-M-yyyy"),
-            DateTimeFormatter.ofPattern("M-d-yyyy"),
-        )
-        for (formatter in fullDateFormatters) {
-            try {
-                val date = LocalDate.parse(sanitized, formatter)
-                return ParsedImportantDateInput(date.monthValue, date.dayOfMonth, date.year)
-            } catch (_: Exception) {
-            }
-        }
-
-        val partialDateFormatters = listOf(
-            DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("d 'of' MMMM", Locale.ENGLISH),
-            DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH),
-        )
-        for (formatter in partialDateFormatters) {
-            try {
-                val monthDay = MonthDay.parse(sanitized, formatter)
-                return ParsedImportantDateInput(monthDay.monthValue, monthDay.dayOfMonth, null)
-            } catch (_: Exception) {
-            }
-        }
-        return null
-    }
 
     /**
      * Parses a date string in various natural formats, including taught important dates and named NZ/common holidays.
@@ -3630,83 +3486,7 @@ class NativeIntentHandler @Inject constructor(
         return SkillResult.Success("Brightness set to $pct%")
     }
 
-    /**
-     * Resolves a date string to a [LocalDate]. Accepts:
-     * - ISO format: `YYYY-MM-DD` (and common variants like `YYYY-M-D`, `D-M-YYYY`, `D/M/YYYY`)
-     * - Relative keywords: `today`, `tomorrow`
-     * - Day names: `monday`…`sunday`, optionally prefixed with `next` (always skips to next occurrence)
-     *
-     * Returns null if the string cannot be resolved to a valid date.
-     */
-    private fun resolveDate(dateStr: String): LocalDate? {
-        val input = dateStr.trim().replace(Regex("""\b(\d{1,2})(?:st|nd|rd|th)\b"""), "$1")
-        val normalized = input.lowercase()
-        val today = LocalDate.now(clock)
-
-        // Relative keywords
-        when (normalized) {
-            "today" -> return today
-            "tomorrow" -> return today.plusDays(1)
-        }
-
-        // Day-of-week names with optional "next"/"this" prefix.
-        // "this <day>" returns today if today matches (user means the current week's occurrence).
-        // "next <day>" and bare day names always skip to the next future occurrence.
-        val isThis = normalized.startsWith("this ")
-        val dayName = normalized.removePrefix("next ").removePrefix("this ").trim()
-        val targetDow: DayOfWeek? = when (dayName) {
-            "monday" -> DayOfWeek.MONDAY
-            "tuesday" -> DayOfWeek.TUESDAY
-            "wednesday" -> DayOfWeek.WEDNESDAY
-            "thursday" -> DayOfWeek.THURSDAY
-            "friday" -> DayOfWeek.FRIDAY
-            "saturday" -> DayOfWeek.SATURDAY
-            "sunday" -> DayOfWeek.SUNDAY
-            else -> null
-        }
-        if (targetDow != null) {
-            return if (isThis && today.dayOfWeek == targetDow) today
-            else today.with(TemporalAdjusters.next(targetDow))
-        }
-
-        // Strict ISO first, then progressively more lenient formats.
-        // Year-defaulting formats (no year in string) use today's year.
-        val today2 = today // capture for use in lambda below
-        val formatters: List<Pair<DateTimeFormatter, ((java.time.temporal.TemporalAccessor) -> LocalDate)?>> = listOf(
-            DateTimeFormatter.ISO_LOCAL_DATE to null,                           // 2026-04-16
-            DateTimeFormatter.ofPattern("yyyy-M-d") to null,                    // 2026-4-16
-            DateTimeFormatter.ofPattern("d-M-yyyy") to null,                    // 16-4-2026
-            DateTimeFormatter.ofPattern("dd-MM-yyyy") to null,                  // 16-04-2026
-            DateTimeFormatter.ofPattern("d/M/yyyy") to null,                    // 16/4/2026
-            DateTimeFormatter.ofPattern("M/d/yyyy") to null,                    // 4/16/2026
-            DateTimeFormatter.ofPattern("yyyy/MM/dd") to null,                  // 2026/04/16
-            DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH) to null,  // 20 April 2026
-            DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH) to null,   // 20 Apr 2026
-            DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.ENGLISH) to null, // April 20, 2026
-            DateTimeFormatter.ofPattern("MMMM d yyyy", java.util.Locale.ENGLISH) to null,  // April 20 2026
-            // No-year variants — default to current year
-            DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.ENGLISH) to
-                { t: java.time.temporal.TemporalAccessor ->
-                    LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
-                },
-            DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH) to
-                { t: java.time.temporal.TemporalAccessor ->
-                    LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
-                },
-            DateTimeFormatter.ofPattern("MMMM d", java.util.Locale.ENGLISH) to
-                { t: java.time.temporal.TemporalAccessor ->
-                    LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
-                },
-        )
-        for ((fmt, resolver) in formatters) {
-            try {
-                val parsed = fmt.parse(input)
-                return resolver?.invoke(parsed) ?: LocalDate.from(parsed)
-            } catch (_: DateTimeParseException) { /* try next */ }
-            catch (_: java.time.DateTimeException) { /* try next */ }
-        }
-        return null
-    }
+    private fun resolveDate(dateStr: String): LocalDate? = resolveCalendarDate(dateStr, clock)
 
     private suspend fun createNote(params: Map<String, String>): SkillResult {
         val rawContent = params["content"]?.trim() ?: params["note"]?.trim() ?: ""
@@ -3882,4 +3662,238 @@ private fun recoverMalformedTime(input: String): String {
     }
 
     return input
+}
+
+/**
+ * Resolves a date string to a [LocalDate]. Accepts:
+ * - ISO format: `YYYY-MM-DD` (and common variants like `YYYY-M-D`, `D-M-YYYY`, `D/M/YYYY`)
+ * - Relative keywords: `today`, `tomorrow`
+ * - Day names: `monday`…`sunday`, optionally prefixed with `next` (always skips to next occurrence)
+ *
+ * Returns null if the string cannot be resolved to a valid date.
+ */
+
+internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
+    val input = dateStr.trim().replace(Regex("""\b(\d{1,2})(?:st|nd|rd|th)\b"""), "$1")
+    val normalized = input.lowercase()
+    val today = LocalDate.now(clock)
+
+    // Relative keywords
+    when (normalized) {
+        "today" -> return today
+        "tomorrow" -> return today.plusDays(1)
+    }
+
+    // Day-of-week names with optional "next"/"this" prefix.
+    // "this <day>" returns today if today matches (user means the current week's occurrence).
+    // "next <day>" and bare day names always skip to the next future occurrence.
+    val isThis = normalized.startsWith("this ")
+    val dayName = normalized.removePrefix("next ").removePrefix("this ").trim()
+    val targetDow: DayOfWeek? = when (dayName) {
+        "monday" -> DayOfWeek.MONDAY
+        "tuesday" -> DayOfWeek.TUESDAY
+        "wednesday" -> DayOfWeek.WEDNESDAY
+        "thursday" -> DayOfWeek.THURSDAY
+        "friday" -> DayOfWeek.FRIDAY
+        "saturday" -> DayOfWeek.SATURDAY
+        "sunday" -> DayOfWeek.SUNDAY
+        else -> null
+    }
+    if (targetDow != null) {
+        return if (isThis && today.dayOfWeek == targetDow) today
+        else today.with(TemporalAdjusters.next(targetDow))
+    }
+
+    // Strict ISO first, then progressively more lenient formats.
+    // Year-defaulting formats (no year in string) use today's year.
+    val today2 = today // capture for use in lambda below
+    val formatters: List<Pair<DateTimeFormatter, ((java.time.temporal.TemporalAccessor) -> LocalDate)?>> = listOf(
+        DateTimeFormatter.ISO_LOCAL_DATE to null,                           // 2026-04-16
+        DateTimeFormatter.ofPattern("yyyy-M-d") to null,                    // 2026-4-16
+        DateTimeFormatter.ofPattern("d-M-yyyy") to null,                    // 16-4-2026
+        DateTimeFormatter.ofPattern("dd-MM-yyyy") to null,                  // 16-04-2026
+        DateTimeFormatter.ofPattern("d/M/yyyy") to null,                    // 16/4/2026
+        DateTimeFormatter.ofPattern("M/d/yyyy") to null,                    // 4/16/2026
+        DateTimeFormatter.ofPattern("yyyy/MM/dd") to null,                  // 2026/04/16
+        DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH) to null,  // 20 April 2026
+        DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH) to null,   // 20 Apr 2026
+        DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.ENGLISH) to null, // April 20, 2026
+        DateTimeFormatter.ofPattern("MMMM d yyyy", java.util.Locale.ENGLISH) to null,  // April 20 2026
+        // No-year variants — default to current year
+        DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.ENGLISH) to
+            { t: java.time.temporal.TemporalAccessor ->
+                LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
+            },
+        DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH) to
+            { t: java.time.temporal.TemporalAccessor ->
+                LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
+            },
+        DateTimeFormatter.ofPattern("MMMM d", java.util.Locale.ENGLISH) to
+            { t: java.time.temporal.TemporalAccessor ->
+                LocalDate.of(today2.year, java.time.Month.from(t), java.time.MonthDay.from(t).dayOfMonth)
+            },
+    )
+    for ((fmt, resolver) in formatters) {
+        try {
+            val parsed = fmt.parse(input)
+            return resolver?.invoke(parsed) ?: LocalDate.from(parsed)
+        } catch (_: DateTimeParseException) { /* try next */ }
+        catch (_: java.time.DateTimeException) { /* try next */ }
+    }
+    return null
+}
+
+internal data class ParsedImportantDateInput(
+    val month: Int,
+    val day: Int,
+    val year: Int?,
+)
+
+/**
+ * Corrects common month name misspellings (e.g. "Jone" → "June", "Febuary" → "February").
+ * Uses Levenshtein edit distance on each word-boundary token:
+ *  - words < 4 chars: no correction (too risky — "day", "of", "the" etc.)
+ *  - words 4–5 chars: correct only at distance 1; blocklisted common words are excluded
+ *  - words ≥ 6 chars: correct at distance ≤ 2
+ * Also requires the word to start with the same letter as the matched month.
+ *
+ * Blocklist guards against the specific false positives identified for short j-words:
+ * "junk"→June (dist 1) and "jane"→June (dist 1) are the main risk cases.
+ */
+internal fun correctMonthSpelling(input: String): String {
+    val months = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    )
+    // Common English words within edit-distance 1 of a month name that must not be corrected.
+    // J-initial words (june, july) have the most risk at length 4-5. M-initial words like
+    // "marsh", "marco", "marcy" are within dist-1 of "March" but are not blocklisted here
+    // because this function is only called on date slot values (e.g. "26th of Marsh"),
+    // where those proper nouns would never appear in practice.
+    val blocklist = setOf("junk", "jane", "jive", "jibe")
+
+    fun levenshtein(a: String, b: String): Int {
+        val dp = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) dp[i][0] = i
+        for (j in 0..b.length) dp[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length) {
+            dp[i][j] = if (a[i - 1].equals(b[j - 1], ignoreCase = true)) {
+                dp[i - 1][j - 1]
+            } else {
+                1 + minOf(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
+            }
+        }
+        return dp[a.length][b.length]
+    }
+
+    return input.replace(Regex("""\b([A-Za-z]{4,})\b""")) { match ->
+        val word = match.groupValues[1]
+        months.firstOrNull { it.equals(word, ignoreCase = true) }?.let { canonicalMonth ->
+            return@replace canonicalMonth
+        }
+        if (word.lowercase() in blocklist) return@replace word
+        val maxDist = if (word.length >= 6) 2 else 1
+        val best = months
+            .filter { it[0].equals(word[0], ignoreCase = true) }
+            .minByOrNull { levenshtein(word, it) }
+            ?: return@replace word
+        val dist = levenshtein(word, best)
+        if (dist in 1..maxDist) best else word
+    }
+}
+
+internal fun normalizeOrdinalWordDatePrefix(input: String): String {
+    val normalized = input.lowercase()
+        .replace("-", " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    val ordinalWords = mapOf(
+        "first" to 1,
+        "second" to 2,
+        "third" to 3,
+        "fourth" to 4,
+        "fifth" to 5,
+        "sixth" to 6,
+        "seventh" to 7,
+        "eighth" to 8,
+        "ninth" to 9,
+        "tenth" to 10,
+        "eleventh" to 11,
+        "twelfth" to 12,
+        "thirteenth" to 13,
+        "fourteenth" to 14,
+        "fifteenth" to 15,
+        "sixteenth" to 16,
+        "seventeenth" to 17,
+        "eighteenth" to 18,
+        "nineteenth" to 19,
+        "twentieth" to 20,
+        "twenty first" to 21,
+        "twenty second" to 22,
+        "twenty third" to 23,
+        "twenty fourth" to 24,
+        "twenty fifth" to 25,
+        "twenty sixth" to 26,
+        "twenty seventh" to 27,
+        "twenty eighth" to 28,
+        "twenty ninth" to 29,
+        "thirtieth" to 30,
+        "thirty first" to 31,
+    )
+    val matched = ordinalWords.entries
+        .sortedByDescending { it.key.length }
+        .firstOrNull { normalized == it.key || normalized.startsWith("${it.key} ") }
+        ?: return input
+    return input.replaceFirst(Regex("""(?i)^${Regex.escape(matched.key)}\b"""), matched.value.toString())
+}
+
+internal fun parseImportantDateInput(input: String): ParsedImportantDateInput? {
+    val sanitized = normalizeOrdinalWordDatePrefix(
+        correctMonthSpelling(input).trim()
+            .replace(Regex("""\b(\d{1,2})(st|nd|rd|th)\b""", RegexOption.IGNORE_CASE), "$1")
+            .replace(",", "")
+            .replace(Regex("""^(the|a|an)\s+""", RegexOption.IGNORE_CASE), ""),
+    )
+    val fullDateFormatters = listOf(
+        DateTimeFormatter.ISO_LOCAL_DATE,
+        DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("d 'of' MMMM yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("MMMM d yyyy", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("d/M/yyyy"),
+        DateTimeFormatter.ofPattern("M/d/yyyy"),
+        DateTimeFormatter.ofPattern("d-M-yyyy"),
+        DateTimeFormatter.ofPattern("M-d-yyyy"),
+    )
+    for (formatter in fullDateFormatters) {
+        try {
+            val date = LocalDate.parse(sanitized, formatter)
+            return ParsedImportantDateInput(date.monthValue, date.dayOfMonth, date.year)
+        } catch (_: Exception) {
+        }
+    }
+
+    val partialDateFormatters = listOf(
+        DateTimeFormatter.ofPattern("d MMMM", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("d 'of' MMMM", Locale.ENGLISH),
+        DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH),
+    )
+    for (formatter in partialDateFormatters) {
+        try {
+            val monthDay = MonthDay.parse(sanitized, formatter)
+            return ParsedImportantDateInput(monthDay.monthValue, monthDay.dayOfMonth, null)
+        } catch (_: Exception) {
+        }
+    }
+    return null
+}
+
+/**
+ * The date a create_calendar_event date reply resolves to, read the way the handler reads it (#2414): the same hint
+ * extraction, then the same date resolver. Null when the reply names no date the handler can resolve.
+ */
+internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate? {
+    val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(dateStr)
+    val cleaned = if (isoTimeMatch != null) dateStr.replace(Regex("""[T ].*$"""), "") else dateStr
+    val normalized = QuickIntentRouter.extractCalendarHints(cleaned)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
+    return resolveCalendarDate(normalized, clock)
 }
