@@ -3670,6 +3670,27 @@ class ChatViewModelVoiceTest {
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
 )
+
+    @Test
+    fun `voice turn after a blank reply to an action speaks its spoken summary, not the visible confirmation`() = runTest(dispatcher) {
+        // #2473: the action ran; the reply after it is blank. Voice hears the spoken summary only.
+        every { quickIntentRouter.route("Remember apples") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Remember apples")
+        every { kernelAIToolSet.wasToolCalled() } returns true
+        every { kernelAIToolSet.actionSuccessTextInCurrentAttempt() } returns "\u2713 Saved: \"apples\"."
+        every { kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt() } returns "Saved apples."
+        every { inferenceEngine.generate(any()) } returns flowOf(GenerationResult.Complete(durationMs = 0))
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Remember apples", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        assertEquals("You: Remember apples\nJandal: \u2713 Saved: \"apples\".", viewModel.getConversationAsText())
+        assertEquals(listOf("Saved apples." to true), streamedChunks)
+    }
 }
 
 private class ChatAdmissionAwareVoiceInputController(

@@ -4622,10 +4622,17 @@ class ChatViewModel @Inject constructor(
                                     // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
                                     overflowRecoveryPending = true
                                 } else {
-                                    // A tool ran and succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
-                                    val toolConfirmation = kernelAIToolSet.terminalToolSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
+                                    // Read-only tools never reach here, so their instructions are never shown.
+                                    val toolConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
                                     val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
+                                    // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
+                                    val spokenFallback = if (toolConfirmation != null) {
+                                        kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                    } else {
+                                        fallback
+                                    }
                                     _messages.update { msgs ->
                                         msgs.map {
                                             if (it.id == assistantMsgId) it.copy(content = fallback, isStreaming = false) else it
@@ -4639,7 +4646,7 @@ class ChatViewModel @Inject constructor(
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
                                         ragRepository.indexMessage(savedUserMsgId, convId, text)
                                     }
-                                    finalizeVoicePlaybackForResponse(fallback)
+                                    finalizeVoicePlaybackForResponse(spokenFallback)
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
