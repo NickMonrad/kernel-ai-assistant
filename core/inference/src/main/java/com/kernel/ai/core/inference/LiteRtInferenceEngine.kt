@@ -83,6 +83,17 @@ private const val RECURRING_TOOL_CALL_LIMIT = 25
  * Longest wait for cancelled native work to report its terminal callback before the conversation is closed (#2418).
  */
 private const val NATIVE_SETTLE_TIMEOUT_MS = 5_000L
+
+/**
+ * Thinking budget for a pass that has produced no visible text (#2419). Past it the pass is cut and the caller retries
+ * with thinking off. Tokens are estimated at [THINKING_CHARS_PER_TOKEN] characters, the same rate as the token estimator.
+ */
+internal const val THINKING_BUDGET_TOKENS = 1536
+internal const val THINKING_CHARS_PER_TOKEN = 3
+
+/** True when a pass has produced thinking past [THINKING_BUDGET_TOKENS] and no visible text yet (#2419). */
+internal fun isThinkingBudgetExceeded(visibleChunks: Int, thinkingChars: Int): Boolean =
+    visibleChunks == 0 && thinkingChars > THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN
 /** Preferences for bounded, one-shot lifecycle probes in debuggable builds only (#1758). */
 private const val DEBUG_INIT_PROBE_PREFS = "pr1758_init_probe"
 private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
@@ -1036,6 +1047,26 @@ class LiteRtInferenceEngine @Inject constructor(
             return true
         }
 
+        /**
+         * Cuts a runaway thinking pass that has produced no visible text: cancels native work, then runs [onCut], which
+         * sends the terminal result and closes the flow. Returns false when the stream already ended.
+         */
+        fun cutThinkingBudget(onCut: () -> Unit): Boolean {
+            val claimed = synchronized(terminalLock) {
+                if (terminal) {
+                    false
+                } else {
+                    terminal = true
+                    true
+                }
+            }
+            if (!claimed) return false
+            _isGenerating.value = false
+            cancelNative()
+            onCut()
+            return true
+        }
+
         fun cancelFromCollector() {
             val claimed = synchronized(terminalLock) {
                 if (terminal) {
@@ -1609,6 +1640,19 @@ class LiteRtInferenceEngine @Inject constructor(
             trySend(GenerationResult.Token(delta))
         }
 
+        fun cutRunawayThinking() {
+            activeStreamGeneration.get()?.cutThinkingBudget {
+                Log.w(
+                    TAG,
+                    "thinking_budget_exceeded thought_tokens=${thinkingCharCount / THINKING_CHARS_PER_TOKEN} " +
+                        "elapsed_ms=${System.currentTimeMillis() - start} budget_tokens=$THINKING_BUDGET_TOKENS " +
+                        "visibleChunks=0",
+                )
+                trySend(GenerationResult.Complete(durationMs = System.currentTimeMillis() - start))
+                close()
+            }
+        }
+
         fun emitEmission(emission: ThinkingStreamEmission) {
             emission.thinkingDeltas.forEach { delta ->
                 if (delta.isEmpty()) return@forEach
@@ -1616,6 +1660,9 @@ class LiteRtInferenceEngine @Inject constructor(
                 trySend(GenerationResult.Thinking(delta))
             }
             emission.responseDeltas.forEach(::emitVisibleToken)
+            if (isThinkingBudgetExceeded(visibleChunkCount, thinkingCharCount)) {
+                cutRunawayThinking()
+            }
         }
 
         val thinkingContext: Map<String, Any> =

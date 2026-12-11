@@ -4388,9 +4388,14 @@ class ChatViewModel @Inject constructor(
             JandalEvents.record("generation", "stage", "stage" to GenerationStage.START)
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
-            // Thinking has no output cap and shares the window with the visible reply (#2419). The blank-response retry must
-            // produce text, so it runs with thinking off; so does a pass with under THINKING_MIN_HEADROOM_TOKENS of room left.
-            val thinkingOffForPass = thinkingOffForPass(blankResponseRetryAttempted, passFixedTokens, passPromptTokens)
+            // Thinking has no output cap and shares the window with the visible reply (#2419). Any retry pass in this turn (the
+            // blank-response retry or the overflow-recovery replay) must produce text, so it runs with thinking off; so does a
+            // pass with under THINKING_MIN_HEADROOM_TOKENS of room left.
+            val thinkingOffForPass = thinkingOffForPass(
+                blankRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
+                fixedTokens = passFixedTokens,
+                promptTokens = passPromptTokens,
+            )
             val generation = when {
                 loadSkillAbortProbe ->
                     inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
