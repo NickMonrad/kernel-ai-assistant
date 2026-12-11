@@ -2,6 +2,8 @@ package com.kernel.ai
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.slot.bareAlarmTimeSchedule
+import com.kernel.ai.core.skills.slot.parseReminderScheduleReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,5 +103,26 @@ class QuickIntentReminderPhrasingDeviceTest {
         val needsSlot = askedSlot("remind me to ring mum at 2 on friday night")
         assertEquals("Morning or night?", needsSlot.missingSlot.promptTemplate)
         assertEquals("friday", needsSlot.intent.params["day"])
+    }
+
+    /** #2523: the lone noon, midday, midnight and twelve time replies, read by the slot regex on the Android engine. */
+    @Test
+    fun loneNoonAndMidnightTimeRepliesReadAsTheirClock() {
+        val now = LocalDateTime.of(2026, 11, 27, 9, 0)
+        assertEquals("12:00", parseReminderScheduleReply("Noon.", now = now)["time"])
+        assertEquals("12:00", parseReminderScheduleReply("at midday", now = now)["time"])
+        assertEquals("12:00", parseReminderScheduleReply("twelve", now = now)["time"])
+        assertEquals("0:00", parseReminderScheduleReply("midnight", now = now)["time"])
+        assertEquals("12:00", parseReminderScheduleReply("twelve noon, please", now = now)["time"])
+        assertEquals("12:00", parseReminderScheduleReply("12 noon", now = now)["time"])
+        assertEquals("2026-11-28", parseReminderScheduleReply("midnight", existingDay = "today", now = now)["day"])
+    }
+
+    @Test
+    fun loneTwelveTimeReplyForAnAlarmAsksMiddayOrMidnight() {
+        val now = LocalDateTime.of(2026, 11, 27, 9, 0)
+        // "bare_spoken" is BARE_SPOKEN_PARAM, internal to core:skills.
+        assertEquals("12", bareAlarmTimeSchedule("set_alarm", "time", "Twelve.", now)?.get("bare_spoken"))
+        assertEquals("12:00", bareAlarmTimeSchedule("set_alarm", "time", "noon", now)?.get("time"))
     }
 }
