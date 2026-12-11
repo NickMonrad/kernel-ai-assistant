@@ -246,6 +246,13 @@ class QuickIntentRouter(
         """\b(?:add|put)\s+(?:it|that|this|them|these|those)\s+(?:to|in|on)\b.*\blist\b""",
         RegexOption.IGNORE_CASE,
     )
+    // #2450 — "save/put/add/jot that (down) to/in my notes" (or a list). "that" is the previous answer, which the router
+    // cannot read, so the save must not become save_memory with "to my notes" as content. Fall through to Gemma,
+    // which has the chat context and can call create_note or the list skill with that answer as content.
+    private val ANAPHORIC_NOTE_OR_LIST_SAVE_RE = Regex(
+        """\b(?:save|store|keep|put|add|jot|write|record)\s+(?:it|that|this|them|these|those)(?:\s+down)?\s+(?:to|in|into|on)\s+(?:(?:my|the|our)\s+)?(?:[\w'-]+\s+)?(?:notes?|lists?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val INVALID_LIST_CREATE_PREFIX_RE = Regex(
         """\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)*(?:it|that|this|them)\b|\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)+to\s+""",
         RegexOption.IGNORE_CASE,
@@ -5592,7 +5599,8 @@ class QuickIntentRouter(
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
-            ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed)
+            ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed) ||
+            ANAPHORIC_NOTE_OR_LIST_SAVE_RE.containsMatchIn(trimmed)
         ) {
             return RouteResult.FallThrough(input = trimmed)
         }
