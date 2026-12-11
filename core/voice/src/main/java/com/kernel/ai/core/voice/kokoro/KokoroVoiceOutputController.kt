@@ -127,6 +127,18 @@ class KokoroVoiceOutputController internal constructor(
         synthesisLock.withLock { prepare(voice) }
     }
 
+    /**
+     * Warm-up for a fallback reply (#2522): the same load as [warmUp], but gated by [prepareForReply], so a refused
+     * full load falls back to another voice and emits the one-time notice. Used by the reply and turn-start paths.
+     */
+    suspend fun warmUpForReply(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        val voice = voiceOutputPreferences.selectedKokoroVoice.first()
+        synthesisLock.withLock { prepareForReply(voice, timing = null, noticeAllowed = true) }
+    }
+
+    /** True when the engine for [voice] is already loaded, so a warm-up has nothing to do (#2522). */
+    fun isLoadedFor(voice: KokoroVoice): Boolean = engine != null && engineVoice == voice
+
     /** Settings "Test voice speed" (#2117): times a fixed passage without playing it. Waits behind a reply being made. */
     suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
         if (!inferenceEngine.isReady.value) {
@@ -328,19 +340,20 @@ class KokoroVoiceOutputController internal constructor(
      * Reply-time load (#2170): a full load needs [KOKORO_LOAD_MIN_AVAILABLE_BYTES] free. A refusal is Unavailable, so the
      * reply falls back to Inflect Micro, then Android TTS. Caller holds [synthesisLock].
      */
-    private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming, noticeAllowed: Boolean): VoiceOutputResult {
+    private fun prepareForReply(voice: KokoroVoice, timing: KokoroReplyTiming?, noticeAllowed: Boolean): VoiceOutputResult {
         if (!needsFullLoad(voice)) return prepare(voice, timing)
         val snapshot = memoryGate.snapshot()
+        val psi = "psiSomeAvg10=${snapshot.psiSomeAvg10 ?: "unavailable"}"
         if (debugBypassReplyMemoryGate) {
             Log.w(
                 TAG,
                 "Kokoro reply load: debug bypass skips the memory threshold and the lowMemory veto (#2522): " +
-                    snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES),
+                    "${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)} $psi",
             )
             return prepare(voice, timing)
         }
         if (kokoroHasHeadroom(snapshot, KOKORO_LOAD_MIN_AVAILABLE_BYTES)) return prepare(voice, timing)
-        Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)}")
+        Log.w(TAG, "Kokoro reply load refused: ${snapshot.describe(KOKORO_LOAD_MIN_AVAILABLE_BYTES)} $psi")
         if (noticeAllowed) eventsFlow.tryEmit(VoiceOutputEvent.KokoroMemoryFallback)
         return VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
     }

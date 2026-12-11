@@ -11,11 +11,22 @@ class KokoroMemoryThresholdTest {
     private fun snapshot(memAvailable: Long?, availMem: Long, lowMemory: Boolean = false) =
         KokoroMemorySnapshot(lowMemory = lowMemory, memAvailableBytes = memAvailable, availMemBytes = availMem)
 
+    private val gib = 1024L * mib
+
     @Test
-    fun `background warm-up keeps its 2 GiB threshold`() {
-        assertEquals(2048 * mib, KOKORO_WARM_UP_MIN_AVAILABLE_BYTES)
-        assertFalse(kokoroHasHeadroom(snapshot(2048 * mib - 1, 2048 * mib), KOKORO_WARM_UP_MIN_AVAILABLE_BYTES))
-        assertTrue(kokoroHasHeadroom(snapshot(2048 * mib, 2048 * mib), KOKORO_WARM_UP_MIN_AVAILABLE_BYTES))
+    fun `background warm-up floor is 2 GiB at 8 GiB of RAM or less`() {
+        assertEquals(2048 * mib, kokoroWarmUpFloorBytes(7 * gib + gib / 2))
+        assertEquals(2048 * mib, kokoroWarmUpFloorBytes(8 * gib))
+        assertFalse(kokoroHasHeadroom(snapshot(2048 * mib - 1, 2048 * mib), kokoroWarmUpFloorBytes(8 * gib)))
+        assertTrue(kokoroHasHeadroom(snapshot(2048 * mib, 2048 * mib), kokoroWarmUpFloorBytes(8 * gib)))
+    }
+
+    @Test
+    fun `background warm-up floor drops to 1_25 GiB above 8 GiB of RAM`() {
+        assertEquals(1280 * mib, kokoroWarmUpFloorBytes(11 * gib))
+        assertEquals(1280 * mib, kokoroWarmUpFloorBytes(8 * gib + 1))
+        assertTrue(kokoroHasHeadroom(snapshot(1280 * mib, 1280 * mib), kokoroWarmUpFloorBytes(11 * gib)))
+        assertFalse(kokoroHasHeadroom(snapshot(1280 * mib - 1, 1280 * mib), kokoroWarmUpFloorBytes(11 * gib)))
     }
 
     @Test
@@ -26,10 +37,10 @@ class KokoroMemoryThresholdTest {
     }
 
     @Test
-    fun `a 1_5 GiB phone passes the load threshold but not the warm-up one`() {
+    fun `a 1_5 GiB phone passes the load threshold but not the 8 GiB phone's warm-up floor`() {
         val s = snapshot(1536 * mib, 1536 * mib)
         assertTrue(kokoroHasHeadroom(s, KOKORO_LOAD_MIN_AVAILABLE_BYTES))
-        assertFalse(kokoroHasHeadroom(s, KOKORO_WARM_UP_MIN_AVAILABLE_BYTES))
+        assertFalse(kokoroHasHeadroom(s, kokoroWarmUpFloorBytes(8 * gib)))
     }
 
     @Test

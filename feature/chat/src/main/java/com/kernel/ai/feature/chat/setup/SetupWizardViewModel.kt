@@ -39,7 +39,9 @@ import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -410,9 +412,13 @@ class SetupWizardViewModel @Inject constructor(
         }
         _uiState.value = _uiState.value.copy(kokoroSamplePlaying = true, kokoroSampleError = null)
         kokoroSampleJob = viewModelScope.launch {
-            val result = kokoroVoiceOutputController.speak(
-                VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.kokoroVoice),
-            )
+            val result = try {
+                kokoroVoiceOutputController.speak(
+                    VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.kokoroVoice),
+                )
+            } finally {
+                releaseKokoroAfterSample()
+            }
             ensureActive()
             _uiState.value = _uiState.value.copy(
                 kokoroSamplePlaying = false,
@@ -422,6 +428,16 @@ class SetupWizardViewModel @Inject constructor(
                     null
                 },
             )
+        }
+    }
+
+    /**
+     * Frees the Kokoro engine a sample loaded, once the sample ends or is cancelled, when Kokoro is not the selected
+     * engine (#2522). Runs under NonCancellable so a cancelled sample still releases it.
+     */
+    private suspend fun releaseKokoroAfterSample() = withContext(NonCancellable) {
+        if (voiceOutputPreferences.selectedEngine.first() != VoiceOutputEngine.KokoroExperimental) {
+            kokoroVoiceOutputController.unloadEngine("sample")
         }
     }
 

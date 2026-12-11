@@ -150,14 +150,14 @@ class FallbackVoiceOutputControllerTest {
     fun `speak routes to Kokoro when Kokoro engine is selected`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.KokoroExperimental
         val request = VoiceSpeakRequest("Kokoro regression")
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
         coEvery { kokoro.speakWithRemainder(request, any()) } returns VoiceOutputResult.Spoken
 
         val controller = buildController()
         val result = controller.speak(request)
 
         assertEquals(VoiceOutputResult.Spoken, result)
-        coVerify(exactly = 1) { kokoro.warmUp() }
+        coVerify(exactly = 1) { kokoro.warmUpForReply() }
         coVerify(exactly = 1) { kokoro.speakWithRemainder(request, any()) }
         coVerify(exactly = 0) { sherpa.speak(any()) }
         coVerify(exactly = 0) { inflect.speak(any()) }
@@ -427,7 +427,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             val testScope = this
             every { kokoro.stop() } answers { kokoroModel.stopLater(testScope) }
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.speakWithRemainder(any(), any()) } returns VoiceOutputResult.Spoken
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
@@ -597,7 +597,7 @@ class FallbackVoiceOutputControllerTest {
     fun `a Kokoro hand-off to Android TTS keeps the reply's SpeakingStopped until the remainder stops`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("not installed")
             // The real Kokoro controller emits SpeakingStopped when its playback ends, before it hands the remainder on.
             coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
@@ -805,7 +805,7 @@ class FallbackVoiceOutputControllerTest {
             val request = VoiceSpeakRequest(text = "")
             val kokoroSession = mockk<VoiceOutputStreamingSession>()
             val fullText = "The sky appears blue due to Rayleigh scattering."
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
             coEvery { kokoroSession.append("The sky appears blue due to ", false) } returns VoiceOutputResult.Spoken
             coEvery { kokoroSession.append("Rayleigh scattering.", true) } returns
@@ -830,7 +830,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.KokoroExperimental
         val request = VoiceSpeakRequest("Kia ora")
         val lines = ttsLinesAfterMark()
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
+        coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { inflect.speak(request) } returns VoiceOutputResult.Spoken
 
@@ -845,7 +845,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             val request = VoiceSpeakRequest("Kia ora")
             val lines = ttsLinesAfterMark()
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { inflect.openStreamingSession(any()) } returns mockk<VoiceOutputStreamingSession>(relaxed = true)
 
@@ -860,7 +860,7 @@ class FallbackVoiceOutputControllerTest {
         val request = VoiceSpeakRequest(text = "")
         val lines = ttsLinesAfterMark()
         val kokoroSession = mockk<VoiceOutputStreamingSession>()
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
         coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
         coEvery { kokoroSession.append("Kia ora.", true) } returns VoiceOutputResult.Unavailable("Kokoro synthesis failed")
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
@@ -879,7 +879,7 @@ class FallbackVoiceOutputControllerTest {
         val lines = ttsLinesAfterMark()
         val kokoroSession = mockk<VoiceOutputStreamingSession>()
         var remainder: suspend (String) -> VoiceOutputResult = { VoiceOutputResult.Spoken }
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
         coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } coAnswers {
             remainder = arg(1)
             kokoroSession
@@ -904,7 +904,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             val request = VoiceSpeakRequest("First part. Rest of reply.")
             val lines = ttsLinesAfterMark()
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
                 arg<suspend (String) -> VoiceOutputResult>(1).invoke("Rest of reply.")
             }
@@ -960,7 +960,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             val request = VoiceSpeakRequest(text = "")
             val kokoroSession = mockk<VoiceOutputStreamingSession>()
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
             coEvery { kokoroSession.append("Kia ora.", true) } returns
                 VoiceOutputResult.Unavailable("Kokoro synthesis failed")
@@ -1134,6 +1134,32 @@ class FallbackVoiceOutputControllerTest {
     }
 
     @Test
+    fun `a refused Kokoro reply forwards the notice once and falls back to Inflect Micro`() = runTest(dispatcher) {
+        selectedEngine.value = VoiceOutputEngine.KokoroExperimental
+        // The refusal emits the notice from inside the gated load, as the real controller does (#2522).
+        coEvery { kokoro.warmUpForReply() } answers {
+            kokoroEvents.tryEmit(VoiceOutputEvent.KokoroMemoryFallback)
+            VoiceOutputResult.Unavailable("This phone doesn't have enough free memory for Kokoro right now.")
+        }
+        coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.speak(any()) } returns VoiceOutputResult.Spoken
+
+        val controller = buildController()
+        val received = mutableListOf<VoiceOutputEvent>()
+        val collectJob = launch { controller.events.collect { received += it } }
+        advanceUntilIdle()
+
+        val result = controller.speak(VoiceSpeakRequest(text = "Hello there."))
+        advanceUntilIdle()
+
+        assertEquals(VoiceOutputResult.Spoken, result)
+        assertEquals(1, received.count { it == VoiceOutputEvent.KokoroMemoryFallback }, "got $received")
+        coVerify(exactly = 0) { kokoro.speakWithRemainder(any(), any()) }
+        coVerify(exactly = 1) { inflect.speak(any()) }
+        collectJob.cancel()
+    }
+
+    @Test
     fun `the Kokoro memory notice is dropped when the phone voice is the chosen engine`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.AndroidTts
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
@@ -1245,7 +1271,7 @@ class FallbackVoiceOutputControllerTest {
             val request = VoiceSpeakRequest(text = "")
             val oldReply = mockk<VoiceOutputStreamingSession>()
             val newReply = mockk<VoiceOutputStreamingSession>()
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returnsMany listOf(oldReply, newReply)
             coEvery { oldReply.append("Old reply.", false) } coAnswers {
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Old reply."))
@@ -1289,7 +1315,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.KokoroExperimental
         val request = VoiceSpeakRequest(text = "")
         val oldReply = mockk<VoiceOutputStreamingSession>()
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
         coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns oldReply
         coEvery { oldReply.append("Old reply.", false) } coAnswers {
             kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Old reply."))
@@ -1362,7 +1388,7 @@ class FallbackVoiceOutputControllerTest {
     fun `a Kokoro hand-off to Inflect Micro, whose events arrive later, ends with one stop after the rest`() =
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStopped) // playback of the first part ends
@@ -1400,7 +1426,7 @@ class FallbackVoiceOutputControllerTest {
             val request = VoiceSpeakRequest(text = "")
             val kokoroSession = mockk<VoiceOutputStreamingSession>()
             val remainder = slot<suspend (String) -> VoiceOutputResult>()
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.openStreamingSessionWithRemainder(request, capture(remainder)) } returns kokoroSession
             coEvery { kokoroSession.append("First part.", false) } coAnswers {
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
@@ -1443,7 +1469,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             every { kokoro.stop() } answers { kokoroEvents.tryEmit(VoiceOutputEvent.SpeakingStopped) }
-            coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
             coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("Long reply."))
                 delay(800)
@@ -1801,7 +1827,7 @@ class FallbackVoiceOutputControllerTest {
         selectedEngine.value = VoiceOutputEngine.KokoroExperimental
         val request = VoiceSpeakRequest("Kia ora.")
         val kokoroSession = mockk<VoiceOutputStreamingSession>()
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
         coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
         coEvery { kokoroSession.append(any(), any()) } returns VoiceOutputResult.Spoken
         val controller = buildController()

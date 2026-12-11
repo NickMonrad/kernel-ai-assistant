@@ -1093,9 +1093,13 @@ class VoiceViewModel @Inject constructor(
                     VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, sherpaVoice = sherpaVoice),
                 )
                 VoiceSampleCard.INFLECT -> inflectMicroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
-                VoiceSampleCard.KOKORO -> kokoroVoiceOutputController.speak(
-                    VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.selectedKokoroVoice),
-                )
+                VoiceSampleCard.KOKORO -> try {
+                    kokoroVoiceOutputController.speak(
+                        VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT, kokoroVoice = _uiState.value.selectedKokoroVoice),
+                    )
+                } finally {
+                    releaseKokoroAfterSample()
+                }
                 VoiceSampleCard.PHONE -> androidTextToSpeechController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
             }
             // A cancelled sample ends silently: its tap already cleared the state, and a newer sample must not be cleared.
@@ -1111,6 +1115,16 @@ class VoiceViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Frees the Kokoro engine a sample loaded, once the sample ends or is cancelled, when Kokoro is not the selected
+     * engine (#2522). Runs under NonCancellable so a cancelled sample still releases it.
+     */
+    private suspend fun releaseKokoroAfterSample() = withContext(NonCancellable) {
+        if (voiceOutputPreferences.selectedEngine.first() != VoiceOutputEngine.KokoroExperimental) {
+            kokoroVoiceOutputController.unloadEngine("sample")
         }
     }
 

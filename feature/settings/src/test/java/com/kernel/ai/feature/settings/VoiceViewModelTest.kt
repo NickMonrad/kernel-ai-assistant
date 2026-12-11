@@ -759,6 +759,30 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `a Kokoro sample releases the engine it loaded when Kokoro is not selected`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.AndroidTts
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
+    fun `a Kokoro sample keeps the engine when Kokoro is the selected engine`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.KokoroExperimental
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
     fun `a check that is too slow keeps the engine and names it on the card`() = runTest {
         modelDownloadStates.value = kokoroDownloaded()
         coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns slowKokoro()

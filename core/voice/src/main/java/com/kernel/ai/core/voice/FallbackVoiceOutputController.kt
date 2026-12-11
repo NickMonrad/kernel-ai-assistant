@@ -307,7 +307,9 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     private suspend fun speakWithKokoroFallback(request: VoiceSpeakRequest): VoiceOutputResult {
-        val result = kokoro.warmUp()
+        // Kokoro is activated before its gated load: a refusal's memory notice is forwarded only from the active engine (#2522).
+        activate(kokoro)
+        val result = kokoro.warmUpForReply()
         if (result is VoiceOutputResult.Unavailable) {
             Log.i(
                 TAG,
@@ -358,9 +360,10 @@ class FallbackVoiceOutputController @Inject constructor(
         request: VoiceSpeakRequest,
         engine: VoiceOutputEngine,
     ): VoiceOutputStreamingSession {
-        val result = kokoro.warmUp()
+        // Activated before the gated load, as in speakWithKokoroFallback, so the refusal notice is forwarded (#2522).
+        activate(kokoro)
+        val result = kokoro.warmUpForReply()
         if (result !is VoiceOutputResult.Unavailable) {
-            activate(kokoro)
             var handedOff = false
             val handOff = HandOff()
             val kokoroSession = recordedStreamSession(

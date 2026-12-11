@@ -123,8 +123,69 @@ class KokoroBackgroundWarmUpTest {
 
     @Test
     fun `low memory blocks warm-up even with plenty available`() {
-        assertFalse(kokoroHasHeadroom(KokoroMemorySnapshot(lowMemory = true, memAvailableBytes = null, availMemBytes = 8L * 1024 * 1024 * 1024), KOKORO_WARM_UP_MIN_AVAILABLE_BYTES))
-        assertFalse(kokoroHasHeadroom(KokoroMemorySnapshot(lowMemory = false, memAvailableBytes = KOKORO_WARM_UP_MIN_AVAILABLE_BYTES - 1, availMemBytes = 0L), KOKORO_WARM_UP_MIN_AVAILABLE_BYTES))
-        assertTrue(kokoroHasHeadroom(KokoroMemorySnapshot(lowMemory = false, memAvailableBytes = KOKORO_WARM_UP_MIN_AVAILABLE_BYTES, availMemBytes = 0L), KOKORO_WARM_UP_MIN_AVAILABLE_BYTES))
+        val floor = kokoroWarmUpFloorBytes(8L * 1024 * 1024 * 1024)
+        assertFalse(kokoroHasHeadroom(KokoroMemorySnapshot(lowMemory = true, memAvailableBytes = null, availMemBytes = 8L * 1024 * 1024 * 1024), floor))
+        assertFalse(kokoroHasHeadroom(KokoroMemorySnapshot(lowMemory = false, memAvailableBytes = floor - 1, availMemBytes = 0L), floor))
+        assertTrue(kokoroHasHeadroom(KokoroMemorySnapshot(lowMemory = false, memAvailableBytes = floor, availMemBytes = 0L), floor))
     }
+
+    @Test
+    fun `turn warm-up loads the selected voice and never takes the reply gate or emits a notice`() = runTest {
+        every { kokoro.isLoadedFor(KokoroVoice.EMMA) } returns false
+
+        turnWarmUp().warmForTurn()
+
+        coVerify(exactly = 1) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpForReply() }
+    }
+
+    @Test
+    fun `turn warm-up returns at once when the selected voice is already loaded`() = runTest {
+        every { kokoro.isLoadedFor(KokoroVoice.EMMA) } returns true
+
+        turnWarmUp().warmForTurn()
+
+        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpForReply() }
+    }
+
+    @Test
+    fun `turn warm-up does nothing when another engine is selected and releases nothing`() = runTest {
+        engine.value = VoiceOutputEngine.InflectMicroExperimental
+
+        turnWarmUp().warmForTurn()
+
+        coVerify(exactly = 0) { kokoro.warmUp() }
+        verify(exactly = 0) { kokoro.unloadEngine(any()) }
+    }
+
+    @Test
+    fun `turn warm-up does nothing when spoken responses are off`() = runTest {
+        spokenEnabled.value = false
+
+        turnWarmUp().warmForTurn()
+
+        coVerify(exactly = 0) { kokoro.warmUp() }
+    }
+
+    @Test
+    fun `turn warm-up does nothing when the previous native load did not finish`() = runTest {
+        every { loadMarker.unfinishedAtLaunch } returns true
+
+        turnWarmUp().warmForTurn()
+
+        coVerify(exactly = 0) { kokoro.warmUp() }
+    }
+
+    @Test
+    fun `turn warm-up does nothing under memory pressure`() = runTest {
+        every { kokoro.isLoadedFor(KokoroVoice.EMMA) } returns false
+        every { memoryGate.hasHeadroom() } returns false
+
+        turnWarmUp().warmForTurn()
+
+        coVerify(exactly = 0) { kokoro.warmUp() }
+    }
+
+    private fun turnWarmUp() = KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro)
 }

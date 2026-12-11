@@ -169,6 +169,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
     }
 
@@ -555,6 +556,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("at bridge to my last", InputMode.Voice)
@@ -592,6 +594,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("and bred to my last", InputMode.Voice)
@@ -622,6 +625,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("and ice cream to my last", InputMode.Voice)
@@ -652,6 +656,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("create a new lust", InputMode.Voice)
@@ -682,6 +687,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("add a bridge to my list", InputMode.Voice)
@@ -736,6 +742,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -788,6 +795,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -820,6 +828,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -853,6 +862,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -922,6 +932,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.SlotReply)
@@ -1082,6 +1093,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -6367,6 +6379,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
             greetingMatchGate = greetingMatchGate,
         )
         advanceUntilIdle()

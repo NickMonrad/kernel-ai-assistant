@@ -216,6 +216,20 @@ class KokoroVoiceOutputControllerTest {
     }
 
     @Test
+    fun `a reply warm-up with the engine already loaded skips the memory gate`() = runBlocking {
+        val controller = controller(FakeSink())
+        assertEquals(VoiceOutputResult.Spoken, withTimeout(10_000) { controller.warmUpForReply() })
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+
+        val second = withTimeout(10_000) { controller.warmUpForReply() }
+
+        assertEquals(VoiceOutputResult.Spoken, second)
+        assertTrue(controller.isLoadedFor(KokoroVoice.EMMA))
+        assertEquals(1, engines.single().initializations.get())
+        verify(exactly = 1) { memoryGate.snapshot() }
+    }
+
+    @Test
     fun `stop silences the reply that is playing, discards its track, and releases focus`() = runBlocking {
         val sink = FakeSink()
         val controller = controller(sink)
