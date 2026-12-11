@@ -847,7 +847,6 @@ class PronunciationLexiconTest {
         Triple("mā", Accent.GB, "mˈɑː"),
         Triple("wā", Accent.US, "wˈɑː"),
         Triple("wā", Accent.GB, "wˈɑː"),
-        Triple("rā", Accent.GB, "ɾˈɑː"),
         Triple("noho", Accent.GB, "nˈɔhɔ"),
     )
 
@@ -1020,6 +1019,7 @@ class PronunciationLexiconTest {
         Triple("ka kite anō", Accent.US, "kˈɐ kˈɪtɛ ˈɐnO"),
         Triple("ka kite anō", Accent.GB, "kˈɑː kˈiːtɛ ɑːnˈoː"),
         Triple("haere rā", Accent.US, "hˈIɾɛ ɾˈɑː"),
+        Triple("haere rā", Accent.GB, "_ ɾˈɑː"),
         Triple("e noho rā", Accent.US, "ˈɛ nˈɔhɔ ɾˈɑː"),
         Triple("e noho rā", Accent.GB, "ˈɛ nˈɔhɔ ɾˈɑː"),
         Triple("ka pai", Accent.US, "kˈɑː pˈɑːɪ"),
@@ -1059,7 +1059,7 @@ class PronunciationLexiconTest {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         laterRoundKokoroPicks.forEach { (word, accent, phonemes) ->
             for (written in listOf(word, withoutMacrons(word))) {
-                assertEquals(phonemes, PronunciationLexicon.phonemesFor(written, Engine.KOKORO, accent), "$written $accent")
+                assertEquals(phonemes, kokoroPhonemes(written, accent), "$written $accent")
             }
         }
     }
@@ -1083,7 +1083,7 @@ class PronunciationLexiconTest {
             ),
         )
         assertEquals("tˈenɑː", PronunciationLexicon.phonemesFor("tēnā", Engine.KOKORO, Accent.US))
-        assertEquals("tˈenɑː kˌOtˈO", PronunciationLexicon.phonemesFor("tēnā koutou", Engine.KOKORO, Accent.US))
+        assertEquals("tˈenɑː kˌOtˈO", kokoroPhonemes("tēnā koutou", Accent.US))
         assertEquals(
             listOf(PronunciationLexicon.PhonemeRun(8, 19, listOf("tˈenɑː", "kˌOtˈO"))),
             PronunciationLexicon.phonemeRuns("Kia ora tēnā koutou, Sam", Engine.KOKORO, Accent.US),
@@ -1103,7 +1103,7 @@ class PronunciationLexiconTest {
     fun `kia kaha takes the round-3 kia pick, Kokoro keeps its own kaha, and other kia phrases are unchanged`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
         assertEquals("kee-uh kaha, keep going", piper("kia kaha, keep going"))
-        assertEquals("kˈiːɐ _", PronunciationLexicon.phonemesFor("kia kaha", Engine.KOKORO, Accent.US))
+        assertEquals("kˈiːɐ _", kokoroPhonemes("kia kaha", Accent.US))
         assertEquals("Kia kaha, Sam", kokoroUs("Kia kaha, Sam"))
         assertEquals(
             listOf(PronunciationLexicon.PhonemeRun(0, 8, listOf("kˈiːɐ", PronunciationLexicon.KEEP_PHONEME))),
@@ -1125,5 +1125,51 @@ class PronunciationLexiconTest {
             """{"entries":[{"word":"kia kaha","say":"kee-uh kaha","phonemes":"kˈiːɐ _"}]}""",
         ).single()
         assertEquals("kˈiːɐ _", entry.phonemes)
+    }
+
+    /**
+     * Kokoro phonemes for [written] in [accent]: a word's come from [PronunciationLexicon.phonemesFor], a phrase's from
+     * its run, one token per word (#2498). Phrases have no single phoneme string, so phonemesFor returns null for them.
+     */
+    private fun kokoroPhonemes(written: String, accent: Accent): String? =
+        if (written.any { it.isWhitespace() || Character.isSpaceChar(it) }) {
+            PronunciationLexicon.phonemeRuns(written, Engine.KOKORO, accent).singleOrNull()?.phonemes?.joinToString(" ")
+        } else {
+            PronunciationLexicon.phonemesFor(written, Engine.KOKORO, accent)
+        }
+
+    @Test
+    fun `phonemesFor returns null for a phrase, however its words are spaced`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals(null, PronunciationLexicon.phonemesFor("tēnā koutou", Engine.KOKORO, Accent.US))
+        assertEquals(null, PronunciationLexicon.phonemesFor("tēnā koutou", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("kia kaha", Engine.KOKORO, Accent.US))
+        assertEquals("tˈenɑː kˌOtˈO", kokoroPhonemes("tēnā koutou", Accent.US))
+    }
+
+    @Test
+    fun `a no-break space between the words of a phrase still matches the phrase`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("noh-my-high-ree-my now", piper("nau mai haere mai now"))
+    }
+
+    @Test
+    fun `nau mai with a comma matches the written form Nau mai, haere mai`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("noh-my-high-ree-my, now", piper("Nau mai, haere mai now"))
+        assertEquals("noh-my-high-ree-my now", piper("nau mai haere mai now"))
+    }
+
+    @Test
+    fun `bare ra is not respelled for Emma, and haere ra keeps its gb sound`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("ra", kokoroGb("ra"))
+        assertEquals("Ra", kokoroGb("Ra"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("ra", Engine.KOKORO, Accent.GB))
+        assertEquals(null, PronunciationLexicon.phonemesFor("rā", Engine.KOKORO, Accent.GB))
+        // Emma's haere rā: haere keeps its gb word entry, and rā comes from the phrase.
+        assertEquals("_ ɾˈɑː", kokoroPhonemes("haere rā", Accent.GB))
+        assertEquals("hˈIɾɛ", PronunciationLexicon.phonemesFor("haere", Engine.KOKORO, Accent.GB))
+        assertEquals("haere rā", kokoroGb("haere rā"))
     }
 }

@@ -294,7 +294,7 @@ internal object PronunciationLexicon {
      * the word has none. Whole words, case and macrons fold as in [apply]. A short all-capitals acronym has none (#2274).
      */
     fun phonemesFor(word: String, engine: Engine, accent: Accent?): String? =
-        if (isAcronym(word, 0, word.length)) null
+        if (isAcronym(word, 0, word.length) || WHITESPACE.containsMatchIn(word)) null
         else tables[Scope(engine, accent)]?.phonemes?.get(key(fold(word)))
 
     /**

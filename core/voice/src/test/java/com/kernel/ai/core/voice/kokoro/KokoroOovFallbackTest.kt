@@ -304,4 +304,84 @@ class KokoroOovFallbackTest {
             PronunciationLexicon.install(before)
         }
     }
+
+    private fun gbPhraseRuns(text: String) =
+        PronunciationLexicon.phonemeRuns(text, PronunciationLexicon.Engine.KOKORO, PronunciationLexicon.Accent.GB)
+
+    @Test
+    fun phrase_run_still_applies_after_leading_punctuation_and_keeps_that_punctuation() {
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                listOf(
+                    PronunciationLexicon.Entry(
+                        word = "tēnā koutou",
+                        say = "te-nah koh-toh",
+                        verify = false,
+                        accent = PronunciationLexicon.Accent.GB,
+                        phonemes = "tˈenɑː kˌQtˈQ",
+                    ),
+                    PronunciationLexicon.Entry(
+                        word = "kia kaha",
+                        say = "kee-uh kaha",
+                        verify = false,
+                        accent = PronunciationLexicon.Accent.GB,
+                        phonemes = "kˈiːə ${PronunciationLexicon.KEEP_PHONEME}",
+                    ),
+                ),
+            )
+            // Phonemis puts the bracket or quote in the span of the word after it.
+            val bracket = KokoroOovFallback.phonemize(
+                DroppingPhonemis(mapOf("(tena" to "xx", "koutou)" to "kˈuːtuː)", "now" to "nˈW")),
+                "(tena koutou) now",
+                phraseRuns = this::gbPhraseRuns,
+            )
+            assertEquals("(tˈenɑː kˌQtˈQ) nˈW", bracket)
+            val quote = KokoroOovFallback.phonemize(
+                DroppingPhonemis(mapOf("\"kia" to "xx", "kaha\"" to "kˈɑhɑ\"", "now" to "nˈW")),
+                "\"kia kaha\" now",
+                phraseRuns = this::gbPhraseRuns,
+            )
+            assertEquals("\"kˈiːə kˈɑhɑ\" nˈW", quote)
+        } finally {
+            PronunciationLexicon.install(before)
+        }
+    }
+
+    @Test
+    fun phrase_run_is_skipped_when_letters_follow_the_phrase_so_nothing_is_dropped() {
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                listOf(
+                    PronunciationLexicon.Entry(
+                        word = "tēnā koutou",
+                        say = "te-nah koh-toh",
+                        verify = false,
+                        accent = PronunciationLexicon.Accent.GB,
+                        phonemes = "tˈenɑː kˌQtˈQ",
+                    ),
+                ),
+            )
+            val possessive = "tena koutou's now"
+            val domain = "tena koutou.com now"
+            val known = mapOf(
+                "tena" to "tˈɛnə",
+                "koutou's" to "kˈuːtuːz",
+                "koutou.com" to "kˈuːtuːkɑm",
+                "now" to "nˈW",
+            )
+            // With the run skipped, each word is spoken as it is without a phrase entry: nothing is cut off.
+            assertEquals(
+                "tˈɛnə kˈuːtuːz nˈW",
+                KokoroOovFallback.phonemize(DroppingPhonemis(known), possessive, phraseRuns = ::gbPhraseRuns),
+            )
+            assertEquals(
+                "tˈɛnə kˈuːtuːkɑm nˈW",
+                KokoroOovFallback.phonemize(DroppingPhonemis(known), domain, phraseRuns = ::gbPhraseRuns),
+            )
+        } finally {
+            PronunciationLexicon.install(before)
+        }
+    }
 }
