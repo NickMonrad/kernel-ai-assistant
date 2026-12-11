@@ -195,4 +195,30 @@ class CalendarDateRepliesTest {
         assertResolves("2026-12-12", "this weekend")
         assertReadsAt("2026-12-15", null, "Tuesday")
     }
+
+    @Test
+    fun `tonight at 12 is not guessed between noon and midnight`() {
+        assertNull(readCalendarDateReply("tonight at 12", friday))
+    }
+
+    @Test
+    fun `tonight at noon and tonight at midnight are not guessed`() {
+        assertNull(readCalendarDateReply("tonight at noon", friday))
+        assertNull(readCalendarDateReply("tonight at midnight", friday))
+    }
+
+    @Test
+    fun `Christmas at noon is 25 December at 12_00`() {
+        assertReadsAt("2026-12-25", "12:00", "Christmas at noon")
+    }
+
+    @Test
+    fun `Christmas at midnight is the start of 25 December`() {
+        assertReadsAt("2026-12-25", "00:00", "Christmas at midnight")
+    }
+
+    @Test
+    fun `a bare hour without an evening cue is zero-padded`() {
+        assertReadsAt("2027-01-05", "03:00", "the 5th at 3")
+    }
 }

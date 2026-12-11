@@ -3979,12 +3979,21 @@ private fun splitCalendarDateTimeReply(reply: String, clock: Clock): CalendarDat
 }
 
 /**
- * A time after a date reply as "HH:mm", or null when the words are not a clock time. With the evening cue ("tonight"),
- * a bare hour 5 to 11 is pm, so "tonight at 7" is 19:00. A bare 1 to 4 after "tonight" is ambiguous and not guessed.
+ * A time after a date reply as zero-padded "HH:mm", or null when the words are not a clock time or are not guessed.
+ * With the evening cue ("tonight"), a bare hour 5 to 11 is pm, so "tonight at 7" is 19:00. A bare 1 to 4, or a bare 12
+ * with no am/pm, is ambiguous and not guessed. "noon" and "midnight" are fixed times, but "tonight at noon" and
+ * "tonight at midnight" are not guessed either.
  */
 private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
     val timeText = phrase.trim().lowercase()
         .removePrefix("at ").removePrefix("by ").removePrefix("@").trim()
+    if (timeText == "noon" || timeText == "midnight") {
+        return when {
+            eveningCue -> null
+            timeText == "noon" -> "12:00"
+            else -> "00:00"
+        }
+    }
     // A year or other long number ("Christmas 2027") is not a clock time.
     if (timeText.isEmpty() || !timeText[0].isDigit() || timeText.takeWhile { it.isDigit() }.length > 2) return null
     if (eveningCue) {
@@ -3992,5 +4001,10 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
             return if (bare.hour in 5..11) "%02d:%02d".format(bare.hour + 12, bare.minute) else null
         }
     }
-    return QuickIntentRouter.parseClockTime(timeText).params["time"]
+    val parsed = QuickIntentRouter.parseClockTime(timeText).params
+    val hours = parsed["hours"]?.toIntOrNull() ?: return null
+    val minutes = parsed["minutes"]?.toIntOrNull() ?: return null
+    val hasMeridiem = listOf("am", "pm", "a.m", "p.m").any { timeText.contains(it) }
+    if (eveningCue && hours == 12 && !hasMeridiem) return null
+    return "%02d:%02d".format(hours, minutes)
 }
