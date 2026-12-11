@@ -237,6 +237,14 @@ class CalendarBareHourTest {
         }
 
         @Test
+        fun `a day with an evening cue is read as the day, so Friday this evening is 18 Dec`() {
+            // Regression (#2510): the evening split finds no time here, so the day is read as before.
+            assertEquals(LocalDate.of(2026, 12, 18), readCalendarDateReply("Friday this evening", friday)?.date)
+            assertEquals(LocalDate.of(2026, 12, 18), readCalendarDateReply("Friday tonight", friday)?.date)
+            assertNull(readCalendarDateReply("tonight at 12am", friday))
+        }
+
+        @Test
         fun `this afternoon and this morning are today, like this evening`() {
             assertEquals(LocalDate.of(2026, 12, 11), resolveCalendarDate("this afternoon", friday))
             assertEquals(LocalDate.of(2026, 12, 11), resolveCalendarDate("this morning", friday))

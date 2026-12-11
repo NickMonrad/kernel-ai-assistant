@@ -4016,6 +4016,14 @@ internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate?
 fun resolveCalendarDateReplyOnDevice(dateStr: String, clock: Clock = Clock.systemDefaultZone()): LocalDate? =
     resolveCalendarDateReply(dateStr, clock)
 
+/**
+ * The am or pm of a reply to the calendar am/pm question, as "HH:mm", or null when it is not an answer. Public only so the
+ * app's device tests can reach the reader, which the app module cannot see as internal (#2510).
+ */
+@androidx.annotation.VisibleForTesting
+fun calendarAmPmAnswerOnDevice(reply: String, hour: String): String? =
+    CalendarSlotExtractor.calendarAmPmAnswer(reply, hour)
+
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)
 
@@ -4074,7 +4082,12 @@ private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): Calen
     // "tonight" is a day now, so "tonight at 7" must still read its time: an evening reply with words after the day is
     // split, and a time that is not read ("tonight at 12am") is not a date (#2510).
     val whole = cleaned.trim().lowercase()
-    if (whole != "tonight" && whole != "this evening" && hasEveningCue(whole)) return splitCalendarDateTimeReply(cleaned, clock)
+    if (whole != "tonight" && whole != "this evening" && hasEveningCue(whole)) {
+        splitCalendarDateTimeReply(cleaned, clock)?.let { return it }
+        // "Friday this evening" is a day with an evening cue, and its day is read below. An evening word as the day
+        // ("tonight at 12am") is not a date when its time is not read.
+        if (extracted["date"].let { it == null || hasEveningCue(it) }) return null
+    }
     val normalized = extracted["date"]?.takeIf { it.isNotBlank() } ?: cleaned
     resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
     return splitCalendarDateTimeReply(cleaned, clock)

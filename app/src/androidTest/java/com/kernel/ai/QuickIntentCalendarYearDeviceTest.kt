@@ -2,6 +2,7 @@ package com.kernel.ai
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.calendarAmPmAnswerOnDevice
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReplyOnDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -125,6 +126,13 @@ class QuickIntentCalendarYearDeviceTest {
     @Test
     fun amAsAWordAfterTheHourIsNotACue() {
         assertEquals("15:00", calendarParams("add dentist on Tues at 3 if I am free to my calendar")["time"])
+    }
+
+    @Test
+    fun splitLetterAndDottedPmAnswersAreReadAsPm() {
+        // The am/pm answer reader, on the device: "p m" from speech and "3 p.m." as typed both mean 15:00 (#2510).
+        assertEquals("15:00", calendarAmPmAnswerOnDevice("3 p m", "3"))
+        assertEquals("15:00", calendarAmPmAnswerOnDevice("3 p.m.", "3"))
     }
 
     @Test
