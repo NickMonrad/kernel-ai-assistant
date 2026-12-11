@@ -636,7 +636,6 @@ private fun downloadedChip(): @Composable () -> Unit = {
  */
 @Composable
 private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking, engineName: String = "Kokoro") {
-    val run = check.run.coerceIn(1, check.runs)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
@@ -647,7 +646,7 @@ private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking, engineName: 
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(
-                    text = if (run == 0) "Warming up" else "Run $run of ${check.runs}",
+                    text = kokoroCheckProgressLabel(check.run, check.runs),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -655,11 +654,21 @@ private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking, engineName: 
             }
         }
         LinearProgressIndicator(
-            progress = { run.toFloat() / check.runs },
+            progress = { kokoroCheckProgressFraction(check.run, check.runs) },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         )
     }
 }
+
+/**
+ * Run 0 is the setup before the timed passes (the model load, the discarded warm-up): "Getting ready", not a timed run.
+ * Checked on the raw run number, before any clamping, so it can actually show.
+ */
+internal fun kokoroCheckProgressLabel(run: Int, runs: Int): String =
+    if (run <= 0) "Getting ready" else "Run ${run.coerceAtMost(runs)} of $runs"
+
+internal fun kokoroCheckProgressFraction(run: Int, runs: Int): Float =
+    if (run <= 0 || runs <= 0) 0f else run.coerceAtMost(runs).toFloat() / runs
 
 @Composable
 private fun CheckDetails(text: String) {
