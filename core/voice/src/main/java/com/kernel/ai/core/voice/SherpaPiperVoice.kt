@@ -35,16 +35,6 @@ enum class SherpaPiperVoice(
         downloadKey = "en_GB-southern_english_female-low",
         approxDownloadBytes = 64_000_000L,
     ),
-    NorthernEnglishMale(
-        displayName = "Northern English Male",
-        description = "Male medium-quality northern British English voice.",
-        assetDirectoryName = "vits-piper-en_GB-northern_english_male-medium",
-        downloadKey = "en_GB-northern_english_male-medium",
-        approxDownloadBytes = 74_000_000L,
-        // Owner decision, 12 Dec 2026: release-visible under the non-commercial policy, with the
-        // OpenSLR 83 / Lessac-lineage notices in NOTICE. See docs/legal/piper-voice-review.md.
-        releaseVisible = true,
-    ),
     AlanMedium(
         displayName = "Alan",
         description = "Balanced British English male voice with a more neutral delivery.",
@@ -58,6 +48,16 @@ enum class SherpaPiperVoice(
         assetDirectoryName = "vits-piper-en_GB-cori-high",
         downloadKey = "en_GB-cori-high",
         approxDownloadBytes = 115_574_061L,
+        releaseVisible = true,
+    ),
+    NorthernEnglishMale(
+        displayName = "Northern English Male",
+        description = "Male medium-quality northern British English voice.",
+        assetDirectoryName = "vits-piper-en_GB-northern_english_male-medium",
+        downloadKey = "en_GB-northern_english_male-medium",
+        approxDownloadBytes = 74_000_000L,
+        // Owner decision, 12 Dec 2026: release-visible under the non-commercial policy, with the
+        // OpenSLR 83 / Lessac-lineage notices in NOTICE. See docs/legal/piper-voice-review.md.
         releaseVisible = true,
     ),
     AlbaMedium(

@@ -116,9 +116,23 @@ class ReleaseAssetAttributionCatalogTest {
     }
 
     @Test
+    fun northernEnglishMaleIsReleaseRowWithLicenceAndLineage() {
+        val row = release.single { it.id == "piper:NorthernEnglishMale" }
+        assertEquals("Download on demand", row.releaseStatus)
+        assertEquals(SherpaPiperVoice.NorthernEnglishMale.downloadUrl, row.sourceText)
+        assertTrue(row.licenceText.contains("CC BY-SA 4.0"))
+        assertTrue(row.licenceText.contains("https://creativecommons.org/licenses/by-sa/4.0/"))
+        assertTrue(row.lineageText.contains("en_US-lessac-medium"))
+        assertTrue(row.lineageText.contains("Blizzard 2013 Lessac"))
+        assertFalse(row.licenceText.contains("under review", ignoreCase = true))
+        assertFalse(row.lineageText.contains("under review", ignoreCase = true))
+    }
+
+    @Test
     fun releaseShowsCoriSherpaAndKokoroEnginesButNoNonCoriPiper() {
         assertTrue(release.any { it.id == "kokoro:pack" })
-        assertTrue(release.none { it.id.startsWith("piper:") && it.id != "piper:CoriHigh" })
+        val releasePiper = setOf("piper:CoriHigh", "piper:NorthernEnglishMale")
+        assertTrue(release.none { it.id.startsWith("piper:") && it.id !in releasePiper })
         assertTrue(release.any { it.id == "piper:CoriHigh" })
         assertTrue(release.any { it.id == "tts:SherpaExperimental" })
         assertTrue(release.any { it.id == "tts:InflectMicroExperimental" })

@@ -115,7 +115,7 @@
       "name": "en_GB-northern_english_male-medium",
       "license_expression": "CC-BY-SA-4.0",
       "license_status": "reviewed",
-      "source_component": "rhasspy/piper-voices en_GB-northern_english_male-medium (Sherpa archive 2025-06-30, sha256 2bb2c1e7…); dataset OpenSLR 83 (CC BY-SA 4.0); Lessac medium lineage; upstream MODEL_CARD at revision 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd; owner decision 12 Dec 2026",
+      "source_component": "rhasspy/piper-voices en_GB-northern_english_male-medium (Sherpa archive 2025-06-30, sha256 2bb2c1e709f58c11f17c693b3b38f500e110e7f54f2651774ec48b8d41f12c55); dataset OpenSLR 83 (CC BY-SA 4.0); Lessac medium lineage; upstream MODEL_CARD at revision 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd; owner decision 12 Dec 2026",
       "required_notice": "NOTICE"
     }
   ],

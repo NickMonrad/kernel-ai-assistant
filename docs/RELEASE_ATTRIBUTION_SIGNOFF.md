@@ -12,7 +12,7 @@ The owner rule recorded on #1263 is fail-closed: any Sherpa/Piper/eSpeak voice o
 The release build therefore uses:
 
 - Android native speech recognition for voice input;
-- Cori (Piper) and Android TTS for spoken output; Inflect Micro on flagship arm64 devices;
+- Cori and Northern English Male (Piper) and Android TTS for spoken output; Inflect Micro on flagship arm64 devices;
 - openWakeWord Stage 1/2 and Hey Jandal Stage 3 wake-word assets, plus the Whisper tiny.en verifier downloaded with Hey Jandal; the wake-word assets are CC BY-NC-SA 4.0 per the owner decision on #2017;
 - no Sherpa STT runtime or model, no Piper voice other than Cori and Northern English Male, and no Kokoro runtime.
 

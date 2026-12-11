@@ -54,7 +54,7 @@ class SherpaPiperVoiceTest {
     fun `only Northern English Male and Cori are releaseVisible among Piper voices`() {
         val releaseVisibleVoices = SherpaPiperVoice.entries.filter { it.releaseVisible }
         assertEquals(
-            listOf(SherpaPiperVoice.NorthernEnglishMale, SherpaPiperVoice.CoriHigh),
+            listOf(SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
             releaseVisibleVoices,
         )
     }
@@ -78,7 +78,7 @@ class SherpaPiperVoiceTest {
     @Test
     fun `entriesForBuild release offers only Northern English Male and Cori among Piper voices`() {
         assertEquals(
-            listOf(SherpaPiperVoice.NorthernEnglishMale, SherpaPiperVoice.CoriHigh),
+            listOf(SherpaPiperVoice.CoriHigh, SherpaPiperVoice.NorthernEnglishMale),
             SherpaPiperVoice.entriesForBuild(true),
         )
     }
