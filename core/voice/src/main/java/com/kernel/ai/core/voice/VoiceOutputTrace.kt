@@ -152,8 +152,8 @@ object VoiceOutputTrace {
     internal fun gapLine(engine: String, gapMs: Long): String = "TTS gap engine=$engine gapMs=$gapMs"
 
     /**
-     * One line per reply, after its playback ends. `chunks` counts audio chunks written to the track (one per synthesised
-     * chunk). `gaps` counts starvations of at least [PlaybackGapMeter.THRESHOLD_NANOS]. `underruns` is the hardware
+     * One line per reply, after its playback ends. `chunks` counts waveforms the playback loop received for the track
+     * (not synthesis calls). `gaps` counts starvations of at least [PlaybackGapMeter.THRESHOLD_NANOS]. `underruns` is the hardware
      * track's own underrun count (0 when the track does not report one).
      */
     internal fun replySummaryLine(
