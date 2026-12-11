@@ -338,6 +338,37 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
+    fun `next and previous question or list follow-ups fall through, plain skip commands still route (#2475)`() {
+        val fallThrough = listOf(
+            "and the next one?",
+            "what's the next one",
+            "the next one on the list",
+            "and the previous one?",
+            "what was the previous one",
+            "previous one in the list",
+            "back one page",
+            "go back one step",
+            "last song I added to the list",
+            "what was the last song",
+        )
+        for (input in fallThrough) {
+            assertNotRegexIntent(setOf("next_track", "previous_track"), input)
+        }
+    }
+
+    @Test
+    fun `plain next and previous skip commands route to a track change (#2475)`() {
+        val nextTrack = listOf("next", "next one", "next song", "skip", "skip this one", "skip one")
+        for (input in nextTrack) {
+            assertEquals("next_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
+        }
+        val previousTrack = listOf("previous one", "previous song", "go back one song", "back one", "last song", "last track")
+        for (input in previousTrack) {
+            assertEquals("previous_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
+        }
+    }
+
+    @Test
     fun `stop that alarm ringing is not a cancel, cancel my alarm is`() {
         assertNotRegexIntent(setOf("cancel_alarm"), "stop that alarm ringing")
         assertRegexMatch("cancel_alarm", route("cancel my alarm", null))

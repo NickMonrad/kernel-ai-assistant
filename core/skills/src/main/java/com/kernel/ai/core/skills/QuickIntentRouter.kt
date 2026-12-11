@@ -3855,7 +3855,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "next_track",
             regex = Regex(
-                """^(?:next\s+(?:song|track)|skip)$""",
+                """^(?:next(?:\s+(?:song|track))?|skip)$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ -> emptyMap() },
@@ -5423,6 +5423,9 @@ class QuickIntentRouter(
             if (pattern.reject(match)) continue
             // #2292 — a DND toggle never runs on a negation or a schedule. Keep trying so the input can fall through.
             if (pattern.intentName in DND_TOGGLE_INTENTS && DND_NEGATION_OR_SCHEDULE_RE.containsMatchIn(trimmed)) continue
+            // #2475 — a track change is never a question or a list follow-up ("what's the next one", "previous one in
+            // the list"). Keep trying so the input falls through to the model. Plain skip commands are not affected.
+            if (pattern.intentName in TRACK_CHANGE_INTENTS && TRACK_QUESTION_OR_LIST_RE.containsMatchIn(trimmed)) continue
             val extracted = pattern.paramExtractor(match, trimmed)
             // #2155 — a list_name that spans a sentence or carries a negation is a mis-capture; keep trying.
             if (pattern.intentName in LIST_INTENTS && extracted["list_name"]?.let { UNSAFE_LIST_NAME_RE.containsMatchIn(it) } == true) continue
@@ -6033,6 +6036,14 @@ class QuickIntentRouter(
          * regexes and run without confirmation.
          */
         private val DIRECTIONAL_CLASSIFIER_INTENTS = setOf("next_track", "previous_track", "toggle_dnd_on", "toggle_dnd_off")
+        private val TRACK_CHANGE_INTENTS = setOf("next_track", "previous_track")
+        // #2475 — question or list-context wording on a track change: "what's the next one", "and the previous one?",
+        // "previous one in the list", "last song I added", "back one page", "go back one step". No media-playing signal
+        // reaches the router, so this text rule is the only guard. Plain commands ("next one", "back one") do not match.
+        private val TRACK_QUESTION_OR_LIST_RE = Regex(
+            """^(?:and\s+)?(?:what|which)\b|^and\s+the\b|\?\s*$|\b(?:on|in)\s+the\s+list\b|\bI\s+added\b|\b(?:page|step)s?\b""",
+            RegexOption.IGNORE_CASE,
+        )
         private val DND_TOGGLE_INTENTS = setOf("toggle_dnd_on", "toggle_dnd_off")
         private val CALL_OR_MIC_RE = Regex("""\b(?:calls?|mics?|microphones?)\b""", RegexOption.IGNORE_CASE)
         // #2292 — a DND toggle is an immediate affirmative command. A negation or a schedule ("don't turn on DND",
