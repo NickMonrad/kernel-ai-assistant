@@ -143,11 +143,16 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         REGEX_TIME.find(lower)?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { t ->
+                // A day part next to the hour decides it: evening, night and tonight read a bare hour as pm, and morning
+                // or afternoon keep the plain reading (#2479).
+                val dayPart = REGEX_CALENDAR_DAY_PART.find(lower)?.value
                 params["time"] = when {
                     t.lowercase() == "noon" -> "12:00pm"
                     t.lowercase() == "midnight" -> "12:00am"
-                    t.matches(REGEX_BARE_HOUR) -> "${t.padStart(2, '0')}:00"
-                    else -> t
+                    dayPart == "morning" || dayPart == "afternoon" ->
+                        if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
+                    else -> calendarBareHour(t, eveningCue = dayPart != null)
+                        ?: if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
                 }
             }
         if (!params.containsKey("time")) trailingTime?.let { params["time"] = it }
@@ -212,6 +217,29 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             """(?:at|@|for)\s+(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))""",
         )
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
+        private val REGEX_CALENDAR_BARE_HOUR = Regex("""^([1-9]|1[0-2])(?::([0-5]\d))?(?![\d:])""")
+        private val REGEX_CALENDAR_DAY_PART = Regex("""\b(morning|afternoon|evening|night|tonight)\b""")
+
+        /** Am or pm, or a day part, named after the hour. Such a reply is not a bare hour (#2479). */
+        private val REGEX_CALENDAR_HOUR_CUE =
+            Regex("""(?<!\p{L})(?:[ap]\.?m|morning|afternoon|evening|night|tonight)(?!\p{L})""", RegexOption.IGNORE_CASE)
+
+        /**
+         * A calendar bare hour (#2479): "3" or "3:30" with no am/pm, day part or leading zero. A bare 1 to 7 is pm,
+         * 8 to 11 stay am, and 12 is noon. With [eveningCue] ("tonight", "this evening") a bare 1 to 11 is pm, and a bare
+         * 12 is not guessed (null). Words after the hour are allowed ("7 for the game"). Null when [raw] is not a bare
+         * hour, or names am, pm or a day part, so the caller reads it another way.
+         */
+        internal fun calendarBareHour(raw: String, eveningCue: Boolean = false): String? {
+            val text = raw.trim()
+            val match = REGEX_CALENDAR_BARE_HOUR.find(text) ?: return null
+            if (REGEX_CALENDAR_HOUR_CUE.containsMatchIn(text.substring(match.range.last + 1))) return null
+            val hour = match.groupValues[1].toInt()
+            val minutes = match.groupValues[2].ifEmpty { "00" }
+            if (eveningCue && hour == 12) return null
+            val pm = if (eveningCue) hour in 1..11 else hour in 1..7
+            return "%02d:%s".format(if (pm) hour + 12 else hour, minutes)
+        }
 
         private fun isApostrophe(c: Char): Boolean = c == '\'' || c == '\u2019'
 
@@ -222,15 +250,15 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          * Reads the number after a day and month (#2478), with [nowYear] the current year.
          * - 4 digits: a year from [nowYear] to +10, or one of the two years before it (kept so a past date is refused
          *   downstream). Otherwise a valid HHMM ("1530" is 15:30, "1930" is 19:30). Anything else is ignored.
-         * - 2 digits, or an apostrophe ('27): a year from the current 2-digit year to +10 (26 to 36 now). Without an
-         *   apostrophe, 0 to 23 is a bare hour, read like a bare "at 3". Anything else is ignored.
+         * - 2 digits, or an apostrophe ('27): a year from two years before the current 2-digit year to +10 (24 to 36 in
+         *   2026), as 4-digit years are (#2483). Without an apostrophe, 0 to 23 is a bare hour. Anything else is ignored.
          * - 1 digit: a bare hour.
          */
         internal fun readTrailingNumber(token: String, nowYear: Int): TrailingNumber {
             if (token.isEmpty()) return TrailingNumber(null, null)
             val apostrophe = isApostrophe(token.first())
             val digits = token.dropWhile { isApostrophe(it) }
-            val yearRangeTwoDigit = (nowYear % 100)..(nowYear % 100 + 10)
+            val yearRangeTwoDigit = (nowYear % 100 - 2)..(nowYear % 100 + 10)
             return when (digits.length) {
                 1 -> TrailingNumber(null, "${digits.padStart(2, '0')}:00")
                 2 -> {

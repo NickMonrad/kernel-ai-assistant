@@ -5672,8 +5672,8 @@ class NativeIntentHandlerTest {
         ).apply { isAccessible = true }
 
         // E4B may pass "2027-06-06T09:00:00" as date with no separate time param.
-        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478,
-        // and this handler runs on the real clock, so the fixture is in the future.)
+        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478;
+        // the handler runs on the fixed clock above, so the 2027 fixture stays in the future.)
         val resolved = method.invoke(fixed, "2027-06-06T09:00:00", null) as Pair<*, *>
         val date = resolved.first as java.time.LocalDate
         assertEquals(2027, date.year)
@@ -5991,6 +5991,20 @@ class NativeIntentHandlerTest {
             val result = handler.handle("create_calendar_event", params + ("attendees" to "Sarah"))
 
             assertTrue(result is SkillResult.Failure)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("past date: says the date has already passed, not that it could not be parsed (#2483)")
+        fun pastDateSaysAlreadyPassed() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val result = handler.handle("create_calendar_event", params + ("date" to "2001-01-10"))
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("That date has already passed.", failure.error)
             verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
         }
 

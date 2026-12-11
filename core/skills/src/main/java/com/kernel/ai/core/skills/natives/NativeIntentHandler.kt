@@ -48,13 +48,13 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.DAY_CUE_PARAM
-import com.kernel.ai.core.skills.bareHourIn
 import com.kernel.ai.core.skills.hasEveningCue
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.ImportantDateRecovery
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -965,7 +965,11 @@ class NativeIntentHandler @Inject constructor(
             explicitTimeStr = params["time"],
         ) ?: return SkillResult.Failure(
             "run_intent",
-            "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'.",
+            if (isPastCalendarDateReply(dateStr, clock)) {
+                "$CALENDAR_DATE_PASSED."
+            } else {
+                "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'."
+            },
         )
         val durationMinutes = params["duration_minutes"]?.toIntOrNull() ?: 60
         if (durationMinutes <= 0) {
@@ -3705,9 +3709,10 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     val normalized = input.lowercase()
     val today = LocalDate.now(clock)
 
-    // Relative keywords. "tonight" is today; the calendar handler has no evening time default, so it is the date only.
+    // Relative keywords. "tonight" and "this evening" are today; the calendar handler has no evening time default, so
+    // without a time it is the date only.
     when (normalized) {
-        "today", "tonight" -> return today
+        "today", "tonight", "this evening" -> return today
         "tomorrow" -> return today.plusDays(1)
     }
 
@@ -3990,6 +3995,13 @@ internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateR
     return reply.takeIf { !it.date.isBefore(LocalDate.now(clock)) }
 }
 
+/** The reply to a calendar event whose date is before today (#2483). Shown to the user and given to the model. */
+internal const val CALENDAR_DATE_PASSED = "That date has already passed"
+
+/** True when the date reply reads as a date that is before today: the one case [readCalendarDateReply] refuses (#2483). */
+internal fun isPastCalendarDateReply(dateStr: String, clock: Clock): Boolean =
+    readCalendarDateReplyUnchecked(dateStr, clock)?.date?.isBefore(LocalDate.now(clock)) == true
+
 private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): CalendarDateReply? {
     // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
     val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
@@ -4030,11 +4042,8 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
     }
     // A year or other long number ("Christmas 2027") is not a clock time.
     if (timeText.isEmpty() || !timeText[0].isDigit() || timeText.takeWhile { it.isDigit() }.length > 2) return null
-    if (eveningCue) {
-        bareHourIn(timeText, evening = true)?.let { bare ->
-            return if (bare.hour in 5..11) "%02d:%02d".format(bare.hour + 12, bare.minute) else null
-        }
-    }
+    // A bare hour is pm for 1 to 7 (8 to 11 stay am) with no cue; with "tonight" or "this evening" 1 to 11 is pm (#2479).
+    CalendarSlotExtractor.calendarBareHour(timeText, eveningCue)?.let { return it }
     val parsed = QuickIntentRouter.parseClockTime(timeText).params
     val hours = parsed["hours"]?.toIntOrNull() ?: return null
     val minutes = parsed["minutes"]?.toIntOrNull() ?: return null

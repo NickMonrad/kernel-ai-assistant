@@ -230,9 +230,9 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
-    fun `a two digit year is 26 to 36 now, or an apostrophe in that range`() {
-        assertEquals("25 Dec", extractParams("add dentist on Dec 25 24")["date"])
-        assertEquals("25 Dec", extractParams("add dentist on Dec 25 25")["date"])
+    fun `a two digit year is two years back to 10 ahead of now, as a four digit year is (#2483)`() {
+        assertEquals("25 Dec 2024", extractParams("add dentist on Dec 25 24")["date"])
+        assertEquals("25 Dec 2025", extractParams("add dentist on Dec 25 25")["date"])
         assertEquals("5 June 2030", extractParams("add dentist on June 5 30")["date"])
         assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 27")["date"])
         assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec '27")["date"])

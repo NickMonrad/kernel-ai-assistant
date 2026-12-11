@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.natives.CALENDAR_DATE_PASSED
+import com.kernel.ai.core.skills.natives.isPastCalendarDateReply
 import com.kernel.ai.core.skills.natives.parseImportantDateInput
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
 import java.time.Clock
@@ -67,12 +69,12 @@ class CalendarDateValidator(
     private val question: String,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) : SlotValidator {
-    override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult =
-        if (resolveCalendarDateReply(value.trim(), clock) != null) {
-            SlotValidationResult.valid()
-        } else {
-            SlotValidationResult.invalid("Sorry, I didn't catch that. $question")
-        }
+    override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult = when {
+        resolveCalendarDateReply(value.trim(), clock) != null -> SlotValidationResult.valid()
+        // A date before today is named as such, not as a parse failure (#2483).
+        isPastCalendarDateReply(value.trim(), clock) -> SlotValidationResult.invalid("$CALENDAR_DATE_PASSED. $question")
+        else -> SlotValidationResult.invalid("Sorry, I didn't catch that. $question")
+    }
 }
 
 /**
