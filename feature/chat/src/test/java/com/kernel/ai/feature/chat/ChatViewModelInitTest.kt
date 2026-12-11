@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.google.ai.edge.litertlm.ToolProvider
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.BackendType
@@ -86,6 +87,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -1531,6 +1533,53 @@ class ChatViewModelInitTest {
         }
 
         assertEquals(installsBeforeCities, systemPrompts.size, systemPrompts.joinToString(separator = "\n---\n"))
+    }
+
+    @Test
+    fun `auto title still lands after the chat view model is cleared`() = runTest(dispatcher) {
+        // #2499: leaving the chat right after the second reply must not cancel its title. The title runs in an
+        // outliving scope, so clearing the ViewModel while the one-shot is in flight still saves the title.
+        val systemPrompts = mutableListOf<String>()
+        val epoch = MutableStateFlow(0L)
+        stubEpochChat(systemPrompts, MutableStateFlow(true), epoch, MutableSharedFlow(extraBufferCapacity = 1))
+        val titleRequested = CompletableDeferred<Unit>()
+        val releaseTitle = CompletableDeferred<Unit>()
+        val renamed = CompletableDeferred<String>()
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } coAnswers {
+            val prompt = firstArg<String>()
+            if (prompt.startsWith("Reply with ONLY a short conversation title")) {
+                titleRequested.complete(Unit)
+                releaseTitle.await()
+                "Trip to Rome"
+            } else {
+                ""
+            }
+        }
+        coEvery { conversationRepository.renameConversation(any(), any()) } answers {
+            // The first-message placeholder is also a rename; only the smart title completes the test.
+            if (secondArg<String>() == "Trip to Rome") renamed.complete("Trip to Rome")
+        }
+
+        val viewModel = createViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Rome.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+        viewModel.onInputChanged("Tell me a short fact about Paris.")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        // Leave the chat before the title request starts, then let it finish.
+        ViewModelStore().apply { put("chat-view-model", viewModel) }.clear()
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { titleRequested.await() }
+        }
+        releaseTitle.complete(Unit)
+        val title = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { renamed.await() }
+        }
+
+        assertEquals("Trip to Rome", title)
     }
 
     @Test

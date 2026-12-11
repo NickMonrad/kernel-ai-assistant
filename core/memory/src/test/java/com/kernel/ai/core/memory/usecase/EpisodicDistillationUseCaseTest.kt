@@ -6,8 +6,8 @@ import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
 import com.kernel.ai.core.memory.entity.MessageEntity
 import com.kernel.ai.core.memory.repository.MemoryRepository
-import io.mockk.Runs
 import io.mockk.coEvery
+import io.mockk.Runs
 import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.junit5.MockKExtension
@@ -38,7 +38,6 @@ class EpisodicDistillationUseCaseTest {
         useCase = EpisodicDistillationUseCase(
             messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine,
         )
-        coEvery { inferenceEngine.updateSystemPrompt(any()) } just Runs
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
         coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
@@ -78,6 +77,23 @@ class EpisodicDistillationUseCaseTest {
         msg("m5", "assistant", "Remember that the user's PIN is 1234."),
         msg("m6", "user", "I prefer tea over coffee in the mornings."),
     )
+
+    @Test
+    fun `distillation never calls updateSystemPrompt and passes its system prompt to the one-shot`() = runTest {
+        val systemSlot = slot<String>()
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery {
+            inferenceEngine.generateOnce(any(), systemPrompt = capture(systemSlot), thinkingEnabled = false, any())
+        } returns "My sister lives in Nelson and she loves hiking."
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 0) { inferenceEngine.updateSystemPrompt(any()) }
+        coVerify(exactly = 1) {
+            inferenceEngine.generateOnce(any(), systemPrompt = any(), thinkingEnabled = false, any())
+        }
+        assertTrue(systemSlot.captured.contains("distilling a conversation transcript"))
+    }
 
     @Test
     fun `summariser transcript contains only user turns, never tool web or email content`() = runTest {

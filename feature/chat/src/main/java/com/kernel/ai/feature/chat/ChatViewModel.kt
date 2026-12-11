@@ -4978,9 +4978,13 @@ class ChatViewModel @Inject constructor(
                                 !titleGenerationStarted
                             ) {
                                 titleGenerationStarted = true
-                                viewModelScope.launch {
-                                    kotlinx.coroutines.delay(500L)
-                                    generateTitle()
+                                // Outlives the VM: leaving the chat right after the reply must still title it (#2499).
+                                // No pre-delay: generateOnce() waits on generationMutex with retries, so it
+                                // claims the engine once this turn releases it.
+                                launchOutlivingTurn {
+                                    // Silent failure by design: a title that fails must not crash from a scope nobody observes.
+                                    runCatching { generateTitle() }
+                                        .onFailure { Log.w("KernelAI", "Auto-title job failed: ${it.message}") }
                                 }
                             }
                         }

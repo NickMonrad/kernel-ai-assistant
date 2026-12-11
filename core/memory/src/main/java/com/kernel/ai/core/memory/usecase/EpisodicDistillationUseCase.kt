@@ -131,18 +131,20 @@ $transcript
 [END CONVERSATION]
             """.trimIndent()
 
-            // Distillation runs when the chat VM is closing. Reset the system prompt first so the
-            // summariser only sees the transcript below rather than the active chat session's
-            // user profile or prior KV-cache context.
-            inferenceEngine.updateSystemPrompt(
-                """
+            // Distillation runs when the chat VM is closing. Pass its system prompt to the one-shot so
+            // the summariser only sees the transcript below rather than the active chat session's
+            // user profile or prior KV-cache context. generateOnce swaps and restores the config
+            // without resetting the live conversation, so an open chat's reply is not cancelled (#2499).
+            val response = inferenceEngine.generateOnce(
+                prompt,
+                systemPrompt = """
 You are distilling a conversation transcript into episodic memories.
 Use ONLY facts explicitly present in the transcript provided by the user.
 Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
 Return only standalone memory sentences, one per line, with no bullets or numbering.
-                """.trimIndent()
+                """.trimIndent(),
+                thinkingEnabled = false,
             )
-            val response = inferenceEngine.generateOnce(prompt, thinkingEnabled = false)
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
                 return
