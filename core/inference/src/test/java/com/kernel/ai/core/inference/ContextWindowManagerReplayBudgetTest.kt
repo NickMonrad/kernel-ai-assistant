@@ -130,9 +130,15 @@ class ContextWindowManagerReplayBudgetTest {
     // #2419: thinking has no output cap, so it may run only when THINKING_MIN_HEADROOM_TOKENS remain beyond the reserve.
     @Test
     fun thinkingHasRoom_boundaryIsTheThinkingHeadroom() {
-        // 7000 - 4000 - prompt - 1024 = headroom. Prompt 952 leaves exactly 1024; prompt 953 leaves 1023.
-        assertTrue(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 4000, promptTokens = 952))
-        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 4000, promptTokens = 953))
+        // 7000 - 3000 - prompt - 1024 = headroom. Prompt 928 leaves exactly 2048; prompt 929 leaves 2047.
+        assertTrue(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 3000, promptTokens = 928))
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 3000, promptTokens = 929))
+    }
+
+    @Test
+    fun thinkingHasRoom_offAtTheMainFailurePoint() {
+        // Main's failing turn: native 5,145 going in, about 1,850 headroom. Must be below the threshold.
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 4100, promptTokens = 26))
     }
 
     @Test

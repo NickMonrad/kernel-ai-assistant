@@ -119,9 +119,10 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
 
         withTimeout(3_000) { inferenceEngine.resetConversation() }
 
@@ -268,9 +269,10 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
         every { InferenceGenerationService.startInternal(any()) } just runs
         every { InferenceGenerationService.stopInternal(any()) } just runs
 
@@ -391,9 +393,10 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
 
         assertTrue(runCatching { inferenceEngine.generate("next turn").toList() }.isFailure)
         assertFalse(inferenceEngine.isReady.value)
@@ -437,9 +440,10 @@ class LiteRtInferenceEngineCancellationTest {
         setPrivateField(inferenceEngine, "engine", runtime)
         setPrivateField(
             inferenceEngine,
-            "currentConfig",
+            "chatConfig",
             ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU),
         )
+        setPrivateField(inferenceEngine, "installedConfig", ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU))
         return runtime
     }
 

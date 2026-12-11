@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.callbackFlow
@@ -77,6 +78,11 @@ private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
 /** Mirrors LiteRT-LM's per-conversation tool-call limit. */
 private const val RECURRING_TOOL_CALL_LIMIT = 25
+
+/**
+ * Longest wait for cancelled native work to report its terminal callback before the conversation is closed (#2418).
+ */
+private const val NATIVE_SETTLE_TIMEOUT_MS = 5_000L
 /** Preferences for bounded, one-shot lifecycle probes in debuggable builds only (#1758). */
 private const val DEBUG_INIT_PROBE_PREFS = "pr1758_init_probe"
 private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
@@ -925,7 +931,13 @@ class LiteRtInferenceEngine @Inject constructor(
     private var engine: Engine? = null
     @Volatile
     private var conversation: com.google.ai.edge.litertlm.Conversation? = null
-    private var currentConfig: ModelConfig? = null
+    private var chatConfig: ModelConfig? = null
+    /**
+     * The config [conversation] was actually built with (#2418). Set only after a native conversation is created with
+     * it. [chatConfig] is the config the chat needs and is never set to a one-shot's config. A send rebuilds first
+     * when the two differ.
+     */
+    private var installedConfig: ModelConfig? = null
     /** True once a message has been sent into [conversation]; cleared when it is rebuilt (#1920). */
     private var conversationDirty = false
     /**
@@ -939,7 +951,7 @@ class LiteRtInferenceEngine @Inject constructor(
     private var conversationRebuildCount = 0
 
     /** The model currently loaded by the engine, from the resolved [initialize] config. */
-    override val loadedModelPath: String? get() = currentConfig?.modelPath
+    override val loadedModelPath: String? get() = chatConfig?.modelPath
 
     /** Ensures only one generation (chat or isolated) runs at a time. */
     private val generationMutex = Mutex()
@@ -1177,10 +1189,11 @@ class LiteRtInferenceEngine @Inject constructor(
                         }
                         engine = eng
                         conversation = createdConversation
+                        installedConfig = resolvedConfig
                         _conversationEpoch.update { it + 1 }
                         conversationDirty = false
                         conversationPoisoned = false
-                        currentConfig = resolvedConfig
+                        chatConfig = resolvedConfig
                         _activeBackend.value = backendType
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
@@ -1236,7 +1249,8 @@ class LiteRtInferenceEngine @Inject constructor(
 
             val staleConversation = conversation
             val staleEngine = engine
-            currentConfig = null
+            chatConfig = null
+            installedConfig = null
             _activeBackend.value = null
             _resolvedMaxTokens.value = 0
 
@@ -1285,7 +1299,7 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun resetConversation() {
         withContext(LlmDispatcher) {
             val eng = engine ?: return@withContext
-            val config = currentConfig ?: return@withContext
+            val config = chatConfig ?: return@withContext
             val backend = _activeBackend.value ?: BackendType.CPU
 
             // Periodic full restarts are disabled by default; the debug-only global setting
@@ -1310,7 +1324,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 return@withContext
             }
             gpuResetCount = restartDecision.updatedCount
-            if (!conversationDirty && conversation != null && !_isGenerating.value) {
+            if (!conversationDirty && conversation != null && !_isGenerating.value && installedConfig == config) {
                 Log.d(TAG, "resetConversation: conversation clean, skipping rebuild")
                 return@withContext
             }
@@ -1379,7 +1393,7 @@ class LiteRtInferenceEngine @Inject constructor(
             _isReady.value = false
             return
         }
-        val config = currentConfig ?: run {
+        val config = chatConfig ?: run {
             _isReady.value = false
             return
         }
@@ -1414,7 +1428,7 @@ class LiteRtInferenceEngine @Inject constructor(
 
     override suspend fun updateSystemPrompt(systemPrompt: String) {
         withContext(LlmDispatcher) {
-            val config = currentConfig ?: return@withContext
+            val config = chatConfig ?: return@withContext
             resetConversationForConfig(config.copy(systemPrompt = systemPrompt), "updateSystemPrompt")
         }
     }
@@ -1437,10 +1451,11 @@ class LiteRtInferenceEngine @Inject constructor(
             safeClose(conversation, "conversation")
             safeClose(engine, "engine")
             conversation = null
+            installedConfig = null
             engine = null
             _activeBackend.value = null
             _resolvedMaxTokens.value = 0
-            currentConfig = null
+            chatConfig = null
             Log.i(TAG, "Engine shut down")
         }
     }
@@ -1463,9 +1478,10 @@ class LiteRtInferenceEngine @Inject constructor(
             safeClose(conversation, "conversation")
             safeClose(engine, "engine")
             conversation = null
+            installedConfig = null
             engine = null
             _activeBackend.value = null
-            currentConfig = null
+            chatConfig = null
             Log.i(TAG, "Engine released due to memory pressure")
         }
     }
@@ -1547,7 +1563,7 @@ class LiteRtInferenceEngine @Inject constructor(
         }
 
         val conv = try {
-            if (conversationPoisoned) replaceCancelledConversation()
+            if (conversationNeedsRebuildBeforeSend()) replaceCancelledConversation()
             conversation
         } catch (e: Exception) {
             close(InferenceException("Failed to replace cancelled conversation: ${e.message}", e))
@@ -1565,7 +1581,7 @@ class LiteRtInferenceEngine @Inject constructor(
         var visibleChunkCount = 0
         var thinkingCharCount = 0
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
-        val thinkingEnabledForGeneration = currentConfig?.thinkingEnabled == true && thinkingOverride != false
+        val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
             thinkingEnabled = thinkingEnabledForGeneration,
             onAmbiguousProtocol = { length ->
@@ -1954,171 +1970,183 @@ class LiteRtInferenceEngine @Inject constructor(
         stopOnFirstJsonObject: Boolean,
     ): String {
         return withContext(LlmDispatcher) {
-            val config = currentConfig ?: return@withContext ""
+            val chat = chatConfig ?: return@withContext ""
             val requestedSystemPrompt = systemPrompt?.takeIf { it.isNotBlank() }
-            val requestedThinkingEnabled = thinkingEnabled ?: config.thinkingEnabled
-            val requestedConfig = config.copy(
-                systemPrompt = requestedSystemPrompt ?: config.systemPrompt,
+            val requestedThinkingEnabled = thinkingEnabled ?: chat.thinkingEnabled
+            val requestedConfig = chat.copy(
+                systemPrompt = requestedSystemPrompt ?: chat.systemPrompt,
                 thinkingEnabled = requestedThinkingEnabled,
             )
-            val shouldSwapConfig = requestedConfig != config
+            val shouldSwapConfig = requestedConfig != chat
             val timeoutMs = generateOnceTimeoutOverrideMs ?: if (requestedSystemPrompt != null) 60_000L else 30_000L
+
+            // One mutex hold covers the swap, the send and the restore (#2418). A queued generate() or
+            // generateStructuredOnce() waits here, so it never sends into the swapped conversation.
+            var acquired = false
+            for (attempt in 0 until 20) {
+                if (generationMutex.tryLock()) {
+                    acquired = true
+                    break
+                }
+                Log.d(TAG, "generateOnce: mutex busy, retry ${attempt + 1}/20")
+                delay(250L)
+            }
+            if (!acquired) {
+                Log.w(TAG, "generateOnce: failed to acquire mutex after 5s — engine busy")
+                return@withContext ""
+            }
+            _isGenerating.value = true
+            var serviceStarted = false
+            var sentConversation: Conversation? = null
+            val nativeSettled = CompletableDeferred<Unit>()
             try {
-                if (shouldSwapConfig) {
-                    resetConversationForConfig(requestedConfig, "generateOnceSwap")
-                }
-                if (conversation == null) return@withContext ""
-                _conversationEpoch.update { it + 1 }
-                var acquired = false
-                for (attempt in 0 until 20) {
-                    if (generationMutex.tryLock()) {
-                        acquired = true
-                        break
-                    }
-                    Log.d(TAG, "generateOnce: mutex busy, retry ${attempt + 1}/20")
-                    delay(250L)
-                }
-                if (!acquired) {
-                    Log.w(TAG, "generateOnce: failed to acquire mutex after 5s — engine busy")
-                    return@withContext ""
-                }
-                _isGenerating.value = true
-                var serviceStarted = false
-                try {
-                    if (conversationPoisoned) replaceCancelledConversation()
-                    val conv = conversation ?: return@withContext ""
-                    val response = StringBuilder()
-                    val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
-                    val latch = CompletableDeferred<String>()
-                    val finished = AtomicBoolean(false)
-                    val toolCallCount = AtomicInteger(0)
+                installConversationLocked(
+                    requestedConfig,
+                    freshHistory = shouldSwapConfig,
+                    reason = if (shouldSwapConfig) "generateOnceSwap" else "generateOnceInstall",
+                )
+                val conv = conversation ?: return@withContext ""
+                val response = StringBuilder()
+                val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
+                val latch = CompletableDeferred<String>()
+                val finished = AtomicBoolean(false)
+                val toolCallCount = AtomicInteger(0)
 
-                    fun sendMessage(send: (MessageCallback) -> Unit) {
-                        val callback =
-                            object : MessageCallback {
-                                @Volatile
-                                private var pendingToolResponse: Message? = null
-                                @Volatile
-                                private var continuationScheduled = false
+                fun sendMessage(send: (MessageCallback) -> Unit) {
+                    val callback =
+                        object : MessageCallback {
+                            @Volatile
+                            private var pendingToolResponse: Message? = null
+                            @Volatile
+                            private var continuationScheduled = false
 
-                                override fun onMessage(message: Message) {
-                                    if (finished.get()) return
-                                    if (message.toolCalls.isNotEmpty()) {
-                                        if (toolCallCount.incrementAndGet() > RECURRING_TOOL_CALL_LIMIT) {
-                                            if (finished.compareAndSet(false, true)) {
-                                                latch.completeExceptionally(
-                                                    InferenceException(
-                                                        "Exceeded recurring tool call limit of " +
-                                                            RECURRING_TOOL_CALL_LIMIT,
-                                                    ),
-                                                )
-                                            }
-                                            return
-                                        }
-
-                                        try {
-                                            val toolResponses = ArrayList<Content>(message.toolCalls.size)
-                                            for (toolCall in message.toolCalls) {
-                                                val arguments = toolCallJsonSerializer
-                                                    .toJsonTree(toolCall.arguments)
-                                                    .asJsonObject
-                                                val result = conv.toolManager.execute(toolCall.name, arguments)
-                                                toolResponses += Content.ToolResponse(toolCall.name, result)
-                                            }
-                                            pendingToolResponse = Message.tool(Contents.of(toolResponses))
-                                        } catch (e: Exception) {
-                                            if (finished.compareAndSet(false, true)) {
-                                                latch.completeExceptionally(
-                                                    InferenceException("Tool execution failed: ${e.message}", e),
-                                                )
-                                            }
+                            override fun onMessage(message: Message) {
+                                if (finished.get()) return
+                                if (message.toolCalls.isNotEmpty()) {
+                                    if (toolCallCount.incrementAndGet() > RECURRING_TOOL_CALL_LIMIT) {
+                                        if (finished.compareAndSet(false, true)) {
+                                            latch.completeExceptionally(
+                                                InferenceException(
+                                                    "Exceeded recurring tool call limit of " +
+                                                        RECURRING_TOOL_CALL_LIMIT,
+                                                ),
+                                            )
                                         }
                                         return
                                     }
 
-                                    val text = message.toString()
-                                    if (text.isEmpty() || text.startsWith("<ctrl")) return
-                                    response.append(text)
-                                    val completedJson = jsonAccumulator?.append(text)
-                                    if (completedJson != null && finished.compareAndSet(false, true)) {
-                                        latch.complete(completedJson)
-                                        try {
-                                            cancelConversation(conv)
-                                        } catch (cancelError: Exception) {
-                                            Log.d(
-                                                TAG,
-                                                "generateOnce: cancelProcess failed after JSON completion — ignoring",
-                                                cancelError,
+                                    try {
+                                        val toolResponses = ArrayList<Content>(message.toolCalls.size)
+                                        for (toolCall in message.toolCalls) {
+                                            val arguments = toolCallJsonSerializer
+                                                .toJsonTree(toolCall.arguments)
+                                                .asJsonObject
+                                            val result = conv.toolManager.execute(toolCall.name, arguments)
+                                            toolResponses += Content.ToolResponse(toolCall.name, result)
+                                        }
+                                        pendingToolResponse = Message.tool(Contents.of(toolResponses))
+                                    } catch (e: Exception) {
+                                        if (finished.compareAndSet(false, true)) {
+                                            latch.completeExceptionally(
+                                                InferenceException("Tool execution failed: ${e.message}", e),
                                             )
                                         }
                                     }
+                                    return
                                 }
 
-                                override fun onDone() {
-                                    val toolResponse = pendingToolResponse
-                                    if (toolResponse != null) {
-                                        if (continuationScheduled || finished.get()) return
-                                        continuationScheduled = true
-                                        try {
-                                            sendMessage { callback ->
-                                                conv.sendMessageAsync(toolResponse, callback, emptyMap())
-                                            }
-                                        } catch (e: Exception) {
-                                            if (finished.compareAndSet(false, true)) {
-                                                latch.completeExceptionally(e)
-                                            }
-                                        }
-                                        return
-                                    }
-                                    if (continuationScheduled) return
-                                    if (finished.compareAndSet(false, true)) {
-                                        latch.complete(response.toString())
-                                    }
-                                }
-
-                                override fun onError(throwable: Throwable) {
-                                    markConversationPoisoned(conv)
-                                    if (!continuationScheduled && finished.compareAndSet(false, true)) {
-                                        latch.completeExceptionally(throwable)
+                                val text = message.toString()
+                                if (text.isEmpty() || text.startsWith("<ctrl")) return
+                                response.append(text)
+                                val completedJson = jsonAccumulator?.append(text)
+                                if (completedJson != null && finished.compareAndSet(false, true)) {
+                                    latch.complete(completedJson)
+                                    try {
+                                        cancelConversation(conv)
+                                    } catch (cancelError: Exception) {
+                                        Log.d(
+                                            TAG,
+                                            "generateOnce: cancelProcess failed after JSON completion — ignoring",
+                                            cancelError,
+                                        )
                                     }
                                 }
                             }
-                        send(callback)
-                    }
 
-                    currentCoroutineContext().ensureActive()
-                    conversationDirty = true
-                    InferenceGenerationService.startInternal(context)
-                    serviceStarted = true
-                    sendMessage { callback ->
-                        conv.sendMessageAsync(
-                            Contents.of(Content.Text(prompt)),
-                            callback,
-                            if (requestedThinkingEnabled) mapOf("enable_thinking" to true) else emptyMap(),
-                        )
-                    }
-                    try {
-                        withTimeout(timeoutMs) { latch.await() }
-                    } catch (e: TimeoutCancellationException) {
-                        try {
-                            cancelConversation(conv)
-                        } catch (cancelError: Exception) {
-                            Log.w(TAG, "generateOnce: cancelProcess failed after timeout — ignoring", cancelError)
+                            override fun onDone() {
+                                val toolResponse = pendingToolResponse
+                                // Terminal unless a tool continuation is about to run (#2418).
+                                if (toolResponse == null || continuationScheduled || finished.get()) nativeSettled.complete(Unit)
+                                if (toolResponse != null) {
+                                    if (continuationScheduled || finished.get()) return
+                                    continuationScheduled = true
+                                    try {
+                                        sendMessage { callback ->
+                                            conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                        }
+                                    } catch (e: Exception) {
+                                        if (finished.compareAndSet(false, true)) {
+                                            latch.completeExceptionally(e)
+                                        }
+                                    }
+                                    return
+                                }
+                                if (continuationScheduled) return
+                                if (finished.compareAndSet(false, true)) {
+                                    latch.complete(response.toString())
+                                }
+                            }
+
+                            override fun onError(throwable: Throwable) {
+                                markConversationPoisoned(conv)
+                                nativeSettled.complete(Unit)
+                                if (!continuationScheduled && finished.compareAndSet(false, true)) {
+                                    latch.completeExceptionally(throwable)
+                                }
+                            }
                         }
-                        Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation — returning empty")
-                        ""
-                    }
-                } finally {
-                    _isGenerating.value = false
-                    try {
-                        if (serviceStarted) InferenceGenerationService.stopInternal(context)
-                    } finally {
-                        generationMutex.unlock()
-                    }
+                    send(callback)
+                }
+
+                currentCoroutineContext().ensureActive()
+                conversationDirty = true
+                InferenceGenerationService.startInternal(context)
+                serviceStarted = true
+                sentConversation = conv
+                sendMessage { callback ->
+                    conv.sendMessageAsync(
+                        Contents.of(Content.Text(prompt)),
+                        callback,
+                        if (requestedThinkingEnabled) mapOf("enable_thinking" to true) else emptyMap(),
+                    )
+                }
+                try {
+                    withTimeout(timeoutMs) { latch.await() }
+                } catch (e: TimeoutCancellationException) {
+                    Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation — returning empty")
+                    ""
                 }
             } finally {
-                if (shouldSwapConfig) {
-                    resetConversationForConfig(config, "generateOnceRestore")
+                // Any exit that can leave native decode running (timeout, cancellation, stop) stops it and waits for
+                // its terminal callback before the conversation is closed or restored (#2418).
+                withContext(NonCancellable) {
+                    try {
+                        sentConversation?.let { cancelAndSettle(it, nativeSettled, "generateOnce") }
+                    } finally {
+                        _isGenerating.value = false
+                        try {
+                            if (serviceStarted) InferenceGenerationService.stopInternal(context)
+                        } finally {
+                            try {
+                                // Restore the chat config as it is now, not as it was when this one-shot started (M3).
+                                chatConfig?.let {
+                                    installConversationLocked(it, freshHistory = shouldSwapConfig, reason = "generateOnceRestore")
+                                }
+                            } finally {
+                                generationMutex.unlock()
+                            }
+                        }
+                    }
                 }
                 // The one-shot wrote into the shared conversation. A chat turn that read the epoch while it waited or ran
                 // must see a later epoch and rebuild its history (#1703, N3).
@@ -2126,6 +2154,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
         }
     }
+
     override suspend fun generateStructuredOnce(
         prompt: String,
         spec: StructuredOutputSpec,
@@ -2133,8 +2162,8 @@ class LiteRtInferenceEngine @Inject constructor(
         thinkingEnabled: Boolean?,
     ): String {
         return withContext(LlmDispatcher) {
-            val config = currentConfig ?: run {
-                Log.w(TAG, "generateStructuredOnce: currentConfig is null — engine not initialized?")
+            val config = chatConfig ?: run {
+                Log.w(TAG, "generateStructuredOnce: chatConfig is null — engine not initialized?")
                 return@withContext ""
             }
             Log.d(
@@ -2186,7 +2215,6 @@ class LiteRtInferenceEngine @Inject constructor(
                 try {
                     // Now safe to swap config and close shared conversation
                     if (shouldSwapConfig) {
-                        currentConfig = requestedConfig
                         safeClose(conversation, "conversation")
                         // Never keep a closed handle: the restore below must rebuild it (#1920).
                         conversation = null
@@ -2216,6 +2244,8 @@ class LiteRtInferenceEngine @Inject constructor(
                             resetExperimentalFlags()
                             return@withContext ""
                         }
+                        val nativeSettled = CompletableDeferred<Unit>()
+                        var structuredSent = false
                         _isGenerating.value = true
                         try {
                             val latch = CompletableDeferred<String>()
@@ -2227,6 +2257,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             currentCoroutineContext().ensureActive()
                             InferenceGenerationService.startInternal(context)
                             serviceStarted = true
+                            structuredSent = true
                             conv.sendMessageAsync(
                                 Contents.of(Content.Text(prompt)),
                                 object : MessageCallback {
@@ -2299,6 +2330,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onDone() {
+                                        nativeSettled.complete(Unit)
                                         if (finished.compareAndSet(false, true)) {
                                             if (capturedToolJson.get() != null) return
                                             Log.w(
@@ -2315,6 +2347,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onError(throwable: Throwable) {
+                                        nativeSettled.complete(Unit)
                                         if (finished.compareAndSet(false, true)) {
                                             Log.e(
                                                 TAG,
@@ -2331,7 +2364,6 @@ class LiteRtInferenceEngine @Inject constructor(
                             try {
                                 result = withTimeout(timeoutMs) { latch.await() }
                             } catch (e: TimeoutCancellationException) {
-                                try { conv.cancelProcess() } catch (ce: Exception) {}
                                 Log.w(TAG, "generateStructuredOnce: timed out after ${timeoutMs / 1000}s")
                                 result = ""
                             }
@@ -2342,19 +2374,31 @@ class LiteRtInferenceEngine @Inject constructor(
                             result
                         } finally {
                             _isGenerating.value = false
+                            // Parent cancellation can leave decode running: stop it and wait before closing (#2418).
+                            withContext(NonCancellable) {
+                                if (structuredSent) cancelAndSettle(conv, nativeSettled, "generateStructuredOnce")
+                            }
                             safeClose(conv, "structured-conv")
                         }
                     } finally {
                         resetExperimentalFlags()
                     }
                 } finally {
-                    try {
-                        if (serviceStarted) InferenceGenerationService.stopInternal(context)
-                    } finally {
-                        generationMutex.unlock()
-                    }
-                    if (shouldSwapConfig) {
-                        resetConversationForConfig(config, "generateStructuredRestore")
+                    // Restore under the same mutex hold, so no queued send runs on the swapped conversation (#2418).
+                    withContext(NonCancellable) {
+                        try {
+                            if (serviceStarted) InferenceGenerationService.stopInternal(context)
+                        } finally {
+                            try {
+                                if (shouldSwapConfig) {
+                                    chatConfig?.let {
+                                        installConversationLocked(it, freshHistory = true, reason = "generateStructuredRestore")
+                                    }
+                                }
+                            } finally {
+                                generationMutex.unlock()
+                            }
+                        }
                     }
                 }
             } catch (ce: CancellationException) {
@@ -2369,11 +2413,13 @@ class LiteRtInferenceEngine @Inject constructor(
     private suspend fun resetConversationForConfig(config: ModelConfig, reason: String) {
         val eng = engine ?: return
         val backend = _activeBackend.value ?: BackendType.CPU
-        if (!conversationDirty && conversation != null && !_isGenerating.value && config == currentConfig) {
-            Log.d(TAG, "resetConversationForConfig reason=$reason: conversation clean, config unchanged; no rebuild")
+        // Set before the skip check and the rebuild: a restore that is cancelled while it waits for the mutex
+        // still leaves the requested config, and the next send rebuilds if the native conversation differs (#2418).
+        chatConfig = config
+        if (!conversationDirty && conversation != null && !_isGenerating.value && config == installedConfig) {
+            Log.d(TAG, "resetConversationForConfig reason=$reason: conversation clean, config installed; no rebuild")
             return
         }
-        currentConfig = config
 
         if (_isGenerating.value) {
             Log.d(TAG, "resetConversationForConfig: signalling cancellation to active generation")
@@ -2383,6 +2429,11 @@ class LiteRtInferenceEngine @Inject constructor(
         val resetStartedAt = System.currentTimeMillis()
         generationMutex.withLock {
             val lockWaitMs = System.currentTimeMillis() - resetStartedAt
+            if (!conversationDirty && conversation != null && !conversationPoisoned && config == installedConfig) {
+                // A one-shot restore installed this config while the reset waited for the mutex (#2418).
+                Log.d(TAG, "resetConversationForConfig reason=$reason: installed while waiting; no rebuild")
+                return@withLock
+            }
             safeClose(conversation, "conversation")
             conversation = null
             val createStartedAt = System.currentTimeMillis()
@@ -2626,12 +2677,62 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /**
-     * Replaces a cancelled [conversation] with a fresh one on the current config. Callers hold [generationMutex].
+     * Callers hold [generationMutex]. Makes [conversation] a native conversation built with [config]. It is replaced
+     * when it is missing, poisoned, built with another config, or (with [freshHistory]) dirty. Callers settle native
+     * work with [cancelAndSettle] before this closes the old conversation (#2418).
+     */
+    private fun installConversationLocked(config: ModelConfig, freshHistory: Boolean, reason: String) {
+        val eng = engine ?: return
+        val stale = conversation == null || conversationPoisoned || installedConfig != config ||
+            (freshHistory && conversationDirty)
+        if (!stale) return
+        safeClose(conversation, "conversation")
+        conversation = null
+        try {
+            conversation = createConversationRebuild(eng, _activeBackend.value ?: BackendType.CPU, config, reason)
+        } finally {
+            resetExperimentalFlags()
+        }
+    }
+
+    /**
+     * Callers hold [generationMutex]. Cancels native work still running on [conv] and waits, bounded, for its terminal
+     * callback, so the conversation is not closed under a running decode (#2418). Returns at once when [settled] is
+     * already complete.
+     */
+    private suspend fun cancelAndSettle(conv: Conversation, settled: CompletableDeferred<Unit>, label: String) {
+        if (settled.isCompleted) return
+        try {
+            cancelConversation(conv)
+        } catch (e: Exception) {
+            // cancelProcess threw, so no terminal callback is coming; waiting would only add the full bound.
+            Log.w(TAG, "$label: cancelProcess failed before close", e)
+            return
+        }
+        if (withTimeoutOrNull(NATIVE_SETTLE_TIMEOUT_MS) { settled.await() } == null) {
+            Log.w(TAG, "$label: native work did not settle within ${NATIVE_SETTLE_TIMEOUT_MS}ms — closing anyway")
+        }
+    }
+
+    /**
+     * True when the shared [conversation] must be replaced before the next send: it was cancelled or failed, or it is
+     * missing or was not built with [chatConfig]. The last case covers a one-shot swap whose restore was cancelled
+     * or failed, so a send never runs under another prompt (#2418). Callers hold [generationMutex].
+     */
+    private fun conversationNeedsRebuildBeforeSend(): Boolean {
+        if (conversationPoisoned) return true
+        val config = chatConfig ?: return false
+        return conversation == null || installedConfig != config
+    }
+
+    /**
+     * Replaces the shared [conversation] with a fresh one on the current config. Callers hold [generationMutex].
      * Closing the old conversation waits for its native tasks to settle.
      */
     private fun replaceCancelledConversation() {
         val eng = engine ?: return
-        val config = currentConfig ?: return
+        val config = chatConfig ?: return
+        val reason = if (conversationPoisoned) "cancelledConversation" else "installedConfigMismatch"
         safeClose(conversation, "cancelled conversation")
         conversation = null
         try {
@@ -2639,7 +2740,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 eng,
                 _activeBackend.value ?: BackendType.CPU,
                 config,
-                "cancelledConversation",
+                reason,
             )
         } catch (e: Exception) {
             _isReady.value = false
@@ -2664,6 +2765,7 @@ class LiteRtInferenceEngine @Inject constructor(
         _conversationEpoch.update { it + 1 }
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
         val created = eng.createConversation(buildConversationConfig(backend, config))
+        installedConfig = config
         conversationDirty = false
         conversationPoisoned = false
         return created
