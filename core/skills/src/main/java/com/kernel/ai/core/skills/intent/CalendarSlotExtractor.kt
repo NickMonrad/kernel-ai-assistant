@@ -143,14 +143,27 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         REGEX_TIME.find(lower)?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { t ->
-                params["time"] = when {
-                    t.lowercase() == "noon" -> "12:00pm"
-                    t.lowercase() == "midnight" -> "12:00am"
-                    t.matches(REGEX_BARE_HOUR) -> "${t.padStart(2, '0')}:00"
-                    else -> t
+                // A day part next to the hour decides a bare hour (#2479, #2510). A day part in the title does not.
+                val lowerTime = t.lowercase()
+                when {
+                    lowerTime == "noon" -> params["time"] = "12:00pm"
+                    lowerTime == "midnight" -> params["time"] = "12:00am"
+                    else -> when (val bare = calendarBareHour(t, dayPartNearTime(lower, t))) {
+                        is CalendarHour.Time -> params["time"] = bare.hhmm
+                        CalendarHour.Ask -> {
+                            params[AMBIGUOUS_TIME_KEY] = "true"
+                            params[CALENDAR_HOUR_KEY] = t
+                        }
+                        null -> params["time"] = if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
+                    }
                 }
             }
         if (!params.containsKey("time")) trailingTime?.let { params["time"] = it }
+        // A bare hour asked for next to "tonight" or "tomorrow night" keeps a resolved day, so the router asks the
+        // am/pm question next and does not ask for the day again (#2510).
+        if (params.containsKey(AMBIGUOUS_TIME_KEY)) {
+            params["date"]?.let { day -> relativeDayIso(day, LocalDate.now(clock))?.let { params["date"] = it } }
+        }
 
         // P1 guard: suppress extraction for capability questions.
         // Pure question phrases (what's, how to, explain, etc.) are NEVER calendar intents.
@@ -187,7 +200,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         )
         private val REGEX_TRAILING_UP = Regex("""\s+up$""", RegexOption.IGNORE_CASE)
         private val REGEX_DATE_RELATIVE = Regex(
-            """\b(today|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
+            """\b(today|tonight|this\s+evening|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
             RegexOption.IGNORE_CASE,
         )
         // The optional last group (group 3 in both) is a year or a bare hour after the day and month (#2478): "2027",
@@ -212,6 +225,139 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             """(?:at|@|for)\s+(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))""",
         )
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
+        /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
+        private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")
+
+        /** Set on the params when a bare hour next to an evening cue is asked, not guessed ("tonight at 3"). */
+        internal const val AMBIGUOUS_TIME_KEY = "ambiguous_time"
+
+        /** The bare hour an am/pm question asks about, kept with the pending params (#2510). */
+        internal const val CALENDAR_HOUR_KEY = "calendar_bare_hour"
+
+        /** The ISO date of a relative day a bare hour can ride on ("tonight", "tomorrow"), or null (#2510). */
+        internal fun relativeDayIso(day: String, today: LocalDate): String? = when (day.lowercase()) {
+            "today", "tonight", "this evening" -> today.toString()
+            "tomorrow" -> today.plusDays(1).toString()
+            else -> null
+        }
+
+        /** The day parts that cue a bare hour (#2510). Read by word, not by regex. */
+        internal val DAY_PART_WORDS = setOf("morning", "afternoon", "evening", "night", "tonight")
+
+        /** The lowercase words of [text], with trailing sentence punctuation dropped. */
+        internal fun wordsOf(text: String): List<String> =
+            text.lowercase().split(' ').map { it.trimEnd('.', ',', '!', '?') }.filter { it.isNotEmpty() }
+
+        /**
+         * The day part next to [time] in [lower] (#2510): "tomorrow afternoon at 3" and "at 3 in the afternoon" are
+         * "afternoon". A day part in the title ("afternoon tea on Tuesday at 3") is not next to the time. Null when none.
+         * Read by word, so no regex is built from the time.
+         */
+        internal fun dayPartNearTime(lower: String, time: String): String? {
+            val words = wordsOf(lower)
+            for (i in words.indices) {
+                if (words[i] != time) continue
+                // "tomorrow afternoon at 3" and "afternoon at 3"
+                if (i >= 2 && words[i - 1] in setOf("at", "by") && words[i - 2] in DAY_PART_WORDS) return words[i - 2]
+                // "at 3 afternoon" and "at 3 in the afternoon"
+                if (i + 1 < words.size && words[i + 1] in DAY_PART_WORDS) return words[i + 1]
+                if (i + 3 < words.size && words[i + 1] == "in" && words[i + 2] == "the" && words[i + 3] in DAY_PART_WORDS) {
+                    return words[i + 3]
+                }
+            }
+            return null
+        }
+
+        /** The day part that ends a time phrase ("3 in the afternoon" is "afternoon"), or null. "tonight" is not one. */
+        internal fun dayPartEndingTime(timeText: String): String? =
+            wordsOf(timeText).lastOrNull()?.takeIf { it in DAY_PART_WORDS && it != "tonight" }
+
+        /**
+         * The first word that is a bare hour ("3", "7:30"), read by [calendarBareHour] with no day part (#2510). Am or pm
+         * straight after the hour ("3pm") is not a bare hour, so no word with one is returned. Null when none is.
+         */
+        internal fun bareHourToken(text: String): String? =
+            wordsOf(text).firstOrNull { it.isNotEmpty() && it[0].isDigit() && calendarBareHour(it) != null }
+
+        private val REGEX_MERIDIEM_AFTER_HOUR = Regex("""\d\s*(a\.?m\.?|p\.?m\.?)(?![a-z])""", RegexOption.IGNORE_CASE)
+        private val REGEX_SPLIT_MERIDIEM = Regex("""\b([ap])\s+m\b""", RegexOption.IGNORE_CASE)
+        private val SPOKEN_HOURS = listOf(
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        ).withIndex().associate { (i, word) -> word to i + 1 }
+
+        /**
+         * "am" or "pm" written straight after a number in [text] ("at 3am", "7 p.m."), or null (#2510). "I am" is not
+         * one, because no number comes before it. Only this reads a model's bare hour as am or pm.
+         */
+        internal fun explicitMeridiemAfterHour(text: String): String? =
+            REGEX_MERIDIEM_AFTER_HOUR.find(text)?.groupValues?.get(1)?.lowercase()?.let { if (it.startsWith("a")) "am" else "pm" }
+
+        /**
+         * The clock time a reply to the am/pm question gives (#2510), for the bare [hourText] that was asked about. "pm",
+         * "afternoon" or "3pm" is pm and "am", "morning" or "3am" is am; the reply's own hour wins over [hourText]. Null
+         * when the reply has no am, pm or day-part cue, so the question is asked again.
+         */
+        internal fun calendarAmPmAnswer(reply: String, hourText: String): String? {
+            // Speech recognition splits "pm" into "p m", so the two letters are joined first.
+            val words = wordsOf(reply.replace(REGEX_SPLIT_MERIDIEM, "\$1m"))
+            val cues = words.mapNotNull { word ->
+                val suffix = word.dropWhile { it.isDigit() || it == ':' }
+                when {
+                    suffix == "am" || suffix == "a.m" || word == "morning" -> "am"
+                    suffix == "pm" || suffix == "p.m" || word in setOf("afternoon", "evening", "tonight", "night") -> "pm"
+                    else -> null
+                }
+            }.toSet()
+            // No cue, or both am and pm ("3am or 3pm", an echo of the question), is not an answer (#2510).
+            val cue = cues.singleOrNull() ?: return null
+            val digitWord = words.firstOrNull { it.isNotEmpty() && it[0].isDigit() }
+            val hourToken = digitWord?.takeWhile { it.isDigit() || it == ':' }
+                ?: words.firstNotNullOfOrNull { SPOKEN_HOURS[it]?.toString() }
+                ?: hourText
+            val hour = hourToken.substringBefore(':').toIntOrNull() ?: return null
+            // "half past" and "quarter past" give the minutes of a spoken hour ("half past three pm" is 15:30).
+            val spokenMinutes = when {
+                words.zipWithNext().any { (a, b) -> a == "half" && b == "past" } -> 30
+                words.zipWithNext().any { (a, b) -> a == "quarter" && b == "past" } -> 15
+                else -> 0
+            }
+            val minutes = if (':' in hourToken) hourToken.substringAfter(':').toIntOrNull() ?: return null else spokenMinutes
+            if (hour !in 1..12 || minutes !in 0..59) return null
+            val hour24 = when (cue) {
+                "am" -> if (hour == 12) 0 else hour
+                else -> if (hour == 12) 12 else hour + 12
+            }
+            return "%02d:%02d".format(hour24, minutes)
+        }
+
+        /**
+         * A calendar bare hour (#2479, #2510): "3" or "3:30" with no am/pm and no leading zero. [dayPart] is the day part
+         * next to the hour, or null. With no cue a bare 1 to 7 is pm, 8 to 11 stay am and 12 is noon. "afternoon" is pm
+         * for 1 to 11, and 12 stays noon. "morning" is am, and asks for 12. "tonight", "this evening", "evening" and
+         * "night" are pm for 5 to 11, and ask for 1 to 4 and 12. Am or pm straight after the hour is a cue, so the hour
+         * is not a bare one (null). Words after the hour are allowed ("7 for the game"). Null when [raw] is not a bare hour.
+         */
+        internal fun calendarBareHour(raw: String, dayPart: String? = null): CalendarHour? {
+            val text = raw.trim()
+            // The hour token is read by hand, so no regex engine decides it: 1 to 12, no leading zero, then an optional
+            // ":mm" with 00 to 59. A token that runs on into more digits or a colon is not a bare hour.
+            val token = text.takeWhile { it.isDigit() || it == ':' }
+            val hourText = token.substringBefore(':')
+            val minutes = if (':' in token) token.substringAfter(':') else "00"
+            val hour = hourText.toIntOrNull() ?: return null
+            if (hourText.length !in 1..2 || hourText[0] == '0' || hour !in 1..12) return null
+            if (minutes.length != 2 || minutes.any { !it.isDigit() } || minutes.toInt() > 59) return null
+            // Am or pm straight after the hour is a cue, so it is not a bare hour. "am" further along ("if I am free") is not.
+            val rest = text.substring(token.length).trimStart().lowercase()
+            if (AM_PM_WORDS.any { rest.startsWith(it) && rest.getOrNull(it.length)?.isLetter() != true }) return null
+            fun at(h: Int) = CalendarHour.Time("%02d:%s".format(h, minutes))
+            return when (dayPart) {
+                "tonight", "evening", "night" -> if (hour in 5..11) at(hour + 12) else CalendarHour.Ask
+                "afternoon" -> at(if (hour in 1..11) hour + 12 else hour)
+                "morning" -> if (hour == 12) CalendarHour.Ask else at(hour)
+                else -> at(if (hour in 1..7) hour + 12 else hour)
+            }
+        }
 
         private fun isApostrophe(c: Char): Boolean = c == '\'' || c == '\u2019'
 
@@ -222,15 +368,15 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          * Reads the number after a day and month (#2478), with [nowYear] the current year.
          * - 4 digits: a year from [nowYear] to +10, or one of the two years before it (kept so a past date is refused
          *   downstream). Otherwise a valid HHMM ("1530" is 15:30, "1930" is 19:30). Anything else is ignored.
-         * - 2 digits, or an apostrophe ('27): a year from the current 2-digit year to +10 (26 to 36 now). Without an
-         *   apostrophe, 0 to 23 is a bare hour, read like a bare "at 3". Anything else is ignored.
+         * - 2 digits, or an apostrophe ('27): a year from two years before the current 2-digit year to +10 (24 to 36 in
+         *   2026), as 4-digit years are (#2483). Without an apostrophe, 0 to 23 is a bare hour. Anything else is ignored.
          * - 1 digit: a bare hour.
          */
         internal fun readTrailingNumber(token: String, nowYear: Int): TrailingNumber {
             if (token.isEmpty()) return TrailingNumber(null, null)
             val apostrophe = isApostrophe(token.first())
             val digits = token.dropWhile { isApostrophe(it) }
-            val yearRangeTwoDigit = (nowYear % 100)..(nowYear % 100 + 10)
+            val yearRangeTwoDigit = (nowYear % 100 - 2)..(nowYear % 100 + 10)
             return when (digits.length) {
                 1 -> TrailingNumber(null, "${digits.padStart(2, '0')}:00")
                 2 -> {
@@ -276,4 +422,10 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             "booking", "entry", "something",
         )
     }
+}
+
+/** A calendar bare hour read as a time, or asked for because it is not guessed (#2510). Null is not a bare hour at all. */
+internal sealed interface CalendarHour {
+    data class Time(val hhmm: String) : CalendarHour
+    object Ask : CalendarHour
 }
