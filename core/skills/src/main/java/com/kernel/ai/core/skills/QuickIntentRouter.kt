@@ -1598,7 +1598,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_calendar_event",
             regex = Regex(
-                """^(?:add|create|schedule|book)\s+(?!.*\b(?:list|lists|todo|reminder|reminders|alarm|alarms|timer|timers|note|notes)\b)(.{3,60}?)\s+(?:tonight|this\s+evening)\s+at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.))?\s*[.!?]*$""",
+                """^(?:add|create|schedule|book)\s+(?!.*\b(?:list|lists|to[\s-]*dos?|tasks?|playlist|memos?|reminders?|alarms?|timers?|notes?|important\s+date)\b)(?!(?:an?\s+)?(?:calendar\s+)?voice\s+memo\b)[^\d]{3,60}?(?:\s+for\s+\d{1,2})?\s+(?:tonight|this\s+evening)\s+at\s+\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.))?\s*[.!?]*$""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, raw -> extractCalendarHints(raw) },

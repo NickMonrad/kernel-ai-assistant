@@ -143,7 +143,8 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         }
 
         // ── Time ──
-        REGEX_TIME.find(lower)?.groupValues?.get(1)?.trim()
+        // An "at <time>" wins over a "for <number>" before it: "book a table for 4 tonight at 7" is 19:00 (#2521 review).
+        (REGEX_TIME_AT.find(lower) ?: REGEX_TIME.find(lower))?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { t ->
                 // A day part next to the hour decides a bare hour (#2479, #2510). A day part in the title does not.
@@ -237,9 +238,11 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // Supports `at/for/@ <time>` (e.g. "for 3pm", "at 10:30am").
         // The bare-digit alternative guards against ordinals ("for 9th" → time=09:00)
         // by rejecting numbers followed by st/nd/rd/th or additional digits.
-        private val REGEX_TIME = Regex(
-            """(?:at|@|for)\s+(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))""",
-        )
+        private const val TIME_CLOCK_GROUP =
+            """(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))"""
+        private val REGEX_TIME = Regex("""(?:at|@|for)\s+$TIME_CLOCK_GROUP""")
+        /** The "at <time>" form alone, which [extract] reads before a "for <time>" (#2521 review). */
+        private val REGEX_TIME_AT = Regex("""(?:at|@)\s+$TIME_CLOCK_GROUP""")
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
         /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
         private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")

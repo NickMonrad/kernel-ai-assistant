@@ -108,6 +108,49 @@ class QuickIntentRouterCalendarTonightTest {
         assertNotEquals("create_calendar_event", intentOf("add milk tonight"), "Calendar route for 'add milk tonight'")
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "add memo tonight at 3",
+            "add a memo tonight at 3",
+            "add a voice memo tonight at 3",
+            "create a voice memo tonight at 7",
+            "add to-do call mum tonight at 3",
+            "add to do call mum tonight at 3",
+            "add todo call mum tonight at 3",
+            "add task call mum tonight at 3",
+            "add tasks call mum tonight at 3",
+            "add playlist road trip tonight at 3",
+            "add important date tonight at 3",
+            "add 3 apples tonight at 4",
+            "add R2D2 meetup tonight at 3",
+            "add team 5 practice tonight at 7",
+        ],
+    )
+    fun `memo todo task playlist important date and digit titles never become a calendar event`(input: String) {
+        assertNotEquals("create_calendar_event", intentOf(input), "Calendar route for '$input'")
+    }
+
+    @Test
+    fun `a number before tonight is a party size, and the at time is the time`() {
+        val table = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("book a table for 4 tonight at 7"),
+        ).intent
+        assertEquals("create_calendar_event", table.intentName)
+        assertEquals("19:00", table.params["time"])
+        val dinner = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("add dinner for 2 tonight at 7"),
+        ).intent
+        assertEquals("19:00", dinner.params["time"])
+    }
+
+    @Test
+    fun `a number before tonight with a bare at hour still asks am or pm`() {
+        askedAmPm("add dinner for 4 tonight at 3", hour = "3")
+    }
+
     // #2514: the trailing hour after a day and month agrees with "at <hour>" after it, both through the router (with
     // the "to my calendar" ending the device test uses) and through the extractor.
 
