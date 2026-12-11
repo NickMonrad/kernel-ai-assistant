@@ -176,28 +176,35 @@ remember about me" queries, present the returned saved user facts as a concise l
                         Log.w(TAG, "getStructuredOrParsed failed: ${e.message}", e)
                         UserProfileYaml()
                     }
-                    // Profile first (name, facts, context, then rules as preferences), then saved memories; each line once.
-                    // Each candidate is (text used to de-duplicate, text shown). Rules are shown as preferences.
+                    // Profile first (name, role, location, environment, facts, context, rules as preferences),
+                    // then saved memories. Each candidate is (text used to de-duplicate, text shown).
                     val candidates = buildList {
-                        userName?.let { add("Name: $it" to "Name: $it") }
-                        profile.facts.forEach { add(it to it) }
-                        profile.context.forEach { add(it to it) }
-                        profile.rules.forEach { add(it to "Preferences: $it") }
-                        savedMemories.forEach { add(it.content to it.content) }
+                        listOfNotNull(
+                            userName?.takeIf { it.isNotBlank() }?.let { "Name: $it" },
+                            profile.role?.takeIf { it.isNotBlank() }?.let { "Role: $it" },
+                            profile.location?.takeIf { it.isNotBlank() }?.let { "Location: $it" },
+                        ).forEach { add(it to it) }
+                        nonBlank(profile.environment).forEach { add(it to it) }
+                        nonBlank(profile.facts).forEach { add(it to it) }
+                        nonBlank(profile.context).forEach { add(it to it) }
+                        nonBlank(profile.rules).forEach { add(it to "Preferences: $it") }
+                        savedMemories.map { it.content }.let(::nonBlank).forEach { add(it to it) }
                     }
                     val lines = LinkedHashMap<String, String>()
-                    candidates.forEach { (dedupeText, shown) ->
-                        lines.putIfAbsent(dedupeText.trim().trimEnd('.').lowercase(), shown)
-                    }
+                    candidates.forEach { (dedupeText, shown) -> lines.putIfAbsent(dedupeKey(dedupeText), shown) }
                     if (lines.isEmpty()) {
                         return@withContext SkillResult.DirectReply(NOTHING_SAVED_REPLY)
                     }
+                    val shown = lines.values.toList()
+                    val hiddenCount = (shown.size - MAX_RECALL_LINES).coerceAtLeast(0)
                     Log.d(
                         TAG,
-                        "SearchMemorySkill: generic self-query '$query' → ${lines.size} profile/memory lines " +
-                            "(${profile.facts.size} profile facts, ${savedMemories.size} saved memories)",
+                        "SearchMemorySkill: generic self-query '$query' → ${shown.size} profile/memory lines " +
+                            "(${profile.facts.size} facts, ${savedMemories.size} saved memories, $hiddenCount hidden)",
                     )
-                    return@withContext SkillResult.DirectReply(buildSavedMemoryList(lines.values.toList()))
+                    return@withContext SkillResult.DirectReply(
+                        buildSavedMemoryList(shown.take(MAX_RECALL_LINES), hiddenCount),
+                    )
                 }
 
                 val isPreferenceRecall = containsPersonalPreferenceCue(query)
@@ -267,10 +274,20 @@ remember about me" queries, present the returned saved user facts as a concise l
 private const val NOTHING_SAVED_REPLY =
     "Nothing is saved about you yet. You can add details in Settings, then User Profile."
 
-private fun buildSavedMemoryList(lines: List<String>): String = buildString {
+/** Longest self-query reply in lines; anything beyond is counted as "…and N more." */
+private const val MAX_RECALL_LINES = 10
+
+private fun nonBlank(items: List<String>): List<String> = items.filter { it.isNotBlank() }
+
+/** Lower-cased, whitespace-collapsed text without trailing sentence punctuation, so near-identical lines merge. */
+private fun dedupeKey(text: String): String =
+    text.trim().replace(Regex("\\s+"), " ").trimEnd('.', '!', ';').trimEnd().lowercase()
+
+private fun buildSavedMemoryList(lines: List<String>, hiddenCount: Int): String = buildString {
     appendLine("Here's what I remember about you:")
     appendLine()
     lines.forEach { line -> appendLine("• ${line.take(300)}") }
+    if (hiddenCount > 0) appendLine("…and $hiddenCount more.")
 }.trimEnd()
 
 /**

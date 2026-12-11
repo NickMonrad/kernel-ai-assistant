@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.memory.profile.UserProfileParser
 import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.rag.MessageSearchResult
 import com.kernel.ai.core.memory.rag.RagRepository
@@ -211,6 +212,96 @@ class SearchMemorySkillTest {
                 "• My favourite coffee is a flat white",
             reply,
         )
+    }
+
+    private suspend fun selfRecallReply(profile: UserProfileYaml, memories: List<MemorySearchResult> = emptyList()): String {
+        coEvery { userProfileRepository.getName() } returns profile.name
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns profile
+        coEvery { ragRepository.getAllUserCoreMemories() } returns memories
+        coEvery {
+            ragRepository.searchCoreAndEpisodic(any(), any(), includeSiblingContext = false)
+        } returns emptyList()
+        val result = skill.execute(SkillCall("search_memory", mapOf("query" to "What do you know about me?")))
+        return assertInstanceOf(SkillResult.DirectReply::class.java, result).content
+    }
+
+    @Test
+    fun `generic self recall built from the real parser lists the name, location and the dog`() = runTest {
+        val parsed = UserProfileParser.parse("My name is Test User. I live in Testville. I have a dog called Rex.")
+
+        val reply = selfRecallReply(parsed)
+
+        assertTrue(reply.contains("• Name: Test User"), reply)
+        assertTrue(reply.contains("• Location: Testville"), reply)
+        assertTrue(reply.contains("Rex"), reply)
+        assertFalse(reply.contains("Nothing is saved"))
+    }
+
+    @Test
+    fun `generic self recall with only a location is not reported as nothing saved`() = runTest {
+        val reply = selfRecallReply(UserProfileYaml(location = "Testville"))
+
+        assertEquals("Here's what I remember about you:\n\n• Location: Testville", reply)
+    }
+
+    @Test
+    fun `generic self recall lists role and location after the name, then environment, facts, context and rules`() = runTest {
+        val reply = selfRecallReply(
+            UserProfileYaml(
+                name = "Test User",
+                role = "Engineer",
+                location = "Testville",
+                environment = listOf("Android phone"),
+                facts = listOf("Has a dog called Rex"),
+                context = listOf("Works from home"),
+                rules = listOf("Prefers short answers"),
+            ),
+            memories = listOf(MemorySearchResult(id = "m", content = "Likes coffee", source = "core", score = 1f)),
+        )
+
+        assertEquals(
+            "Here's what I remember about you:\n\n" +
+                "• Name: Test User\n" +
+                "• Role: Engineer\n" +
+                "• Location: Testville\n" +
+                "• Android phone\n" +
+                "• Has a dog called Rex\n" +
+                "• Works from home\n" +
+                "• Preferences: Prefers short answers\n" +
+                "• Likes coffee",
+            reply,
+        )
+    }
+
+    @Test
+    fun `generic self recall skips blank profile entries`() = runTest {
+        val reply = selfRecallReply(UserProfileYaml(facts = listOf("", "   ", "Has a dog called Rex")))
+
+        assertEquals("Here's what I remember about you:\n\n• Has a dog called Rex", reply)
+    }
+
+    @Test
+    fun `generic self recall merges lines that differ only in spacing or trailing punctuation`() = runTest {
+        val reply = selfRecallReply(
+            UserProfileYaml(facts = listOf("I like  hiking!")),
+            memories = listOf(MemorySearchResult(id = "h", content = "I like hiking;", source = "core", score = 1f)),
+        )
+
+        assertEquals("Here's what I remember about you:\n\n• I like  hiking!", reply)
+    }
+
+    @Test
+    fun `generic self recall caps the list at ten lines and says how many more there are`() = runTest {
+        val memories = (1..12).map { MemorySearchResult(id = "m$it", content = "Memory $it", source = "core", score = 1f) }
+
+        val reply = selfRecallReply(UserProfileYaml(), memories)
+
+        val bullets = reply.lines().filter { it.startsWith("• ") }
+        assertEquals(10, bullets.size)
+        assertEquals("• Memory 1", bullets.first())
+        assertEquals("• Memory 10", bullets.last())
+        assertTrue(reply.endsWith("…and 2 more."), reply)
+        assertFalse(reply.contains("Memory 11"))
     }
 
     @Test
