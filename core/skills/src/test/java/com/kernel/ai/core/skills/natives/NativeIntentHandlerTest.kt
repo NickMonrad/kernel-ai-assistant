@@ -718,7 +718,11 @@ class NativeIntentHandlerTest {
 
         val failure = result as SkillResult.Failure
         assertEquals("make_call", failure.skillName)
-        assertTrue(failure.error.contains("People & Contacts"))
+        assertEquals(
+            "I couldn't find Zephyrine Test in your contacts. Add them in Tools, People and Contacts.",
+            failure.error,
+        )
+        assertEquals("Unresolved contact: make_call", failure.technicalDetail)
         assertEquals(ContactLookupRecovery.PEOPLE_DESTINATION, failure.actions.first().deepLink.destination)
         assertEquals("true", failure.actions.first().deepLink.args[ContactLookupRecovery.ARG_CALL])
         verify(exactly = 0) { context.startActivity(any()) }
@@ -801,8 +805,30 @@ class NativeIntentHandlerTest {
         ) as SkillResult.Failure
 
         assertEquals("send_email", failure.skillName)
+        assertEquals(
+            "I couldn't find Zephyrine Test in your contacts. Add them in Tools, People and Contacts.",
+            failure.error,
+        )
         assertTrue(failure.actions.isNotEmpty())
         verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email found contact opens the composer to their address`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
+            EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
+        )
+
+        val result = handleIntent(
+            "send_email",
+            mapOf("contact" to "Mary Jane Watson", "subject" to "Hello", "body" to "World"),
+        )
+
+        assertEquals(SkillResult.Success("Email composer opened to mary@example.com."), result)
+        verify(exactly = 1) { context.startActivity(any()) }
     }
 
     @Test
@@ -818,8 +844,122 @@ class NativeIntentHandlerTest {
         ) as SkillResult.Failure
 
         assertEquals("send_sms", failure.skillName)
+        assertEquals(
+            "I couldn't find Zephyrine Test in your contacts. Add them in Tools, People and Contacts.",
+            failure.error,
+        )
         assertTrue(failure.actions.isNotEmpty())
         verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms found contact opens the composer to their number`() {
+        every { context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) } returns
+            PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        every {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                any(),
+                any(),
+                any(),
+                null,
+            )
+        } returns phoneCursor(
+            PhoneRow(contactId = "7", displayName = "Mary Jane Watson", phoneNumber = "021111222"),
+        )
+
+        val result = handleIntent(
+            "send_sms",
+            mapOf("contact" to "Mary Jane Watson", "message" to "hi"),
+        )
+
+        assertEquals(SkillResult.Success("SMS composer opened for Mary Jane Watson."), result)
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `make_call found contact dials through the call intent`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        every {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                any(),
+                any(),
+                any(),
+                null,
+            )
+        } returns phoneCursor(
+            PhoneRow(contactId = "7", displayName = "Mary Jane Watson", phoneNumber = "021111222"),
+        )
+
+        val result = handleIntent("make_call", mapOf("contact" to "Mary Jane Watson"))
+
+        assertEquals(SkillResult.Success("Calling Mary Jane Watson"), result)
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_sms found contact opens the composer with an smsto URI`() {
+        stubFoundPhone("Mary Jane Watson", "021111222")
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent("send_sms", mapOf("contact" to "Mary Jane Watson", "message" to "hi"))
+
+            assertEquals(SkillResult.Success("SMS composer opened for Mary Jane Watson."), result)
+            assertEquals(listOf("smsto:021111222"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `send_email found contact opens the composer with a mailto URI`() {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        every { contentResolver.query(any(), any(), any(), any(), any()) } returns emailCursor(
+            EmailRow(address = "mary@example.com", displayName = "Mary Jane Watson", contactId = "7", isPrimary = true),
+        )
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent(
+                "send_email",
+                mapOf("contact" to "Mary Jane Watson", "subject" to "Hello", "body" to "World"),
+            )
+
+            assertEquals(SkillResult.Success("Email composer opened to mary@example.com."), result)
+            assertEquals(1, parsed.size)
+            assertTrue(parsed.single().startsWith("mailto:mary@example.com?"))
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `make_call found contact launches a tel URI through the mocked startActivity`() {
+        stubFoundPhone("Mary Jane Watson", "021111222")
+        val parsed = mutableListOf<String>()
+        every { Uri.parse(capture(parsed)) } returns mockk<Uri>(relaxed = true)
+        mockkConstructor(Intent::class)
+        stubBuiltIntent()
+        try {
+            val result = handleIntent("make_call", mapOf("contact" to "Mary Jane Watson"))
+
+            assertEquals(SkillResult.Success("Calling Mary Jane Watson"), result)
+            assertEquals(listOf("tel:021111222"), parsed)
+        } finally {
+            unmockkConstructor(Intent::class)
+        }
+        verify(exactly = 1) { context.startActivity(any()) }
     }
 
     @Test
@@ -919,6 +1059,28 @@ class NativeIntentHandlerTest {
 
         assertTrue(result is SkillResult.Success)
         verify(exactly = 1) { context.startActivity(any()) }
+    }
+
+    /** Stubs the Intent setters the handler calls on a constructed intent, so builder chains return it. */
+    private fun stubBuiltIntent() {
+        every { anyConstructed<Intent>().setFlags(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().setData(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<String>()) } answers { self as Intent }
+    }
+
+    /** Stubs READ_CONTACTS as granted and one phone row for [name], so a named lookup resolves to [number]. */
+    private fun stubFoundPhone(name: String, number: String) {
+        every { context.checkSelfPermission(any()) } returns PackageManager.PERMISSION_GRANTED
+        coEvery { contactAliasRepository.getByAlias(any()) } returns null
+        every {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                any(),
+                any(),
+                any(),
+                null,
+            )
+        } returns phoneCursor(PhoneRow(contactId = "7", displayName = name, phoneNumber = number))
     }
 
     /** Cursor for the contacts name query: one row per [names] entry, read through column 0. */
