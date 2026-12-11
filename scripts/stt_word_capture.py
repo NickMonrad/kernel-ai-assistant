@@ -284,7 +284,7 @@ CAPTURE_SUMMARY = re.compile(r"asr4all capture summary id=\d+ end=(\S+) audio_ms
 
 
 PLAYER_STAMP = re.compile(r"^(\d{2}-\d{2} \d{2}:\d{2}:\d{2}:\d{3})")  # logcat-style stamp on a dumpsys line
-KEYGUARD_UP = re.compile(r"isStatusBarKeyguardShowing=true|mShowingLockscreen=true")
+KEYGUARD_UP = re.compile(r"isKeyguardShowing=true|isStatusBarKeyguardShowing=true|mShowingLockscreen=true")
 
 
 def player_installed(pm_path_stdout: str) -> bool:

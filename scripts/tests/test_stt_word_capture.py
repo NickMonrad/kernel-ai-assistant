@@ -344,12 +344,13 @@ class PlayerFocusTest(unittest.TestCase):
 
 class KeyguardAndInstallTest(unittest.TestCase):
     def test_keyguard_showing_is_detected_from_the_window_dump(self):
+        self.assertTrue(sw.keyguard_showing("  isKeyguardShowing=true"))
         self.assertTrue(sw.keyguard_showing("  isStatusBarKeyguardShowing=true"))
         self.assertFalse(sw.keyguard_showing("  isStatusBarKeyguardShowing=false"))
 
     def test_wake_aborts_with_a_clear_message_when_the_keyguard_stays_up(self):
         clock = iter([0.0, 0.0, 2.5])
-        with mock.patch.object(sw, "adb", side_effect=fake_adb(window="isStatusBarKeyguardShowing=true")), \
+        with mock.patch.object(sw, "adb", side_effect=fake_adb(window="isKeyguardShowing=true")), \
                 mock.patch.object(sw.time, "time", side_effect=lambda: next(clock)), mock.patch.object(sw.time, "sleep"):
             with self.assertRaises(SystemExit) as cm:
                 sw.wake_player("player")
