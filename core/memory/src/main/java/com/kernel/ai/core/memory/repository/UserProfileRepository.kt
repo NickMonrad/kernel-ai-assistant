@@ -91,7 +91,8 @@ class UserProfileRepository @Inject constructor(
      */
     suspend fun saveRaw(text: String) {
         val trimmed = text.take(maxLength)
-        // Keeps an existing structure, so an LLM-quality one is not downgraded while extraction runs.
+        // Keeps an existing structure, so an LLM-quality one is not downgraded while extraction runs. The kept structuredJson
+        // can go stale if extraction never finishes: the new text is then saved with the old structure until the next save.
         val structured = dao.get()?.structuredJson
             ?: UserProfileParser.parse(trimmed).takeIf { !it.isEmpty() }?.toJson()
         dao.upsert(

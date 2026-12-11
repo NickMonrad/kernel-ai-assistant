@@ -159,13 +159,34 @@ class IntroChatTest {
     }
 
     @Test
-    fun `a single long first line is shortened at a word boundary, never mid-word`() {
-        assertEquals("Old\nXYZ", IntroChat.combined("Old name here", "XYZ", maxLength = 10))
+    fun `an oversized reply keeps the first line and is cut at a word boundary to fit`() {
+        assertEquals("Name\none two", IntroChat.combined("Name\nline two", "one two three four five", maxLength = 12))
+        assertEquals("Name\none", IntroChat.combined("Name", "one two three four five", maxLength = 10))
     }
 
     @Test
-    fun `a reply longer than the limit keeps its start, cut at a word boundary`() {
-        assertEquals("one two", IntroChat.combined("Name", "one two three four five", maxLength = 10))
+    fun `an oversized reply never wipes the existing profile`() {
+        val result = IntroChat.combined("Name\nRole: nurse", "x".repeat(500), maxLength = 40)
+        assertTrue(result.startsWith("Name\n"), result)
+        assertTrue(result.length <= 40, result)
+    }
+
+    @Test
+    fun `a first line that alone exceeds the limit is cut at a word boundary, never mid-word`() {
+        assertEquals("Old name", IntroChat.combined("Old name here", "XYZ", maxLength = 10))
+    }
+
+    @Test
+    fun `blank lines in the existing profile are kept when nothing is trimmed`() {
+        assertEquals("Name\n\nMore\nReply", IntroChat.combined("Name\n\nMore", "Reply", maxLength = 100))
+    }
+
+    @Test
+    fun `nope, no sorry and maybe later are skips`() {
+        listOf("Nope", "No sorry", "no sorry, I'd rather not", "Maybe later, ask me again").forEach {
+            assertTrue(IntroChat.isSkip(it), it)
+        }
+        assertFalse(IntroChat.isSkip("No kids, but two cats"))
     }
 
     @Test

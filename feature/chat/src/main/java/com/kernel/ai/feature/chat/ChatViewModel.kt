@@ -1944,6 +1944,11 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 _voiceCaptureState.value = VoiceCaptureState.Idle
+                if (outcome == null) {
+                    // Nothing was spoken, so the voice flags are cleared here. A finished reply clears them when it is spoken.
+                    pendingVoiceReply = false
+                    _voiceMode.value = null
+                }
             }
             val (reply, saved) = outcome ?: return@launch
             speakAssistantReplyIfNeeded(reply, if (saved) IntroChat.SAVED_SPOKEN else null)

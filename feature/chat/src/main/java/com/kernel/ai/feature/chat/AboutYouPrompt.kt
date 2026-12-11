@@ -66,7 +66,8 @@ internal object IntroChat {
 
     /** Phrases that skip when a reply starts with them, after only letters and spaces are kept. */
     private val SKIP_PHRASES = listOf(
-        "skip", "nah", "not now", "no thanks", "no thank you", "never mind", "nevermind",
+        "skip", "nah", "nope", "not now", "no thanks", "no thank you", "no sorry", "maybe later",
+        "never mind", "nevermind",
     )
 
     /** Words that skip only when they are the whole reply, so "Stop motion animator" or "Pass the salt" are not skips. */
@@ -79,7 +80,8 @@ internal object IntroChat {
     fun isSkip(reply: String): Boolean {
         val words = reply.lowercase()
             .filter { it.isLetter() || it.isWhitespace() }
-            .split(' ', '\t', '\n')
+            .trim()
+            .split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
         if (words.isEmpty()) return false
         val text = words.joinToString(" ")
@@ -93,24 +95,26 @@ internal object IntroChat {
      * A reply longer than [maxLength] keeps its start, cut at a word boundary.
      */
     fun combined(existing: String, reply: String, maxLength: Int): String {
-        if (existing.isBlank()) return reply
         val replyText = reply.trim()
-        if (replyText.length >= maxLength) return cutAtWordBoundary(replyText, maxLength)
-        val lines = existing.trim().lines().filter { it.isNotBlank() }
+        if (existing.isBlank()) return cutAtWordBoundary(replyText, maxLength)
+        // Blank lines are kept unless whole lines have to go.
+        val lines = existing.trim().lines()
         val first = lines.first()
         val middle = lines.drop(1).toMutableList()
         fun joined(head: String) = (listOf(head) + middle + replyText).joinToString("\n")
         while (middle.isNotEmpty() && joined(first).length > maxLength) middle.removeAt(0)
         if (joined(first).length <= maxLength) return joined(first)
-        // Only the first line and the reply are left and they do not fit: shorten the first line at a word boundary.
-        val budget = maxLength - replyText.length - 1
-        if (budget <= 0) return replyText
-        return cutAtWordBoundary(first, budget) + "\n" + replyText
+        // The first line and the reply do not fit together. The first line is kept and the reply is cut to the rest of the
+        // budget, so an oversized reply never wipes the profile.
+        val budget = maxLength - first.length - 1
+        if (budget <= 0) return cutAtWordBoundary(first, maxLength)
+        return first + "\n" + cutAtWordBoundary(replyText, budget)
     }
 
-    /** [text] cut to at most [maxLength] characters, at the last space rather than mid-word when there is one. */
+    /** [text] cut to at most [maxLength] characters, at a word boundary rather than mid-word when there is one. */
     private fun cutAtWordBoundary(text: String, maxLength: Int): String {
         if (text.length <= maxLength) return text
+        if (text[maxLength].isWhitespace()) return text.take(maxLength).trimEnd()
         val cut = text.take(maxLength)
         val at = cut.indexOfLast { it.isWhitespace() }
         return if (at > 0) cut.substring(0, at).trimEnd() else cut
