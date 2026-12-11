@@ -123,8 +123,9 @@ internal open class KokoroEngine(
         )
         // Debug evidence (#2509): the raw tick total before the cap, and whether the cap squeezed it.
         lastRawTicks = totalDuration
-        lastTicksClamped = clampedDuration != totalDuration
-        if (lastTicksClamped) KokoroTts.scaleDurations(tokenDurations, clampedDuration)
+        // Only the cap counts as a clamp; padding a too-short total up to the minimum is not one.
+        lastTicksClamped = totalDuration > KokoroTts.MAX_DURATION_TICKS
+        if (clampedDuration != totalDuration) KokoroTts.scaleDurations(tokenDurations, clampedDuration)
 
         // Index tensor length = sum of the scaled durations (<= 296). Audio beyond the effective duration is cut below.
         val indices = LongArray(tokenDurations.sum())
