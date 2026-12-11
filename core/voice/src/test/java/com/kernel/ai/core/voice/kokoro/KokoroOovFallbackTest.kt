@@ -331,18 +331,32 @@ class KokoroOovFallbackTest {
                 ),
             )
             // Phonemis puts the bracket or quote in the span of the word after it.
+            // The segment carries the leading character too, as real phonemis does; the output must have it once.
             val bracket = KokoroOovFallback.phonemize(
-                DroppingPhonemis(mapOf("(tena" to "xx", "koutou)" to "kˈuːtuː)", "now" to "nˈW")),
+                DroppingPhonemis(mapOf("(tena" to "(xx", "koutou)" to "kˈuːtuː)", "now" to "nˈW")),
                 "(tena koutou) now",
                 phraseRuns = this::gbPhraseRuns,
             )
             assertEquals("(tˈenɑː kˌQtˈQ) nˈW", bracket)
             val quote = KokoroOovFallback.phonemize(
-                DroppingPhonemis(mapOf("\"kia" to "xx", "kaha\"" to "kˈɑhɑ\"", "now" to "nˈW")),
+                DroppingPhonemis(mapOf("\"kia" to "\"xx", "kaha\"" to "kˈɑhɑ\"", "now" to "nˈW")),
                 "\"kia kaha\" now",
                 phraseRuns = this::gbPhraseRuns,
             )
             assertEquals("\"kˈiːə kˈɑhɑ\" nˈW", quote)
+            // Inverted question mark and guillemets, leading and trailing.
+            val inverted = KokoroOovFallback.phonemize(
+                DroppingPhonemis(mapOf("¿tena" to "¿xx", "koutou»" to "kˈuːtuː»", "now" to "nˈW")),
+                "¿tena koutou» now",
+                phraseRuns = this::gbPhraseRuns,
+            )
+            assertEquals("¿tˈenɑː kˌQtˈQ» nˈW", inverted)
+            val guillemets = KokoroOovFallback.phonemize(
+                DroppingPhonemis(mapOf("«tena" to "«xx", "koutou»" to "kˈuːtuː»", "now" to "nˈW")),
+                "«tena koutou» now",
+                phraseRuns = this::gbPhraseRuns,
+            )
+            assertEquals("«tˈenɑː kˌQtˈQ» nˈW", guillemets)
         } finally {
             PronunciationLexicon.install(before)
         }

@@ -148,10 +148,11 @@ internal object KokoroOovFallback {
 
     /**
      * One word of a phrase override: the punctuation before the word in the text ([lead]), the word's phonemes, then
-     * the punctuation phonemis emitted after the word.
+     * the punctuation phonemis emitted after the word. Phonemis also keeps leading punctuation in the segment, so only
+     * the non-letters after the segment's last letter are taken: [lead] already supplies the leading ones.
      */
     private fun runPiece(lead: String, token: String, segment: String): String =
-        lead + token + segment.filter { !it.isLetter() && !it.isWhitespace() }
+        lead + token + segment.takeLastWhile { !it.isLetter() && !it.isWhitespace() }
 
     /**
      * [segment] unchanged when it already has a vowel or the word has nothing speakable. Otherwise phonemis is retried

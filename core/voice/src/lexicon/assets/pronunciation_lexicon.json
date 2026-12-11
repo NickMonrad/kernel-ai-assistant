@@ -133,7 +133,7 @@
     {"word": "wā", "say": "wah", "verify": false, "phonemes": "wˈɑː", "accent": "gb", "source": "#2274 round-2 owner picks (picks2), 2026-12-12"},
     {"word": "haere rā", "say": "hye-reh-rah", "verify": false, "engine": "piper", "source": "#2274 round-3 to round-6 owner picks (picks3-6), 2026-12-12"},
     {"word": "nau mai haere mai", "say": "noh-my-high-ree-my", "verify": false, "engine": "piper", "source": "#2274 round-3 to round-6 owner picks (picks3-6), 2026-12-12"},
-    {"word": "nau mai, haere mai", "say": "noh-my-high-ree-my,", "verify": false, "engine": "piper", "source": "#2498: comma variant of nau mai haere mai, for the written form Nau mai, haere mai; the comma stays in the say"},
+    {"word": "nau mai, haere mai", "say": "noh-my, high-ree-my", "verify": false, "engine": "piper", "source": "#2498: comma variant of nau mai haere mai, for the written form Nau mai, haere mai; the comma sits where the writer put it"},
     {"word": "e noho rā", "say": "yeh-noh-hor-rah", "verify": false, "engine": "piper", "source": "#2274 round-3 to round-6 owner picks (picks3-6), 2026-12-12"},
     {"word": "kaitiaki", "say": "kye-tee-ah-kee", "verify": false, "engine": "piper", "source": "#2274 round-3 to round-6 owner picks (picks3-6), 2026-12-12"},
     {"word": "whenua", "say": "fen-oo-ah", "verify": false, "engine": "piper", "source": "#2274 round-3 to round-6 owner picks (picks3-6), 2026-12-12"},

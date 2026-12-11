@@ -1156,7 +1156,7 @@ class PronunciationLexiconTest {
     @Test
     fun `nau mai with a comma matches the written form Nau mai, haere mai`() {
         PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
-        assertEquals("noh-my-high-ree-my, now", piper("Nau mai, haere mai now"))
+        assertEquals("noh-my, high-ree-my now", piper("Nau mai, haere mai now"))
         assertEquals("noh-my-high-ree-my now", piper("nau mai haere mai now"))
     }
 
