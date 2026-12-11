@@ -628,6 +628,8 @@ class ActionsViewModel @Inject constructor(
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
                         cancelCaptureDeadline()
+                        // #2508: a Processing capture still waits for its Transcript, which consumes the re-ask prompt.
+                        if (_voiceCaptureState.value !is VoiceCaptureState.Processing) reaskEchoPrompt = null
                         val currentState = _voiceCaptureState.value
                         when (currentState) {
                             is VoiceCaptureState.Listening -> {
@@ -1913,6 +1915,7 @@ class ActionsViewModel @Inject constructor(
      */
     fun onSlotReply(text: String, replyMode: InputMode = InputMode.Text) {
         cancelPendingVoiceSpeech()
+        reaskEchoPrompt = null
         pendingPlaceQuestion?.let { question ->
             handlePlaceReply(text, question, InputMode.Voice)
             return
@@ -2198,6 +2201,8 @@ class ActionsViewModel @Inject constructor(
             setSlotReplyAutoRearmArmed(true, "placeQuestionRetry")
             expectedSlotPromptSpeech = retry
             _slotPromptPlaybackStarted.value = false
+            // #2508: the reopened mic's echo of this place re-ask is silence.
+            reaskEchoPrompt = retry
             speakForVoice(InputMode.Voice, retry, spokenOverride = retry)
             return
         }
@@ -2226,6 +2231,7 @@ class ActionsViewModel @Inject constructor(
             "ADB_SLOT_STATE action=create intent=$intentName missingSlot=${missingSlot.name}" +
                 " existingSlots=${existingParams.keys}",
         )
+        reaskEchoPrompt = null
         val questionId = ++slotPrimeSeq
         _pendingSlot.value = PendingSlotState(
             request = PendingSlotRequest(
@@ -2686,10 +2692,6 @@ class ActionsViewModel @Inject constructor(
 
 
     /**
-     * Opens the mic for [mode]. [userInitiated] = false marks an automatic start (command retry,
-     * slot-reply re-arm, slot sheet safety net), which is refused while [backgroundPaused] (#1918).
-     */
-    /**
      * A capture that ended without a usable answer: the slot or place re-ask, the command re-prompt, or the error.
      * [message] is the error shown when nothing re-prompts. The reopened mic's echo of a re-ask lands here too (#2508).
      */
@@ -2806,6 +2808,10 @@ class ActionsViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Opens the mic for [mode]. [userInitiated] = false marks an automatic start (command retry,
+     * slot-reply re-arm, slot sheet safety net), which is refused while [backgroundPaused] (#1918).
+     */
     private fun startVoiceCapture(
         mode: VoiceCaptureMode,
         userInitiated: Boolean,

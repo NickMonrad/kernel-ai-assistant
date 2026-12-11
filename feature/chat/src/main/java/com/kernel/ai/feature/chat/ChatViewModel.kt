@@ -994,12 +994,7 @@ class ChatViewModel @Inject constructor(
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
                         if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
-                            // #2508: the reopened mic heard Jandal's own re-ask. It is silence: never sent to the model.
-                            if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceEcho discarded as silence")
-                            awaitingVoicePlaybackCompletion = false
-                            pendingVoiceReply = false
-                            voicePresynthesis.discard()
-                            onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
+                            discardEchoedReask()
                             return@collect
                         }
                         submitVoiceTranscript(event.text)
@@ -1017,11 +1012,17 @@ class ChatViewModel @Inject constructor(
                     }
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!isChatMicEvent(event.mode) || !ownsCommandVoiceCapture(event.captureSessionId)) return@collect
+                        // #2508: a capture that stops without a final transcript is judged here. A Processing capture
+                        // still waits for its Transcript, which consumes the prompt.
+                        val echoedPrompt = reaskEchoPrompt
+                        if (_voiceCaptureState.value !is VoiceCaptureState.Processing) reaskEchoPrompt = null
                         when (val currentState = _voiceCaptureState.value) {
                             is VoiceCaptureState.Listening -> {
                                 if (event.cancelled || currentState.transcript.isBlank()) {
                                     _voiceMode.value = null
                                     _voiceCaptureState.value = VoiceCaptureState.Idle
+                                } else if (echoedPrompt != null && isRetryPromptEcho(currentState.transcript, echoedPrompt)) {
+                                    discardEchoedReask()
                                 } else {
                                     submitVoiceTranscript(currentState.transcript)
                                 }
@@ -2180,6 +2181,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** #2508: the reopened mic heard Jandal's own re-ask. It is silence: never sent to the model. */
+    private fun discardEchoedReask() {
+        if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceEcho discarded as silence")
+        awaitingVoicePlaybackCompletion = false
+        pendingVoiceReply = false
+        voicePresynthesis.discard()
+        onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
+    }
+
     /**
      * A capture that heard nothing usable on the chat mic: the silent re-prompt of an open question (#2413), the command
      * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
@@ -3256,6 +3266,7 @@ class ChatViewModel @Inject constructor(
                 is QuickIntentRouter.RouteResult.FallThrough -> null
                 is QuickIntentRouter.RouteResult.NeedsSlot -> {
                     // Intent matched but a required param is missing — ask the user for it.
+                    reaskEchoPrompt = null
                     slotFillerManager.startSlotFill(
                         convId,
                         PendingSlotRequest(
@@ -3466,6 +3477,7 @@ class ChatViewModel @Inject constructor(
                         is RecoveryResult.AskSlot -> {
                             Log.d("KernelAI", "RecoveryOrchestrator.AskSlot: intent=${recovery.intentName} missing=${recovery.missingSlot.name}")
                             slotFillerManager.markRecovery(convId)
+                            reaskEchoPrompt = null
                             slotFillerManager.startSlotFill(convId, PendingSlotRequest(
                                 intentName = recovery.intentName,
                                 existingParams = recovery.existingParams,
