@@ -3780,6 +3780,64 @@ class ActionsViewModelVoiceTest {
     // ── #2416: one apology per silent re-ask of the am/pm question ───────────
 
     @Test
+    fun `the reopened slot mic hearing the re-ask back is silence with one apology (#2508)`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("set an alarm") } returns
+            QuickIntentRouter.RouteResult.NeedsSlot(
+                intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
+                missingSlot = SlotSpec(
+                    name = "time",
+                    promptTemplate = "What time would you like the alarm set for?",
+                ),
+            )
+        every { quickIntentRouter.nextMissingSlot("set_alarm", match { it.containsKey("bare_time") }) } returns
+            SlotSpec(name = "time_of_day", promptTemplate = "Morning or evening?")
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+
+        viewModel.executeAction("set an alarm", InputMode.Voice)
+        advanceTimeBy(200)
+        viewModel.onSlotReply("6")
+        advanceTimeBy(200)
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+
+        // Silence on the question (one miss): the re-ask is spoken, then the mic reopens after playback.
+        viewModel.startVoiceSlotReply()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.SlotReply,
+                "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        val reask = "Sorry, I didn't catch that. Morning or evening?"
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reask))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(1_000)
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        // The reopened mic hears the re-ask back (second miss, still within the cap): silence, not an answer.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, reask, captureSessionId = 1L))
+        advanceTimeBy(200)
+        runCurrent()
+
+        // The slot stays open with one apology in the re-ask, and it is spoken again without a stacked apology.
+        assertEquals("Morning or evening?", viewModel.pendingSlot.value?.request?.promptMessage)
+        coVerify(exactly = 2) { voiceOutputController.speak(match<VoiceSpeakRequest> { it.text == reask }) }
+        coVerify(exactly = 0) {
+            voiceOutputController.speak(match<VoiceSpeakRequest> { it.text.contains("Sorry, I didn't catch that. Sorry") })
+        }
+    }
+
+    @Test
     fun `silence after an am or pm non-answer speaks the apology once`() = runTest(dispatcher) {
         every { quickIntentRouter.route("set an alarm") } returns
             QuickIntentRouter.RouteResult.NeedsSlot(

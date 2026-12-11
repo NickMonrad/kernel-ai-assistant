@@ -39,4 +39,20 @@ class RetryEchoGuardTest {
         // "sorry catch" is 2 of 5 tokens (0.4): kept.
         assertFalse(isRetryPromptEcho("sorry catch alpha beta gamma", timePrompt))
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["evening", "morning", "3 pm", "sorry, evening", "nine", "Monday"])
+    fun `a slot answer word is kept even beside the apology`(transcript: String) {
+        assertFalse(isRetryPromptEcho(transcript, timeOfDayPrompt))
+    }
+
+    @Test
+    fun `the speaker bleeding the whole question back is an echo`() {
+        assertTrue(isRetryPromptEcho("Sorry, I didn't catch that. Morning or evening?", timeOfDayPrompt))
+    }
+
+    @Test
+    fun `a bare apology is an echo`() {
+        assertTrue(isRetryPromptEcho("Sorry", timeOfDayPrompt))
+    }
 }

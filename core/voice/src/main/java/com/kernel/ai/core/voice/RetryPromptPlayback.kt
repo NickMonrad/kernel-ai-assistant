@@ -83,15 +83,29 @@ private val TRANSCRIPT_TOKEN = Regex("[\\p{L}\\p{N}']+")
 /**
  * True when [transcript] is mostly words from [prompt], the re-ask Jandal just spoke (#2508). The mic reopened after the
  * prompt can pick up the speaker, so the transcript is the prompt echoing back, not an answer. At least
- * [ECHO_TOKEN_OVERLAP_THRESHOLD] of the transcript's tokens must appear in the prompt. A blank transcript is not an echo.
+ * [ECHO_TOKEN_OVERLAP_THRESHOLD] of the transcript's tokens must be prompt words that are not answer words. Answer words
+ * (see [ANSWER_WORDS]) count against the echo: "evening" alone, or "sorry, evening", is an answer, while "sorry" is an echo.
+ * A blank transcript is not an echo.
  */
 fun isRetryPromptEcho(transcript: String, prompt: String): Boolean {
     val spoken = transcriptTokens(transcript)
     if (spoken.isEmpty()) return false
     val promptTokens = transcriptTokens(prompt).toSet()
-    val shared = spoken.count { it in promptTokens }
+    val shared = spoken.count { it in promptTokens && !isAnswerWord(it) }
     return shared.toDouble() / spoken.size >= ECHO_TOKEN_OVERLAP_THRESHOLD
 }
+
+private val ANSWER_WORDS = setOf(
+    "morning", "afternoon", "evening", "night", "tonight", "noon", "midnight", "am", "pm",
+    "today", "tomorrow", "half", "quarter", "hundred",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    "thirty", "forty", "fifty", "sixty",
+)
+
+/** A slot answer word: a time-of-day or am/pm option, a day name, a number word, or digits (#2508). */
+private fun isAnswerWord(token: String): Boolean = token in ANSWER_WORDS || token.all { it.isDigit() }
 
 private fun transcriptTokens(text: String): List<String> =
     TRANSCRIPT_TOKEN.findAll(text.replace('’', '\'').lowercase())
