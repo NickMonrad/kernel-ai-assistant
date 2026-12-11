@@ -181,10 +181,42 @@ class CalendarSlotExtractorTest {
     fun `reads a bare hour after day and month as the time`() {
         val june = extractParams("add dentist on June 5 3")
         assertEquals("5 June", june["date"])
-        assertEquals("03:00", june["time"])
+        assertEquals("15:00", june["time"])
         val fiveJune = extractParams("add dentist on 5 June 10")
         assertEquals("5 June", fiveJune["date"])
         assertEquals("10:00", fiveJune["time"])
+    }
+
+    @Test
+    fun `a trailing bare hour agrees with the same hour after at (#2514)`() {
+        assertEquals(extractParams("add dentist on June 5 at 3")["time"], extractParams("add dentist on June 5 3")["time"])
+        assertEquals(extractParams("add dentist on 5 June at 3")["time"], extractParams("add dentist on 5 June 3")["time"])
+        assertEquals("15:00", extractParams("add dentist on June 5 3")["time"])
+        assertEquals("12:00", extractParams("add dentist on June 5 12")["time"])
+        assertEquals("08:00", extractParams("add dentist on June 5 8")["time"])
+    }
+
+    @Test
+    fun `an explicit for time with am or pm beats an at address number (#2521 review)`() {
+        assertEquals("7pm", extractParams("add dinner on June 5 for 7pm at 12 Queen St to my calendar")["time"])
+        assertEquals("7pm", extractParams("add dinner for 7pm at 12 Queen St to my calendar")["time"])
+        assertEquals("12:00pm", extractParams("add lunch for noon at 3 Queen St")["time"])
+    }
+
+    @Test
+    fun `a bare for number before at keeps the at time (#2521 review)`() {
+        assertEquals("19:00", extractParams("book a table for 4 tonight at 7")["time"])
+        assertEquals("15:00", extractParams("schedule a meeting tomorrow for 30 minutes at 3")["time"])
+    }
+
+    @Test
+    fun `the day part next to a trailing bare hour decides it (#2514)`() {
+        assertEquals("03:00", extractParams("add dentist on June 5 3 in the morning")["time"])
+        assertEquals("15:00", extractParams("add dentist on June 5 3 in the afternoon")["time"])
+        // An evening cue with 1 to 4 is asked, not guessed (#2510), as it is after "at 3".
+        val evening = extractParams("add dentist on June 5 3 in the evening")
+        assertEquals("true", evening[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
+        assertEquals(null, evening["time"])
     }
 
     @Test
