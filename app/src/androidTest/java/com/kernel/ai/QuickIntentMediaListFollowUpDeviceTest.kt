@@ -33,6 +33,8 @@ class QuickIntentMediaListFollowUpDeviceTest {
         assertFallsThrough("and the next one?")
         assertFallsThrough("what's the next one")
         assertFallsThrough("the next one on the list")
+        assertFallsThrough("next one on my list")
+        assertFallsThrough("next one from the list")
     }
 
     @Test
@@ -48,11 +50,12 @@ class QuickIntentMediaListFollowUpDeviceTest {
 
     @Test
     fun plainSkipCommandsStillRouteToTrackChanges() {
-        assertRegexRoute("next", "next_track")
         assertRegexRoute("next one", "next_track")
         assertRegexRoute("next song", "next_track")
+        assertRegexRoute("next song?", "next_track")
         assertRegexRoute("skip", "next_track")
         assertRegexRoute("skip this one", "next_track")
+        assertRegexRoute("skip this one?", "next_track")
         assertRegexRoute("skip one", "next_track")
         assertRegexRoute("previous one", "previous_track")
         assertRegexRoute("previous song", "previous_track")

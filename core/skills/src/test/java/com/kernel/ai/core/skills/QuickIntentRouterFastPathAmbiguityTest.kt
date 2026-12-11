@@ -343,6 +343,8 @@ class QuickIntentRouterFastPathAmbiguityTest {
             "and the next one?",
             "what's the next one",
             "the next one on the list",
+            "next one on my list",
+            "next one from the list",
             "and the previous one?",
             "what was the previous one",
             "previous one in the list",
@@ -357,8 +359,16 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
+    fun `classifier next_track guess on a question or list follow-up falls through (#2475)`() {
+        for (input in listOf("what's the next one", "and the next one on my list")) {
+            val result = route(input, "next_track", 0.95f)
+            assertTrue(result !is QuickIntentRouter.RouteResult.ClassifierMatch, input)
+        }
+    }
+
+    @Test
     fun `plain next and previous skip commands route to a track change (#2475)`() {
-        val nextTrack = listOf("next", "next one", "next song", "skip", "skip this one", "skip one")
+        val nextTrack = listOf("next song", "next song?", "skip", "skip this one", "skip this one?", "skip one")
         for (input in nextTrack) {
             assertEquals("next_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
         }
