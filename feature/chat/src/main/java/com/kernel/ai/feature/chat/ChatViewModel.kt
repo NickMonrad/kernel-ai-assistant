@@ -1911,32 +1911,41 @@ class ChatViewModel @Inject constructor(
             it + ChatMessage(id = replyId, role = ChatMessage.Role.ASSISTANT, content = IntroChat.SAVING_PLACEHOLDER)
         }
         viewModelScope.launch {
-            // Back during the extraction must not lose the save: the work runs outside this scope's cancellation.
-            val (reply, saved) = withContext(NonCancellable) {
-                conversationRepository.addMessage(convId, "user", text)
-                if (IntroChat.isSkip(text)) {
-                    IntroChat.SKIP_REPLY to false
-                } else {
-                    val combined = IntroChat.combined(
-                        existing = userProfileRepository.get(),
-                        reply = text,
-                        maxLength = userProfileRepository.maxLength,
-                    )
-                    val ok = saveIntroText(combined)
-                    val message = if (ok) {
-                        IntroChat.savedReply(userProfileRepository.getName())
+            var outcome: Pair<String, Boolean>? = null
+            try {
+                // Back during the extraction must not lose the save, so the work runs outside this scope's cancellation.
+                outcome = withContext(NonCancellable) {
+                    conversationRepository.addMessage(convId, "user", text)
+                    val result = if (IntroChat.isSkip(text)) {
+                        IntroChat.SKIP_REPLY to false
                     } else {
-                        IntroChat.SAVE_FAILED_REPLY
+                        val combined = IntroChat.combined(
+                            existing = userProfileRepository.get(),
+                            reply = text,
+                            maxLength = userProfileRepository.maxLength,
+                        )
+                        val ok = saveIntroText(combined)
+                        val message = if (ok) IntroChat.savedReply(userProfileRepository.getName()) else IntroChat.SAVE_FAILED_REPLY
+                        message to ok
                     }
-                    message to ok
+                    conversationRepository.addMessage(convId, "assistant", result.first)
+                    result
                 }
-            }
-            conversationRepository.addMessage(convId, "assistant", reply)
-            _messages.update { list ->
-                list.map {
-                    if (it.id == replyId) it.copy(content = reply, profileAction = saved) else it
+            } finally {
+                // The placeholder never stays on screen: it becomes the reply, or goes if the save did not finish.
+                val done = outcome
+                _messages.update { list ->
+                    list.mapNotNull { message ->
+                        when {
+                            message.id != replyId -> message
+                            done == null -> null
+                            else -> message.copy(content = done.first, profileAction = done.second)
+                        }
+                    }
                 }
+                _voiceCaptureState.value = VoiceCaptureState.Idle
             }
+            val (reply, saved) = outcome ?: return@launch
             speakAssistantReplyIfNeeded(reply, if (saved) IntroChat.SAVED_SPOKEN else null)
         }
     }

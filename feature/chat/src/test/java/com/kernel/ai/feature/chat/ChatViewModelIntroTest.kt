@@ -272,6 +272,7 @@ class ChatViewModelIntroTest {
         send(vm, "Test User. I'm a nurse.")
 
         assertTrue(vm.getConversationAsText().contains("Thanks, Test User — I've saved that to your profile."))
+        assertFalse(vm.getConversationAsText().contains(IntroChat.SAVING_PLACEHOLDER))
     }
 
     @Test
@@ -362,5 +363,6 @@ class ChatViewModelIntroTest {
         send(vm, "Test User. I'm a nurse.")
 
         coVerify(exactly = 1) { userProfileRepository.saveRaw("Test User. I'm a nurse.") }
+        assertFalse(vm.getConversationAsText().contains(IntroChat.SAVING_PLACEHOLDER))
     }
 }

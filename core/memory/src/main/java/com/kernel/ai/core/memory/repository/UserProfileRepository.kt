@@ -91,12 +91,14 @@ class UserProfileRepository @Inject constructor(
      */
     suspend fun saveRaw(text: String) {
         val trimmed = text.take(maxLength)
-        val parsed = UserProfileParser.parse(trimmed)
+        // Keeps an existing structure, so an LLM-quality one is not downgraded while extraction runs.
+        val structured = dao.get()?.structuredJson
+            ?: UserProfileParser.parse(trimmed).takeIf { !it.isEmpty() }?.toJson()
         dao.upsert(
             UserProfileEntity(
                 profileText = trimmed,
                 updatedAt = System.currentTimeMillis(),
-                structuredJson = if (parsed.isEmpty()) null else parsed.toJson(),
+                structuredJson = structured,
             )
         )
     }

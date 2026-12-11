@@ -64,29 +64,56 @@ internal object IntroChat {
     const val SKIP_REPLY = "No problem. Ask me anything."
     const val SAVE_FAILED_REPLY = "Sorry, I couldn't save that. Try again, or add it in Settings › User Profile."
 
-    /** Bare replies that skip. Matched after trimming punctuation and case. */
-    private val BARE_SKIPS = setOf("skip", "no", "nah", "not now", "cancel", "stop", "pass", "never mind", "no thanks")
+    /** Phrases that skip when a reply starts with them, after only letters and spaces are kept. */
+    private val SKIP_PHRASES = listOf(
+        "skip", "nah", "not now", "no thanks", "no thank you", "never mind", "nevermind",
+    )
+
+    /** Words that skip only when they are the whole reply, so "Stop motion animator" or "Pass the salt" are not skips. */
+    private val BARE_SKIPS = setOf("no", "cancel", "stop", "pass")
 
     /**
-     * True when the reply is a skip: a bare skip word, or a reply that starts with "skip" ("skip it", "skip for now",
-     * "skip, thanks"). A sentence that merely contains "skip" ("I like to skip rope") is not a skip.
+     * True when the reply is a skip. Inner punctuation is dropped and whitespace collapsed before matching, so "No, thanks."
+     * and "Not now, thanks" count. A sentence that merely mentions skip ("I like to skip rope") is not a skip.
      */
     fun isSkip(reply: String): Boolean {
-        val text = reply.lowercase().trim().trim { !it.isLetter() }
-        if (text.isEmpty()) return false
+        val words = reply.lowercase()
+            .filter { it.isLetter() || it.isWhitespace() }
+            .split(' ', '\t', '\n')
+            .filter { it.isNotEmpty() }
+        if (words.isEmpty()) return false
+        val text = words.joinToString(" ")
         if (text in BARE_SKIPS) return true
-        val firstWord = text.substringBefore(' ').trim { !it.isLetter() }
-        return firstWord == "skip"
+        return SKIP_PHRASES.any { phrase -> text == phrase || text.startsWith("$phrase ") }
     }
 
     /**
-     * The profile text after an intro reply. An empty profile takes the reply unchanged. Otherwise the reply is
-     * appended on a new line, and only the oldest text is dropped when the result would exceed [maxLength].
+     * The profile text after an intro reply. An empty profile takes the reply unchanged. Otherwise the reply goes on a new
+     * line. When it would not fit, whole lines are dropped from the oldest end, keeping the first line (usually the name).
+     * A reply longer than [maxLength] keeps its start, cut at a word boundary.
      */
     fun combined(existing: String, reply: String, maxLength: Int): String {
         if (existing.isBlank()) return reply
-        val joined = existing.trimEnd() + "\n" + reply.trim()
-        return if (joined.length > maxLength) joined.takeLast(maxLength) else joined
+        val replyText = reply.trim()
+        if (replyText.length >= maxLength) return cutAtWordBoundary(replyText, maxLength)
+        val lines = existing.trim().lines().filter { it.isNotBlank() }
+        val first = lines.first()
+        val middle = lines.drop(1).toMutableList()
+        fun joined(head: String) = (listOf(head) + middle + replyText).joinToString("\n")
+        while (middle.isNotEmpty() && joined(first).length > maxLength) middle.removeAt(0)
+        if (joined(first).length <= maxLength) return joined(first)
+        // Only the first line and the reply are left and they do not fit: shorten the first line at a word boundary.
+        val budget = maxLength - replyText.length - 1
+        if (budget <= 0) return replyText
+        return cutAtWordBoundary(first, budget) + "\n" + replyText
+    }
+
+    /** [text] cut to at most [maxLength] characters, at the last space rather than mid-word when there is one. */
+    private fun cutAtWordBoundary(text: String, maxLength: Int): String {
+        if (text.length <= maxLength) return text
+        val cut = text.take(maxLength)
+        val at = cut.indexOfLast { it.isWhitespace() }
+        return if (at > 0) cut.substring(0, at).trimEnd() else cut
     }
 
     /** The confirmation after a save, naming the user when the parsed profile has a name. */

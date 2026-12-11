@@ -152,9 +152,39 @@ class IntroChatTest {
     }
 
     @Test
-    fun `only the oldest text is dropped when the combined text would exceed the limit`() {
-        val combined = IntroChat.combined(existing = "abcdef", reply = "XYZ", maxLength = 8)
-        assertEquals("cdef\nXYZ", combined)
-        assertEquals(8, combined.length)
+    fun `whole lines are dropped from the oldest end after the first line`() {
+        val existing = "Name\nline two\nline three"
+        assertEquals("Name\nline three\nReply", IntroChat.combined(existing, "Reply", maxLength = 21))
+        assertEquals("Name\nReply", IntroChat.combined(existing, "Reply", maxLength = 20))
+    }
+
+    @Test
+    fun `a single long first line is shortened at a word boundary, never mid-word`() {
+        assertEquals("Old\nXYZ", IntroChat.combined("Old name here", "XYZ", maxLength = 10))
+    }
+
+    @Test
+    fun `a reply longer than the limit keeps its start, cut at a word boundary`() {
+        assertEquals("one two", IntroChat.combined("Name", "one two three four five", maxLength = 10))
+    }
+
+    @Test
+    fun `a bare no thanks, nah and not now with trailing words are skips`() {
+        listOf("No, thanks.", "Not now, thanks", "Nah, maybe later", "no thank you", "nevermind").forEach {
+            assertTrue(IntroChat.isSkip(it), it)
+        }
+    }
+
+    @Test
+    fun `No kids but two cats is not a skip`() {
+        assertFalse(IntroChat.isSkip("No kids, but two cats"))
+    }
+
+    @Test
+    fun `stop, pass and cancel only skip as the whole reply`() {
+        assertFalse(IntroChat.isSkip("Stop motion animator"))
+        assertFalse(IntroChat.isSkip("Pass the salt, I am a nurse"))
+        assertFalse(IntroChat.isSkip("Cancelled my gym membership"))
     }
 }
+
