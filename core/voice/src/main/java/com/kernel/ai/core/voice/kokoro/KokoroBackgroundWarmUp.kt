@@ -27,7 +27,6 @@ import kotlinx.coroutines.launch
 @Singleton
 class KokoroBackgroundWarmUp @Inject constructor(
     private val voiceOutputPreferences: VoiceOutputPreferences,
-    private val memoryGate: KokoroWarmUpMemoryGate,
     private val loadMarker: KokoroLoadMarker,
     private val kokoro: KokoroVoiceOutputController,
 ) {
@@ -81,19 +80,22 @@ class KokoroBackgroundWarmUp @Inject constructor(
         loadIfHeadroom(voice, "turn")
     }
 
-    /** Loads [voice] when the tiered background floor is met. Background loads only: the notice is never emitted. */
+    /**
+     * Loads [voice] through the controller's memory-checked fallback warm-up (#2522): the check runs inside the engine
+     * lock, and a cached or same-locale engine needs no headroom. Background loads never emit the notice.
+     */
     private suspend fun loadIfHeadroom(voice: KokoroVoice, label: String) {
-        if (!memoryGate.hasHeadroom()) {
-            Log.i(TAG, "kokoro $label warm skipped: low memory")
-            return
-        }
         val started = System.currentTimeMillis()
         val result = try {
-            kokoro.warmUp()
+            kokoro.warmUpIfHeadroom()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
             Log.e(TAG, "kokoro $label warm failed", error)
+            return
+        }
+        if (result is VoiceOutputResult.Unavailable && result.message == KOKORO_LOW_MEMORY_MESSAGE) {
+            Log.i(TAG, "kokoro $label warm skipped: low memory")
             return
         }
         Log.i(

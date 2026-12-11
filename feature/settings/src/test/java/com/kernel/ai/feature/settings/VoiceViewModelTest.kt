@@ -783,6 +783,22 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `a blocked Kokoro sample still releases the engine when another card replaces it`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { kokoroVoiceOutputController.speak(any()) } coAnswers { awaitCancellation() }
+        coEvery { androidTextToSpeechController.speak(any()) } coAnswers { awaitCancellation() }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.toggleVoiceSample(VoiceSampleCard.PHONE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
     fun `a check that is too slow keeps the engine and names it on the card`() = runTest {
         modelDownloadStates.value = kokoroDownloaded()
         coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns slowKokoro()

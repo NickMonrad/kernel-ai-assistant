@@ -26,7 +26,6 @@ class KokoroBackgroundWarmUpTest {
     private val voice = MutableStateFlow(KokoroVoice.EMMA)
     private val chatReady = MutableStateFlow(true)
     private val voiceOutputPreferences: VoiceOutputPreferences = mockk()
-    private val memoryGate: KokoroWarmUpMemoryGate = mockk()
     private val loadMarker: KokoroLoadMarker = mockk()
     private val kokoro: KokoroVoiceOutputController = mockk()
 
@@ -35,90 +34,90 @@ class KokoroBackgroundWarmUpTest {
         every { voiceOutputPreferences.selectedEngine } returns engine
         every { voiceOutputPreferences.spokenResponsesEnabled } returns spokenEnabled
         every { voiceOutputPreferences.selectedKokoroVoice } returns voice
-        every { memoryGate.hasHeadroom() } returns true
         every { loadMarker.unfinishedAtLaunch } returns false
-        coEvery { kokoro.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { kokoro.warmUpIfHeadroom() } returns VoiceOutputResult.Spoken
         justRun { kokoro.unloadEngine(any()) }
     }
 
     @Test
     fun `warms the engine once when Kokoro is active with spoken responses and headroom`() = runTest {
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
 
-        coVerify(exactly = 1) { kokoro.warmUp() }
+        coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
     fun `waits for the chat model to be ready before warming`() = runTest {
         chatReady.value = false
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
 
         chatReady.value = true
         runCurrent()
 
-        coVerify(exactly = 1) { kokoro.warmUp() }
+        coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
     fun `warms again when the Kokoro voice changes`() = runTest {
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
         voice.value = KokoroVoice.DANIEL
         runCurrent()
 
-        coVerify(exactly = 2) { kokoro.warmUp() }
+        coVerify(exactly = 2) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
     fun `another engine selected releases the loaded Kokoro engine and does not warm`() = runTest {
         engine.value = VoiceOutputEngine.InflectMicroExperimental
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
         verify(exactly = 1) { kokoro.unloadEngine("warm-up-engine-not-kokoro") }
     }
 
     @Test
     fun `spoken responses off releases the loaded Kokoro engine and does not warm`() = runTest {
         spokenEnabled.value = false
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
         verify(exactly = 1) { kokoro.unloadEngine("warm-up-spoken-off") }
     }
 
     @Test
-    fun `does not warm under memory pressure`() = runTest {
-        every { memoryGate.hasHeadroom() } returns false
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+    fun `a low-memory refusal from the controller is taken as a skip, with no notice and no retry`() = runTest {
+        coEvery { kokoro.warmUpIfHeadroom() } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
+        coVerify(exactly = 0) { kokoro.warmUpForReply() }
     }
 
     @Test
     fun `skips the automatic warm-up when the previous process died during a native load`() = runTest {
         every { loadMarker.unfinishedAtLaunch } returns true
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
     fun `a native error during warm-up is contained and the flow keeps following settings`() = runTest {
-        coEvery { kokoro.warmUp() } throws OutOfMemoryError("native allocation")
-        KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro).start(backgroundScope, chatReady)
+        coEvery { kokoro.warmUpIfHeadroom() } throws OutOfMemoryError("native allocation")
+        KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro).start(backgroundScope, chatReady)
         runCurrent()
         voice.value = KokoroVoice.DANIEL
         runCurrent()
 
-        coVerify(exactly = 2) { kokoro.warmUp() }
+        coVerify(exactly = 2) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
@@ -135,7 +134,7 @@ class KokoroBackgroundWarmUpTest {
 
         turnWarmUp().warmForTurn()
 
-        coVerify(exactly = 1) { kokoro.warmUp() }
+        coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
         coVerify(exactly = 0) { kokoro.warmUpForReply() }
     }
 
@@ -145,7 +144,7 @@ class KokoroBackgroundWarmUpTest {
 
         turnWarmUp().warmForTurn()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
         coVerify(exactly = 0) { kokoro.warmUpForReply() }
     }
 
@@ -155,7 +154,7 @@ class KokoroBackgroundWarmUpTest {
 
         turnWarmUp().warmForTurn()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
         verify(exactly = 0) { kokoro.unloadEngine(any()) }
     }
 
@@ -165,7 +164,7 @@ class KokoroBackgroundWarmUpTest {
 
         turnWarmUp().warmForTurn()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
@@ -174,18 +173,19 @@ class KokoroBackgroundWarmUpTest {
 
         turnWarmUp().warmForTurn()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 0) { kokoro.warmUpIfHeadroom() }
     }
 
     @Test
-    fun `turn warm-up does nothing under memory pressure`() = runTest {
+    fun `turn warm-up relies on the controller's memory check and never takes the reply gate`() = runTest {
         every { kokoro.isLoadedFor(KokoroVoice.EMMA) } returns false
-        every { memoryGate.hasHeadroom() } returns false
+        coEvery { kokoro.warmUpIfHeadroom() } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
 
         turnWarmUp().warmForTurn()
 
-        coVerify(exactly = 0) { kokoro.warmUp() }
+        coVerify(exactly = 1) { kokoro.warmUpIfHeadroom() }
+        coVerify(exactly = 0) { kokoro.warmUpForReply() }
     }
 
-    private fun turnWarmUp() = KokoroBackgroundWarmUp(voiceOutputPreferences, memoryGate, loadMarker, kokoro)
+    private fun turnWarmUp() = KokoroBackgroundWarmUp(voiceOutputPreferences, loadMarker, kokoro)
 }

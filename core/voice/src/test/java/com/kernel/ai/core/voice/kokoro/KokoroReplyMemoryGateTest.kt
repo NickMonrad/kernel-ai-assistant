@@ -140,7 +140,7 @@ class KokoroReplyMemoryGateTest {
     }
 
     @Test
-    fun `the background warm-up stays ungated and emits no notice when memory is short`() = runBlocking {
+    fun `plain warmUp skips the memory check and emits no notice, so its callers must check first`() = runBlocking {
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
         val kokoro = controller()
         val (job, seen) = collectNotices(kokoro)
@@ -149,6 +149,22 @@ class KokoroReplyMemoryGateTest {
         job.cancel()
 
         assertTrue(result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "), "got $result")
+        verify(exactly = 0) { memoryGate.snapshot() }
+        assertEquals(0, count(seen))
+    }
+
+    @Test
+    fun `warmUpIfHeadroom below the warm-up floor refuses without marking a load or emitting a notice`() = runBlocking {
+        every { memoryGate.hasHeadroom(any()) } returns false
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.warmUpIfHeadroom()
+        job.cancel()
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message == KOKORO_LOW_MEMORY_MESSAGE, "got $result")
+        verify(exactly = 1) { memoryGate.hasHeadroom(any()) }
+        verify(exactly = 0) { loadMarker.loading() }
         verify(exactly = 0) { memoryGate.snapshot() }
         assertEquals(0, count(seen))
     }
