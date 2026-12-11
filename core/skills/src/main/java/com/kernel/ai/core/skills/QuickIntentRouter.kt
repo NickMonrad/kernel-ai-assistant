@@ -6162,7 +6162,10 @@ class QuickIntentRouter(
          *
          * Title precedence (#1100): verb-title wins over for-title when both match.
  */
-        fun extractCalendarHints(raw: String): Map<String, String> {
+        fun extractCalendarHints(
+            raw: String,
+            clock: java.time.Clock = java.time.Clock.systemDefaultZone(),
+        ): Map<String, String> {
             val params = mutableMapOf("raw_query" to raw)
             // Delegate to CalendarSlotExtractor for consistent extraction (#1100).
             // The legacy inline extraction previously duplicated this logic and had
@@ -6177,7 +6180,7 @@ class QuickIntentRouter(
                 requiredSlots = emptyMap(),
                 riskLevel = IntentRiskLevel.LOW,
             )
-            when (val result = extractor.extract(raw, dummyContract)) {
+            when (val result = extractor.extract(raw, dummyContract, clock)) {
                 is ExtractionResult.Extracted -> params.putAll(result.params)
                 is ExtractionResult.NotActionable -> { /* keep raw_query only */ }
             }

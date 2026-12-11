@@ -19,8 +19,14 @@ class CalendarSlotExtractorTest {
         riskLevel = IntentRiskLevel.MEDIUM,
     )
 
+    /** Friday 11 December 2026, so the year bounds (2026 to 2036) are fixed. */
+    private val clock = java.time.Clock.fixed(
+        java.time.Instant.parse("2026-12-11T01:00:00Z"),
+        java.time.ZoneId.of("Pacific/Auckland"),
+    )
+
     private fun extractParams(input: String): Map<String, String> {
-        val result = extractor.extract(input, contract)
+        val result = extractor.extract(input, contract, clock)
         val extracted = assertInstanceOf(ExtractionResult.Extracted::class.java, result)
         return extracted.params
     }
@@ -144,5 +150,127 @@ class CalendarSlotExtractorTest {
     fun `extractsBareHourTime`() {
         val params = extractParams("meeting at 10")
         assertEquals("10:00", params["time"])
+    }
+
+    // #2478: a year after a day and month is kept; a bare hour after it is the time.
+
+    @Test
+    fun `keeps a four digit year after month and day`() {
+        val params = extractParams("add dentist on Dec 25 2027")
+        assertEquals("25 Dec 2027", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `keeps a four digit year after day and month`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 2027")["date"])
+    }
+
+    @Test
+    fun `reads a two digit year from 24 up after day and month`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 27")["date"])
+        assertEquals("25 Dec 2030", extractParams("add dentist on 25 Dec 30")["date"])
+    }
+
+    @Test
+    fun `reads an apostrophe year after day and month`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec '27")["date"])
+    }
+
+    @Test
+    fun `reads a bare hour after day and month as the time`() {
+        val june = extractParams("add dentist on June 5 3")
+        assertEquals("5 June", june["date"])
+        assertEquals("03:00", june["time"])
+        val fiveJune = extractParams("add dentist on 5 June 10")
+        assertEquals("5 June", fiveJune["date"])
+        assertEquals("10:00", fiveJune["time"])
+    }
+
+    @Test
+    fun `a two digit hour from 0 to 23 is a time, not a year`() {
+        assertEquals("23:00", extractParams("add dentist on Dec 25 23")["time"])
+        assertEquals("25 Dec", extractParams("add dentist on Dec 25 23")["date"])
+    }
+
+    @Test
+    fun `an am or pm after the number is not a bare hour`() {
+        val params = extractParams("add dentist on June 5 3pm")
+        assertEquals("5 June", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `an at time phrase still wins and keeps its own time`() {
+        assertEquals("3pm", extractParams("add dentist on Dec 25 2027 at 3pm")["time"])
+        assertEquals("3pm", extractParams("add dentist June 5 at 3pm")["time"])
+    }
+
+    @Test
+    fun `reads a four digit clock time after a day and month`() {
+        val params = extractParams("add dentist on June 5 1530")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:30", params["time"])
+        assertEquals("09:30", extractParams("add dentist on Dec 25 0930")["time"])
+        assertEquals("23:59", extractParams("add dentist on Dec 25 2359")["time"])
+        assertEquals("19:30", extractParams("add dentist on 25 Dec 1930")["time"])
+    }
+
+    @Test
+    fun `a four digit number that is neither a year nor a time is ignored`() {
+        val params = extractParams("add dentist on Dec 25 9999")
+        assertEquals("25 Dec", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `reads a four digit year from now to ten years on`() {
+        assertEquals("25 Dec 2027", extractParams("add dentist on Dec 25 2027")["date"])
+        assertEquals("25 Dec 2036", extractParams("add dentist on Dec 25 2036")["date"])
+    }
+
+    @Test
+    fun `a two digit year is 26 to 36 now, or an apostrophe in that range`() {
+        assertEquals("25 Dec", extractParams("add dentist on Dec 25 24")["date"])
+        assertEquals("25 Dec", extractParams("add dentist on Dec 25 25")["date"])
+        assertEquals("5 June 2030", extractParams("add dentist on June 5 30")["date"])
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec 27")["date"])
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec '27")["date"])
+        assertEquals("25 Dec 2027", extractParams("add dentist on 25 Dec \u201927")["date"])
+    }
+
+    @Test
+    fun `99 is neither a year nor an hour`() {
+        val params = extractParams("add dentist on June 5 99")
+        assertEquals("5 June", params["date"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `a number followed by a unit or a count word is not a bare hour`() {
+        assertEquals(null, extractParams("add dentist on June 5 10 people")["time"])
+        assertEquals(null, extractParams("add dentist on June 5 2 hours")["time"])
+        assertEquals(null, extractParams("add dentist on June 5 3 days")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 10 people")["date"])
+    }
+
+    @Test
+    fun `a colon or a dot after the number is not a bare hour`() {
+        assertEquals(null, extractParams("add dentist on June 5 3:30")["time"])
+        assertEquals(null, extractParams("add dentist on June 5 2.30")["time"])
+    }
+
+    @Test
+    fun `an explicit past year is kept, so the reply can be refused`() {
+        assertEquals("25 Dec 2025", extractParams("add dentist on Dec 25 2025")["date"])
+    }
+
+    @Test
+    fun `a year older than two years back reads as a clock time`() {
+        // 2026 now: 2024 and 2025 are kept as past years; 2023 and earlier are HHMM (20:23 here).
+        assertEquals("25 Dec 2024", extractParams("add dentist on Dec 25 2024")["date"])
+        val params = extractParams("add dentist on Dec 25 2023")
+        assertEquals("25 Dec", params["date"])
+        assertEquals("20:23", params["time"])
     }
 }

@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills.intent
 
+import java.time.Clock
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,7 +67,11 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         "are you able to",
     )
 
-    override fun extract(input: String, contract: IntentContract): ExtractionResult {
+    override fun extract(input: String, contract: IntentContract): ExtractionResult =
+        extract(input, contract, Clock.systemDefaultZone())
+
+    /** [extract] on the given clock, whose year bounds the trailing year after a day and month (#2478). */
+    fun extract(input: String, contract: IntentContract, clock: Clock): ExtractionResult {
         val lower = input.lowercase().trim()
         val params = mutableMapOf<String, String>()
 
@@ -108,12 +114,18 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // ── Date: relative terms and day names ────────────────────────────────
         REGEX_DATE_RELATIVE.find(lower)?.value?.trim()?.let { params["date"] = it }
 
+        // A number after a day and month is a year or a bare hour (#2478), read by trailingYear and trailingHour.
+        // The bare hour only applies when no "at/for <time>" phrase is also present.
+        var trailingTime: String? = null
+        val nowYear = LocalDate.now(clock).year
         if (!params.containsKey("date")) {
             REGEX_DATE_ORDINAL.find(input)?.let { match ->
                 val day = match.groupValues[1]
                 val month = match.groupValues[2].lowercase()
                     .replaceFirstChar { c -> c.uppercase() }
-                params["date"] = "$day $month"
+                val trailing = readTrailingNumber(match.groupValues[3], nowYear)
+                params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
+                trailingTime = trailing.time
             }
         }
         if (!params.containsKey("date")) {
@@ -121,7 +133,9 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 val month = match.groupValues[1].lowercase()
                     .replaceFirstChar { c -> c.uppercase() }
                 val day = match.groupValues[2]
-                params["date"] = "$day $month"
+                val trailing = readTrailingNumber(match.groupValues[3], nowYear)
+                params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
+                trailingTime = trailing.time
             }
         }
 
@@ -136,6 +150,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                     else -> t
                 }
             }
+        if (!params.containsKey("time")) trailingTime?.let { params["time"] = it }
 
         // P1 guard: suppress extraction for capability questions.
         // Pure question phrases (what's, how to, explain, etc.) are NEVER calendar intents.
@@ -175,12 +190,19 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             """\b(today|tomorrow|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
             RegexOption.IGNORE_CASE,
         )
+        // The optional last group (group 3 in both) is a year or a bare hour after the day and month (#2478): "2027",
+        // "'27", "27" (24 and up), or "3" / "10". A number followed by am/pm, an ordinal suffix, a colon or a dot is not
+        // taken, so "June 5 3pm" and "5 June 3:30" keep their current reading.
+        private const val DATE_TRAILING_NUMBER =
+            """(?:,?\s+(['’]\d{2}|\d{4}|\d{1,2})(?![\d:.]|\s*(?:am|pm|a\.m|p\.m|st|nd|rd|th|hours?|hrs?|mins?|minutes?|people|days?|weeks?)\b))?"""
         private val REGEX_DATE_ORDINAL = Regex(
-            """\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b""",
+            """\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b""" +
+                DATE_TRAILING_NUMBER,
             RegexOption.IGNORE_CASE,
         )
         private val REGEX_DATE_MONTH_FIRST = Regex(
-            """\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b""",
+            """\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b""" +
+                DATE_TRAILING_NUMBER,
             RegexOption.IGNORE_CASE,
         )
         // Supports `at/for/@ <time>` (e.g. "for 3pm", "at 10:30am").
@@ -190,6 +212,52 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
             """(?:at|@|for)\s+(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))""",
         )
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
+
+        private fun isApostrophe(c: Char): Boolean = c == '\'' || c == '\u2019'
+
+        /** What a number after a day and month means: a [year] as digits, a [time] as "HH:mm", or neither. */
+        internal data class TrailingNumber(val year: String?, val time: String?)
+
+        /**
+         * Reads the number after a day and month (#2478), with [nowYear] the current year.
+         * - 4 digits: a year from [nowYear] to +10, or one of the two years before it (kept so a past date is refused
+         *   downstream). Otherwise a valid HHMM ("1530" is 15:30, "1930" is 19:30). Anything else is ignored.
+         * - 2 digits, or an apostrophe ('27): a year from the current 2-digit year to +10 (26 to 36 now). Without an
+         *   apostrophe, 0 to 23 is a bare hour, read like a bare "at 3". Anything else is ignored.
+         * - 1 digit: a bare hour.
+         */
+        internal fun readTrailingNumber(token: String, nowYear: Int): TrailingNumber {
+            if (token.isEmpty()) return TrailingNumber(null, null)
+            val apostrophe = isApostrophe(token.first())
+            val digits = token.dropWhile { isApostrophe(it) }
+            val yearRangeTwoDigit = (nowYear % 100)..(nowYear % 100 + 10)
+            return when (digits.length) {
+                1 -> TrailingNumber(null, "${digits.padStart(2, '0')}:00")
+                2 -> {
+                    val two = digits.toInt()
+                    when {
+                        two in yearRangeTwoDigit -> TrailingNumber((nowYear / 100 * 100 + two).toString(), null)
+                        apostrophe -> TrailingNumber(null, null)
+                        two <= 23 -> TrailingNumber(null, "%02d:00".format(two))
+                        else -> TrailingNumber(null, null)
+                    }
+                }
+                4 -> {
+                    val n = digits.toInt()
+                    when {
+                        n in nowYear..(nowYear + 10) -> TrailingNumber(digits, null)
+                        n in (nowYear - 2) until nowYear -> TrailingNumber(digits, null)
+                        else -> {
+                            val hh = n / 100
+                            val mm = n % 100
+                            if (hh <= 23 && mm <= 59) TrailingNumber(null, "%02d:%02d".format(hh, mm))
+                            else TrailingNumber(null, null)
+                        }
+                    }
+                }
+                else -> TrailingNumber(null, null)
+            }
+        }
 
         private val DATE_WORDS = setOf(
             "today", "tomorrow", "next", "this",

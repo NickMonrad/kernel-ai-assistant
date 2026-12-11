@@ -947,7 +947,7 @@ class NativeIntentHandler @Inject constructor(
         }
         // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
         val reply = readCalendarDateReply(dateStr, clock) ?: return null
-        val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr)
+        val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr, clock)
         val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
             ?: reply.time
@@ -3739,6 +3739,13 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
 
     // Named holidays, shared with get_date_diff: "Christmas" is the next 25 December (#2453).
     resolveHolidayDate(input, today, preferPast = false)?.let { return it }
+    // "Christmas 2027": the holiday in that year. Looked up from 1 January, so the in-year occurrence is returned (#2478).
+    Regex("""^(.+?)\s+(\d{4})$""").matchEntire(input)?.let { m ->
+        val year = m.groupValues[2].toInt()
+        resolveHolidayDate(m.groupValues[1], LocalDate.of(year, 1, 1), preferPast = false)
+            ?.takeIf { it.year == year }
+            ?.let { return it }
+    }
 
     // "the 5th": the next 5th, this month or next. The ordinal suffix is required, so a bare "5" stays unresolved.
     val ordinal = dateStr.trim().lowercase().removePrefix("the ").trim()
@@ -3762,16 +3769,16 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     // Year-defaulting formats (no year in string) take the next occurrence, as resolveRecurringDate does (#2453).
     val formatters: List<Pair<DateTimeFormatter, ((java.time.temporal.TemporalAccessor) -> LocalDate)?>> = listOf(
         DateTimeFormatter.ISO_LOCAL_DATE to null,                           // 2026-04-16
-        DateTimeFormatter.ofPattern("yyyy-M-d") to null,                    // 2026-4-16
-        DateTimeFormatter.ofPattern("d-M-yyyy") to null,                    // 16-4-2026
-        DateTimeFormatter.ofPattern("dd-MM-yyyy") to null,                  // 16-04-2026
-        DateTimeFormatter.ofPattern("d/M/yyyy") to null,                    // 16/4/2026
-        DateTimeFormatter.ofPattern("M/d/yyyy") to null,                    // 4/16/2026
-        DateTimeFormatter.ofPattern("yyyy/MM/dd") to null,                  // 2026/04/16
-        DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.ENGLISH) to null,  // 20 April 2026
-        DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH) to null,   // 20 Apr 2026
-        DateTimeFormatter.ofPattern("MMMM d, yyyy", java.util.Locale.ENGLISH) to null, // April 20, 2026
-        DateTimeFormatter.ofPattern("MMMM d yyyy", java.util.Locale.ENGLISH) to null,  // April 20 2026
+        strictYearFormatter("yyyy-M-d") to null,                    // 2026-4-16
+        strictYearFormatter("d-M-yyyy") to null,                    // 16-4-2026
+        strictYearFormatter("dd-MM-yyyy") to null,                  // 16-04-2026
+        strictYearFormatter("d/M/yyyy") to null,                    // 16/4/2026
+        strictYearFormatter("M/d/yyyy") to null,                    // 4/16/2026
+        strictYearFormatter("yyyy/MM/dd") to null,                  // 2026/04/16
+        strictYearFormatter("d MMMM yyyy", java.util.Locale.ENGLISH) to null,  // 20 April 2026
+        strictYearFormatter("d MMM yyyy", java.util.Locale.ENGLISH) to null,   // 20 Apr 2026
+        strictYearFormatter("MMMM d, yyyy", java.util.Locale.ENGLISH) to null, // April 20, 2026
+        strictYearFormatter("MMMM d yyyy", java.util.Locale.ENGLISH) to null,  // April 20 2026
         // No-year variants — this year's date, or next year's once it has passed
         DateTimeFormatter.ofPattern("d MMMM", java.util.Locale.ENGLISH) to
             { t: java.time.temporal.TemporalAccessor ->
@@ -3799,6 +3806,17 @@ internal fun resolveCalendarDate(dateStr: String, clock: Clock): LocalDate? {
     }
     return null
 }
+
+/**
+ * A date format that reads a year: `uuuu` rather than `yyyy`, in STRICT resolution, so "29 Feb 27" is refused rather
+ * than moved to 28 February (#2478).
+ */
+private fun strictYearFormatter(
+    pattern: String,
+    locale: java.util.Locale = java.util.Locale.ROOT,
+): DateTimeFormatter =
+    DateTimeFormatter.ofPattern(pattern.replace("yyyy", "uuuu"), locale)
+        .withResolverStyle(java.time.format.ResolverStyle.STRICT)
 
 internal data class ParsedImportantDateInput(
     val month: Int,
@@ -3950,6 +3968,14 @@ internal fun parseImportantDateInput(input: String): ParsedImportantDateInput? {
  */
 internal fun resolveCalendarDateReply(dateStr: String, clock: Clock): LocalDate? = readCalendarDateReply(dateStr, clock)?.date
 
+/**
+ * The date a calendar date reply resolves to on the device clock, or null (#2478). Public only so the app's device
+ * tests can reach the resolver, which the app module cannot see as internal.
+ */
+@androidx.annotation.VisibleForTesting
+fun resolveCalendarDateReplyOnDevice(dateStr: String, clock: Clock = Clock.systemDefaultZone()): LocalDate? =
+    resolveCalendarDateReply(dateStr, clock)
+
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)
 
@@ -3959,11 +3985,17 @@ internal data class CalendarDateReply(val date: LocalDate, val time: String?)
  * the words after it are a time, and only the date part goes to [resolveCalendarDate].
  */
 internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateReply? {
+    val reply = readCalendarDateReplyUnchecked(dateStr, clock) ?: return null
+    // A date before today is refused, so a new event is never made in the past; the slot asks again (#2478).
+    return reply.takeIf { !it.date.isBefore(LocalDate.now(clock)) }
+}
+
+private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): CalendarDateReply? {
     // Trailing sentence punctuation ("Christmas at midnight.") is not part of the reply.
     val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
     val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)
     val cleaned = if (isoTimeMatch != null) unpunctuated.replace(Regex("""[T ].*$"""), "") else unpunctuated
-    val normalized = QuickIntentRouter.extractCalendarHints(cleaned)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
+    val normalized = QuickIntentRouter.extractCalendarHints(cleaned, clock)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
     resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
     return splitCalendarDateTimeReply(cleaned, clock)
 }
