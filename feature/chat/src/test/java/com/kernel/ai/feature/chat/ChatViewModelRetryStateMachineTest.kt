@@ -150,6 +150,11 @@ class ChatViewModelRetryStateMachineTest {
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
+        // Thinking-off sends (#2419) share the same scripted queue as generate(), so existing sequences still apply.
+        every { inferenceEngine.generateWithoutThinking(any(), any()) } answers {
+            val traceId = secondArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
 
         every { inferenceEngine.isReady } returns MutableStateFlow(true)
         every { inferenceEngine.isGenerating } returns MutableStateFlow(false)
@@ -2460,5 +2465,59 @@ class ChatViewModelRetryStateMachineTest {
             infoLogs.toString(),
         )
         assertTrue(savedContents.last().contains("Here is the explanation."), savedContents.last())
+    }
+
+    // #2419 — a thinking-only first pass retries with thinking off, and the retry's visible reply is kept
+
+    @Test
+    fun `thinking-only first pass retries with thinking off and shows the visible reply`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flowOf(GenerationResult.Complete(durationMs = 0)), // turn 2, first pass: thinking-only, no visible text
+        )
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any()) } returns
+            flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any()) }
+        assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+        assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=blankResponseRetry") }, infoLogs.toString())
+        assertTrue(
+            debugLogMessages.any { it.startsWith("turn_context") && it.contains("blank=true") && it.contains("thinking_tokens_est=") },
+            debugLogMessages.toString(),
+        )
+    }
+
+    @Test
+    fun `turn with under the thinking headroom sends with thinking off`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        // 5000 native tokens on a 7000 window leaves 976 tokens after the reserve: under THINKING_MIN_HEADROOM_TOKENS.
+        coEvery { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 5000))
+        coEvery { inferenceEngine.generateWithoutThinking(any(), any()) } returns
+            flowOf(GenerationResult.Token("The third item is kiwi."), GenerationResult.Complete(durationMs = 0))
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 1) { inferenceEngine.generateWithoutThinking(any(), any()) }
+        assertTrue(infoLogs.any { it.contains("thinking_off_for_pass reason=lowRoom") }, infoLogs.toString())
+        assertTrue(savedContents.last().contains("The third item is kiwi."), savedContents.last())
+    }
+
+    @Test
+    fun `turn with ample headroom keeps thinking on`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Noted."), GenerationResult.Complete(durationMs = 0, contextTokenCount = 3000))
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any()) }
+        assertTrue(infoLogs.none { it.contains("thinking_off_for_pass") }, infoLogs.toString())
     }
 }

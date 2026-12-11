@@ -84,6 +84,20 @@ class ContextWindowManager {
             windowSize - fixedPromptTokens.coerceAtLeast(0) - promptTokens.coerceAtLeast(0) - RESPONSE_RESERVE
 
         /**
+         * Headroom, beyond [RESPONSE_RESERVE], that a turn needs before its model thinking may run (#2419). Thinking has no
+         * output cap and shares the window with the visible reply, so a turn with less room than this sends with thinking off.
+         * Not measured on device yet: 1024 is a starting point to validate on the S23U.
+         */
+        const val THINKING_MIN_HEADROOM_TOKENS = 1024
+
+        /**
+         * True when a turn leaves at least [THINKING_MIN_HEADROOM_TOKENS] beyond [RESPONSE_RESERVE] after the fixed prompt and
+         * the prompt sent this turn (#2419). Uses the same inputs as [promptFitHeadroom].
+         */
+        fun thinkingHasRoom(windowSize: Int, fixedPromptTokens: Int, promptTokens: Int): Boolean =
+            promptFitHeadroom(windowSize, fixedPromptTokens, promptTokens) >= THINKING_MIN_HEADROOM_TOKENS
+
+        /**
          * History budget for the next native rebuild. [currentPromptTokens] (user text, anaphora block, RAG) is
          * sent after the replay, so it is reserved too (#2409). [mode] selects the budget:
          *

@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -124,5 +125,30 @@ class ContextWindowManagerReplayBudgetTest {
         assertEquals(ContextWindowManager.MIN_REPLAY_HISTORY_TOKENS, floor)
         assertTrue(ContextWindowManager.promptFitHeadroom(4000, 2601 + floor, 316) < 0)
         assertTrue(ContextWindowManager.promptFitHeadroom(4000, 2601, 316) >= 0)
+    }
+
+    // #2419: thinking has no output cap, so it may run only when THINKING_MIN_HEADROOM_TOKENS remain beyond the reserve.
+    @Test
+    fun thinkingHasRoom_boundaryIsTheThinkingHeadroom() {
+        // 7000 - 4000 - prompt - 1024 = headroom. Prompt 952 leaves exactly 1024; prompt 953 leaves 1023.
+        assertTrue(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 4000, promptTokens = 952))
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 4000, promptTokens = 953))
+    }
+
+    @Test
+    fun thinkingHasRoom_shortChatKeepsThinkingOn() {
+        assertTrue(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 2530, promptTokens = 300))
+    }
+
+    @Test
+    fun thinkingHasRoom_nearWindowTurnTurnsThinkingOff() {
+        // A chat at 6,000 native tokens on a 7000 window has 1000 tokens of raw room, below the reserve plus headroom.
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 6000, promptTokens = 50))
+    }
+
+    @Test
+    fun thinkingHasRoom_usesTheSameHeadroomAsThePreSendCheck() {
+        val headroom = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 5000, promptTokens = 200)
+        assertEquals(headroom >= ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS, ContextWindowManager.thinkingHasRoom(7000, 5000, 200))
     }
 }

@@ -116,6 +116,11 @@ class ChatViewModelSlotCapTest {
 
     @BeforeEach
     fun setUp() {
+        // Thinking-off sends (#2419) share the scripted generate() queue.
+        every { inferenceEngine.generateWithoutThinking(any(), any()) } answers {
+            val traceId = secondArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
         Dispatchers.setMain(dispatcher)
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0

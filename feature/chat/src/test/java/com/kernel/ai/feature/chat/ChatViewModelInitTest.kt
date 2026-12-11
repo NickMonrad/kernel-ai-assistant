@@ -163,6 +163,11 @@ class ChatViewModelInitTest {
         every { inferenceEngine.generateWithDebugTrace(any(), any()) } answers {
             inferenceEngine.generate(firstArg())
         }
+        // Thinking-off sends (#2419) share the scripted generate() queue.
+        every { inferenceEngine.generateWithoutThinking(any(), any()) } answers {
+            val traceId = secondArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
 
         // Chat is open, so the process reports a foregrounded lifecycle (#1524 gate). The real
         // ProcessLifecycleOwner stays INITIALIZED in JVM tests, and LifecycleRegistry also throws

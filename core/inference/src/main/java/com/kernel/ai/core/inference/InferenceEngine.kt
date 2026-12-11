@@ -82,6 +82,16 @@ interface InferenceEngine {
     fun generate(userMessage: String): Flow<GenerationResult>
 
     /**
+     * [generate] with model thinking off for this send only (#2419). The conversation's thinking setting is unchanged, so the
+     * next [generate] thinks again. Used for a turn with little window room left, and for a blank-response retry.
+     */
+    fun generateWithoutThinking(
+        userMessage: String,
+        debugTraceId: String? = null,
+    ): Flow<GenerationResult> =
+        if (debugTraceId == null) generate(userMessage) else generateWithDebugTrace(userMessage, debugTraceId)
+
+    /**
      * DEBUG diagnostic variant of [generate] that correlates app budget estimates with native sends.
      * [debugTraceId] is emitted only in DEBUG builds and must not contain user or model content.
      */

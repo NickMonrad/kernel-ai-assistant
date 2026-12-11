@@ -159,6 +159,11 @@ class ChatViewModelQuickIntentRouterTest {
 
     @BeforeEach
     fun setUp() {
+        // Thinking-off sends (#2419) share the scripted generate() queue.
+        every { inferenceEngine.generateWithoutThinking(any(), any()) } answers {
+            val traceId = secondArg<String?>()
+            if (traceId != null) inferenceEngine.generateWithDebugTrace(firstArg(), traceId) else inferenceEngine.generate(firstArg())
+        }
         Dispatchers.setMain(dispatcher)
         weatherSkillResult = SkillResult.Success("Currently 18°C and partly cloudy in your area.")
         mockkStatic(Log::class)

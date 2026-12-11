@@ -1282,11 +1282,45 @@ class ChatViewModel @Inject constructor(
             lastNativeTurnGrowth = null
             estimatedTokensUsed = appEstimateAfterTurn
         }
+        logTurnContext(nativeTokens, appEstimateAfterTurn)
+    }
+
+    /**
+     * The `turn_context` line (#2419). [extra] adds fields to it. The blank-response path logs through here too,
+     * without changing the state that [recordTurnContextTokens] keeps.
+     */
+    private fun logTurnContext(nativeTokens: Int?, appEstimate: Int, extra: String = "") {
         Log.d(
             "KernelOOM",
-            "turn_context native_tokens=${nativeTokens ?: "none"} app_estimate=$appEstimateAfterTurn " +
-                "window=$activeContextWindowSize",
+            "turn_context native_tokens=${nativeTokens ?: "none"} app_estimate=$appEstimate " +
+                "window=$activeContextWindowSize$extra",
         )
+    }
+
+    /** The `turn_context` line for a thinking-only (blank) turn: the thinking token estimate and no visible tokens (#2419). */
+    private fun logBlankTurnContext(nativeTokens: Int?, promptTokens: Int, thinkingText: String, thinkingOff: Boolean) {
+        val thinkingTokens = contextWindowManager.estimateTokens(thinkingText)
+        logTurnContext(
+            nativeTokens = nativeTokens,
+            appEstimate = promptTokens + thinkingTokens,
+            extra = " blank=true thinking_chars=${thinkingText.length} thinking_tokens_est=$thinkingTokens " +
+                "visible_tokens_est=0 thinking_off=$thinkingOff",
+        )
+    }
+
+    /**
+     * True when a pass sends with thinking off (#2419): the blank-response retry, or a pass with under
+     * THINKING_MIN_HEADROOM_TOKENS of room beyond the reserve. Thinking has no output cap and shares the window with the reply.
+     */
+    private fun thinkingOffForPass(blankRetry: Boolean, fixedTokens: Int, promptTokens: Int): Boolean {
+        val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, fixedTokens, promptTokens)
+        if (!blankRetry && !lowRoom) return false
+        Log.i(
+            "KernelAI",
+            "thinking_off_for_pass reason=${if (blankRetry) "blankResponseRetry" else "lowRoom"} " +
+                "window=$activeContextWindowSize fixed=$fixedTokens prompt=$promptTokens",
+        )
+        return true
     }
 
     internal fun buildToolUsePrompt(): String {
@@ -4351,6 +4385,9 @@ class ChatViewModel @Inject constructor(
             JandalEvents.record("generation", "stage", "stage" to GenerationStage.START)
             var firstTokenLogged = false
             var firstThinkingTextLogged = false
+            // Thinking has no output cap and shares the window with the visible reply (#2419). The blank-response retry must
+            // produce text, so it runs with thinking off; so does a pass with under THINKING_MIN_HEADROOM_TOKENS of room left.
+            val thinkingOffForPass = thinkingOffForPass(blankResponseRetryAttempted, passFixedTokens, passPromptTokens)
             val generation = when {
                 loadSkillAbortProbe ->
                     inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
@@ -4358,6 +4395,10 @@ class ChatViewModel @Inject constructor(
                     inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(
                         debugTraceId = debugGenerationId,
                     )
+                thinkingOffForPass -> inferenceEngine.generateWithoutThinking(
+                    currentPrompt,
+                    debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
+                )
                 BuildConfig.DEBUG && debugGenerationId != null ->
                     inferenceEngine.generateWithDebugTrace(currentPrompt, debugGenerationId)
                 else -> inferenceEngine.generate(currentPrompt)
@@ -4510,6 +4551,9 @@ class ChatViewModel @Inject constructor(
                                     kernelAIToolSet.terminalToolWasDirectReply() &&
                                     !kernelAIToolSet.terminalToolResult().isNullOrBlank()
                             if (fullContent.isBlank() && !completedDirectReplyHasContent) {
+                                // A thinking-only turn still ends with a native count. Log it here: the path returns before
+                                // recordTurnContextTokens (#2419). The estimates split thinking from the visible reply.
+                                logBlankTurnContext(result.contextTokenCount, passPromptTokens, accumulatedThinking.toString(), thinkingOffForPass)
                                 localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 val blankRetryPrompt = buildString {
                                     if (systemContext != null) append("$systemContext\n\n")

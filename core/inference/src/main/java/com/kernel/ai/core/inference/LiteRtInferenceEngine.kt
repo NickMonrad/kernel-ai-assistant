@@ -1481,6 +1481,17 @@ class LiteRtInferenceEngine @Inject constructor(
             debugTraceId = null,
         )
 
+    override fun generateWithoutThinking(
+        userMessage: String,
+        debugTraceId: String?,
+    ): Flow<GenerationResult> =
+        generateInternal(
+            userMessage = userMessage,
+            debugLoadSkillProbeMode = null,
+            debugTraceId = debugTraceId,
+            thinkingOverride = false,
+        )
+
     override fun generateWithDebugTrace(
         userMessage: String,
         debugTraceId: String,
@@ -1513,6 +1524,7 @@ class LiteRtInferenceEngine @Inject constructor(
         userMessage: String,
         debugLoadSkillProbeMode: DebugLoadSkillProbeMode?,
         debugTraceId: String?,
+        thinkingOverride: Boolean? = null,
     ): Flow<GenerationResult> = callbackFlow {
         val lockRequestedAt = System.currentTimeMillis()
         generationMutex.lock()
@@ -1552,7 +1564,8 @@ class LiteRtInferenceEngine @Inject constructor(
         var firstTokenMs: Long = -1
         var visibleChunkCount = 0
         var thinkingCharCount = 0
-        val thinkingEnabledForGeneration = currentConfig?.thinkingEnabled == true
+        // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
+        val thinkingEnabledForGeneration = currentConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
             thinkingEnabled = thinkingEnabledForGeneration,
             onAmbiguousProtocol = { length ->
