@@ -2243,9 +2243,19 @@ class LiteRtInferenceEngine @Inject constructor(
         systemPrompt: String?,
         thinkingEnabled: Boolean?,
         stopOnFirstJsonObject: Boolean,
-    ): String {
+    ): String =
+        (generateOnceOutcome(prompt, systemPrompt, thinkingEnabled, stopOnFirstJsonObject) as? OneShotOutcome.Completed)
+            ?.text
+            .orEmpty()
+
+    override suspend fun generateOnceOutcome(
+        prompt: String,
+        systemPrompt: String?,
+        thinkingEnabled: Boolean?,
+        stopOnFirstJsonObject: Boolean,
+    ): OneShotOutcome {
         return withContext(LlmDispatcher) {
-            val chat = chatConfig ?: return@withContext ""
+            val chat = chatConfig ?: return@withContext OneShotOutcome.NotReady
             val requestedSystemPrompt = systemPrompt?.takeIf { it.isNotBlank() }
             val requestedThinkingEnabled = thinkingEnabled ?: chat.thinkingEnabled
             val requestedConfig = chat.copy(
@@ -2268,7 +2278,7 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             if (!acquired) {
                 Log.w(TAG, "generateOnce: failed to acquire mutex after 5s — engine busy")
-                return@withContext ""
+                return@withContext OneShotOutcome.Busy
             }
             // Register the one-shot before it reports generating, so a Stop that sees isGenerating always finds it.
             val oneShotId = oneShotIds.incrementAndGet()
@@ -2286,7 +2296,7 @@ class LiteRtInferenceEngine @Inject constructor(
                     freshHistory = shouldSwapConfig,
                     reason = if (shouldSwapConfig) "generateOnceSwap" else "generateOnceInstall",
                 )
-                val conv = conversation ?: return@withContext ""
+                val conv = conversation ?: return@withContext OneShotOutcome.NotReady
                 val response = StringBuilder()
                 val jsonAccumulator = if (stopOnFirstJsonObject) JsonObjectAccumulator() else null
                 val latch = CompletableDeferred<String>()
@@ -2416,7 +2426,13 @@ class LiteRtInferenceEngine @Inject constructor(
                     return@withContext ""
                 }
                 conversationDirty = true
-                InferenceGenerationService.startInternal(context)
+                try {
+                    InferenceGenerationService.startInternal(context)
+                } catch (e: Exception) {
+                    // A background start can be refused. Nothing was sent, so the caller may retry later (#2499).
+                    Log.w(TAG, "generateOnce: generation service start refused — ${e.javaClass.simpleName}")
+                    return@withContext OneShotOutcome.ServiceRefused
+                }
                 serviceStarted = true
                 sentConversation = conv
                 sendMessage { callback ->
@@ -2433,10 +2449,10 @@ class LiteRtInferenceEngine @Inject constructor(
                     return@withContext ""
                 }
                 try {
-                    withTimeout(timeoutMs) { latch.await() }
+                    OneShotOutcome.Completed(withTimeout(timeoutMs) { latch.await() })
                 } catch (e: TimeoutCancellationException) {
-                    Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation — returning empty")
-                    ""
+                    Log.w(TAG, "generateOnce: timed out after ${timeoutMs / 1000}s waiting for generation")
+                    OneShotOutcome.TimedOut
                 }
             } finally {
                 // Any exit that can leave native decode running (timeout, cancellation, stop) stops it and waits for

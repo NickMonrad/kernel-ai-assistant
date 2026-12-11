@@ -2,6 +2,7 @@ package com.kernel.ai.core.skills.natives
 
 import android.util.Log
 import com.kernel.ai.core.memory.rag.RagRepository
+import com.kernel.ai.core.memory.profile.UserProfileYaml
 import com.kernel.ai.core.memory.repository.MemorySearchResult
 import com.kernel.ai.core.memory.repository.UserProfileRepository
 import com.kernel.ai.core.skills.Skill
@@ -171,11 +172,39 @@ remember about me" queries, present the returned saved user facts as a concise l
                         }
                         filterSearchMemoryResults(query, episodicFallback, emptyList()).memoryResults
                     }
-                    if (savedMemories.isEmpty()) {
-                        return@withContext SkillResult.DirectReply("No relevant memories found.")
+                    val profile = runCatching { userProfileRepository.getStructuredOrParsed() }.getOrElse { e ->
+                        Log.w(TAG, "getStructuredOrParsed failed: ${e.message}", e)
+                        UserProfileYaml()
                     }
-                    Log.d(TAG, "SearchMemorySkill: generic self-query '$query' → ${savedMemories.size} saved memories")
-                    return@withContext SkillResult.DirectReply(buildSavedMemoryList(savedMemories))
+                    // Profile first (name, role, location, environment, facts, context, rules as preferences),
+                    // then saved memories. Each candidate is (text used to de-duplicate, text shown).
+                    val candidates = buildList {
+                        listOfNotNull(
+                            userName?.takeIf { it.isNotBlank() }?.let { "Name: $it" },
+                            profile.role?.takeIf { it.isNotBlank() }?.let { "Role: $it" },
+                            profile.location?.takeIf { it.isNotBlank() }?.let { "Location: $it" },
+                        ).forEach { add(it to it) }
+                        nonBlank(profile.environment).forEach { add(it to it) }
+                        nonBlank(profile.facts).forEach { add(it to it) }
+                        nonBlank(profile.context).forEach { add(it to it) }
+                        nonBlank(profile.rules).forEach { add(it to "Preferences: $it") }
+                        savedMemories.map { it.content }.let(::nonBlank).forEach { add(it to it) }
+                    }
+                    val lines = LinkedHashMap<String, String>()
+                    candidates.forEach { (dedupeText, shown) -> lines.putIfAbsent(dedupeKey(dedupeText), shown) }
+                    if (lines.isEmpty()) {
+                        return@withContext SkillResult.DirectReply(NOTHING_SAVED_REPLY)
+                    }
+                    val shown = lines.values.toList()
+                    val hiddenCount = (shown.size - MAX_RECALL_LINES).coerceAtLeast(0)
+                    Log.d(
+                        TAG,
+                        "SearchMemorySkill: generic self-query '$query' → ${shown.size} profile/memory lines " +
+                            "(${profile.facts.size} facts, ${savedMemories.size} saved memories, $hiddenCount hidden)",
+                    )
+                    return@withContext SkillResult.DirectReply(
+                        buildSavedMemoryList(shown.take(MAX_RECALL_LINES), hiddenCount),
+                    )
                 }
 
                 val isPreferenceRecall = containsPersonalPreferenceCue(query)
@@ -242,10 +271,23 @@ remember about me" queries, present the returned saved user facts as a concise l
     }
 }
 
-private fun buildSavedMemoryList(memories: List<MemorySearchResult>): String = buildString {
+private const val NOTHING_SAVED_REPLY =
+    "Nothing is saved about you yet. You can add details in Settings, then User Profile."
+
+/** Longest self-query reply in lines; anything beyond is counted as "…and N more." */
+private const val MAX_RECALL_LINES = 10
+
+private fun nonBlank(items: List<String>): List<String> = items.filter { it.isNotBlank() }
+
+/** Lower-cased, whitespace-collapsed text without trailing sentence punctuation, so near-identical lines merge. */
+private fun dedupeKey(text: String): String =
+    text.trim().replace(Regex("\\s+"), " ").trimEnd('.', '!', ';').trimEnd().lowercase()
+
+private fun buildSavedMemoryList(lines: List<String>, hiddenCount: Int): String = buildString {
     appendLine("Here's what I remember about you:")
     appendLine()
-    memories.forEach { memory -> appendLine("• ${memory.content.take(300)}") }
+    lines.forEach { line -> appendLine("• ${line.take(300)}") }
+    if (hiddenCount > 0) appendLine("…and $hiddenCount more.")
 }.trimEnd()
 
 /**
