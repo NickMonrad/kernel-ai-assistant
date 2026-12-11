@@ -87,6 +87,10 @@ bulk_add_to_list (two or more items) for that instead.
                 clarificationPromptForSaveMemory(rawContent, userName)?.let { prompt ->
                     return@withContext SkillResult.DirectReply(prompt)
                 }
+                // #2516 — a dictated list is asked about, never saved as a memory.
+                dictatedListPromptForSaveMemory(rawContent, userName)?.let { prompt ->
+                    return@withContext SkillResult.DirectReply(prompt)
+                }
                 // Defense-in-depth: normalise first-person pronouns even if E4B didn't convert
                 // them (e.g. "my mum's name is Susan" → "Nick's mum's name is Susan").
                 val content = normaliseSaveContent(rawContent, userName)

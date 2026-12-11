@@ -1,5 +1,7 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.skills.QuickIntentRouter
+
 private val SAVE_MEMORY_META_RE = Regex(
     """\b(?:wants|asked|would\s+like|wants\s+me)\s+to\s+(?:remember|save|store|keep)\b""",
     RegexOption.IGNORE_CASE,
@@ -34,3 +36,25 @@ internal fun clarificationPromptForSaveMemory(rawContent: String, userName: Stri
 
     return null
 }
+
+/**
+ * #2516 — a dictated list is never a memory. Gemma sometimes passes "here is my list: apples, bread, cheese" (or the
+ * third-person "Nick's list: ...") to save_memory after the router fell through. This reuses the router's dictated-list
+ * detector (#2488, the add_to_list patterns) and returns the list question instead of saving. Null means save normally.
+ * Never throws: a detector failure falls through to the normal save.
+ */
+internal fun dictatedListPromptForSaveMemory(rawContent: String, userName: String?): String? = try {
+    // Runs of whitespace are collapsed first: the router's regexes are slow on a long run of spaces before a word
+    // ("my" + 20,000 spaces + "list" takes minutes), and collapsing does not change what they match.
+    val trimmed = rawContent.trim().trim('"').replace(SAVE_MEMORY_WHITESPACE_RUN_RE, " ")
+    // The router's patterns need "my", so a third-person "Nick's list is ..." is read as "my list is ...".
+    val asFirstPerson = userName?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+        trimmed.replaceFirst(Regex("^${Regex.escape(name)}'s ", RegexOption.IGNORE_CASE), "my ")
+    } ?: trimmed
+    val isDictatedList = QuickIntentRouter.matchQuickIntent(asFirstPerson)?.action == "add_to_list"
+    if (isDictatedList) "Which list should I add these to?" else null
+} catch (e: Exception) {
+    null
+}
+
+private val SAVE_MEMORY_WHITESPACE_RUN_RE = Regex("\\s+")
