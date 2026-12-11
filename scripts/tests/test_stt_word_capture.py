@@ -278,6 +278,61 @@ class PlayerWakeTest(unittest.TestCase):
         self.assertIn("file:///sdcard/Music/stt2285/af_heart_W01.wav", calls[3])
 
 
+VLC_GRANT_LINE = ("12-11 10:23:25:294 requestAudioFocus() from uid/pid 10292/16573 AA=USAGE_UNKNOWN/CONTENT_TYPE_MUSIC "
+                  "clientId=android.media.AudioManager@e5a3bfcorg.videolan.vlc.util.VLCAudioFocusHelper callingPack=org.videolan.vlc req=1")
+VLC_DENIED_LINE = ("12-11 10:22:20:725 Focus request DENIED for uid:10292 clientId:android.media.AudioManager@e5a3bfcorg."
+                   "videolan.vlc.util.VLCAudioFocusHelper req:1 procState:10")
+SUMMARY_LINE = ("1796948852.594 30891 30891 D KernelAI: asr4all capture summary id=3 end=NO_SPEECH audio_ms=10400 "
+                "peak_rms=0.0123 vad=false text=false chars=0")
+
+
+class PlayerFocusTest(unittest.TestCase):
+    def test_counts_vlc_grants_and_denials_and_takes_the_audio_focus_block(self):
+        dump = "Audio Focus stack entries (last is top of stack):\n\nMultiFocusStack:\nsize:0\n" + VLC_GRANT_LINE + "\n" \
+               + VLC_DENIED_LINE + "\n"
+        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=dump)):
+            got = sw.player_focus("player")
+        self.assertEqual((got["grants"], got["denials"]), (1, 1))
+        self.assertTrue(got["block"].startswith("Audio Focus stack entries"))
+
+    def test_other_apps_focus_lines_are_not_counted_as_vlc(self):
+        other = VLC_GRANT_LINE.replace("org.videolan.vlc", "com.example.other")
+        with mock.patch.object(sw, "adb", return_value=SimpleNamespace(stdout=other)):
+            self.assertEqual(sw.player_focus("player")["grants"], 0)
+
+
+class CaptureSummaryTest(unittest.TestCase):
+    def test_parses_the_app_summary_line_into_fields(self):
+        got = sw.capture_summaries([NOISE, SUMMARY_LINE])
+        self.assertEqual(got, [{"end": "NO_SPEECH", "audio_ms": 10400, "peak_rms": 0.0123,
+                                "vad": False, "text": False, "chars": 0}])
+
+    def test_no_summary_in_the_window_gives_no_captures(self):
+        self.assertEqual(sw.capture_summaries([NOISE]), [])
+
+
+class PlaybackOutcomeTest(unittest.TestCase):
+    def test_denied_focus_is_playback_failed(self):
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"grants": 0, "denials": 1},
+               "captures": [{"vad": True, "chars": 0}]}
+        self.assertEqual(sw.playback_outcome(rec), "playback failed")
+
+    def test_vad_silent_in_every_capture_is_playback_failed(self):
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"grants": 1, "denials": 0},
+               "captures": [{"vad": False, "chars": 0}, {"vad": False, "chars": 0}]}
+        self.assertEqual(sw.playback_outcome(rec), "playback failed")
+
+    def test_audible_speech_with_empty_text_is_a_recogniser_finding(self):
+        rec = {"result": "NO_TRANSCRIPT", "player_focus": {"grants": 1, "denials": 0},
+               "captures": [{"vad": True, "chars": 0}]}
+        self.assertEqual(sw.playback_outcome(rec), "recogniser returned empty on audible speech")
+
+    def test_a_trial_with_a_transcript_has_no_failure_label(self):
+        rec = {"result": "OK", "player_focus": {"grants": 1, "denials": 0},
+               "captures": [{"vad": True, "chars": 4}]}
+        self.assertEqual(sw.playback_outcome(rec), "")
+
+
 class ValidTrialTest(unittest.TestCase):
     def test_mic_not_open_is_invalid(self):
         self.assertFalse(is_valid_trial({"result": "MIC_NOT_OPEN"}))

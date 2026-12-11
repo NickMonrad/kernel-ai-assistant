@@ -12,6 +12,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import java.util.Locale
 import androidx.core.content.ContextCompat
 import com.kernel.ai.core.executorch.causedByExecuTorchLoadBusy
 import com.kernel.ai.core.executorch.executorchLoadLockBusyPastWait
@@ -58,6 +59,23 @@ private const val TAG = "Asr4allSTT"
 internal fun asr4allSessionLogLine(sessionId: Long, mode: VoiceCaptureMode): String =
     "asr4all capture session id=$sessionId mode=${mode.name}"
 
+/**
+ * Debug line logged once per asr4all capture at decode end (#2361). end: why the mic closed; audio_ms: captured audio;
+ * peak_rms: loudest chunk (0..1); vad: the speech detector fired; text: the decoder produced text; chars: its length.
+ * Numbers and flags only; never transcript text.
+ */
+internal fun asr4allCaptureSummaryLine(
+    sessionId: Long,
+    end: CaptureEnd?,
+    audioMs: Long,
+    peakRms: Float,
+    vadHeard: Boolean,
+    textHeard: Boolean,
+    chars: Int,
+): String =
+    "asr4all capture summary id=$sessionId end=${end?.name ?: "none"} audio_ms=$audioMs " +
+        "peak_rms=${String.format(Locale.ROOT, "%.4f", peakRms)} vad=$vadHeard text=$textHeard chars=$chars"
+
 private const val SAMPLE_RATE = 16_000
 private const val CHUNK_SAMPLES = SAMPLE_RATE / 10 // 100 ms
 private const val LEAD_IN_CHUNKS = 5 // 0.5 s of audio kept before speech onset; load-time silence beyond it is never decoded
@@ -103,6 +121,8 @@ private class Capture(
     @Volatile var endedAtNanos: Long = 0L
     /** Captured audio so far on the captured-audio clock, for the stt_endpoint audio_ms field. */
     @Volatile var capturedMs: Long = 0L
+    @Volatile var peakRms: Float = 0f
+    @Volatile var vadHeard: Boolean = false
     /** Set by the consumer when the engine returned new text for a chunk; the reader counts that chunk as speech. */
     val decodedSpeech = AtomicBoolean(false)
     /** Set once the consumer has begun its loop, so a watchdog can tell a wedged decode from a cold load. */
@@ -607,7 +627,9 @@ class Asr4allVoiceInputController internal constructor(
                     Thread.sleep(ZERO_READ_PAUSE_MS)
                     continue
                 }
-                _inputLevel.value = rmsOf(buf, n).coerceIn(0f, 1f)
+                val level = rmsOf(buf, n).coerceIn(0f, 1f)
+                _inputLevel.value = level
+                if (level > c.peakRms) c.peakRms = level
                 val vad = try {
                     c.detector.isSpeech(buf, n)
                 } catch (e: Exception) {
@@ -620,6 +642,7 @@ class Asr4allVoiceInputController internal constructor(
                 val wasHeard = endpoint.heardSpeech
                 val reason = endpoint.onChunk(n, speech = vad, hint = decoded)
                 c.capturedMs = endpoint.capturedMs
+                c.vadHeard = endpoint.heardSpeech
                 if (endpoint.heardSpeech && !wasHeard) {
                     _events.tryEmit(VoiceInputEvent.SpeechDetected(c.mode, c.sessionId))
                 }
@@ -870,6 +893,9 @@ class Asr4allVoiceInputController internal constructor(
         if (discard.get()) return
         if (textHeard) emitSpeechEndedOnce(c)
         val text = TranscriptNormaliser.normalise(eng.finish().trim())
+        // Summary for the te reo harness (#2361). Logged before the discard check, so a superseded capture still shows
+        // whether the VAD heard speech and what the recogniser returned.
+        Log.d(TAG, asr4allCaptureSummaryLine(sessionId, c.end, c.capturedMs, c.peakRms, c.vadHeard, textHeard, text.length))
         if (c.endedAtNanos != 0L) {
             val end = c.end
             JandalEvents.record(

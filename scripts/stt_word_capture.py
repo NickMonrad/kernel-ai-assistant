@@ -268,6 +268,45 @@ def wake_player(player: str) -> None:
     adb(player, "shell", "cmd", "statusbar", "collapse")
 
 
+VLC_GRANT = re.compile(r"requestAudioFocus\(\) from uid/pid \d+/\d+ .*callingPack=org\.videolan\.vlc")
+VLC_DENIED = re.compile(r"Focus request DENIED for uid:\d+ clientId:\S*videolan")
+CAPTURE_SUMMARY = re.compile(r"asr4all capture summary id=\d+ end=(\S+) audio_ms=(\d+) peak_rms=([\d.]+) "
+                             r"vad=(true|false) text=(true|false) chars=(\d+)")
+
+
+def player_focus(player: str) -> dict:
+    """Player audio-focus state from `dumpsys audio`: VLC grants and denials logged so far, and the `Audio Focus` block.
+    Counts are taken before and after each play, so the difference is what this clip did. The dump is a bounded history."""
+    out = adb(player, "shell", "dumpsys", "audio").stdout
+    lines = out.splitlines()
+    block = next((" | ".join(x.strip() for x in lines[i:i + 4]) for i, x in enumerate(lines) if "Audio Focus" in x), "")
+    return {"grants": len(VLC_GRANT.findall(out)), "denials": len(VLC_DENIED.findall(out)), "block": block}
+
+
+def capture_summaries(lines: list[str]) -> list[dict]:
+    """The app's per-capture summary lines in a trial window (#2361): end reason, audio length, peak level, VAD flag,
+    whether the decoder produced text, and the transcript length. Numbers and flags only."""
+    out = []
+    for line in lines:
+        m = CAPTURE_SUMMARY.search(line)
+        if m:
+            out.append({"end": m.group(1), "audio_ms": int(m.group(2)), "peak_rms": float(m.group(3)),
+                        "vad": m.group(4) == "true", "text": m.group(5) == "true", "chars": int(m.group(6))})
+    return out
+
+
+def playback_outcome(rec: dict) -> str:
+    """Label for one trial. playback failed: VLC was denied focus or never granted it, or the VAD heard no speech in any
+    capture. recogniser returned empty on audible speech: the VAD heard speech and the decoder returned nothing."""
+    pf = rec.get("player_focus", {})
+    caps = rec.get("captures", [])
+    if pf.get("denials", 0) > 0 or pf.get("grants", 0) == 0 or not any(c["vad"] for c in caps):
+        return "playback failed"
+    if any(c["vad"] and c["chars"] == 0 for c in caps) and rec.get("result") != "OK":
+        return "recogniser returned empty on audible speech"
+    return ""
+
+
 def play(player: str, remote_name: str) -> None:
     wake_player(player)
     adb(player, "shell", "am", "start", "-n", "org.videolan.vlc/.StartActivity",
@@ -444,7 +483,17 @@ def run(args: argparse.Namespace) -> None:
                     listen_s, open_idx = opened
                     rec["listen_ms"] = round(listen_s * 1000)
                     time.sleep(0.15)
+                    focus_before = player_focus(args.player)
                     play(args.player, rel)
+                    focus_at_play = player_focus(args.player)
+                    time.sleep(1.0)
+                    focus_1s = player_focus(args.player)
+                    rec["player_focus"] = {
+                        "grants": focus_1s["grants"] - focus_before["grants"],
+                        "denials": focus_1s["denials"] - focus_before["denials"],
+                        "block_at_play": focus_at_play["block"],
+                        "block_1s": focus_1s["block"],
+                    }
                     final = lc.wait_for(FINAL, open_idx, args.timeout)
                     if final is None:
                         rec["result"] = "NO_TRANSCRIPT"
@@ -453,6 +502,9 @@ def run(args: argparse.Namespace) -> None:
                         rec["raw"], rec["corrected"] = m.group(1), m.group(2)
                         rec["result"] = "OK"
                 rec["route"] = observed_route(lc.lines[start:]) or "none"
+                if opened is not None:
+                    rec["captures"] = capture_summaries(lc.lines[start:])
+                    rec["outcome"] = playback_outcome(rec)
                 # A fixed-engine trial that another recogniser answered is not a measurement of --engine. Record it and
                 # continue: the app's native_not_ready handoff can repeat across trials, and the run must still complete.
                 if route_mismatch(args.engine, rec["route"], rec["result"]):

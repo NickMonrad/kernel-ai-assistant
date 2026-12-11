@@ -19,4 +19,12 @@ class Asr4allSessionLogLineTest {
         assertFalse(line.contains("raw="))
         assertFalse(line.contains("corrected="))
     }
+
+    @Test
+    fun capture_summary_line_carries_end_levels_and_flags_without_text() {
+        assertEquals(
+            "asr4all capture summary id=7 end=NO_SPEECH audio_ms=10400 peak_rms=0.0123 vad=false text=false chars=0",
+            asr4allCaptureSummaryLine(7, CaptureEnd.NO_SPEECH, 10400, 0.0123f, false, false, 0),
+        )
+    }
 }
