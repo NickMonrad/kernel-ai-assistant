@@ -199,6 +199,7 @@ class ChatViewModelSlotCapTest {
         speechStopCoordinator = SpeechStopCoordinator(mockk(relaxed = true)),
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         authRepository = authRepository,
         inferenceEngine = inferenceEngine,
         downloadManager = downloadManager,

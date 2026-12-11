@@ -143,6 +143,7 @@ class ActionsPlaceDidYouMeanTest {
         voiceOutputPreferences = voiceOutputPreferences,
         startListeningCuePlayer = startListeningCuePlayer,
         voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         placeDidYouMeanSuggester = suggester,
     )
 
