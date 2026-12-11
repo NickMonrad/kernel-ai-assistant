@@ -247,7 +247,8 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val INVALID_LIST_CREATE_PREFIX_RE = Regex(
-        """\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)*(?:it|that|this|them)\b|\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)+to\s+""",
+        // #2455 — "make it faster" / "make this a bit slower" is a speed command, not a list create.
+        """\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)*(?:it|that|this|them)\b(?!\s+(?:(?:a\s+)?(?:bit|little|lot)\s+)?(?:faster|slower)\b)|\b(?:create|make|start|new|add)\s+(?:(?:a|an|new|my)\s+)+to\s+""",
         RegexOption.IGNORE_CASE,
     )
     // #2155 — a negated mention of a list noun in the same sentence ("no lists", "don't remove eggs
@@ -264,6 +265,32 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
+
+    // #2455 — a long input is a pasted text, not a command. Above this length the regex stage keeps only the intents
+    // whose payload is legitimately long (a reminder, SMS/email body, note, memory, list items), and only when one
+    // pattern covers the whole input. The classifier and the catch-all fallbacks are skipped, so the LLM answers.
+    // The longest router-test command is well under 200 characters.
+    private val LONG_INPUT_CHARS = 200
+    private val LONG_INPUT_INTENTS = setOf(
+        "add_reminder", "send_sms", "send_email", "save_memory", "create_note",
+        "add_to_list", "create_list", "remove_from_list",
+    )
+    // #2455 — shared shape for podcast_speed commands: optional "please" and "can you", then the command, then an optional
+    // polite tail ("please", "thanks") and punctuation.
+    private val PODCAST_CMD_HEAD = """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?"""
+    private val PODCAST_TAIL = """(?:\s+(?:please|thanks|pls))*\s*[.!?]*$"""
+    // #2455 review — a long paste that ends in a request to the assistant ("... summarise this") is for the LLM, whatever
+    // the lead words are ("Remember that ...", "Note that ...", "Text from the meeting: ...").
+    private val LONG_INPUT_REQUEST_TAIL_RE = Regex(
+        """\b(?:(?:please|can\s+you|could\s+you|would\s+you)\s+)?(?:summari[sz]e|sum\s+(?:this|it)\s+up|explain|translate|rewrite|proofread|shorten|tl;?dr|what\s+do\s+you\s+think(?:\s+about)?|give\s+me\s+the\s+key\s+points|what\s+are\s+the\s+action\s+items)(?:\s+(?:this|that|it|the\s+above|these|those))?(?:\s+for\s+me)?(?:\s+(?:into|in|to)\s+[a-z][a-z\s-]*?)?(?:[\s,]*(?:please|pls|thanks|thank\s+you))*[^\p{L}]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+    // #2455 review — a play-at rate outside the range ("play at 4x", "play at .x") is not a play_media query.
+    private val PLAY_AT_RATE_QUERY_RE = Regex("""^at\s+[\d.]*\s*x(?![a-z])""", RegexOption.IGNORE_CASE)
+    // #2455 review — a podcast rate outside 0.5x to 3.0x is no match (the pattern falls through), never a clamp.
+    private fun podcastRateInRange(raw: String): Boolean = raw.toFloatOrNull()?.let { it in 0.5f..3.0f } ?: false
+    private val PODCAST_RATE_REJECT: (MatchResult) -> Boolean =
+        { m -> m.groupValues[2].isNotEmpty() && !podcastRateInRange(m.groupValues[2]) }
     // Optional lead shared by the removal patterns: fillers ("um", "so", "okay"), "can you", "please".
     private val REMOVAL_LEAD = """^(?:(?:um|uh|erm|so|okay|ok),?\s+)*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"""
     // #2205 — a removal request ("remove walk the dog from my reminders") is never a timer, alarm or reminder create.
@@ -3610,33 +3637,36 @@ class QuickIntentRouter(
                 mapOf("seconds" to seconds.toString())
             },
         ),
-        // podcast_speed — set playback rate
+        // podcast_speed — set playback rate. #2455: every pattern is anchored at the start, needs a command shape and
+        // takes an optional polite tail, so a word such as "faster" in prose never routes here.
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """\bplay\s+at\s+([\d.]+)x\s*(?:speed)?\b""",
+                PODCAST_CMD_HEAD + """play\s+(?:it\s+|this\s+|the\s+podcast\s+)?at\s+(?:(normal|regular)\s+speed|([\d.]+)\s*x)(?:\s+speed)?""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
+            reject = PODCAST_RATE_REJECT,
             paramExtractor = { match, _ ->
-                val speed = match.groupValues[1].toFloatOrNull() ?: 1.0f
-                mapOf("rate" to speed.toString())
+                val rate = if (match.groupValues[1].isNotEmpty()) 1.0f else match.groupValues[2].toFloatOrNull() ?: 1.0f
+                mapOf("rate" to rate.toString())
             },
         ),
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """\bset\s+(?:playback\s+)?speed\s+to\s+([\d.]+)x?\b""",
+                PODCAST_CMD_HEAD + """set\s+(?:(?:the\s+)?(?:podcast\s+)?(?:playback(?:\s+speed)?|speed)\s+to|it\s+to(?=\s+(?:normal|regular)\s+speed|\s*[\d.]+\s*x))\s+(?:(normal|regular)\s+speed|([\d.]+)\s*x?)""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
+            reject = PODCAST_RATE_REJECT,
             paramExtractor = { match, _ ->
-                val speed = match.groupValues[1].toFloatOrNull() ?: 1.0f
-                mapOf("rate" to speed.toString())
+                val rate = if (match.groupValues[1].isNotEmpty()) 1.0f else match.groupValues[2].toFloatOrNull() ?: 1.0f
+                mapOf("rate" to rate.toString())
             },
         ),
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """\b(normal|regular)\s+speed\b""",
+                PODCAST_CMD_HEAD + """(?:(?:go\s+)?back\s+to\s+|set\s+(?:it\s+)?to\s+)?(?:normal|regular)\s+speed""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ ->
@@ -3646,7 +3676,17 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """\bslow\s+down\s+(?:the\s+)?(?:podcast|playback|audio)\b""",
+                PODCAST_CMD_HEAD + """(?:(?:play|set|go)\s+(?:it\s+|this\s+)?(?:at\s+|to\s+)?)?(double|half)\s+speed""" + PODCAST_TAIL,
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf("rate" to if (match.groupValues[1].equals("double", ignoreCase = true)) "2.0" else "0.5")
+            },
+        ),
+        IntentPattern(
+            intentName = "podcast_speed",
+            regex = Regex(
+                PODCAST_CMD_HEAD + """slow\s+(?:down\s+(?:the\s+|this\s+)?(?:podcast|playback|audio|episode)|it\s+down)""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ ->
@@ -3656,7 +3696,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """\bspeed\s+up\s+(?:the\s+)?(?:podcast|playback|audio)\b""",
+                PODCAST_CMD_HEAD + """speed\s+(?:up\s+(?:the\s+|this\s+)?(?:podcast|playback|audio|episode)|it\s+up)""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { _, _ ->
@@ -3666,12 +3706,11 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "podcast_speed",
             regex = Regex(
-                """\b(faster|slower)\s+(?:playback|speed|podcast)?\b""",
+                PODCAST_CMD_HEAD + """(?:play|go|speed|make\s+(?:it|this))\s+(?:(?:it|this)\s+)?(?:(?:a\s+)?(?:bit|little|lot)\s+|much\s+)?(faster|slower)(?:\s+(?:playback|speed|podcast))?""" + PODCAST_TAIL,
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->
-                val text = match.value.lowercase()
-                val rate = if (text.contains("slower")) 0.75f else 1.5f
+                val rate = if (match.groupValues[1].equals("slower", ignoreCase = true)) 0.75f else 1.5f
                 mapOf("rate" to rate.toString())
             },
         ),
@@ -3738,6 +3777,7 @@ class QuickIntentRouter(
                 """play\s+(.+?)(?:\s+(?:by|from)\s+(.+))?$""",
                 RegexOption.IGNORE_CASE,
             ),
+            reject = { m -> PLAY_AT_RATE_QUERY_RE.containsMatchIn(m.groupValues[1]) },
             paramExtractor = { match, _ ->
                 val params = mutableMapOf("query" to match.groupValues[1].trim())
                 if (match.groupValues[2].isNotBlank()) params["artist"] = match.groupValues[2].trim()
@@ -5361,9 +5401,17 @@ class QuickIntentRouter(
         }
     }
 
-    private fun tryMatchPatterns(trimmed: String, candidates: List<IntentPattern>, routeInput: String): RouteResult? {
+    private fun tryMatchPatterns(
+        trimmed: String,
+        candidates: List<IntentPattern>,
+        routeInput: String,
+        wholeInputOnly: Boolean = false,
+    ): RouteResult? {
         for (pattern in candidates) {
             val match = pattern.regex.find(trimmed) ?: continue
+            // #2455 — on a long input the match must be the whole command: it starts at the first character and ends at
+            // the last, so a command word inside pasted prose cannot claim the input.
+            if (wholeInputOnly && (match.range.first != 0 || match.range.last != trimmed.length - 1)) continue
             if (pattern.reject(match)) continue
             // #2292 — a DND toggle never runs on a negation or a schedule. Keep trying so the input can fall through.
             if (pattern.intentName in DND_TOGGLE_INTENTS && DND_NEGATION_OR_SCHEDULE_RE.containsMatchIn(trimmed)) continue
@@ -5586,6 +5634,10 @@ class QuickIntentRouter(
 
     fun route(input: String): RouteResult {
         val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
+        // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
+        if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
+            return RouteResult.FallThrough(input = trimmed)
+        }
         // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
         if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
@@ -5659,6 +5711,7 @@ class QuickIntentRouter(
         // fall through to the free-form path rather than silently returning current conditions.
         // Today-anchored value patterns (sunrise/sunset, UV, AQI) are exempt — their answer
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
+        val longInput = trimmed.length > LONG_INPUT_CHARS
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
         val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized)
         // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
@@ -5666,29 +5719,36 @@ class QuickIntentRouter(
         val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(regexNormalized)
         // #2217 — an alarm cancel that names a time is matched by the handler, before any list or set pattern can claim it.
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
-        alarmCancelByTime(alarmText, trimmed)?.let { return it }
+        if (!longInput) alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
         val alarmCancelWord = alarmCancelClause(alarmText) != null
         val cancelRequest = removalRequest || alarmCancelWord
         if (removalRequest && !negatedListMention) {
-            tryMatchPatterns(fractionNormalized, patterns.filter { it.intentName == "remove_from_list" }, trimmed)?.let { return it }
+            tryMatchPatterns(
+                fractionNormalized,
+                patterns.filter { it.intentName == "remove_from_list" },
+                trimmed,
+                wholeInputOnly = longInput,
+            )?.let { return it }
         }
         val specificPatterns = patterns.filter {
             !it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
                 !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
-                !(cancelRequest && it.intentName in REMOVAL_BLOCKED_INTENTS)
+                !(cancelRequest && it.intentName in REMOVAL_BLOCKED_INTENTS) &&
+                (!longInput || it.intentName in LONG_INPUT_INTENTS)
         }
-        val fallbackPatterns = patterns.filter {
+        // #2455 — catch-all fallbacks never claim a long input: they are the patterns that matched prose.
+        val fallbackPatterns = if (longInput) emptyList() else patterns.filter {
             it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
                 !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
         }
 
-        tryMatchPatterns(fractionNormalized, specificPatterns, trimmed)?.let { return it }
+        tryMatchPatterns(fractionNormalized, specificPatterns, trimmed, wholeInputOnly = longInput)?.let { return it }
         tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
 
 
-        // Stage 2: BERT-tiny classifier (if available)
-        classifier?.let { cls ->
+        // Stage 2: BERT-tiny classifier (if available). #2455 — skipped for a long input, see LONG_INPUT_CHARS.
+        (if (longInput) null else classifier)?.let { cls ->
             val result = cls.classify(trimmed)
             // #1455 — same daypart guard as Stage 1: never let the classifier claim a
             // get_weather answer for wording the weather skill cannot represent.
