@@ -653,7 +653,7 @@ class VoiceViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(
-            listOf(SherpaPiperVoice.CoriHigh),
+            listOf(SherpaPiperVoice.NorthernEnglishMale, SherpaPiperVoice.CoriHigh),
             releaseViewModel.uiState.value.sherpaVoices.map { it.voice },
         )
     }
