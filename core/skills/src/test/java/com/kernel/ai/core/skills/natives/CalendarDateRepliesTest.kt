@@ -133,4 +133,116 @@ class CalendarDateRepliesTest {
         assertResolves("2026-12-25", "2026-12-25")
         assertResolves("2026-12-13", "Sunday at 3:00 p.m.")
     }
+
+    private fun assertReadsAt(date: String, time: String?, reply: String, clock: Clock = friday) {
+        assertEquals(CalendarDateReply(LocalDate.parse(date), time), readCalendarDateReply(reply, clock), "reply \"$reply\"")
+    }
+
+    @Test
+    fun `Tues at 3pm is the next Tuesday at 15_00`() {
+        assertReadsAt("2026-12-15", "15:00", "Tues at 3pm")
+    }
+
+    @Test
+    fun `tonight at 7 is today at 19_00, a bare hour after tonight is evening`() {
+        assertReadsAt("2026-12-11", "19:00", "tonight at 7")
+    }
+
+    @Test
+    fun `tonight 7pm is today at 19_00`() {
+        assertReadsAt("2026-12-11", "19:00", "tonight 7pm")
+    }
+
+    @Test
+    fun `tonight at 3 is not guessed, the time is left to the slot`() {
+        assertNull(readCalendarDateReply("tonight at 3", friday))
+    }
+
+    @Test
+    fun `Christmas at 3pm is 25 December at 15_00`() {
+        assertReadsAt("2026-12-25", "15:00", "Christmas at 3pm")
+    }
+
+    @Test
+    fun `the 5th at 3pm is the next 5th at 15_00`() {
+        assertReadsAt("2027-01-05", "15:00", "the 5th at 3pm")
+    }
+
+    @Test
+    fun `25 slash 12 at 3pm is 25 December at 15_00`() {
+        assertReadsAt("2026-12-25", "15:00", "25/12 at 3pm")
+    }
+
+    @Test
+    fun `this weekend at 10am is the coming Saturday at 10_00`() {
+        assertReadsAt("2026-12-12", "10:00", "this weekend at 10am")
+    }
+
+    @Test
+    fun `a year after a date is not read as a time`() {
+        assertNull(readCalendarDateReply("Christmas 2027", friday))
+    }
+
+    @Test
+    fun `long forms with a time and bare forms still resolve`() {
+        assertResolves("2026-12-15", "Tuesday at 3pm")
+        assertResolves("2026-12-25", "25 December at 3pm")
+        assertResolves("2026-12-11", "tonight")
+        assertResolves("2026-12-15", "Tues")
+        assertResolves("2026-12-25", "Christmas")
+        assertResolves("2027-01-05", "the 5th")
+        assertResolves("2026-12-25", "25/12")
+        assertResolves("2026-12-12", "this weekend")
+        assertReadsAt("2026-12-15", null, "Tuesday")
+    }
+
+    @Test
+    fun `tonight at 12 is not guessed between noon and midnight`() {
+        assertNull(readCalendarDateReply("tonight at 12", friday))
+    }
+
+    @Test
+    fun `tonight at noon and tonight at midnight are not guessed`() {
+        assertNull(readCalendarDateReply("tonight at noon", friday))
+        assertNull(readCalendarDateReply("tonight at midnight", friday))
+    }
+
+    @Test
+    fun `Christmas at noon is 25 December at 12_00`() {
+        assertReadsAt("2026-12-25", "12:00", "Christmas at noon")
+    }
+
+    @Test
+    fun `Christmas at midnight is the start of 25 December`() {
+        assertReadsAt("2026-12-25", "00:00", "Christmas at midnight")
+    }
+
+    @Test
+    fun `a bare hour without an evening cue is zero-padded`() {
+        assertReadsAt("2027-01-05", "03:00", "the 5th at 3")
+    }
+
+    @Test
+    fun `tonight at 12 is not guessed when a word after it contains am or pm`() {
+        assertNull(readCalendarDateReply("tonight at 12 with sam", friday))
+        assertNull(readCalendarDateReply("tonight at 12 for the game", friday))
+    }
+
+    @Test
+    fun `tonight at 7 with words after the hour is still 19_00`() {
+        assertReadsAt("2026-12-11", "19:00", "tonight at 7 for the game")
+    }
+
+    @Test
+    fun `tonight at 12am is not guessed, like midnight`() {
+        assertNull(readCalendarDateReply("tonight at 12am", friday))
+    }
+
+    @Test
+    fun `trailing sentence punctuation is ignored`() {
+        assertReadsAt("2026-12-25", "00:00", "Christmas at midnight.")
+        assertReadsAt("2026-12-25", "12:00", "Christmas at noon!")
+        assertReadsAt("2026-12-25", "15:00", "25/12 at 3pm?")
+        assertReadsAt("2026-12-15", "15:00", "Tues at 3pm,")
+    }
 }

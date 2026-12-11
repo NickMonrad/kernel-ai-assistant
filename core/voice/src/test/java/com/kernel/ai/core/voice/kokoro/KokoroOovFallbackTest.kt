@@ -1,5 +1,7 @@
 package com.kernel.ai.core.voice.kokoro
 
+import com.kernel.ai.core.voice.PronunciationLexicon
+import java.io.File
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -215,5 +217,33 @@ class KokoroOovFallbackTest {
         assertTrue(!result.contains(jandal), "got=$result")
         // The span is the whole token "Jandals," so the logged length includes its comma.
         assertEquals(listOf("Jandals,".length), fallbacks)
+    }
+
+    @Test
+    fun shipped_te_reo_phonemes_splice_in_for_both_accents_through_phonemizerInput() {
+        // #2361: whānau, tēnā and koutou have shipped Kokoro phoneme entries for GB and US. Run the real shipped asset
+        // through the same path the voice uses (phonemizerInput, then the OOV splice) and check each accent's phonemes.
+        val before = PronunciationLexicon.installed()
+        try {
+            PronunciationLexicon.install(
+                PronunciationLexicon.parse(File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").readText()),
+            )
+            val known = mapOf("tena" to "tˈɛnə", "koutou" to "kˈuːtuː", "whanau" to "wˈænaʊ")
+            val cases = listOf(
+                Triple(NativeKokoroPhonemizer.LOCALE_EN_GB, PronunciationLexicon.Accent.GB, "tˈenɑː kˈQtQ, fˈɑːnQ."),
+                Triple(NativeKokoroPhonemizer.LOCALE_EN_US, PronunciationLexicon.Accent.US, "tˈenɑː kˈOtO, fˈɑːnoʊ."),
+            )
+            for ((locale, accent, expected) in cases) {
+                val input = KokoroTextFrontend.phonemizerInput("Tēnā koutou, whānau.", locale, false)
+                val result = KokoroOovFallback.phonemize(
+                    DroppingPhonemis(known),
+                    input,
+                    phonemeOverride = { PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, accent) },
+                )
+                assertEquals(expected, result, "locale=$locale input=$input")
+            }
+        } finally {
+            PronunciationLexicon.install(before)
+        }
     }
 }

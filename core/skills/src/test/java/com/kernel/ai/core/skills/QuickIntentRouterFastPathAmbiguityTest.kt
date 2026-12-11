@@ -326,6 +326,59 @@ class QuickIntentRouterFastPathAmbiguityTest {
     }
 
     @Test
+    fun `and the last one is a list follow-up not a previous track, play the last track is`() {
+        assertNotRegexIntent(setOf("previous_track"), "And the last one?")
+        assertNotRegexIntent(setOf("previous_track"), "And the last one")
+        assertNotRegexIntent(setOf("previous_track"), "what was the last one")
+        assertRegexMatch("previous_track", route("last song", null))
+        assertRegexMatch("previous_track", route("last track", null))
+        assertRegexMatch("previous_track", route("previous one", null))
+        assertRegexMatch("previous_track", route("back one", null))
+        assertRegexMatch("previous_track", route("play the last track", null))
+    }
+
+    @Test
+    fun `next and previous question or list follow-ups fall through, plain skip commands still route (#2475)`() {
+        val fallThrough = listOf(
+            "and the next one?",
+            "what's the next one",
+            "the next one on the list",
+            "next one on my list",
+            "next one from the list",
+            "and the previous one?",
+            "what was the previous one",
+            "previous one in the list",
+            "back one page",
+            "go back one step",
+            "last song I added to the list",
+            "what was the last song",
+        )
+        for (input in fallThrough) {
+            assertNotRegexIntent(setOf("next_track", "previous_track"), input)
+        }
+    }
+
+    @Test
+    fun `classifier next_track guess on a question or list follow-up falls through (#2475)`() {
+        for (input in listOf("what's the next one", "and the next one on my list")) {
+            val result = route(input, "next_track", 0.95f)
+            assertTrue(result !is QuickIntentRouter.RouteResult.ClassifierMatch, input)
+        }
+    }
+
+    @Test
+    fun `plain next and previous skip commands route to a track change (#2475)`() {
+        val nextTrack = listOf("next song", "next song?", "skip", "skip this one", "skip this one?", "skip one")
+        for (input in nextTrack) {
+            assertEquals("next_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
+        }
+        val previousTrack = listOf("previous one", "previous song", "go back one song", "back one", "last song", "last track")
+        for (input in previousTrack) {
+            assertEquals("previous_track", (route(input, null) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName, input)
+        }
+    }
+
+    @Test
     fun `stop that alarm ringing is not a cancel, cancel my alarm is`() {
         assertNotRegexIntent(setOf("cancel_alarm"), "stop that alarm ringing")
         assertRegexMatch("cancel_alarm", route("cancel my alarm", null))

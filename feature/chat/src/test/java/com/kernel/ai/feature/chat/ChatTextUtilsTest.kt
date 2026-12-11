@@ -1945,7 +1945,7 @@ class ChatTextUtilsTest {
         )
         val failure = SkillResult.Failure(
             skillName = "make_call",
-            error = "I don't know who your wife is yet. Add them in Settings → People & Contacts.",
+            error = "I don't know who your wife is yet. Add them in Tools, People and Contacts.",
             technicalDetail = "Unresolved contact: make_call",
             actions = actions,
         )
