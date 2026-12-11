@@ -54,6 +54,7 @@ import com.kernel.ai.core.skills.StoreListCatalog
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.skills.ContactLookupRecovery
 import com.kernel.ai.core.skills.ImportantDateRecovery
+import com.kernel.ai.core.skills.intent.CalendarHour
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.permissions.CapabilityKey
 import com.kernel.ai.core.skills.ToolPresentation
@@ -948,7 +949,7 @@ class NativeIntentHandler @Inject constructor(
         // The date is read by the same path the date validator uses (#2414), so the two cannot drift apart.
         val reply = readCalendarDateReply(dateStr, clock) ?: return null
         val extractedDateTime = QuickIntentRouter.extractCalendarHints(cleanedDateStr, clock)
-        val timeStr = explicitTimeStr?.takeIf { it.isNotBlank() }
+        val timeStr = calendarModelTime(explicitTimeStr)
             ?: isoTimeMatch?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
             ?: reply.time
             ?: extractedDateTime["time"]?.takeIf { it.isNotBlank() }
@@ -960,6 +961,10 @@ class NativeIntentHandler @Inject constructor(
             ?: return SkillResult.Failure("run_intent", "title is required for create_calendar_event.")
         val dateStr = params["date"]?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("run_intent", "date is required (YYYY-MM-DD) for create_calendar_event.")
+        // "tonight at 3" from the extractor: the hour is asked for, so nothing is inserted (#2510).
+        if (params[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true") {
+            return SkillResult.Failure("run_intent", "Is that am or pm? Say the time with am or pm, or in 24-hour form.")
+        }
         val (date, timeStr) = resolveCalendarSchedule(
             dateStr = dateStr,
             explicitTimeStr = params["time"],
@@ -967,6 +972,8 @@ class NativeIntentHandler @Inject constructor(
             "run_intent",
             if (isPastCalendarDateReply(dateStr, clock)) {
                 "$CALENDAR_DATE_PASSED."
+            } else if (isAmbiguousCalendarTime(dateStr, clock)) {
+                "Is that am or pm? Say the time with am or pm, or in 24-hour form."
             } else {
                 "Could not parse date '$dateStr' — use YYYY-MM-DD or a relative term like 'next wednesday'."
             },
@@ -985,6 +992,8 @@ class NativeIntentHandler @Inject constructor(
             val time = resolveTime(timeStr)
                 ?: return SkillResult.Failure("run_intent", "Invalid time format '$timeStr' — expected HH:MM (24h).")
             val begin = LocalDateTime.of(date, time).atZone(zone).toInstant().toEpochMilli()
+            // A time today that has already gone is refused, like a past date (#2510).
+            if (begin < clock.millis()) return SkillResult.Failure("run_intent", "$CALENDAR_TIME_PASSED.")
             val end = begin + durationMinutes * 60_000L
             begin to end
         } else {
@@ -3998,6 +4007,22 @@ internal fun readCalendarDateReply(dateStr: String, clock: Clock): CalendarDateR
 /** The reply to a calendar event whose date is before today (#2483). Shown to the user and given to the model. */
 internal const val CALENDAR_DATE_PASSED = "That date has already passed"
 
+/**
+ * The model's time param for a calendar event (#2510). A bare hour with no am/pm and no leading zero reads as a calendar
+ * bare hour, so "3" and "3:00" are 15:00. Anything else ("03:00", "15:00", "3pm") is kept as given.
+ */
+internal fun calendarModelTime(raw: String?): String? =
+    raw?.takeIf { it.isNotBlank() }?.let { r ->
+        (CalendarSlotExtractor.calendarBareHour(r) as? CalendarHour.Time)?.hhmm ?: r
+    }
+
+/** The reply to a calendar event whose time is before now (#2510). Shown to the user and given to the model. */
+internal const val CALENDAR_TIME_PASSED = "That time has already passed"
+
+/** True when the reply's bare hour is asked for, not guessed: "tonight at 3" (#2510). */
+internal fun isAmbiguousCalendarTime(dateStr: String, clock: Clock): Boolean =
+    QuickIntentRouter.extractCalendarHints(dateStr.trim(), clock)[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true"
+
 /** True when the date reply reads as a date that is before today: the one case [readCalendarDateReply] refuses (#2483). */
 internal fun isPastCalendarDateReply(dateStr: String, clock: Clock): Boolean =
     readCalendarDateReplyUnchecked(dateStr, clock)?.date?.isBefore(LocalDate.now(clock)) == true
@@ -4007,7 +4032,10 @@ private fun readCalendarDateReplyUnchecked(dateStr: String, clock: Clock): Calen
     val unpunctuated = dateStr.trim().trimEnd { it == '.' || it == ',' || it == '!' || it == '?' }
     val isoTimeMatch = Regex("""^\d{4}-\d{1,2}-\d{1,2}[T ](\d{1,2}:\d{2})""").find(unpunctuated)
     val cleaned = if (isoTimeMatch != null) unpunctuated.replace(Regex("""[T ].*$"""), "") else unpunctuated
-    val normalized = QuickIntentRouter.extractCalendarHints(cleaned, clock)["date"]?.takeIf { it.isNotBlank() } ?: cleaned
+    val extracted = QuickIntentRouter.extractCalendarHints(cleaned, clock)
+    // "tonight at 3" is asked for the time, not guessed (#2510), so the reply is not read at all.
+    if (extracted[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY] == "true") return null
+    val normalized = extracted["date"]?.takeIf { it.isNotBlank() } ?: cleaned
     resolveCalendarDate(normalized, clock)?.let { return CalendarDateReply(it, null) }
     return splitCalendarDateTimeReply(cleaned, clock)
 }
@@ -4025,9 +4053,9 @@ private fun splitCalendarDateTimeReply(reply: String, clock: Clock): CalendarDat
 }
 
 /**
- * A time after a date reply as zero-padded "HH:mm", or null when the words are not a clock time or are not guessed.
- * With the evening cue ("tonight"), a bare hour 5 to 11 is pm, so "tonight at 7" is 19:00. A bare 1 to 4, or a bare 12
- * with no am/pm, is ambiguous and not guessed. "noon" and "midnight" are fixed times, but "tonight at noon" and
+ * A time after a date reply as zero-padded "HH:mm", or null when the words are not a clock time or are not asked for.
+ * A bare hour follows [CalendarSlotExtractor.calendarBareHour] (#2479, #2510): "tonight at 7" is 19:00, and "tonight at 3"
+ * or "tonight at 12" is asked for, not guessed. "noon" and "midnight" are fixed times, but "tonight at noon" and
  * "tonight at midnight" are not guessed either.
  */
 private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
@@ -4040,10 +4068,18 @@ private fun calendarTimeOfDay(phrase: String, eveningCue: Boolean): String? {
             else -> "00:00"
         }
     }
+    // A day part before the hour ("afternoon at 3") is read here as the extractor reads it (#2510).
+    val leadingPart = Regex("""^(morning|afternoon|evening|night)\s+(?:at|by)\s+""").find(timeText)
+    val core = leadingPart?.let { timeText.substring(it.range.last + 1) } ?: timeText
     // A year or other long number ("Christmas 2027") is not a clock time.
-    if (timeText.isEmpty() || !timeText[0].isDigit() || timeText.takeWhile { it.isDigit() }.length > 2) return null
-    // A bare hour is pm for 1 to 7 (8 to 11 stay am) with no cue; with "tonight" or "this evening" 1 to 11 is pm (#2479).
-    CalendarSlotExtractor.calendarBareHour(timeText, eveningCue)?.let { return it }
+    if (core.isEmpty() || !core[0].isDigit() || core.takeWhile { it.isDigit() }.length > 2) return null
+    // The day part is "tonight" with the evening cue, else the day part before or after the hour.
+    val dayPart = if (eveningCue) "tonight" else (leadingPart?.groupValues?.get(1) ?: CalendarSlotExtractor.dayPartEndingTime(core))
+    when (val bare = CalendarSlotExtractor.calendarBareHour(core, dayPart)) {
+        is CalendarHour.Time -> return bare.hhmm
+        CalendarHour.Ask -> return null
+        null -> Unit
+    }
     val parsed = QuickIntentRouter.parseClockTime(timeText).params
     val hours = parsed["hours"]?.toIntOrNull() ?: return null
     val minutes = parsed["minutes"]?.toIntOrNull() ?: return null

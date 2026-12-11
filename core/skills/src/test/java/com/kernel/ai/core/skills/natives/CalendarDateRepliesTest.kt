@@ -154,8 +154,8 @@ class CalendarDateRepliesTest {
     }
 
     @Test
-    fun `tonight at 3 is 15_00, since tonight already sets pm (#2479)`() {
-        assertReadsAt("2026-12-11", "15:00", "tonight at 3")
+    fun `tonight at 3 is asked for the time, not guessed (#2510)`() {
+        assertNull(readCalendarDateReply("tonight at 3", friday))
     }
 
     @Test

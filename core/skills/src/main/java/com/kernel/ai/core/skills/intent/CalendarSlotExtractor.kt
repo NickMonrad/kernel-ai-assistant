@@ -20,6 +20,12 @@ import javax.inject.Singleton
  * are filtered out unless they conflict with a for-title.
  */
 @Singleton
+/** A calendar bare hour read as a time, or asked for because it is not guessed (#2510). Null is not a bare hour at all. */
+internal sealed interface CalendarHour {
+    data class Time(val hhmm: String) : CalendarHour
+    object Ask : CalendarHour
+}
+
 class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
 
     override fun supports(intentName: String): Boolean =
@@ -143,16 +149,16 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         REGEX_TIME.find(lower)?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotBlank() }
             ?.let { t ->
-                // A day part next to the hour decides it: evening, night and tonight read a bare hour as pm, and morning
-                // or afternoon keep the plain reading (#2479).
-                val dayPart = REGEX_CALENDAR_DAY_PART.find(lower)?.value
-                params["time"] = when {
-                    t.lowercase() == "noon" -> "12:00pm"
-                    t.lowercase() == "midnight" -> "12:00am"
-                    dayPart == "morning" || dayPart == "afternoon" ->
-                        if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
-                    else -> calendarBareHour(t, eveningCue = dayPart != null)
-                        ?: if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
+                // A day part next to the hour decides a bare hour (#2479, #2510). A day part in the title does not.
+                val lowerTime = t.lowercase()
+                when {
+                    lowerTime == "noon" -> params["time"] = "12:00pm"
+                    lowerTime == "midnight" -> params["time"] = "12:00am"
+                    else -> when (val bare = calendarBareHour(t, dayPartNearTime(lower, t))) {
+                        is CalendarHour.Time -> params["time"] = bare.hhmm
+                        CalendarHour.Ask -> params[AMBIGUOUS_TIME_KEY] = "true"
+                        null -> params["time"] = if (t.matches(REGEX_BARE_HOUR)) "${t.padStart(2, '0')}:00" else t
+                    }
                 }
             }
         if (!params.containsKey("time")) trailingTime?.let { params["time"] = it }
@@ -218,27 +224,53 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         )
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
         private val REGEX_CALENDAR_BARE_HOUR = Regex("""^([1-9]|1[0-2])(?::([0-5]\d))?(?![\d:])""")
-        private val REGEX_CALENDAR_DAY_PART = Regex("""\b(morning|afternoon|evening|night|tonight)\b""")
+        /** The am or pm straight after the hour ("3 pm", "3am"). "am" further along ("if I am free") is not a cue. */
+        private val REGEX_CALENDAR_AM_PM_AFTER_HOUR = Regex("""^\s*[ap]\.?m(?!\p{L})""", RegexOption.IGNORE_CASE)
 
-        /** Am or pm, or a day part, named after the hour. Such a reply is not a bare hour (#2479). */
-        private val REGEX_CALENDAR_HOUR_CUE =
-            Regex("""(?<!\p{L})(?:[ap]\.?m|morning|afternoon|evening|night|tonight)(?!\p{L})""", RegexOption.IGNORE_CASE)
+        /** A day part at the end of a time phrase: "3 in the afternoon" (the text is matched with a leading space). */
+        private val REGEX_DAY_PART_ENDING_TIME =
+            Regex("""\s(?:in\s+the\s+)?(morning|afternoon|evening|night)\s*[.!?]*$""", RegexOption.IGNORE_CASE)
+
+        /** Set on the params when a bare hour next to an evening cue is asked, not guessed ("tonight at 3"). */
+        internal const val AMBIGUOUS_TIME_KEY = "ambiguous_time"
 
         /**
-         * A calendar bare hour (#2479): "3" or "3:30" with no am/pm, day part or leading zero. A bare 1 to 7 is pm,
-         * 8 to 11 stay am, and 12 is noon. With [eveningCue] ("tonight", "this evening") a bare 1 to 11 is pm, and a bare
-         * 12 is not guessed (null). Words after the hour are allowed ("7 for the game"). Null when [raw] is not a bare
-         * hour, or names am, pm or a day part, so the caller reads it another way.
+         * The day part next to [time] in [lower] (#2510): "tomorrow afternoon at 3" and "at 3 in the afternoon" are
+         * "afternoon". A day part in the title ("afternoon tea on Tuesday at 3") is not next to the time. Null when none.
          */
-        internal fun calendarBareHour(raw: String, eveningCue: Boolean = false): String? {
+        internal fun dayPartNearTime(lower: String, time: String): String? {
+            val t = Regex.escape(time)
+            Regex("""\b(morning|afternoon|evening|night|tonight)\s+(?:at|by)\s+$t(?![\d:])""").find(lower)?.let {
+                return it.groupValues[1]
+            }
+            return Regex("""(?<![\d:])$t\s*(?:in\s+the\s+)?(morning|afternoon|evening|night)\b""").find(lower)
+                ?.groupValues?.get(1)
+        }
+
+        /** The day part that ends a time phrase ("3 in the afternoon" is "afternoon"), or null. */
+        internal fun dayPartEndingTime(timeText: String): String? =
+            REGEX_DAY_PART_ENDING_TIME.find(" $timeText")?.groupValues?.get(1)?.lowercase()
+
+        /**
+         * A calendar bare hour (#2479, #2510): "3" or "3:30" with no am/pm and no leading zero. [dayPart] is the day part
+         * next to the hour, or null. With no cue a bare 1 to 7 is pm, 8 to 11 stay am and 12 is noon. "afternoon" is pm
+         * for 1 to 11, and 12 stays noon. "morning" is am, and asks for 12. "tonight", "this evening", "evening" and
+         * "night" are pm for 5 to 11, and ask for 1 to 4 and 12. Am or pm straight after the hour is a cue, so the hour
+         * is not a bare one (null). Words after the hour are allowed ("7 for the game"). Null when [raw] is not a bare hour.
+         */
+        internal fun calendarBareHour(raw: String, dayPart: String? = null): CalendarHour? {
             val text = raw.trim()
             val match = REGEX_CALENDAR_BARE_HOUR.find(text) ?: return null
-            if (REGEX_CALENDAR_HOUR_CUE.containsMatchIn(text.substring(match.range.last + 1))) return null
+            if (REGEX_CALENDAR_AM_PM_AFTER_HOUR.containsMatchIn(text.substring(match.range.last + 1))) return null
             val hour = match.groupValues[1].toInt()
             val minutes = match.groupValues[2].ifEmpty { "00" }
-            if (eveningCue && hour == 12) return null
-            val pm = if (eveningCue) hour in 1..11 else hour in 1..7
-            return "%02d:%s".format(if (pm) hour + 12 else hour, minutes)
+            fun at(h: Int) = CalendarHour.Time("%02d:%s".format(h, minutes))
+            return when (dayPart) {
+                "tonight", "evening", "night" -> if (hour in 5..11) at(hour + 12) else CalendarHour.Ask
+                "afternoon" -> at(if (hour in 1..11) hour + 12 else hour)
+                "morning" -> if (hour == 12) CalendarHour.Ask else at(hour)
+                else -> at(if (hour in 1..7) hour + 12 else hour)
+            }
         }
 
         private fun isApostrophe(c: Char): Boolean = c == '\'' || c == '\u2019'

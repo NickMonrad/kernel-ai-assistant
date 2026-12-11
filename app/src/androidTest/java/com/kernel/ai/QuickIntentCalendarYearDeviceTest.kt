@@ -101,4 +101,33 @@ class QuickIntentCalendarYearDeviceTest {
         assertEquals("25 December", params["date"])
         assertEquals(null, params["time"])
     }
+
+    // #2479 and #2510 on device: the bare-hour and day-part regexes run on the Android ICU engine.
+
+    @Test
+    fun tuesAtThreeIsThreePm() {
+        assertEquals("15:00", calendarParams("add dentist on Tues at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun tomorrowAfternoonAtThreeIsThreePm() {
+        assertEquals("15:00", calendarParams("add dentist tomorrow afternoon at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun afternoonInTheTitleDoesNotDecideTheTime() {
+        assertEquals("15:00", calendarParams("add afternoon tea on Tuesday at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun amAsAWordAfterTheHourIsNotACue() {
+        assertEquals("15:00", calendarParams("add dentist on Tues at 3 if I am free to my calendar")["time"])
+    }
+
+    @Test
+    fun tonightAtThreeIsAskedNotGuessed() {
+        val params = calendarParams("add dentist tonight at 3 to my calendar")
+        assertEquals("true", params["ambiguous_time"])
+        assertEquals(null, params["time"])
+    }
 }

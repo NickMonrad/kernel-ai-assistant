@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.natives
 
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.bareHourIn
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.slot.CalendarDateValidator
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -16,7 +17,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Bare hours on calendar events (#2479) and two-digit years and past dates (#2483). Every clock is fixed, so the day
+ * Bare hours on calendar events (#2479, #2510), two-digit years and past dates (#2483). Every clock is fixed, so the day
  * names and the year window do not move with the real date. Friday 11 December 2026 is the day most cases read on.
  *
  * The time a reply gives is read as the handler reads it: the reply's own time from [readCalendarDateReply], else the
@@ -93,27 +94,78 @@ class CalendarBareHourTest {
         }
 
         @Test
-        fun `a morning or evening cue always wins over the bare-hour rule`() {
+        fun `am as a word after the hour is not a cue`() {
+            assertTime("15:00", "Tues at 3 if I am free")
+            assertTime("15:00", "tomorrow at 3 if I am free")
+        }
+
+        @Test
+        fun `morning and afternoon cues read the hour as am and pm`() {
             assertTime("07:00", "tomorrow morning at 7")
+            assertTime("03:00", "Tues at 3 in the morning")
+            assertTime("03:00", "tomorrow at 3 in the morning")
+            assertTime("15:00", "tomorrow afternoon at 3")
+            assertTime("15:00", "Tuesday afternoon at 3")
+            assertTime("15:00", "Tues at 3 in the afternoon")
+            assertTime("15:00", "Tues afternoon at 3")
+            assertTime("12:00", "Tues afternoon at 12")
+        }
+
+        @Test
+        fun `an evening cue reads the hour as pm`() {
             assertTime("19:00", "tomorrow evening at 7")
             assertTime("19:00", "Tues evening at 7")
         }
 
         @Test
-        fun `tonight at 3 is three pm, since tonight already sets pm`() {
-            assertDate("2026-12-11", "tonight at 3")
-            assertTime("15:00", "tonight at 3")
+        fun `a day part in the title does not decide the time`() {
+            assertTime("15:00", "afternoon tea on Tuesday at 3")
+            assertTime("15:00", "morning tea on Tuesday at 3")
+            assertTime("19:00", "night shift on Tuesday at 7")
         }
 
         @Test
-        fun `tonight at 7 is still 19_00`() {
+        fun `tonight at 3 is asked for, not guessed`() {
+            assertNull(readCalendarDateReply("tonight at 3", friday))
+            assertNull(readCalendarDateReply("tonight at 1", friday))
+            assertNull(readCalendarDateReply("tonight at 4", friday))
+        }
+
+        @Test
+        fun `tonight at 12 is asked for, not guessed`() {
+            assertNull(readCalendarDateReply("tonight at 12", friday))
+        }
+
+        @Test
+        fun `tonight at 5 to 11 is pm`() {
+            assertTime("17:00", "tonight at 5")
             assertTime("19:00", "tonight at 7")
+            assertTime("23:00", "tonight at 11")
         }
 
         @Test
-        fun `this evening at 7 is today at 19_00`() {
+        fun `tonight at 3 with an explicit pm is 15 00`() {
+            assertDate("2026-12-11", "tonight at 3 pm")
+            assertTime("15:00", "tonight at 3 pm")
+        }
+
+        @Test
+        fun `a bare hour next to an evening cue is flagged so the extractor asks, and the time is not filled`() {
+            val params = QuickIntentRouter.extractCalendarHints("tonight at 3", friday)
+            assertEquals("true", params[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
+            assertNull(params["time"])
+            assertEquals("true", QuickIntentRouter.extractCalendarHints("tomorrow evening at 3", friday)[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
+        }
+
+        @Test
+        fun `this evening at 7 is today at 19 00`() {
             assertDate("2026-12-11", "this evening at 7")
             assertTime("19:00", "this evening at 7")
+        }
+
+        @Test
+        fun `this evening at 3 is asked for`() {
+            assertNull(readCalendarDateReply("this evening at 3", friday))
         }
 
         @Test
@@ -125,10 +177,33 @@ class CalendarBareHourTest {
         }
 
         @Test
+        fun `a model time that is a bare hour reads as the calendar rule`() {
+            assertEquals("15:00", calendarModelTime("3"))
+            assertEquals("15:00", calendarModelTime("3:00"))
+            assertEquals("09:00", calendarModelTime("9"))
+            assertEquals("12:00", calendarModelTime("12"))
+        }
+
+        @Test
+        fun `a model time with a leading zero, a 24-hour time or am pm is kept as given`() {
+            assertEquals("03:00", calendarModelTime("03:00"))
+            assertEquals("15:00", calendarModelTime("15:00"))
+            assertEquals("3pm", calendarModelTime("3pm"))
+            assertNull(calendarModelTime(null))
+            assertNull(calendarModelTime("  "))
+        }
+
+        @Test
         fun `alarms and timers keep the plain reading of a bare hour`() {
             // Alarms ask morning or evening (#2229) and never take the calendar rule. The clock-time parser is unchanged.
             assertEquals("3:00", QuickIntentRouter.parseAlarmTime("3")["time"])
             assertEquals("7:00", QuickIntentRouter.parseAlarmTime("7")["time"])
+        }
+
+        @Test
+        fun `reminders keep their own bare-hour question, so remind me at 3 asks morning or evening`() {
+            // Reminders read the hour with bareHourIn, which is not the calendar rule: 3 stays hour 3 and is asked.
+            assertEquals(3, bareHourIn("3", evening = false)?.hour)
         }
 
         @Test
@@ -138,7 +213,6 @@ class CalendarBareHourTest {
             assertNull(CalendarSlotExtractor.calendarBareHour("0"))
             assertNull(CalendarSlotExtractor.calendarBareHour("07"))
             assertNull(CalendarSlotExtractor.calendarBareHour("tonight"))
-            assertNull(CalendarSlotExtractor.calendarBareHour("12", eveningCue = true))
         }
     }
 
@@ -184,6 +258,14 @@ class CalendarBareHourTest {
         }
 
         @Test
+        fun `tonight at 3 in the validator asks am or pm, not the day`() {
+            val validator = CalendarDateValidator("What day is Dentist for?", friday)
+            val result = validator.validate("create_calendar_event", "date", "tonight at 3")
+            assertFalse(result.isValid)
+            assertEquals("Is that am or pm? Say the time with am or pm, or in 24-hour form.", result.errorMessage)
+        }
+
+        @Test
         fun `a reply that is not a date is still a parse failure in the validator`() {
             val validator = CalendarDateValidator("What day is Dentist for?", friday)
             val result = validator.validate("create_calendar_event", "date", "sometime soon")
@@ -195,11 +277,6 @@ class CalendarBareHourTest {
         fun `a valid future reply is accepted`() {
             val validator = CalendarDateValidator("What day is Dentist for?", friday)
             assertTrue(validator.validate("create_calendar_event", "date", "Tues at 3").isValid)
-        }
-
-        @Test
-        fun `the handler's message for a past date is the passed message`() {
-            assertEquals("That date has already passed", CALENDAR_DATE_PASSED)
         }
     }
 }

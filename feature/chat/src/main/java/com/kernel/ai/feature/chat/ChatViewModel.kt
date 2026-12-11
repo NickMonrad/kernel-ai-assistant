@@ -3495,7 +3495,8 @@ class ChatViewModel @Inject constructor(
                             "Pass the date in the 'date' field using a relative term (e.g. 'tomorrow', " +
                             "'next friday') or a plain date ('9 June'), and the clock time separately " +
                             "in the 'time' field as HH:MM. If you have YYYY-MM-DDTHH:MM, send " +
-                            "date=YYYY-MM-DD and time=HH:MM.]"
+                            "date=YYYY-MM-DD and time=HH:MM. A bare hour with no am/pm is pm for 1 to 7, " +
+                            "so 'at 3' is 15:00.]"
                     }
                     // fall through to E4B — do NOT execute now
                 } else {

@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills.slot
 
 import com.kernel.ai.core.skills.natives.CALENDAR_DATE_PASSED
+import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
 import com.kernel.ai.core.skills.natives.isPastCalendarDateReply
 import com.kernel.ai.core.skills.natives.parseImportantDateInput
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReply
@@ -71,6 +72,9 @@ class CalendarDateValidator(
 ) : SlotValidator {
     override fun validate(intentName: String, slotName: String, value: String): SlotValidationResult = when {
         resolveCalendarDateReply(value.trim(), clock) != null -> SlotValidationResult.valid()
+        // "tonight at 3" asks for the time, not the day (#2510).
+        isAmbiguousCalendarTime(value.trim(), clock) ->
+            SlotValidationResult.invalid("Is that am or pm? Say the time with am or pm, or in 24-hour form.")
         // A date before today is named as such, not as a parse failure (#2483).
         isPastCalendarDateReply(value.trim(), clock) -> SlotValidationResult.invalid("$CALENDAR_DATE_PASSED. $question")
         else -> SlotValidationResult.invalid("Sorry, I didn't catch that. $question")

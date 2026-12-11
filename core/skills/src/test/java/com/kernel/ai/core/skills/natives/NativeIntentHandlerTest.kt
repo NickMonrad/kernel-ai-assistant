@@ -42,6 +42,7 @@ import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.google.ai.edge.litertlm.ToolParam
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.MealPlannerSkill
 import com.kernel.ai.core.skills.RunIntentSkill
@@ -6005,6 +6006,38 @@ class NativeIntentHandlerTest {
 
             val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
             assertEquals("That date has already passed.", failure.error)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("ambiguous bare hour (tonight at 3): asks am or pm and inserts nothing (#2510)")
+        fun ambiguousBareHourAsksAmPm() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val result = handler.handle(
+                "create_calendar_event",
+                params + ("date" to "tomorrow") + (CalendarSlotExtractor.AMBIGUOUS_TIME_KEY to "true"),
+            )
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("Is that am or pm? Say the time with am or pm, or in 24-hour form.", failure.error)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("a time today that has already passed: says so and inserts nothing (#2510)")
+        fun timeTodayAlreadyPassed() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val today = LocalDate.now().toString()
+            val result = handler.handle("create_calendar_event", params + ("date" to today) + ("time" to "00:00"))
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("That time has already passed.", failure.error)
             verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
         }
 
