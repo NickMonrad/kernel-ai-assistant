@@ -87,7 +87,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -1569,17 +1568,15 @@ class ChatViewModelInitTest {
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        // Leave the chat before the title request starts, then let it finish.
+        // The title request is now in flight and suspended on releaseTitle. Leave the chat while it is pending.
+        assertTrue(titleRequested.isCompleted)
         ViewModelStore().apply { put("chat-view-model", viewModel) }.clear()
-        withContext(Dispatchers.Default) {
-            withTimeout(5_000) { titleRequested.await() }
-        }
-        releaseTitle.complete(Unit)
-        val title = withContext(Dispatchers.Default) {
-            withTimeout(5_000) { renamed.await() }
-        }
+        advanceUntilIdle()
 
-        assertEquals("Trip to Rome", title)
+        releaseTitle.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals("Trip to Rome", renamed.getCompleted())
     }
 
     @Test

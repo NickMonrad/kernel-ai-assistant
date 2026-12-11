@@ -213,6 +213,15 @@ private fun launchOutlivingTurn(block: suspend CoroutineScope.() -> Unit) {
 internal fun shouldWaitForAppForegroundAfterEviction(currentState: Lifecycle.State): Boolean =
     currentState < Lifecycle.State.STARTED
 
+/**
+ * Runs the auto-title job on the main thread, so it reads and writes ViewModel state where that state lives. It is not
+ * tied to the ViewModel's scope, so leaving the chat does not cancel it (#2499).
+ */
+@OptIn(DelicateCoroutinesApi::class)
+private fun launchOutlivingTitle(block: suspend CoroutineScope.() -> Unit) {
+    GlobalScope.launch(Dispatchers.Main.immediate + NonCancellable, block = block)
+}
+
 /** True only when a permission request returned results and all were granted. A cancelled request returns an empty map. */
 internal fun calendarPermissionsGranted(results: Map<String, Boolean>): Boolean =
     results.isNotEmpty() && results.values.all { it }
@@ -4968,8 +4977,6 @@ class ChatViewModel @Inject constructor(
                             // but only if the conversation is still untitled (or holds a
                             // first-message placeholder). Uses >= to avoid missing the trigger
                             // if the count jumps past 4.
-                            // Small delay lets the generate() flow fully release the
-                            // single-threaded LlmDispatcher before generateOnce() claims it.
                             val messageCount = _messages.value.size
                             if (!safeRunIntentTest &&
                                 !isLoadSkillAbortProbeFollowUp &&
@@ -4981,7 +4988,7 @@ class ChatViewModel @Inject constructor(
                                 // Outlives the VM: leaving the chat right after the reply must still title it (#2499).
                                 // No pre-delay: generateOnce() waits on generationMutex with retries, so it
                                 // claims the engine once this turn releases it.
-                                launchOutlivingTurn {
+                                launchOutlivingTitle {
                                     // Silent failure by design: a title that fails must not crash from a scope nobody observes.
                                     runCatching { generateTitle() }
                                         .onFailure { Log.w("KernelAI", "Auto-title job failed: ${it.message}") }
@@ -5576,6 +5583,8 @@ class ChatViewModel @Inject constructor(
             if (!hasMealPlannerHistory) {
                 CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
+                        // Re-distil chats whose earlier run was cancelled, then this chat (#2499).
+                        episodicDistillationUseCase.sweepPending(excludeConversationId = convId)
                         episodicDistillationUseCase.distil(convId, lastDistilled)
                     }.onFailure { Log.w("KernelAI", "Episodic distillation failed: ${it.message}") }
                 }

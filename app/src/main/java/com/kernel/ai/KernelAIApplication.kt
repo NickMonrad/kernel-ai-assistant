@@ -34,9 +34,11 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
+import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +80,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var kokoroAutoCheck: KokoroAutoCheck
     @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
+    @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     /** Primes the Date & time snapshot so the first formatted string already uses the saved choice (#2202). */
     @Inject lateinit var dateTimeSettingsRepository: DateTimeSettingsRepository
@@ -86,6 +89,13 @@ class KernelAIApplication : Application(), Configuration.Provider {
     private val kokoroWarmUpScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
             Log.e("KernelAI", "Kokoro background warm-up failed", error)
+        },
+    )
+
+    /** Process-lifetime scope for the episodic distillation sweep. A failure in it is logged; the app keeps running. */
+    private val episodicSweepScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+            Log.e("KernelAI", "Episodic distillation sweep failed", error)
         },
     )
 
@@ -185,6 +195,14 @@ class KernelAIApplication : Application(), Configuration.Provider {
         asr4allSizeSwitcher.get().start()
         // Loads the Kokoro engine ahead of the first reply when Kokoro is the active voice, once the chat model is ready.
         kokoroBackgroundWarmUp.start(kokoroWarmUpScope, inferenceEngine.isReady)
+        // Re-distils chats whose distillation was cancelled, once the chat model is loaded and idle (#2499).
+        if (shouldStartNormalBackgroundWork) {
+            episodicSweepScope.launch {
+                inferenceEngine.isReady.first { it }
+                inferenceEngine.isGenerating.first { !it }
+                episodicDistillationUseCase.sweepPending()
+            }
+        }
         // Runs the Kokoro speed check a setup pick left pending, once the chat model and the Kokoro pack are ready (#2173).
         kokoroAutoCheck.start(
             scope = kokoroWarmUpScope,

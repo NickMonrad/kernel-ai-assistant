@@ -5,7 +5,10 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,11 +28,14 @@ class EpisodicDistillationUseCase @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val inferenceEngine: InferenceEngine,
     private val embeddingEngine: EmbeddingEngine,
+    private val mealPlanSessionRepository: MealPlanSessionRepository,
 ) {
 
     companion object {
         private const val TAG = "KernelAI"
         private const val MIN_TURNS = 4
+        /** Chats re-distilled per sweep, so a backlog never holds the engine for long (#2499). */
+        const val SWEEP_LIMIT = 3
         /** Minimum character length for a distilled sentence to be worth embedding and storing. */
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
@@ -73,13 +79,42 @@ class EpisodicDistillationUseCase @Inject constructor(
         )
     }
 
+    /** One distillation at a time: the chat-close run and the sweep share the engine (#2499). */
+    private val distilLock = Mutex()
+
     /**
      * Distil the conversation identified by [conversationId].
      *
      * @param conversationId The conversation to distil.
      * @param lastDistilledAt Timestamp of the last distillation run, or null to distil everything.
      */
-    suspend fun distil(conversationId: String, lastDistilledAt: Long?) {
+    suspend fun distil(conversationId: String, lastDistilledAt: Long?) =
+        distilLock.withLock { distilOne(conversationId, lastDistilledAt) }
+
+    /**
+     * Re-distils up to [limit] chats whose distillation never completed, because it was cancelled or came back blank
+     * (#2499). Those keep `lastDistilledAt` unset or older than `updatedAt`, so each sweep retries them, one at a time.
+     * Skips [excludeConversationId] (the chat being closed), meal-planner chats and chats under [MIN_TURNS] messages.
+     *
+     * @return the number of distillations attempted.
+     */
+    suspend fun sweepPending(limit: Int = SWEEP_LIMIT, excludeConversationId: String? = null): Int =
+        distilLock.withLock {
+            var attempted = 0
+            for (candidate in conversationDao.getUndistilledCandidates()) {
+                if (attempted >= limit) break
+                if (candidate.id == excludeConversationId) continue
+                if (mealPlanSessionRepository.hasAnySessionForConversation(candidate.id)) continue
+                val messageCount = messageDao.getByConversation(candidate.id)
+                    .count { !isInterruptedTurnNotice(it.role, it.content) }
+                if (messageCount < MIN_TURNS) continue
+                attempted++
+                distilOne(candidate.id, candidate.lastDistilledAt)
+            }
+            attempted
+        }
+
+    private suspend fun distilOne(conversationId: String, lastDistilledAt: Long?) {
         try {
             // The interrupted-reply notice is not conversation content (#2389).
             val messages = (

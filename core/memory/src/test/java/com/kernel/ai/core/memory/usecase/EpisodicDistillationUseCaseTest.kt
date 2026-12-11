@@ -4,16 +4,20 @@ import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.memory.dao.ConversationDao
 import com.kernel.ai.core.memory.dao.MessageDao
+import com.kernel.ai.core.memory.entity.ConversationEntity
 import com.kernel.ai.core.memory.entity.MessageEntity
+import com.kernel.ai.core.memory.repository.MealPlanSessionRepository
 import com.kernel.ai.core.memory.repository.MemoryRepository
-import io.mockk.coEvery
 import io.mockk.Runs
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.just
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -28,6 +32,7 @@ class EpisodicDistillationUseCaseTest {
     private val memoryRepository: MemoryRepository = mockk()
     private val inferenceEngine: InferenceEngine = mockk()
     private val embeddingEngine: EmbeddingEngine = mockk()
+    private val mealPlanSessionRepository: MealPlanSessionRepository = mockk()
 
     private lateinit var useCase: EpisodicDistillationUseCase
 
@@ -36,8 +41,10 @@ class EpisodicDistillationUseCaseTest {
     @BeforeEach
     fun setUp() {
         useCase = EpisodicDistillationUseCase(
-            messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine,
+            messageDao, conversationDao, memoryRepository, inferenceEngine, embeddingEngine, mealPlanSessionRepository,
         )
+        coEvery { conversationDao.getUndistilledCandidates() } returns emptyList()
+        coEvery { mealPlanSessionRepository.hasAnySessionForConversation(any()) } returns false
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
         coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
@@ -93,6 +100,58 @@ class EpisodicDistillationUseCaseTest {
             inferenceEngine.generateOnce(any(), systemPrompt = any(), thinkingEnabled = false, any())
         }
         assertTrue(systemSlot.captured.contains("distilling a conversation transcript"))
+    }
+
+    private fun candidate(id: String = conversationId) = ConversationEntity(
+        id = id, title = null, createdAt = 1L, updatedAt = 100L, lastDistilledAt = null,
+    )
+
+    @Test
+    fun `cancelled distillation is retried by the next sweep`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates() } returns listOf(candidate())
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } throws
+            CancellationException("Task cancelled") andThen
+            "My sister lives in Nelson and she loves hiking."
+
+        assertEquals(1, useCase.sweepPending())
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+
+        assertEquals(1, useCase.sweepPending())
+        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        coVerify(exactly = 2) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `successful distillation is not repeated by a later sweep`() = runTest {
+        var distilled = false
+        coEvery { conversationDao.getUndistilledCandidates() } answers {
+            if (distilled) emptyList() else listOf(candidate())
+        }
+        coEvery { conversationDao.updateLastDistilledAt(any(), any()) } answers { distilled = true }
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            "My sister lives in Nelson and she loves hiking."
+
+        useCase.sweepPending()
+        useCase.sweepPending()
+
+        coVerify(exactly = 1) { inferenceEngine.generateOnce(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `sweep stops at the cap`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates() } returns
+            (1..5).map { candidate(id = "conv-$it") }
+        coEvery { messageDao.getByConversation(any()) } returns mixedTranscript()
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            "My sister lives in Nelson and she loves hiking."
+
+        assertEquals(EpisodicDistillationUseCase.SWEEP_LIMIT, useCase.sweepPending())
+
+        coVerify(exactly = EpisodicDistillationUseCase.SWEEP_LIMIT) {
+            inferenceEngine.generateOnce(any(), any(), any(), any())
+        }
     }
 
     @Test
