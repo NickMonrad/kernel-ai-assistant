@@ -176,10 +176,19 @@ remember about me" queries, present the returned saved user facts as a concise l
                         Log.w(TAG, "getStructuredOrParsed failed: ${e.message}", e)
                         UserProfileYaml()
                     }
-                    // Profile facts first (the name, then the parsed facts), then saved memories; each line once.
+                    // Profile first (name, facts, context, then rules as preferences), then saved memories; each line once.
+                    // Each candidate is (text used to de-duplicate, text shown). Rules are shown as preferences.
+                    val candidates = buildList {
+                        userName?.let { add("Name: $it" to "Name: $it") }
+                        profile.facts.forEach { add(it to it) }
+                        profile.context.forEach { add(it to it) }
+                        profile.rules.forEach { add(it to "Preferences: $it") }
+                        savedMemories.forEach { add(it.content to it.content) }
+                    }
                     val lines = LinkedHashMap<String, String>()
-                    (listOfNotNull(userName?.let { "Name: $it" }) + profile.facts + savedMemories.map { it.content })
-                        .forEach { line -> lines.putIfAbsent(line.trim().trimEnd('.').lowercase(), line) }
+                    candidates.forEach { (dedupeText, shown) ->
+                        lines.putIfAbsent(dedupeText.trim().trimEnd('.').lowercase(), shown)
+                    }
                     if (lines.isEmpty()) {
                         return@withContext SkillResult.DirectReply(NOTHING_SAVED_REPLY)
                     }

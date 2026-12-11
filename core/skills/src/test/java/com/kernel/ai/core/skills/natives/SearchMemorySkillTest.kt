@@ -183,6 +183,37 @@ class SearchMemorySkillTest {
     }
 
     @Test
+    fun `generic self recall lists context and rules as preferences in order and de-duplicates across sections`() = runTest {
+        coEvery { userProfileRepository.getName() } returns "Test User"
+        coEvery { userProfileRepository.getStructuredOrParsed() } returns UserProfileYaml(
+            name = "Test User",
+            facts = listOf("Lives in Testville"),
+            context = listOf("Has a dog called Rex", "Lives in Testville"),
+            rules = listOf("I like hiking.", "Prefers concise answers"),
+        )
+        coEvery { ragRepository.getAllUserCoreMemories() } returns listOf(
+            MemorySearchResult(id = "hiking", content = "I like hiking", source = "core", score = 1f),
+            MemorySearchResult(id = "coffee", content = "My favourite coffee is a flat white", source = "core", score = 1f),
+        )
+
+        val result = skill.execute(
+            SkillCall("search_memory", mapOf("query" to "What do you know about me?")),
+        )
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, result).content
+        assertEquals(
+            "Here's what I remember about you:\n\n" +
+                "• Name: Test User\n" +
+                "• Lives in Testville\n" +
+                "• Has a dog called Rex\n" +
+                "• Preferences: I like hiking.\n" +
+                "• Preferences: Prefers concise answers\n" +
+                "• My favourite coffee is a flat white",
+            reply,
+        )
+    }
+
+    @Test
     fun `generic self recall with memories only keeps the memory list and skips the profile prompt`() = runTest {
         coEvery { userProfileRepository.getName() } returns null
         coEvery { userProfileRepository.getStructuredOrParsed() } returns UserProfileYaml()
