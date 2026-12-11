@@ -82,6 +82,8 @@ internal class NativeCallSlot {
  *   budget before it rethrows. The caller's locks then cover the native call that still runs; [onStuck] runs if the
  *   call is still running at that point. Callers that hold no lock pass false and rethrow at once.
  * - An error thrown by the call propagates unchanged.
+ *
+ * [nanoTime] is the clock for the stuck deadline and the cancel wait; tests pass a fake one (#2490).
  */
 internal suspend fun <T> withNativeSynthesisWatchdog(
     engine: String,
@@ -91,13 +93,14 @@ internal suspend fun <T> withNativeSynthesisWatchdog(
     slot: NativeCallSlot? = null,
     capMs: Long = NATIVE_SYNTHESIS_MAX_BUDGET_MS,
     onLateResult: (Result<T>) -> Unit = {},
+    nanoTime: () -> Long = System::nanoTime,
     synthesize: () -> T,
 ): T {
-    val startedNs = System.nanoTime()
+    val startedNs = nanoTime()
     val call = slot?.let { NativeCall(startedNs, startedNs + maxOf(capMs, 2 * budgetMs) * 1_000_000L) }
     if (slot != null && call != null) {
         slot.begin(call)?.let { earlier ->
-            if (System.nanoTime() > earlier.stuckDeadlineNs) {
+            if (nanoTime() > earlier.stuckDeadlineNs) {
                 onStuck()
                 throw TimeoutException("$engine native synthesis is still stuck from an earlier call")
             }
@@ -110,7 +113,7 @@ internal suspend fun <T> withNativeSynthesisWatchdog(
         withTimeoutOrNull(budgetMs) { Finished(result.await()) }
     } catch (cancelled: CancellationException) {
         if (awaitNativeOnCancel) {
-            val remainingMs = budgetMs - (System.nanoTime() - startedNs) / 1_000_000L
+            val remainingMs = budgetMs - (nanoTime() - startedNs) / 1_000_000L
             withContext(NonCancellable) { withTimeoutOrNull(remainingMs) { result.join() } }
             if (!result.isCompleted) {
                 onStuck()
