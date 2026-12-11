@@ -140,6 +140,28 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
+    fun `blank distillation is recorded as attempted and stores nothing`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns "  "
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    @Test
+    fun `unparseable distillation is recorded as attempted and stores nothing`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns "Ok."
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 1) { conversationDao.updateLastDistilledAt(conversationId, any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    @Test
     fun `sweep stops at the cap`() = runTest {
         coEvery { conversationDao.getUndistilledCandidates() } returns
             (1..5).map { candidate(id = "conv-$it") }

@@ -35,10 +35,11 @@ import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -195,13 +196,13 @@ class KernelAIApplication : Application(), Configuration.Provider {
         asr4allSizeSwitcher.get().start()
         // Loads the Kokoro engine ahead of the first reply when Kokoro is the active voice, once the chat model is ready.
         kokoroBackgroundWarmUp.start(kokoroWarmUpScope, inferenceEngine.isReady)
-        // Re-distils chats whose distillation was cancelled, once the chat model is loaded and idle (#2499).
+        // Re-distils chats whose distillation never completed, once the chat model is loaded and idle for 20 s (#2499).
         if (shouldStartNormalBackgroundWork) {
-            episodicSweepScope.launch {
-                inferenceEngine.isReady.first { it }
-                inferenceEngine.isGenerating.first { !it }
-                episodicDistillationUseCase.sweepPending()
-            }
+            launchIdleSweep(
+                scope = episodicSweepScope,
+                idle = combine(inferenceEngine.isReady, inferenceEngine.isGenerating) { ready, generating -> ready && !generating },
+                sweep = { episodicDistillationUseCase.sweepPending() },
+            )
         }
         // Runs the Kokoro speed check a setup pick left pending, once the chat model and the Kokoro pack are ready (#2173).
         kokoroAutoCheck.start(

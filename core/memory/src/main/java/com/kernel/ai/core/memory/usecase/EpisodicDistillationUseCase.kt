@@ -138,6 +138,7 @@ class EpisodicDistillationUseCase @Inject constructor(
             }
             if (nonEphemeral.size < MIN_TURNS) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: only ${nonEphemeral.size} non-ephemeral messages (min $MIN_TURNS)")
+                markAttempted(conversationId)
                 return
             }
 
@@ -147,6 +148,7 @@ class EpisodicDistillationUseCase @Inject constructor(
             val userTurns = nonEphemeral.filter { it.role == "user" }
             if (userTurns.isEmpty()) {
                 Log.d(TAG, "Episodic distillation skipped for $conversationId: no user turns")
+                markAttempted(conversationId)
                 return
             }
 
@@ -182,6 +184,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             )
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
+                markAttempted(conversationId)
                 return
             }
 
@@ -200,6 +203,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
 
             if (sentences.isEmpty()) {
                 Log.w(TAG, "Episodic distillation: no sentences parsed for $conversationId")
+                markAttempted(conversationId)
                 return
             }
 
@@ -213,6 +217,14 @@ Return only standalone memory sentences, one per line, with no bullets or number
         } catch (e: Exception) {
             Log.w(TAG, "Episodic distillation failed for $conversationId: ${e.message}")
         }
+    }
+
+    /**
+     * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or
+     * unparseable output reaches here. A cancelled run throws before this point and stays eligible.
+     */
+    private suspend fun markAttempted(conversationId: String) {
+        conversationDao.updateLastDistilledAt(conversationId, System.currentTimeMillis())
     }
 
     private fun tokenize(text: String): Set<String> =

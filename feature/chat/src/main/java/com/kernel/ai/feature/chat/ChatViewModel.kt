@@ -5583,8 +5583,6 @@ class ChatViewModel @Inject constructor(
             if (!hasMealPlannerHistory) {
                 CoroutineScope(Dispatchers.IO).launch {
                     runCatching {
-                        // Re-distil chats whose earlier run was cancelled, then this chat (#2499).
-                        episodicDistillationUseCase.sweepPending(excludeConversationId = convId)
                         episodicDistillationUseCase.distil(convId, lastDistilled)
                     }.onFailure { Log.w("KernelAI", "Episodic distillation failed: ${it.message}") }
                 }
