@@ -2,9 +2,16 @@ package com.kernel.ai
 
 import android.app.Application
 import android.app.ActivityManager
+import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.Constraints
@@ -34,9 +41,19 @@ import com.kernel.ai.core.inference.download.DownloadState
 import com.kernel.ai.core.inference.download.ModelDownloadManager
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
+import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
+import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
+import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
+import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +95,40 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var kokoroAutoCheck: KokoroAutoCheck
     @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
+    @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
+
+    /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
+    private val episodicSweepRunning = MutableStateFlow(false)
+
+    /** Battery temperature in °C (null when unknown) and whether Battery Saver is on (#2499). */
+    private data class BatteryState(val tempC: Double?, val batterySaver: Boolean)
+
+    /** Emits on battery and power-save changes. Reads the temperature from the sticky battery intent each time. */
+    private fun batteryState(): Flow<BatteryState> = callbackFlow {
+        fun read(): BatteryState {
+            val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val tenthsC = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val saver = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+            return BatteryState(tempC = tenthsC.takeIf { it >= 0 }?.div(10.0), batterySaver = saver)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                trySend(read())
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        }
+        ContextCompat.registerReceiver(
+            this@KernelAIApplication,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        trySend(read())
+        awaitClose { unregisterReceiver(receiver) }
+    }.distinctUntilChanged()
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     /** Primes the Date & time snapshot so the first formatted string already uses the saved choice (#2202). */
     @Inject lateinit var dateTimeSettingsRepository: DateTimeSettingsRepository
@@ -86,6 +137,13 @@ class KernelAIApplication : Application(), Configuration.Provider {
     private val kokoroWarmUpScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
             Log.e("KernelAI", "Kokoro background warm-up failed", error)
+        },
+    )
+
+    /** Process-lifetime scope for the episodic distillation sweep. A failure in it is logged; the app keeps running. */
+    private val episodicSweepScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+            Log.e("KernelAI", "Episodic distillation sweep failed", error)
         },
     )
 
@@ -185,6 +243,45 @@ class KernelAIApplication : Application(), Configuration.Provider {
         asr4allSizeSwitcher.get().start()
         // Loads the Kokoro engine ahead of the first reply when Kokoro is the active voice, once the chat model is ready.
         kokoroBackgroundWarmUp.start(kokoroWarmUpScope, inferenceEngine.isReady)
+        // Re-distils chats whose distillation never completed (#2499). It runs only when the engine is ready and idle for
+        // 20 s, and either the app is in the background or no chat screen is open. Heat and Battery Saver skip it. A user
+        // action cancels a running sweep. The sweep's own generation does not count as user activity, so it never re-arms.
+        if (shouldStartNormalBackgroundWork) {
+            val userGenerating = combine(inferenceEngine.isGenerating, episodicSweepRunning) { generating, sweeping ->
+                generating && !sweeping
+            }
+            val sweepGate = combine(
+                inferenceEngine.isReady,
+                userGenerating,
+                JandalActivityVisibility.foreground.map { !it },
+                EpisodicSweepActivity.chatOpen,
+                batteryState(),
+            ) { ready, busy, background, chatOpen, battery ->
+                episodicSweepAllowed(
+                    engineReady = ready,
+                    userGenerating = busy,
+                    appInBackground = background,
+                    chatOpen = chatOpen,
+                    batteryTempC = battery.tempC,
+                    batterySaver = battery.batterySaver,
+                )
+            }
+            launchIdleSweep(
+                scope = episodicSweepScope,
+                gate = sweepGate,
+                userActions = EpisodicSweepActivity.userActions,
+                sweep = {
+                    episodicSweepRunning.value = true
+                    try {
+                        episodicDistillationUseCase.sweepPending(
+                            excludeConversationIds = EpisodicSweepActivity.openConversationIds(),
+                        )
+                    } finally {
+                        episodicSweepRunning.value = false
+                    }
+                },
+            )
+        }
         // Runs the Kokoro speed check a setup pick left pending, once the chat model and the Kokoro pack are ready (#2173).
         kokoroAutoCheck.start(
             scope = kokoroWarmUpScope,
