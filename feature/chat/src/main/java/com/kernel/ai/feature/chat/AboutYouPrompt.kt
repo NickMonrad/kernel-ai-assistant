@@ -53,6 +53,8 @@ internal object IntroChat {
         "Tell me a bit about yourself — like your name, where you live, family, hobbies, " +
             "or how you'd like me to talk to you."
 
+    const val SAVED_SPOKEN = "Saved. You can change it any time in Settings, under User Profile."
+
     const val SKIP_REPLY = "No problem. Ask me anything."
     const val SAVE_FAILED_REPLY = "Sorry, I couldn't save that. Try again, or add it in Settings › User Profile."
 
@@ -65,7 +67,7 @@ internal object IntroChat {
     /** The confirmation after a save, naming the user when the parsed profile has a name. */
     fun savedReply(name: String?): String {
         val greeting = name?.takeIf { it.isNotBlank() }?.let { "Thanks, $it" } ?: "Thanks"
-        return "$greeting — I've saved that to your profile. You can change it any time in Settings › User Profile."
+        return "$greeting — I've saved that to your profile. You can change it any time, or just tell me in a new intro."
     }
 }
 

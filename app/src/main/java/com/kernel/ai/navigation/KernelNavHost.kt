@@ -779,6 +779,7 @@ fun KernelNavHost(
                     ChatHandoffCover(quickActionHandoffPending) {
                         ChatScreen(
                             conversationId = null,
+                            onOpenUserProfile = { navController.navigate(ROUTE_USER_PROFILE) },
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             initialQuery = initialQuery,
                             speakInitialResponse = speakResponse,
@@ -946,6 +947,7 @@ fun KernelNavHost(
                 composable(ROUTE_USER_PROFILE) {
                     UserProfileScreen(
                         onBack = { navController.popBackOrNavigateHome() },
+                        onIntroduceAgain = { navController.navigate(buildChatRoute(introChat = true)) },
                     )
                 }
 

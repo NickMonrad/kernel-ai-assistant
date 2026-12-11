@@ -380,6 +380,14 @@ class ChatViewModel @Inject constructor(
 
     /** Passed via nav arg; null means "start a new conversation". */
     private val navConversationId: String? = savedStateHandle["conversationId"]
+    /** #2530 intro chat: the next reply is saved to the profile, never sent to Gemma. Survives process death. */
+    private var pendingIntro: Boolean = savedStateHandle.get<Boolean>("introPending")
+        ?: (savedStateHandle.get<Boolean>("introChat") == true && navConversationId == null)
+
+    private fun setIntroPending(pending: Boolean) {
+        pendingIntro = pending
+        savedStateHandle["introPending"] = pending
+    }
     /**
     * One-shot flag for Actions-tab LLM fallthroughs. Those handoffs must start with a minimal
     * system prompt and skip RAG retrieval, even when the transcript no longer looks tool-like.
@@ -1565,6 +1573,19 @@ class ChatViewModel @Inject constructor(
             }
             // else: new conversation, both flags stay false (defaults)
 
+            // #2530: a new intro chat opens with the deterministic opening. It is a local message, persisted like other
+            // local replies, and it is not spoken (no reply is pending at open).
+            if (isFreshConversation && pendingIntro) {
+                pendingVoiceReply = autoSpeakEnabled
+                appendAssistantMessage(
+                    id,
+                    IntroChat.ON_SCREEN_OPENING,
+                    shouldIndex = false,
+                    spokenSummary = IntroChat.SPOKEN_OPENING,
+                    speak = true,
+                    persist = true,
+                )
+            }
             setMealPlannerActivity(null)
             mealPlannerCoordinator.activeSessionReply(id)?.let { plannerReply ->
                 val latestAssistantContent = _messages.value.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }?.content
@@ -1865,6 +1886,37 @@ class ChatViewModel @Inject constructor(
         }
         if (speak) {
             speakAssistantReplyIfNeeded(content, spokenSummary)
+        }
+    }
+
+    /**
+     * Handles the reply to the intro chat (#2530). The reply is saved to the profile through [UserProfileRepository],
+     * not sent to Gemma. A skip word saves nothing. The intro is then cleared, so later turns are normal chat.
+     */
+    private fun handleIntroReply(convId: String, text: String, submitMode: SubmitMode) {
+        setIntroPending(false)
+        pendingVoiceReply = submitMode == SubmitMode.Voice
+        viewModelScope.launch {
+            _messages.update {
+                it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text)
+            }
+            conversationRepository.addMessage(convId, "user", text)
+            val saved = !IntroChat.isSkip(text) && runCatching { userProfileRepository.save(text) }.isSuccess
+            val reply = when {
+                IntroChat.isSkip(text) -> IntroChat.SKIP_REPLY
+                saved -> IntroChat.savedReply(userProfileRepository.getName())
+                else -> IntroChat.SAVE_FAILED_REPLY
+            }
+            conversationRepository.addMessage(convId, "assistant", reply)
+            _messages.update {
+                it + ChatMessage(
+                    id = UUID.randomUUID().toString(),
+                    role = ChatMessage.Role.ASSISTANT,
+                    content = reply,
+                    profileAction = saved,
+                )
+            }
+            speakAssistantReplyIfNeeded(reply, if (saved) IntroChat.SAVED_SPOKEN else null)
         }
     }
 
@@ -2799,6 +2851,11 @@ class ChatViewModel @Inject constructor(
         suppressVoiceOutputForCurrentResponse = false
         replaceInputText("")
         val convId = conversationId ?: return
+        // #2530: the intro chat's reply goes to the profile. It returns before any generation or routing.
+        if (pendingIntro) {
+            handleIntroReply(convId, text, submitMode)
+            return
+        }
         val isLoadSkillAbortProbeFollowUp = BuildConfig.DEBUG &&
             pendingLoadSkillAbortProbeFollowUpConversationId == convId &&
             submittedText == LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP
@@ -5291,6 +5348,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun cancelGeneration() {
+        setIntroPending(false)
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null
         pendingVoiceReply = false
@@ -5666,6 +5724,7 @@ class ChatViewModel @Inject constructor(
         }
 
     override fun onCleared() {
+        pendingIntro = false
         super.onCleared()
         EpisodicSweepActivity.chatClosed(this)
         greetingMatchGate.unregister(this)
