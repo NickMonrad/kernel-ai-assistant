@@ -81,16 +81,58 @@ object AnaphoricListAddResolver {
         }
     }
 
-    private fun splitItems(raw: String): List<String> {
-        val clause = raw.trim().trimEnd(',', '.')
+    /**
+     * Splits a list of items (#2488). Commas separate items, except between digits ("1,000 g flour"). With commas present,
+     * "and" splits only the last part ("mac and cheese, salt and pepper, bread" is three items). A trailing "please",
+     * "pls", "thanks" or "thank you" is dropped.
+     */
+    internal fun splitItems(raw: String): List<String> {
+        val clause = protectKeptPairs(stripPoliteTail(raw).trimEnd(',', '.').trim())
         if (clause.isBlank()) return emptyList()
-        val commaParts = clause.split(Regex("\\s*,\\s*"))
+        val commaParts = clause.split(ITEM_COMMA_RE)
         val parts = if (commaParts.size > 1) {
-            commaParts.flatMap { it.trim().removePrefixIgnoreCase("and ").split(Regex("\\s+and\\s+")) }
+            commaParts.dropLast(1).map { it.trim().removePrefixIgnoreCase("and ") } +
+                commaParts.last().removePrefixIgnoreCase("and ").split(AND_RE)
         } else {
-            clause.split(Regex("\\s+and\\s+"))
+            clause.split(AND_RE)
         }
-        return parts.map { it.trimItem() }.filter(String::isNotBlank)
+        return parts.map { it.trimItem().replace(KEPT_AND, " and ") }.filter(String::isNotBlank)
+    }
+
+    /** #2511 — pairs that are one item ("mac and cheese"). Their "and" is hidden from the splitter. */
+    private val KEPT_PAIR_RES = listOf(
+        "mac and cheese", "salt and pepper", "fish and chips", "bread and butter", "peanut butter and jelly",
+        "sweet and sour", "rock and roll", "gin and tonic", "cheese and crackers", "salt and vinegar",
+        "ben and jerry's", "mum and dad", "romeo and juliet",
+    ).map { pair -> Regex("""\b${pair.split(" ").joinToString("""\s+""")}\b""", RegexOption.IGNORE_CASE) }
+    private val AND_IN_PAIR_RE = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE)
+    private const val KEPT_AND = "\u0001"
+
+    private fun protectKeptPairs(text: String): String = KEPT_PAIR_RES.fold(text) { acc, pair ->
+        pair.replace(acc) { match -> match.value.replace(AND_IN_PAIR_RE, KEPT_AND) }
+    }
+
+    private val ITEM_COMMA_RE = Regex("""\s*(?:(?<!\d),|,(?!\d))\s*""")
+    private val AND_RE = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE)
+    private val POLITE_TAILS = listOf("please", "pls", "thanks", "thank you")
+
+    /** Drops trailing "please" / "thanks" words. String checks, not a regex, so a long run of spaces stays linear. */
+    private fun stripPoliteTail(raw: String): String {
+        var text = raw.trim().trimEnd('.', '!', ' ')
+        var stripped = true
+        while (stripped) {
+            stripped = false
+            for (tail in POLITE_TAILS) {
+                if (!text.endsWith(tail, ignoreCase = true)) continue
+                val head = text.dropLast(tail.length)
+                if (head.isEmpty() || head.last() == ' ' || head.last() == ',') {
+                    text = head.trimEnd(' ', ',')
+                    stripped = true
+                    break
+                }
+            }
+        }
+        return text
     }
 
     private fun String.trimItem(): String = trim().trim('"', '\'', '`').trim()

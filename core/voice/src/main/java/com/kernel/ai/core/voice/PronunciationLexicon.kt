@@ -238,6 +238,17 @@ internal object PronunciationLexicon {
     }
 
     /**
+     * A short all-capitals token ("MA", "PO", "RA", "ATA") reads as an acronym, not a te reo word, so no entry
+     * applies to it for any engine (#2274). Two or three letters only: longer all-capitals words keep their
+     * respelling (for example PETONE, TAUPO). A match with a space in it is never an acronym.
+     */
+    private fun isAcronym(text: String, start: Int, end: Int): Boolean {
+        val token = text.substring(start, end)
+        val letters = token.filter { it.isLetter() }
+        return token.none { it.isWhitespace() } && letters.length in 2..3 && letters.all { it.isUpperCase() }
+    }
+
+    /**
      * Applies the entries for [engine] and [accent]. Pass an accent only for a Kokoro voice; Piper passes none.
      * A phoneme override keeps the written word, so Kokoro can splice its phonemes in (see KokoroOovFallback).
      */
@@ -251,7 +262,9 @@ internal object PronunciationLexicon {
         while (matcher.find()) {
             out.append(nfc, last, matcher.start())
             val folded = key(matcher.group())
-            if (folded in current.phonemes) {
+            if (isAcronym(nfc, matcher.start(), matcher.end())) {
+                out.append(nfc, matcher.start(), matcher.end())
+            } else if (folded in current.phonemes) {
                 out.append(nfc, matcher.start(), matcher.end())
             } else {
                 out.append(current.says.getValue(folded))
@@ -264,8 +277,9 @@ internal object PronunciationLexicon {
 
     /**
      * The Kokoro phoneme override for [word] in this voice's scope (#2226), or null when the entry that wins for
-     * the word has none. Whole words, case and macrons fold as in [apply].
+     * the word has none. Whole words, case and macrons fold as in [apply]. A short all-capitals acronym has none (#2274).
      */
     fun phonemesFor(word: String, engine: Engine, accent: Accent?): String? =
-        tables[Scope(engine, accent)]?.phonemes?.get(key(fold(word)))
+        if (isAcronym(word, 0, word.length)) null
+        else tables[Scope(engine, accent)]?.phonemes?.get(key(fold(word)))
 }
