@@ -5,7 +5,6 @@ import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReplyOnDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
@@ -27,9 +26,13 @@ class QuickIntentCalendarYearDeviceTest {
     private val nextYearTwoDigits = "%02d".format(nextYear % 100)
 
     private fun calendarParams(input: String): Map<String, String> {
+        // A phrase with no date comes back as NeedsSlot, with the same params, so both are read here (#2510).
         val result = router.route(input)
-        assertTrue("\"$input\" did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
-        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        val intent = when (result) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent
+            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent
+            else -> throw AssertionError("\"$input\" did not match a regex: $result")
+        }
         assertEquals("\"$input\"", "create_calendar_event", intent.intentName)
         return intent.params
     }
