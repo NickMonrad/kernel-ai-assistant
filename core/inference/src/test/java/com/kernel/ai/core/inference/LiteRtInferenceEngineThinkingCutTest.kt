@@ -1,0 +1,312 @@
+package com.kernel.ai.core.inference
+
+import android.content.ContentResolver
+import android.content.Context
+import android.provider.Settings
+import android.util.Log
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.ToolCall
+import com.google.ai.edge.litertlm.ToolManager
+import com.google.gson.JsonPrimitive
+import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
+import io.mockk.every
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.runs
+import io.mockk.slot
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import io.mockk.verifyOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+/**
+ * #2419: a pass that thinks past [THINKING_BUDGET_TOKENS], or past the wall clock, with no visible text is cut by the timer
+ * watchdog, not from a native callback. The cut cancels native work, ends the flow with [GenerationResult.Complete], and
+ * waits for the native terminal callback before the next send can rebuild the conversation.
+ */
+@OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
+class LiteRtInferenceEngineThinkingCutTest {
+    private val context = mockk<Context>(relaxed = true)
+    private val hardwareProfileDetector = mockk<HardwareProfileDetector>(relaxed = true)
+    private val callbacks = Channel<MessageCallback>(Channel.UNLIMITED)
+    private val inferenceEngine = LiteRtInferenceEngine(context, hardwareProfileDetector)
+    private val config = ModelConfig(modelPath = "/models/test.litertlm", backendType = BackendType.CPU, systemPrompt = "p")
+    private val engineFake = mockk<Engine>(relaxed = true)
+    private val warnings = mutableListOf<String>()
+    private val toolManager = mockk<ToolManager>(relaxed = true) {
+        every { execute(any(), any()) } returns JsonPrimitive("ok")
+    }
+    private val conversation = fakeConversation(cancelCallsBack = true)
+
+    @BeforeEach
+    fun setUp() {
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.start(any()) } returns true
+        every { InferenceGenerationService.stop(any()) } just runs
+        every { InferenceGenerationService.stopAfterReply(any()) } just runs
+        mockkStatic(Settings.Global::class)
+        every { Settings.Global.getInt(any<ContentResolver>(), "pr1756_gpu_restart", 0) } returns 0
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } answers {
+            synchronized(warnings) { warnings += secondArg<String>() }
+            0
+        }
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { engineFake.createConversation(any()) } returns fakeConversation(cancelCallsBack = true)
+        setPrivateField("engine", engineFake)
+        setPrivateField("chatConfig", config)
+        setPrivateField("installedConfig", config)
+        setPrivateField("conversation", conversation)
+    }
+
+    @AfterEach
+    fun tearDown() {
+        callbacks.close()
+        unmockkStatic(Log::class)
+        unmockkStatic(Settings.Global::class)
+        unmockkObject(InferenceGenerationService.Companion)
+    }
+
+    @Test
+    fun `thinking past the budget with no visible text is cut and the native task is cancelled`() = runBlocking {
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onMessage(thought(BUDGET_CHARS + 1))
+
+        val emitted = withTimeout(5_000) { results.await() }
+
+        assertTrue(emitted.last() is GenerationResult.Complete, "cut ends with Complete: $emitted")
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("thinking_budget_exceeded"), warnings.toString())
+    }
+
+    @Test
+    fun `thinking past the wall clock with no visible text is cut`() = runBlocking {
+        inferenceEngine.thinkingWallClockOverrideMs = 1_500L
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onMessage(thought(100))
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertTrue(emitted.last() is GenerationResult.Complete)
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("thinking_wallclock_exceeded"), warnings.toString())
+    }
+
+    @Test
+    fun `a pass whose visible text has started is never cut, however long its thinking`() = runBlocking {
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        callback.onMessage(Message.model("Visible answer"))
+        callback.onMessage(thought(BUDGET_CHARS * 2))
+        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        callback.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertTrue(emitted.any { it is GenerationResult.Token })
+        assertTrue(emitted.last() is GenerationResult.Complete)
+        verify(exactly = 0) { conversation.cancelProcess() }
+    }
+
+    @Test
+    fun `thinking under the budget is not cut`() = runBlocking {
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        callback.onMessage(thought(BUDGET_CHARS))
+        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        callback.onMessage(Message.model("Visible answer"))
+        callback.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertTrue(emitted.any { it is GenerationResult.Token })
+        verify(exactly = 0) { conversation.cancelProcess() }
+    }
+
+    @Test
+    fun `a low-room thinking-off pass that still thinks past the budget is cut`() = runBlocking {
+        // Withholding enable_thinking alone does not stop chain-of-thought: the model still opens the thought channel.
+        val results = async(Dispatchers.Default) {
+            inferenceEngine.generateWithoutThinking("hi", finalRetry = false).toList()
+        }
+        withTimeout(3_000) { callbacks.receive() }
+            .onMessage(Message.model("<|channel>thought\n" + "t".repeat(BUDGET_CHARS + 1)))
+
+        val emitted = withTimeout(5_000) { results.await() }
+
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        verify(exactly = 1) { conversation.cancelProcess() }
+        verify(exactly = 0) { engineFake.createConversation(any()) }
+    }
+
+    @Test
+    fun `the final retry runs on a thinking-off conversation and is never cut`() = runBlocking {
+        val installed = slot<ConversationConfig>()
+        val retryConversation = fakeConversation(cancelCallsBack = true)
+        every { engineFake.createConversation(capture(installed)) } returns retryConversation
+
+        val results = async(Dispatchers.Default) {
+            inferenceEngine.generateWithoutThinking("hi", finalRetry = true).toList()
+        }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        // Hidden thought past the budget: not cut, because this is the last pass before the fallback.
+        callback.onMessage(Message.model("<|channel>thought\n" + "t".repeat(BUDGET_CHARS * 2)))
+        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        callback.onDone()
+        withTimeout(3_000) { results.await() }
+
+        val instruction = installed.captured.systemInstruction?.contents?.filterIsInstance<Content.Text>()
+            ?.joinToString("") { it.text }.orEmpty()
+        assertFalse(instruction.contains("IMPORTANT: When responding, place your reasoning"), instruction)
+        verify(exactly = 0) { retryConversation.cancelProcess() }
+        // The chat config keeps thinking on, so the next normal send rebuilds back.
+        every { engineFake.createConversation(any()) } returns fakeConversation(cancelCallsBack = true)
+        val next = async(Dispatchers.Default) { inferenceEngine.generate("next").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { next.await() }
+        verify(exactly = 2) { engineFake.createConversation(any()) }
+    }
+
+    @Test
+    fun `a pass is never cut once a side-effecting tool has run`() = runBlocking {
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        val continuation = withTimeout(3_000) { callbacks.receive() }
+        continuation.onMessage(thought(BUDGET_CHARS * 2))
+        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        continuation.onMessage(Message.model("Alarm set."))
+        continuation.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertEquals("Alarm set.", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        verify(exactly = 0) { conversation.cancelProcess() }
+    }
+
+    @Test
+    fun `the thinking budget restarts for each send of a load_skill turn`() = runBlocking {
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(thought(BUDGET_CHARS * 2 / 3))
+        first.onMessage(toolCall("load_skill"))
+        first.onDone()
+        val continuation = withTimeout(3_000) { callbacks.receive() }
+        // Under the budget for this send, over it for the pass: not cut.
+        continuation.onMessage(thought(BUDGET_CHARS * 2 / 3))
+        delay(THINKING_WATCHDOG_TICK_MS * 3)
+        verify(exactly = 0) { conversation.cancelProcess() }
+        // Past the budget within this send: cut. load_skill has no side effect.
+        continuation.onMessage(thought(BUDGET_CHARS / 2))
+
+        val emitted = withTimeout(5_000) { results.await() }
+
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        verify(exactly = 1) { conversation.cancelProcess() }
+    }
+
+    @Test
+    fun `the send after a cut rebuilds the conversation only after the cut native task settled`() = runBlocking {
+        val first = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onMessage(thought(BUDGET_CHARS + 1))
+        withTimeout(5_000) { first.await() }
+
+        val retry = async(Dispatchers.Default) { inferenceEngine.generateWithoutThinking("hi").toList() }
+        val retryCallback = withTimeout(3_000) { callbacks.receive() }
+        retryCallback.onMessage(Message.model("Visible answer"))
+        retryCallback.onDone()
+        val emitted = withTimeout(3_000) { retry.await() }
+
+        assertEquals("Visible answer", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        verifyOrder {
+            conversation.cancelProcess()
+            conversation.close()
+            engineFake.createConversation(any())
+        }
+    }
+
+    @Test
+    fun `a cut whose native task never settles leaves that conversation open instead of closing it`() = runBlocking {
+        inferenceEngine.thinkingCutSettleOverrideMs = 300L
+        val silent = fakeConversation(cancelCallsBack = false)
+        setPrivateField("conversation", silent)
+
+        val first = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onMessage(thought(BUDGET_CHARS + 1))
+        withTimeout(5_000) { first.await() }
+        assertTrue(warned("did not settle"), warnings.toString())
+
+        val retry = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onDone()
+        withTimeout(3_000) { retry.await() }
+
+        verify(exactly = 1) { silent.cancelProcess() }
+        verify(exactly = 0) { silent.close() }
+        verify(exactly = 1) { engineFake.createConversation(any()) }
+        assertTrue(warned("skipped"), warnings.toString())
+    }
+
+    private fun warned(text: String): Boolean = synchronized(warnings) { warnings.any { it.contains(text) } }
+
+    private fun thought(chars: Int): Message =
+        Message.model(Contents.of(emptyList<Content>()), emptyList(), mapOf("thought" to "t".repeat(chars)))
+
+    private fun toolCall(name: String): Message =
+        Message.model(Contents.of(emptyList<Content>()), listOf(ToolCall(name, emptyMap<String, Any>())), emptyMap())
+
+    /** A native conversation fake. With [cancelCallsBack], cancelProcess reports onError, as LiteRT-LM does. */
+    private fun fakeConversation(cancelCallsBack: Boolean): Conversation {
+        var lastCallback: MessageCallback? = null
+        return mockk(relaxed = true) {
+            every { toolManager } returns this@LiteRtInferenceEngineThinkingCutTest.toolManager
+            every { sendMessageAsync(any<Contents>(), any<MessageCallback>(), any<Map<String, Any>>()) } answers {
+                lastCallback = secondArg<MessageCallback>()
+                callbacks.trySend(lastCallback!!).getOrThrow()
+            }
+            every { sendMessageAsync(any<Message>(), any<MessageCallback>(), any<Map<String, Any>>()) } answers {
+                lastCallback = secondArg<MessageCallback>()
+                callbacks.trySend(lastCallback!!).getOrThrow()
+            }
+            every { cancelProcess() } answers {
+                if (cancelCallsBack) lastCallback?.onError(kotlinx.coroutines.CancellationException("cancelled"))
+            }
+        }
+    }
+
+    private fun setPrivateField(fieldName: String, value: Any?) {
+        inferenceEngine.javaClass.getDeclaredField(fieldName).apply {
+            isAccessible = true
+            set(inferenceEngine, value)
+        }
+    }
+
+    private companion object {
+        const val BUDGET_CHARS = THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN
+    }
+}

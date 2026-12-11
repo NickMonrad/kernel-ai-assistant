@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONException
 import org.json.JSONObject
 import com.google.gson.GsonBuilder
@@ -74,6 +75,8 @@ private const val SCREEN_INTERACTIVE_TIMEOUT_MS = 10_000L
 private const val GPU_INIT_TIMEOUT_MS = 60_000L
 /** Debug-only global setting for same-build A/B; releases never restart periodically. */
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
+/** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
+private const val DEBUG_THINKING_WALL_CLOCK_SETTING = "pr2419_thinking_wallclock_ms"
 /** Historical #1293 cadence, retained only for the debug comparison. */
 private const val GPU_ENGINE_RESTART_INTERVAL = 5
 /** Mirrors LiteRT-LM's per-conversation tool-call limit. */
@@ -83,6 +86,45 @@ private const val RECURRING_TOOL_CALL_LIMIT = 25
  * Longest wait for cancelled native work to report its terminal callback before the conversation is closed (#2418).
  */
 private const val NATIVE_SETTLE_TIMEOUT_MS = 5_000L
+
+/**
+ * Thinking budget for a pass that has produced no visible text (#2419). Past it the pass is cut and the caller retries
+ * with thinking off. Tokens are estimated at [THINKING_CHARS_PER_TOKEN] characters, the same rate as the token estimator.
+ */
+internal const val THINKING_BUDGET_TOKENS = 1536
+internal const val THINKING_CHARS_PER_TOKEN = 3
+
+/** True when a pass has produced thinking past [THINKING_BUDGET_TOKENS] and no visible text yet (#2419). */
+internal fun isThinkingBudgetExceeded(visibleChunks: Int, thinkingChars: Int): Boolean =
+    visibleChunks == 0 && thinkingChars > THINKING_BUDGET_TOKENS * THINKING_CHARS_PER_TOKEN
+
+/**
+ * Wall-clock backstop for a thinking pass with no visible text (#2419). Timed from the first fed thought callback, so prefill
+ * is excluded. The char budget never fired on a real 164 s stall, so this runs on a timer and does not need a callback.
+ */
+internal const val THINKING_WALL_CLOCK_MS = 100_000L
+
+/** Debug-only trace cadence while a pass has no visible text (#2419). */
+internal const val THINKING_TRACE_EVERY_CHARS = 1_000
+internal const val THINKING_SILENCE_WATCHDOG_MS = 10_000L
+internal const val THINKING_WATCHDOG_TICK_MS = 1_000L
+
+/** True when a pass with no visible text has been thinking for [THINKING_WALL_CLOCK_MS] since its first fed thought callback. */
+internal fun isThinkingWallClockExceeded(
+    visibleChunks: Int,
+    thinkingStartedMs: Long?,
+    nowMs: Long,
+    limitMs: Long = THINKING_WALL_CLOCK_MS,
+): Boolean = visibleChunks == 0 && thinkingStartedMs != null && nowMs - thinkingStartedMs >= limitMs
+
+/** The one tool with no side effect: it only loads skill instructions. Any other tool call stops the thinking cuts (#2419). */
+private const val READ_ONLY_TOOL_NAME = "load_skill"
+
+/**
+ * Characters one native callback adds to the thinking budget (#2419). A callback carries the thought channel and the
+ * message text side by side; counting the larger keeps a callback that repeats its text in both from counting twice.
+ */
+internal fun fedCharsForCallback(channelDelta: String?, raw: String): Int = maxOf(channelDelta?.length ?: 0, raw.length)
 /** Preferences for bounded, one-shot lifecycle probes in debuggable builds only (#1758). */
 private const val DEBUG_INIT_PROBE_PREFS = "pr1758_init_probe"
 private const val DEBUG_INIT_PROBE_FAIL_NEXT = "fail_next"
@@ -1036,6 +1078,28 @@ class LiteRtInferenceEngine @Inject constructor(
             return true
         }
 
+        /**
+         * Cuts a runaway thinking pass that has produced no visible text: cancels native work, then runs [onCut], which
+         * sends the terminal result and closes the flow. [stillRunaway] is checked under the terminal lock, which every
+         * visible token is emitted under, so a pass whose visible text has just started is never cut. Returns false when
+         * the stream already ended or [stillRunaway] is false.
+         */
+        fun cutThinkingBudget(stillRunaway: () -> Boolean, onCut: () -> Unit): Boolean {
+            val claimed = synchronized(terminalLock) {
+                if (terminal || !stillRunaway()) {
+                    false
+                } else {
+                    terminal = true
+                    true
+                }
+            }
+            if (!claimed) return false
+            _isGenerating.value = false
+            cancelNative()
+            onCut()
+            return true
+        }
+
         fun cancelFromCollector() {
             val claimed = synchronized(terminalLock) {
                 if (terminal) {
@@ -1070,6 +1134,19 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Overrides the one-shot generation timeout so tests can exercise the timeout path. */
     internal var generateOnceTimeoutOverrideMs: Long? = null
+
+    /** Overrides [THINKING_WALL_CLOCK_MS] so tests can exercise the wall-clock cut (#2419). */
+    internal var thinkingWallClockOverrideMs: Long? = null
+
+    /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for the thinking-cut settle so tests can exercise its timeout (#2419). */
+    internal var thinkingCutSettleOverrideMs: Long? = null
+
+    /**
+     * A conversation whose cancelled native task did not settle after a thinking cut (#2419). [safeClose] leaves it open
+     * once (a leak) rather than closing it under a running decode.
+     */
+    @Volatile
+    private var unsettledConversation: Conversation? = null
 
     /** Serializes initialization; duplicate callers wait and reuse a successful initialization. */
     private val initializationMutex = Mutex()
@@ -1296,6 +1373,16 @@ class LiteRtInferenceEngine @Inject constructor(
         return shouldEnableGpuEngineRestart(BuildConfig.DEBUG, enabled)
     }
 
+    /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
+    private fun debugThinkingWallClockMs(): Long? {
+        if (!BuildConfig.DEBUG) return null
+        return try {
+            Settings.Global.getLong(context.contentResolver, DEBUG_THINKING_WALL_CLOCK_SETTING, 0L).takeIf { it > 0 }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     override suspend fun resetConversation() {
         withContext(LlmDispatcher) {
             val eng = engine ?: return@withContext
@@ -1497,6 +1584,19 @@ class LiteRtInferenceEngine @Inject constructor(
             debugTraceId = null,
         )
 
+    override fun generateWithoutThinking(
+        userMessage: String,
+        debugTraceId: String?,
+        finalRetry: Boolean,
+    ): Flow<GenerationResult> =
+        generateInternal(
+            userMessage = userMessage,
+            debugLoadSkillProbeMode = null,
+            debugTraceId = debugTraceId,
+            thinkingOverride = false,
+            finalRetry = finalRetry,
+        )
+
     override fun generateWithDebugTrace(
         userMessage: String,
         debugTraceId: String,
@@ -1529,6 +1629,8 @@ class LiteRtInferenceEngine @Inject constructor(
         userMessage: String,
         debugLoadSkillProbeMode: DebugLoadSkillProbeMode?,
         debugTraceId: String?,
+        thinkingOverride: Boolean? = null,
+        finalRetry: Boolean = false,
     ): Flow<GenerationResult> = callbackFlow {
         val lockRequestedAt = System.currentTimeMillis()
         generationMutex.lock()
@@ -1550,8 +1652,18 @@ class LiteRtInferenceEngine @Inject constructor(
             }
         }
 
+        // The final retry runs on a conversation built without the thought channel or the thinking instruction (#2419).
+        // Withholding enable_thinking alone does not stop chain-of-thought. chatConfig keeps thinking on, so the next normal
+        // send rebuilds back (installedConfigMismatch).
+        val thinkingOffRetryConfig = chatConfig
+            ?.takeIf { finalRetry && thinkingOverride == false && it.thinkingEnabled }
+            ?.copy(thinkingEnabled = false)
         val conv = try {
-            if (conversationNeedsRebuildBeforeSend()) replaceCancelledConversation()
+            if (thinkingOffRetryConfig != null) {
+                installConversationLocked(thinkingOffRetryConfig, freshHistory = false, reason = "thinkingOffRetry")
+            } else if (conversationNeedsRebuildBeforeSend()) {
+                replaceCancelledConversation()
+            }
             conversation
         } catch (e: Exception) {
             close(InferenceException("Failed to replace cancelled conversation: ${e.message}", e))
@@ -1566,9 +1678,26 @@ class LiteRtInferenceEngine @Inject constructor(
 
         val start = System.currentTimeMillis()
         var firstTokenMs: Long = -1
-        var visibleChunkCount = 0
-        var thinkingCharCount = 0
-        val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true
+        // Read from the watchdog coroutine as well as the native callback thread, so these are atomic (#2419).
+        val visibleChunkCount = AtomicInteger(0)
+        // Written on the native callback thread and read by the watchdog coroutine (#2419).
+        val thinkingCharCount = AtomicInteger(0)
+        // Everything the stream has fed to the thinking parser before any visible text (#2419). Thought can arrive as raw text the
+        // parser holds back, so thinkingCharCount alone can stay at zero on a runaway pass.
+        val fedCharsBeforeVisible = AtomicInteger(0)
+        // Wall-clock backstop inputs (#2419): when the first thought callback arrived, and when any callback last arrived.
+        val thinkingStartedMs = AtomicLong(-1L)
+        val lastCallbackMs = AtomicLong(start)
+        var lastTracedFedChars = 0
+        // Set once a runaway pass is cut; completed by the last send's terminal native callback (#2419). The cut waits for it
+        // before releasing the lock, so the retry's conversation rebuild never closes the conversation under a running decode.
+        val thinkingCut = AtomicBoolean(false)
+        // The current send's terminal callback. Each send (the prompt, then each tool continuation) gets its own.
+        val sendSettled = AtomicReference(CompletableDeferred(Unit))
+        // A tool other than load_skill has run in this pass: it may have had side effects, so the pass is never cut (#2419).
+        val sideEffectToolRan = AtomicBoolean(false)
+        // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
+        val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
             thinkingEnabled = thinkingEnabledForGeneration,
             onAmbiguousProtocol = { length ->
@@ -1592,14 +1721,29 @@ class LiteRtInferenceEngine @Inject constructor(
                 firstTokenMs = System.currentTimeMillis() - start
                 Log.i(TAG, "TTFT (Time to First Token): ${firstTokenMs}ms [backend=${_activeBackend.value}]")
             }
-            visibleChunkCount++
+            visibleChunkCount.incrementAndGet()
             trySend(GenerationResult.Token(delta))
+        }
+
+        // Shared by the char budget (reason thinking_budget_exceeded) and the wall-clock backstop (thinking_wallclock_exceeded).
+        fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String) {
+            stream.cutThinkingBudget(stillRunaway = { visibleChunkCount.get() == 0 && !sideEffectToolRan.get() }) {
+                thinkingCut.set(true)
+                Log.w(
+                    TAG,
+                    "$reason thought_tokens=${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
+                        "elapsed_ms=${System.currentTimeMillis() - start} budget_tokens=$THINKING_BUDGET_TOKENS " +
+                        "visibleChunks=0",
+                )
+                trySend(GenerationResult.Complete(durationMs = System.currentTimeMillis() - start))
+                close()
+            }
         }
 
         fun emitEmission(emission: ThinkingStreamEmission) {
             emission.thinkingDeltas.forEach { delta ->
                 if (delta.isEmpty()) return@forEach
-                thinkingCharCount += delta.length
+                thinkingCharCount.addAndGet(delta.length)
                 trySend(GenerationResult.Thinking(delta))
             }
             emission.responseDeltas.forEach(::emitVisibleToken)
@@ -1609,6 +1753,47 @@ class LiteRtInferenceEngine @Inject constructor(
             if (thinkingEnabledForGeneration) mapOf("enable_thinking" to true) else emptyMap()
         val stream = ActiveStreamGeneration(conv) { cause -> close(cause) }
         activeStreamGeneration.set(stream)
+
+        // Timer-based watchdog (#2419). A stuck native stream sends no callbacks, so this cannot depend on one. Both cuts run
+        // here, never inside a native callback, so native cancel is not called from LiteRT-LM's own callback thread.
+        // Debug builds log a trace line every THINKING_TRACE_EVERY_CHARS fed chars and when callbacks go silent. Every build
+        // cuts a pass with no visible text that has thought past THINKING_BUDGET_TOKENS or THINKING_WALL_CLOCK_MS.
+        val wallClockMs = thinkingWallClockOverrideMs ?: debugThinkingWallClockMs() ?: THINKING_WALL_CLOCK_MS
+        val thinkingWatchdog = launch {
+            var lastSilenceLogMs = 0L
+            while (true) {
+                delay(THINKING_WATCHDOG_TICK_MS)
+                if (visibleChunkCount.get() > 0 || !stream.isActive()) return@launch
+                val now = System.currentTimeMillis()
+                if (BuildConfig.DEBUG) {
+                    val silentMs = now - lastCallbackMs.get()
+                    if (silentMs >= THINKING_SILENCE_WATCHDOG_MS && now - lastSilenceLogMs >= THINKING_SILENCE_WATCHDOG_MS) {
+                        lastSilenceLogMs = now
+                        Log.w(
+                            TAG,
+                            "thinking_trace watchdog_no_callback silent_ms=$silentMs fed_chars=${fedCharsBeforeVisible.get()} " +
+                                "elapsed_ms=${now - start} thought_started=${thinkingStartedMs.get() >= 0}",
+                        )
+                    }
+                }
+                val thoughtStarted = thinkingStartedMs.get().takeIf { it >= 0 }
+                val reason = when {
+                    // The final retry is the last pass before the fallback, and its conversation has no thought channel:
+                    // a cut there only swaps a late answer for the fallback (#2419). A low-room thinking-off pass is cut.
+                    finalRetry -> null
+                    // A side-effecting tool ran: a cut would make the blank-response retry run it again.
+                    sideEffectToolRan.get() -> null
+                    isThinkingBudgetExceeded(visibleChunkCount.get(), fedCharsBeforeVisible.get()) -> "thinking_budget_exceeded"
+                    isThinkingWallClockExceeded(visibleChunkCount.get(), thoughtStarted, now, wallClockMs) ->
+                        "thinking_wallclock_exceeded"
+                    else -> null
+                }
+                if (reason != null) {
+                    cutRunawayThinking(stream, reason)
+                    return@launch
+                }
+            }
+        }
 
         val toolCallCount = AtomicInteger(0)
         val sendAttemptCounter = if (BuildConfig.DEBUG) AtomicInteger(0) else null
@@ -1620,6 +1805,12 @@ class LiteRtInferenceEngine @Inject constructor(
         ) {
             conversationDirty = true
             stream.whileActive {
+                // Budget and clock are per send: a tool continuation starts from zero (#2419).
+                fedCharsBeforeVisible.set(0)
+                thinkingStartedMs.set(-1L)
+                lastTracedFedChars = 0
+                val settled = CompletableDeferred<Unit>()
+                sendSettled.set(settled)
                 val sendAttempt = sendAttemptCounter?.incrementAndGet() ?: 0
                 if (BuildConfig.DEBUG) {
                     Log.d(
@@ -1660,6 +1851,11 @@ class LiteRtInferenceEngine @Inject constructor(
                                         return
                                     }
 
+                                    // The clock pauses while tools run; the continuation send restarts it (#2419).
+                                    thinkingStartedMs.set(-1L)
+                                    // Marked under the terminal lock, so a cut decided at the same moment sees it (#2419).
+                                    val sideEffecting = message.toolCalls.any { it.name != READ_ONLY_TOOL_NAME }
+                                    if (!stream.whileActive { if (sideEffecting) sideEffectToolRan.set(true) }) return
                                     val toolResponses = ArrayList<Content>(message.toolCalls.size)
                                     var activeToolName = "unknown"
                                     try {
@@ -1719,6 +1915,23 @@ class LiteRtInferenceEngine @Inject constructor(
                                             "raw=\"${raw.replace("\n", "\\n").replace("\"", "\\\"").take(256)}\" " +
                                             "toolCalls=${message.toolCalls.joinToString(";") { it.name }}",
                                     )
+                                    lastCallbackMs.set(System.currentTimeMillis())
+                                    if (visibleChunkCount.get() == 0) {
+                                        val addedChars = fedCharsForCallback(channelDelta, raw)
+                                        val fed = fedCharsBeforeVisible.addAndGet(addedChars)
+                                        if (addedChars > 0 && thinkingStartedMs.get() < 0) {
+                                            thinkingStartedMs.set(System.currentTimeMillis())
+                                        }
+                                        if (BuildConfig.DEBUG && fed - lastTracedFedChars >= THINKING_TRACE_EVERY_CHARS) {
+                                            lastTracedFedChars = fed
+                                            Log.i(
+                                                TAG,
+                                                "thinking_trace fed_chars=$fed thinking_chars=${thinkingCharCount.get()} " +
+                                                    "elapsed_ms=${System.currentTimeMillis() - start} " +
+                                                    "since_thought_ms=${System.currentTimeMillis() - thinkingStartedMs.get()}",
+                                            )
+                                        }
+                                    }
                                     emitEmission(
                                         thinkingStateMachine.consume(
                                             channelDelta = channelDelta,
@@ -1729,6 +1942,15 @@ class LiteRtInferenceEngine @Inject constructor(
                             }
 
                             override fun onDone() {
+                                // This send's native task has ended, whatever the branch below (#2419).
+                                try {
+                                    onDoneInner()
+                                } finally {
+                                    settled.complete(Unit)
+                                }
+                            }
+
+                            private fun onDoneInner() {
                                 if (BuildConfig.DEBUG) {
                                     Log.d(
                                         TAG,
@@ -1768,18 +1990,18 @@ class LiteRtInferenceEngine @Inject constructor(
                                         val durationMs = System.currentTimeMillis() - start
                                         val prefillTokenCount = logLiteRtBenchmarkInfo(conv, _activeBackend.value)
                                         val contextTokenCount = readContextTokenCount(conv)
-                                        if (thinkingCharCount > 0) {
-                                            Log.d("KernelAI", "Thinking tokens: $thinkingCharCount chars")
+                                        if (thinkingCharCount.get() > 0) {
+                                            Log.d("KernelAI", "Thinking tokens: ${thinkingCharCount.get()} chars")
                                         }
                                         Log.i(
                                             TAG,
                                             "Generation complete: total=${durationMs}ms, TTFT=${firstTokenMs}ms, " +
-                                                "visibleChunks=$visibleChunkCount [backend=${_activeBackend.value}]",
+                                                "visibleChunks=${visibleChunkCount.get()} [backend=${_activeBackend.value}]",
                                         )
                                         Log.d(
                                             TAG,
                                             "event_seq: $generationId seq=${eventSeq.incrementAndGet()} type=complete " +
-                                                "callbacks=$visibleChunkCount thinkingChars=$thinkingCharCount",
+                                                "callbacks=${visibleChunkCount.get()} thinkingChars=${thinkingCharCount.get()}",
                                         )
                                         if (BuildConfig.DEBUG) Log.d(TAG, "VoiceTiming lastToken epochMs=${System.currentTimeMillis()}")
                                         trySend(
@@ -1796,6 +2018,14 @@ class LiteRtInferenceEngine @Inject constructor(
                             }
 
                             override fun onError(throwable: Throwable) {
+                                try {
+                                    onErrorInner(throwable)
+                                } finally {
+                                    settled.complete(Unit)
+                                }
+                            }
+
+                            private fun onErrorInner(throwable: Throwable) {
                                 if (continuationScheduled) return
                                 markConversationPoisoned(conv)
                                 if (BuildConfig.DEBUG) {
@@ -1896,10 +2126,23 @@ class LiteRtInferenceEngine @Inject constructor(
 
         try {
             awaitClose {
+                thinkingWatchdog.cancel()
                 stream.cancelFromCollector()
             }
         } finally {
             try {
+                if (thinkingCut.get()) {
+                    // The cut cancelled native work. Wait, bounded, for its terminal callback before the lock goes to the
+                    // retry, whose rebuild closes this conversation (#2419, as #2418 does for one-shots).
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        val settleMs = thinkingCutSettleOverrideMs ?: NATIVE_SETTLE_TIMEOUT_MS
+                        if (withTimeoutOrNull(settleMs) { sendSettled.get().await() } == null) {
+                            // Closing it now could free it under a running decode: the next rebuild leaves it open instead.
+                            unsettledConversation = conv
+                            Log.w(TAG, "thinking cut: native work did not settle within ${settleMs}ms; its close will be skipped")
+                        }
+                    }
+                }
                 if (stream.requiresConversationReset()) {
                     if (serviceStarted) {
                         serviceStarted = false
@@ -2061,34 +2304,42 @@ class LiteRtInferenceEngine @Inject constructor(
                             }
 
                             override fun onDone() {
-                                val toolResponse = pendingToolResponse
-                                // Terminal unless a tool continuation is about to run (#2418).
-                                if (toolResponse == null || continuationScheduled || finished.get()) nativeSettled.complete(Unit)
-                                if (toolResponse != null) {
-                                    if (continuationScheduled || finished.get()) return
-                                    continuationScheduled = true
-                                    try {
-                                        sendMessage { callback ->
-                                            conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                // Terminal unless a tool continuation was sent: its own callback settles then (#2418, #2419).
+                                var continuationSent = false
+                                try {
+                                    val toolResponse = pendingToolResponse
+                                    if (toolResponse != null) {
+                                        if (continuationScheduled || finished.get()) return
+                                        continuationScheduled = true
+                                        try {
+                                            sendMessage { callback ->
+                                                conv.sendMessageAsync(toolResponse, callback, emptyMap())
+                                            }
+                                            continuationSent = true
+                                        } catch (e: Exception) {
+                                            if (finished.compareAndSet(false, true)) {
+                                                latch.completeExceptionally(e)
+                                            }
                                         }
-                                    } catch (e: Exception) {
-                                        if (finished.compareAndSet(false, true)) {
-                                            latch.completeExceptionally(e)
-                                        }
+                                        return
                                     }
-                                    return
-                                }
-                                if (continuationScheduled) return
-                                if (finished.compareAndSet(false, true)) {
-                                    latch.complete(response.toString())
+                                    if (continuationScheduled) return
+                                    if (finished.compareAndSet(false, true)) {
+                                        latch.complete(response.toString())
+                                    }
+                                } finally {
+                                    if (!continuationSent) nativeSettled.complete(Unit)
                                 }
                             }
 
                             override fun onError(throwable: Throwable) {
-                                markConversationPoisoned(conv)
-                                nativeSettled.complete(Unit)
-                                if (!continuationScheduled && finished.compareAndSet(false, true)) {
-                                    latch.completeExceptionally(throwable)
+                                try {
+                                    markConversationPoisoned(conv)
+                                    if (!continuationScheduled && finished.compareAndSet(false, true)) {
+                                        latch.completeExceptionally(throwable)
+                                    }
+                                } finally {
+                                    nativeSettled.complete(Unit)
                                 }
                             }
                         }
@@ -2317,7 +2568,14 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onDone() {
-                                        nativeSettled.complete(Unit)
+                                        try {
+                                            onDoneInner()
+                                        } finally {
+                                            nativeSettled.complete(Unit)
+                                        }
+                                    }
+
+                                    private fun onDoneInner() {
                                         if (finished.compareAndSet(false, true)) {
                                             if (capturedToolJson.get() != null) return
                                             Log.w(
@@ -2334,7 +2592,14 @@ class LiteRtInferenceEngine @Inject constructor(
                                         }
                                     }
                                     override fun onError(throwable: Throwable) {
-                                        nativeSettled.complete(Unit)
+                                        try {
+                                            onErrorInner(throwable)
+                                        } finally {
+                                            nativeSettled.complete(Unit)
+                                        }
+                                    }
+
+                                    private fun onErrorInner(throwable: Throwable) {
                                         if (finished.compareAndSet(false, true)) {
                                             Log.e(
                                                 TAG,
@@ -2759,6 +3024,11 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     private fun safeClose(closeable: AutoCloseable?, label: String) {
+        if (closeable != null && closeable === unsettledConversation) {
+            unsettledConversation = null
+            Log.w(TAG, "close $label skipped: native work did not settle after a thinking cut; leaving it open (#2419)")
+            return
+        }
         try { closeable?.close() } catch (e: Exception) { Log.w(TAG, "close $label: ${e.message}") }
     }
 

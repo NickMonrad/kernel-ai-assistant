@@ -1,6 +1,7 @@
 package com.kernel.ai.core.inference
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -124,5 +125,36 @@ class ContextWindowManagerReplayBudgetTest {
         assertEquals(ContextWindowManager.MIN_REPLAY_HISTORY_TOKENS, floor)
         assertTrue(ContextWindowManager.promptFitHeadroom(4000, 2601 + floor, 316) < 0)
         assertTrue(ContextWindowManager.promptFitHeadroom(4000, 2601, 316) >= 0)
+    }
+
+    // #2419: thinking has no output cap, so it may run only when THINKING_MIN_HEADROOM_TOKENS remain beyond the reserve.
+    @Test
+    fun thinkingHasRoom_boundaryIsTheThinkingHeadroom() {
+        // 7000 - 3000 - prompt - 1024 = headroom. Prompt 928 leaves exactly 2048; prompt 929 leaves 2047.
+        assertTrue(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 3000, promptTokens = 928))
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 3000, promptTokens = 929))
+    }
+
+    @Test
+    fun thinkingHasRoom_offAtTheMainFailurePoint() {
+        // Main's failing turn: native 5,145 going in, about 1,850 headroom. Must be below the threshold.
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 4100, promptTokens = 26))
+    }
+
+    @Test
+    fun thinkingHasRoom_shortChatKeepsThinkingOn() {
+        assertTrue(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 2530, promptTokens = 300))
+    }
+
+    @Test
+    fun thinkingHasRoom_nearWindowTurnTurnsThinkingOff() {
+        // A chat at 6,000 native tokens on a 7000 window has 1000 tokens of raw room, below the reserve plus headroom.
+        assertFalse(ContextWindowManager.thinkingHasRoom(7000, fixedPromptTokens = 6000, promptTokens = 50))
+    }
+
+    @Test
+    fun thinkingHasRoom_usesTheSameHeadroomAsThePreSendCheck() {
+        val headroom = ContextWindowManager.promptFitHeadroom(7000, fixedPromptTokens = 5000, promptTokens = 200)
+        assertEquals(headroom >= ContextWindowManager.THINKING_MIN_HEADROOM_TOKENS, ContextWindowManager.thinkingHasRoom(7000, 5000, 200))
     }
 }
