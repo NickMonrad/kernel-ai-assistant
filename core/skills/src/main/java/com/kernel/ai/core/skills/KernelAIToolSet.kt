@@ -171,8 +171,12 @@ class KernelAIToolSet @Inject constructor(
         return toolResult
     }
 
-    /** A successful action tool's visible confirmation and its spoken summary, if the tool gave one. */
-    private data class ActionSuccess(val text: String, val spokenSummary: String?)
+    /** A successful action tool's visible confirmation, its spoken summary and its presentation, when it has them. */
+    private data class ActionSuccess(
+        val text: String,
+        val spokenSummary: String?,
+        val presentation: ToolPresentation?,
+    )
 
     enum class ToolExecutionOutcome {
         NOT_CALLED,
@@ -509,10 +513,23 @@ class KernelAIToolSet @Inject constructor(
     fun actionSuccessTextInCurrentAttempt(): String? =
         attemptActionSuccesses.map { it.text }.takeIf { it.isNotEmpty() }?.joinToString("\n")
 
-    /** The spoken summaries of the same successful action results, joined, or null when none gave one (#2473). */
+    /**
+     * What voice speaks for the same successful action results, joined in call order, or null when there are none (#2473).
+     * Per result, in order: the tool's spoken summary, then its presentation's spoken summary (the normal path's order),
+     * then the visible confirmation with the check mark and quotes removed. Never the raw "✓ …" text.
+     */
     fun actionSuccessSpokenTextInCurrentAttempt(): String? =
-        attemptActionSuccesses.mapNotNull { it.spokenSummary?.takeIf(String::isNotBlank) }
-            .takeIf { it.isNotEmpty() }?.joinToString(" ")
+        attemptActionSuccesses.mapNotNull { success ->
+            (success.spokenSummary ?: success.presentation?.toSpokenSummary())?.takeIf(String::isNotBlank)
+                ?: speechTextOf(success.text)
+        }.takeIf { it.isNotEmpty() }?.joinToString(" ")
+
+    private fun speechTextOf(visibleText: String): String? =
+        visibleText.replace("✓", "")
+            .replace(Regex("[\"“”]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .takeIf(String::isNotBlank)
 
     /** The last terminal (executable) tool name, or null. Never returns "load_skill". */
     fun terminalToolName(): String? = terminalToolName
@@ -649,7 +666,11 @@ class KernelAIToolSet @Inject constructor(
                 attemptTerminalToolOutcome.isSuccess() &&
                 !lastToolWasDirectReply
             lastToolResult?.takeIf { succeededAction && it.isNotBlank() }?.let {
-                attemptActionSuccesses += ActionSuccess(text = it, spokenSummary = lastToolSpokenSummary)
+                attemptActionSuccesses += ActionSuccess(
+                    text = it,
+                    spokenSummary = lastToolSpokenSummary,
+                    presentation = lastToolPresentation,
+                )
             }
         }
     }

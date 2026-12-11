@@ -1,12 +1,19 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.inference.EmbeddingEngine
+import com.kernel.ai.core.skills.natives.SaveMemorySkill
+import android.util.Log
 import dagger.Lazy
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -18,6 +25,12 @@ class KernelAIToolSetActionConfirmationTest {
 
     @BeforeEach
     fun setUp() {
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.i(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
         registry = mockk()
         toolSet = KernelAIToolSet(
             object : Lazy<SkillRegistry> {
@@ -25,6 +38,11 @@ class KernelAIToolSetActionConfirmationTest {
             },
         )
         toolSet.resetTurnState("list request")
+    }
+
+    @AfterEach
+    fun tearDown() {
+        unmockkStatic(Log::class)
     }
 
     private fun register(name: String, result: SkillResult) {
@@ -107,5 +125,52 @@ class KernelAIToolSetActionConfirmationTest {
 
         assertNull(toolSet.actionSuccessTextInCurrentAttempt())
         assertNull(toolSet.actionSuccessSpokenTextInCurrentAttempt())
+    }
+
+
+    @Test
+    fun `voice speaks the real save_memory confirmation as the saved fact, without the check mark or quotes`() = runTest {
+        val embeddings = mockk<EmbeddingEngine>(relaxed = true)
+        coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
+        every { registry.get("save_memory") } returns
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true))
+
+        toolSet.saveMemory("apples")
+
+        assertEquals("\u2713 Saved: \"apples\".", toolSet.actionSuccessTextInCurrentAttempt())
+        assertEquals("Saved: apples.", toolSet.actionSuccessSpokenTextInCurrentAttempt())
+    }
+
+    @Test
+    fun `voice speaks a run_intent confirmation when the skill gives no spoken summary`() = runTest {
+        register("run_intent", SkillResult.Success("Alarm set for 7 AM."))
+
+        toolSet.runIntent("set_alarm", """{"hour":"7"}""")
+
+        assertEquals("Alarm set for 7 AM.", toolSet.actionSuccessSpokenTextInCurrentAttempt())
+    }
+
+    @Test
+    fun `voice prefers the presentation's spoken summary over the visible text`() = runTest {
+        register(
+            "run_intent",
+            SkillResult.Success(
+                "Alarm set for 7 AM.",
+                presentation = ToolPresentation.Weather(
+                    locationName = "Wellington",
+                    temperatureText = "12 °C",
+                    feelsLikeText = null,
+                    description = "Cloudy",
+                    emoji = "",
+                    humidityText = null,
+                    windText = null,
+                    precipText = null,
+                    airQualityText = null,
+                ),
+            ),
+        )
+        toolSet.runIntent("set_alarm", """{"hour":"7"}""")
+
+        assertTrue(toolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty().startsWith("In Wellington"))
     }
 }
