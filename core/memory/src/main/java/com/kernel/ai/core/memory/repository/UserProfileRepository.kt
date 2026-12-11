@@ -35,6 +35,13 @@ class UserProfileRepository @Inject constructor(
         dao.get()?.structuredJson?.let { UserProfileYaml.fromJson(it) }
 
     /**
+     * Get the structured profile, parsing the raw text with [UserProfileParser] when the stored
+     * structure is not yet populated (the same fallback as [getName]). Empty when no profile is set.
+     */
+    suspend fun getStructuredOrParsed(): UserProfileYaml =
+        getStructured() ?: UserProfileParser.parse(get())
+
+    /**
      * Get the user's name from the structured profile, falling back to heuristic
      * parsing of the raw profile text if [structuredJson] is not yet populated.
      * Returns null if no name can be determined.
