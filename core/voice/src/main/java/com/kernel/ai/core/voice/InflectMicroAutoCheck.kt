@@ -5,7 +5,6 @@ import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
 import com.kernel.ai.core.voice.kokoro.KokoroCheckProgress
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.KOKORO_CHECK_UNAVAILABLE_MESSAGE
-import com.kernel.ai.core.voice.kokoro.KOKORO_NO_CHAT_MODEL_MESSAGE
 import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_RUNS
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -152,7 +151,7 @@ class InflectMicroAutoCheck @Inject constructor(
                     inferenceIdle.first { it }
                     inflectController.measureSpeed { run, runs -> _progress.value = KokoroCheckProgress(run, runs) }
                 }
-                KokoroChatModelState.NO_MODEL -> KokoroSpeedResult.Unavailable(KOKORO_NO_CHAT_MODEL_MESSAGE)
+                KokoroChatModelState.NO_MODEL -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                 KokoroChatModelState.FAILED -> KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
             }
         } finally {

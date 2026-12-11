@@ -366,7 +366,7 @@ internal fun SpeakingSection(
                                 TermsOfUseLinkWithSheet()
                                 // Inflect's speed and memory check (#2494): same wording as Kokoro's card, with the engine name.
                                 when (val check = uiState.inflectSpeed) {
-                                    is KokoroSpeedUiState.Checking -> KokoroCheckProgress(check)
+                                    is KokoroSpeedUiState.Checking -> KokoroCheckProgress(check, engineName = "Inflect Micro")
                                     is KokoroSpeedUiState.Failed -> {
                                         Text(
                                             text = if (check.memoryShort) {
@@ -635,7 +635,7 @@ private fun downloadedChip(): @Composable () -> Unit = {
  * The Kokoro speed check while it runs (#2173): the phone is timed on three passes, so the card names the pass in progress.
  */
 @Composable
-private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking) {
+private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking, engineName: String = "Kokoro") {
     val run = check.run.coerceIn(1, check.runs)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -643,7 +643,7 @@ private fun KokoroCheckProgress(check: KokoroSpeedUiState.Checking) {
             Spacer(modifier = Modifier.width(16.dp))
             Column {
                 Text(
-                    text = "Checking this phone can speak Kokoro smoothly",
+                    text = "Checking this phone can speak $engineName smoothly",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 Text(

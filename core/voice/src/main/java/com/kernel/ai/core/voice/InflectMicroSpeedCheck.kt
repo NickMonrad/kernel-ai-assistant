@@ -13,9 +13,13 @@ val voiceSpeedCheckLock = Mutex()
 
 /**
  * Inflect Micro is offered on any arm64 phone (#2494) and is selected only after the same speed and memory check Kokoro
- * uses (#2117, #2174). PROVISIONAL: 0.50 is a placeholder until the Moto g54 (8 GB) measurement with Gemma loaded sets it.
+ * uses (#2117, #2174). Matches Kokoro's limit. Moto g54 (8 GB), Gemma E-2B loaded, CPU backend: median 0.58x real time
+ * over three runs, so 0.70 leaves about 20% headroom. The memory floor (INFLECT_LOAD_MIN_AVAILABLE_BYTES) is still provisional.
  */
-const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.50
+const val INFLECT_SELECT_MAX_MEDIAN_RTF = 0.70
+
+/** Shown when the Inflect check is refused for want of a chat model. Names Inflect, not Kokoro. */
+const val INFLECT_NO_CHAT_MODEL_MESSAGE = "Inflect Micro can't be checked until a chat model is downloaded."
 
 /** Free memory a check needs before Inflect loads: Inflect's ~1.0 GB VmHWM plus margin for the resident chat model. */
 internal const val INFLECT_LOAD_MIN_AVAILABLE_BYTES = 1_280L * 1024 * 1024

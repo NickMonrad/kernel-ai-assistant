@@ -29,6 +29,8 @@ import com.kernel.ai.core.voice.inflectCheckPasses
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.inflectSpeedCheckKey
 import com.kernel.ai.core.voice.inflectTooSlowMessage
+import com.kernel.ai.core.voice.INFLECT_NO_CHAT_MODEL_MESSAGE
+import com.kernel.ai.core.voice.INFLECT_SELECT_MAX_MEDIAN_RTF
 import com.kernel.ai.core.voice.wakeVerifierKernelModels
 import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.voice.InflectMicroAutoCheck
@@ -936,7 +938,7 @@ class VoiceViewModel @Inject constructor(
                 it.copy(
                     kokoroSpeed = KokoroSpeedUiState.Failed(
                         stayingOn = VoiceOutputCopy.title(current),
-                        details = (result as? KokoroSpeedResult.Measured)?.let(::speedCheckDetails),
+                        details = (result as? KokoroSpeedResult.Measured)?.let { speedCheckDetails(it, KOKORO_SELECT_MAX_MEDIAN_RTF) },
                     ),
                 )
             }
@@ -974,7 +976,7 @@ class VoiceViewModel @Inject constructor(
                         ChatModelLoadResult.Loaded -> inflectMicroVoiceOutputController.measureSpeed { run, runs ->
                             _uiState.update { it.copy(inflectSpeed = KokoroSpeedUiState.Checking(run, runs)) }
                         }
-                        ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(KOKORO_NO_CHAT_MODEL_MESSAGE)
+                        ChatModelLoadResult.NoModelDownloaded -> KokoroSpeedResult.Unavailable(INFLECT_NO_CHAT_MODEL_MESSAGE)
                         is ChatModelLoadResult.Failed -> {
                             Log.w(KOKORO_CHECK_LOG_TAG, "Inflect check: chat model failed to load", loadResult.cause)
                             KokoroSpeedResult.Unavailable(KOKORO_CHECK_UNAVAILABLE_MESSAGE)
@@ -1014,7 +1016,7 @@ class VoiceViewModel @Inject constructor(
                 it.copy(
                     inflectSpeed = KokoroSpeedUiState.Failed(
                         stayingOn = VoiceOutputCopy.title(current),
-                        details = (result as? KokoroSpeedResult.Measured)?.let(::speedCheckDetails),
+                        details = (result as? KokoroSpeedResult.Measured)?.let { speedCheckDetails(it, INFLECT_SELECT_MAX_MEDIAN_RTF) },
                     ),
                 )
             }
@@ -1049,9 +1051,9 @@ class VoiceViewModel @Inject constructor(
     }
 
     /** The numbers behind a speed fail: the memory the check read, and the median real-time factor it measured. */
-    private fun speedCheckDetails(result: KokoroSpeedResult.Measured): String = listOfNotNull(
+    private fun speedCheckDetails(result: KokoroSpeedResult.Measured, maxRtf: Double): String = listOfNotNull(
         result.memoryDetails,
-        "Speed: ${"%.2f".format(Locale.ROOT, result.realTimeFactor)}x real time; needs ${"%.2f".format(Locale.ROOT, KOKORO_SELECT_MAX_MEDIAN_RTF)} or less.",
+        "Speed: ${"%.2f".format(Locale.ROOT, result.realTimeFactor)}x real time; needs ${"%.2f".format(Locale.ROOT, maxRtf)} or less.",
     ).joinToString("\n")
 
     /** Lets this voice pack download over mobile data. Other downloads keep the global network choice (#1868). */
