@@ -81,6 +81,8 @@ class VoiceReplyStream<T>(
     @Volatile private var lastSynthesisError: String? = null
     @Volatile private var audioWritten = false
     private val requestedAtNanos = System.nanoTime()
+    /** When the first complete sentence text was ready (its chunk was produced); 0 until then. */
+    @Volatile private var firstSentenceAtNanos = 0L
     @Volatile private var playbackFailure: VoiceOutputResult.Unavailable? = null
     @Volatile private var underruns = 0
 
@@ -134,6 +136,7 @@ class VoiceReplyStream<T>(
         val units = chunker(text) { error -> unitFailed(error) }.iterator()
         while (!closed.get() && units.hasNext()) {
             val unit = units.next()
+            if (firstSentenceAtNanos == 0L) firstSentenceAtNanos = System.nanoTime()
             if (closed.get()) return
             val waveform = try {
                 synthesize(unit) ?: return
@@ -188,12 +191,15 @@ class VoiceReplyStream<T>(
 
     private suspend fun playAudio() {
         var track: VoicePcmTrack? = null
+        val gaps = PlaybackGapMeter(sampleRate)
         try {
             for (waveform in audio) {
                 if (!isCurrent()) break
                 val active = track ?: openTrack().also { track = it }
+                val gap = gaps.onWaveform(System.nanoTime(), waveform.size)
+                if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
                 active.write(waveform, gain, isCurrent)
-                if (!audioWritten) VoiceOutputTrace.logFirstAudio(engine.lowercase(), requestedAtNanos)
+                if (!audioWritten) VoiceOutputTrace.logFirstAudio(engine.lowercase(), requestedAtNanos, firstSentenceAtNanos)
                 audioWritten = true
             }
             track?.let { active ->
@@ -212,6 +218,7 @@ class VoiceReplyStream<T>(
                 underruns = active.underrunCount()
                 active.release()
             }
+            if (gaps.sentences > 0) VoiceOutputTrace.logReplySummary(engine.lowercase(), gaps)
             hooks.onPlaybackEnded(generation)
         }
     }

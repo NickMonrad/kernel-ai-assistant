@@ -3,6 +3,43 @@ package com.kernel.ai.core.voice
 import android.util.Log
 
 /**
+ * Counts playback starvation for one reply from an audio clock model: each waveform plays for its own length after
+ * the later of its arrival and the end of the previous waveform. A waveform that arrives after the previous one would
+ * have finished is a gap. Arrivals inside [THRESHOLD_NANOS] are scheduling jitter and are not counted.
+ */
+internal class PlaybackGapMeter(private val sampleRate: Int) {
+    private var playedUntilNanos = 0L
+    var sentences = 0
+        private set
+    var gaps = 0
+        private set
+    var maxGapNanos = 0L
+        private set
+    var totalGapNanos = 0L
+        private set
+
+    /** Records one waveform that arrived at [arrivalNanos]. Returns the gap before it, 0 when none was counted. */
+    fun onWaveform(arrivalNanos: Long, sampleCount: Int): Long {
+        var gap = 0L
+        if (sentences > 0 && arrivalNanos - playedUntilNanos >= THRESHOLD_NANOS) {
+            gap = arrivalNanos - playedUntilNanos
+            gaps++
+            totalGapNanos += gap
+            if (gap > maxGapNanos) maxGapNanos = gap
+        }
+        val start = maxOf(arrivalNanos, playedUntilNanos)
+        playedUntilNanos = start + sampleCount.toLong() * NANOS_PER_SECOND / sampleRate
+        sentences++
+        return gap
+    }
+
+    companion object {
+        const val THRESHOLD_NANOS = 20_000_000L
+        private const val NANOS_PER_SECOND = 1_000_000_000L
+    }
+}
+
+/**
  * Trace of what each voice output engine starts speaking, and when.
  *
  * The `speaking_started` lines are debug-only: they are written only when [enabled] is set
@@ -94,8 +131,21 @@ object VoiceOutputTrace {
         ProcMem(rss, hwm)
     }.getOrDefault(ProcMem(null, null))
 
-    internal fun firstAudioLine(engine: String, elapsedMs: Long, proc: ProcMem): String =
-        "TTS first audio engine=$engine ms=$elapsedMs rssMb=${proc.rssMb ?: "?"} hwmMb=${proc.hwmMb ?: "?"}"
+    /**
+     * First audio, split in two: [firstSentenceMs] is request to the first complete sentence text, and the
+     * sentence-to-PCM part is the difference. Null when the sentence time was not recorded.
+     */
+    internal fun firstAudioLine(engine: String, elapsedMs: Long, firstSentenceMs: Long?, proc: ProcMem): String =
+        "TTS first audio engine=$engine ms=$elapsedMs firstSentenceMs=${firstSentenceMs ?: "?"} " +
+            "sentenceToPcmMs=${firstSentenceMs?.let { elapsedMs - it } ?: "?"} " +
+            "rssMb=${proc.rssMb ?: "?"} hwmMb=${proc.hwmMb ?: "?"}"
+
+    /** One starvation of the playback track: the next PCM was not ready when the previous one finished. */
+    internal fun gapLine(engine: String, gapMs: Long): String = "TTS gap engine=$engine gapMs=$gapMs"
+
+    /** One line per reply, after its playback ends. `gaps` counts starvations of at least [PlaybackGapMeter.THRESHOLD_NANOS]. */
+    internal fun replySummaryLine(engine: String, sentences: Int, gaps: Int, maxGapMs: Long, totalGapMs: Long): String =
+        "TTS reply engine=$engine sentences=$sentences gaps=$gaps maxGapMs=$maxGapMs totalGapMs=$totalGapMs"
 
     internal fun loadLine(
         engine: String,
@@ -109,9 +159,31 @@ object VoiceOutputTrace {
             "rssBeforeMb=${procBefore.rssMb ?: "?"} rssAfterMb=${procAfter.rssMb ?: "?"} " +
             "hwmBeforeMb=${procBefore.hwmMb ?: "?"} hwmAfterMb=${procAfter.hwmMb ?: "?"} ms=$elapsedMs"
 
-    /** Time from the reply's request to its first PCM write, with process memory at that moment. Engine id is lowercase. */
-    fun logFirstAudio(engine: String, requestedAtNanos: Long) {
-        Log.i("KernelAI", firstAudioLine(engine, (System.nanoTime() - requestedAtNanos) / 1_000_000L, procMem()))
+    /**
+     * Time from the reply's request to its first PCM write, with process memory at that moment. [firstSentenceAtNanos]
+     * is when the first complete sentence text was ready (0 when not recorded). Engine id is lowercase.
+     */
+    fun logFirstAudio(engine: String, requestedAtNanos: Long, firstSentenceAtNanos: Long) {
+        val elapsedMs = (System.nanoTime() - requestedAtNanos) / 1_000_000L
+        val sentenceMs = firstSentenceAtNanos.takeIf { it > 0L }?.let { (it - requestedAtNanos) / 1_000_000L }
+        Log.i("KernelAI", firstAudioLine(engine, elapsedMs, sentenceMs, procMem()))
+    }
+
+    fun logGap(engine: String, gapNanos: Long) {
+        Log.i("KernelAI", gapLine(engine, gapNanos / 1_000_000L))
+    }
+
+    internal fun logReplySummary(engine: String, meter: PlaybackGapMeter) {
+        Log.i(
+            "KernelAI",
+            replySummaryLine(
+                engine,
+                meter.sentences,
+                meter.gaps,
+                meter.maxGapNanos / 1_000_000L,
+                meter.totalGapNanos / 1_000_000L,
+            ),
+        )
     }
 
     /** Engine load: MemAvailable and process memory before (read by the caller) and after, plus load time. */
