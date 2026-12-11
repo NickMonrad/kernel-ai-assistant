@@ -71,3 +71,30 @@ suspend fun VoiceOutputController.speakRetryPrompt(prompt: String): Boolean = co
         listener.cancel()
     }
 }
+
+/** Wait after a re-ask prompt stops playing before the mic reopens, so the speaker's tail does not reach the mic (#2508). */
+const val REASK_CAPTURE_DELAY_MS = 300L
+
+/** Share of a re-ask transcript's tokens that must appear in the prompt just spoken for it to count as an echo (#2508). */
+const val ECHO_TOKEN_OVERLAP_THRESHOLD = 0.6
+
+private val TRANSCRIPT_TOKEN = Regex("[\\p{L}\\p{N}']+")
+
+/**
+ * True when [transcript] is mostly words from [prompt], the re-ask Jandal just spoke (#2508). The mic reopened after the
+ * prompt can pick up the speaker, so the transcript is the prompt echoing back, not an answer. At least
+ * [ECHO_TOKEN_OVERLAP_THRESHOLD] of the transcript's tokens must appear in the prompt. A blank transcript is not an echo.
+ */
+fun isRetryPromptEcho(transcript: String, prompt: String): Boolean {
+    val spoken = transcriptTokens(transcript)
+    if (spoken.isEmpty()) return false
+    val promptTokens = transcriptTokens(prompt).toSet()
+    val shared = spoken.count { it in promptTokens }
+    return shared.toDouble() / spoken.size >= ECHO_TOKEN_OVERLAP_THRESHOLD
+}
+
+private fun transcriptTokens(text: String): List<String> =
+    TRANSCRIPT_TOKEN.findAll(text.replace('’', '\'').lowercase())
+        .map { it.value.trim('\'') }
+        .filter { it.isNotEmpty() }
+        .toList()

@@ -110,6 +110,8 @@ import com.kernel.ai.core.permissions.PermissionDenialClassifier
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
+import com.kernel.ai.core.voice.isRetryPromptEcho
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.SpeechStopReason
 import com.kernel.ai.core.voice.stopFor
@@ -198,6 +200,9 @@ private const val LOAD_SKILL_ABORT_REPLAY_PROBE_FOLLOW_UP = "Explain why shadows
 private val STOP_PHRASES = setOf("stop", "cancel", "done", "that's all", "thats all", "exit", "quit")
 /** How long a voice reply waits for the Actions hand-off line to stop before it speaks anyway (#2290). */
 private const val HANDOFF_ACK_WAIT_MS = 6_000L
+
+/** The error a silent re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
+private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 
 /** A chat turn this ViewModel is running: its conversation and the stop request its user may make (#2389). */
 private class LiveTurn(val convId: String, val cancellationRequest: AtomicBoolean)
@@ -619,6 +624,9 @@ class ChatViewModel @Inject constructor(
     /** True while a silent-capture retry prompt is speaking (#2241). Other speech or typed text cancels it. */
     private var chatRetryPromptPending = false
 
+    /** The re-ask just spoken, while its capture is open. A transcript that echoes it is silence (#2508). */
+    private var reaskEchoPrompt: String? = null
+
     /**
      * True from the chat screen's ON_STOP until its next ON_RESUME (#1927). While set, no automatic
      * path may reopen the mic (back-and-forth re-arm). Mirrors ActionsViewModel.backgroundPaused (#1918).
@@ -983,6 +991,17 @@ class ChatViewModel @Inject constructor(
                     is VoiceInputEvent.Transcript -> {
                         if (!isChatMicEvent(event.mode) || !ownsCommandVoiceCapture(event.captureSessionId)) return@collect
                         chatVoiceAwaitingFinal = false
+                        val echoedPrompt = reaskEchoPrompt
+                        reaskEchoPrompt = null
+                        if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
+                            // #2508: the reopened mic heard Jandal's own re-ask. It is silence: never sent to the model.
+                            if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceEcho discarded as silence")
+                            awaitingVoicePlaybackCompletion = false
+                            pendingVoiceReply = false
+                            voicePresynthesis.discard()
+                            onSilentChatCapture(ECHO_CAPTURE_MESSAGE, handedOff = false)
+                            return@collect
+                        }
                         submitVoiceTranscript(event.text)
                     }
                     is VoiceInputEvent.Error -> {
@@ -990,41 +1009,11 @@ class ChatViewModel @Inject constructor(
                         awaitingVoicePlaybackCompletion = false
                         pendingVoiceReply = false
                         voicePresynthesis.discard()
+                        reaskEchoPrompt = null
                         // #790: Retry before surfacing the error to the user. #1853: not after
                         // an asr4all hand-off; a retry would start the failing native recognizer again.
                         val handedOff = chatVoiceSessionId?.let { voiceInputController.latestNoticeFor(it) } != null
-                        // #2413: a silent miss on an open question counts against its cap, the one typed misses use.
-                        // Past the cap the question ends quietly. A command gets one silent re-prompt (#2070).
-                        val slotId = conversationId?.takeIf { slotFillerManager.hasPendingFor(it) }
-                        if (BuildConfig.DEBUG) {
-                            Log.d(TAG, "ChatVoiceError handedOff=$handedOff slotPending=${slotId != null} placePending=${pendingPlaceDidYouMean != null}")
-                        }
-                        if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
-                            val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
-                            if (reprompt != null) {
-                                // #2416: one apology, even when the question already carries one from a non-answer.
-                                retryChatVoice(withRetryApology(reprompt), event.message, reason = "slotReask")
-                            } else {
-                                val reply = if (slotId != null) SLOT_LEFT_REPLY else PLACE_QUESTION_DROPPED_REPLY
-                                if (BuildConfig.DEBUG) {
-                                    Log.d(TAG, "ChatVoiceGiveUp kind=${if (slotId != null) "slot" else "place"} reply=\"$reply\"")
-                                }
-                                endOpenQuestion(reply)
-                            }
-                            return@collect
-                        }
-                        if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !handedOff) {
-                            chatCommandVoiceRetryCount++
-                            Log.d(TAG, "ChatViewModel: voice error — silent retry $chatCommandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES")
-                            retryChatVoice("Sorry, I didn't catch that. Please try again.", event.message, reason = "commandRetry")
-                        } else if (pendingPlaceDidYouMean != null) {
-                            // #2079: an error after a hand-off drops the question. Nothing is acted on without a yes.
-                            endOpenQuestion(PLACE_QUESTION_DROPPED_REPLY)
-                        } else {
-                            _voiceMode.value = null
-                            _voiceCaptureState.value = VoiceCaptureState.Idle
-                            _error.value = withVoiceSettingsHint(event.message)
-                        }
+                        onSilentChatCapture(event.message, handedOff)
                     }
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!isChatMicEvent(event.mode) || !ownsCommandVoiceCapture(event.captureSessionId)) return@collect
@@ -2180,10 +2169,53 @@ class ChatViewModel @Inject constructor(
             try {
                 val spoken = voiceOutputController.speakRetryPrompt(retry)
                 if (BuildConfig.DEBUG) Log.d(TAG, "ChatVoiceReask text=\"$retry\" spoken=$spoken")
-                if (spoken) null else errorMessage
+                if (!spoken) return@launchChatVoiceAttempt errorMessage
+                // #2508: the mic reopens a short moment after playback stops, so the speaker's tail is not captured.
+                reaskEchoPrompt = retry
+                delay(REASK_CAPTURE_DELAY_MS)
+                null
             } finally {
                 chatRetryPromptPending = false
             }
+        }
+    }
+
+    /**
+     * A capture that heard nothing usable on the chat mic: the silent re-prompt of an open question (#2413), the command
+     * re-prompt (#2070), or the error. [message] is the error shown when nothing re-prompts.
+     */
+    private fun onSilentChatCapture(message: String, handedOff: Boolean) {
+        // #2413: a silent miss on an open question counts against its cap, the one typed misses use.
+        // Past the cap the question ends quietly. A command gets one silent re-prompt (#2070).
+        val slotId = conversationId?.takeIf { slotFillerManager.hasPendingFor(it) }
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "ChatVoiceError handedOff=$handedOff slotPending=${slotId != null} placePending=${pendingPlaceDidYouMean != null}")
+        }
+        if ((slotId != null || pendingPlaceDidYouMean != null) && !handedOff) {
+            val reprompt = if (slotId != null) silentSlotMiss(slotId) else silentPlaceMiss()
+            if (reprompt != null) {
+                // #2416: one apology, even when the question already carries one from a non-answer.
+                retryChatVoice(withRetryApology(reprompt), message, reason = "slotReask")
+            } else {
+                val reply = if (slotId != null) SLOT_LEFT_REPLY else PLACE_QUESTION_DROPPED_REPLY
+                if (BuildConfig.DEBUG) {
+                    Log.d(TAG, "ChatVoiceGiveUp kind=${if (slotId != null) "slot" else "place"} reply=\"$reply\"")
+                }
+                endOpenQuestion(reply)
+            }
+            return
+        }
+        if (chatCommandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && !handedOff) {
+            chatCommandVoiceRetryCount++
+            Log.d(TAG, "ChatViewModel: voice error — silent retry $chatCommandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES")
+            retryChatVoice("Sorry, I didn't catch that. Please try again.", message, reason = "commandRetry")
+        } else if (pendingPlaceDidYouMean != null) {
+            // #2079: an error after a hand-off drops the question. Nothing is acted on without a yes.
+            endOpenQuestion(PLACE_QUESTION_DROPPED_REPLY)
+        } else {
+            _voiceMode.value = null
+            _voiceCaptureState.value = VoiceCaptureState.Idle
+            _error.value = withVoiceSettingsHint(message)
         }
     }
 
@@ -2236,6 +2268,7 @@ class ChatViewModel @Inject constructor(
 
     private fun startVoiceInput(mode: VoiceMode) {
         EpisodicSweepActivity.userActed()
+        reaskEchoPrompt = null
         if (inferenceEngine.isGenerating.value || _isLoadingModel.value) return
         if (_voiceCaptureState.value != VoiceCaptureState.Idle) return
         // #1850: one hint use per user tap; retries and re-arms do not come through here.
@@ -2649,6 +2682,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun cancelPendingChatRetryPrompt() {
+        reaskEchoPrompt = null
         if (!chatRetryPromptPending) return
         clearChatVoiceCapture(discard = true)
         _voiceMode.value = null

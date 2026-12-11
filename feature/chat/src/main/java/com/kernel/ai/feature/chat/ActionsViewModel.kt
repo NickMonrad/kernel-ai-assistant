@@ -68,6 +68,8 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.voice.VoiceOutputResult
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
+import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
+import com.kernel.ai.core.voice.isRetryPromptEcho
 import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import com.kernel.ai.core.voice.stopListening
@@ -106,6 +108,9 @@ private const val VOICE_COMMAND_DUPLICATE_WINDOW_MS = 2_000L
 private const val CAPTURE_UI_DEADLINE_MS = 40_000L
 /** Spoken and shown after a silent or unrecognised command capture (#790). */
 private const val COMMAND_RETRY_PROMPT = "Sorry, I didn't catch that. Please try again."
+
+/** The error a re-ask capture reports when the reopened mic heard only Jandal's own prompt (#2508). */
+private const val ECHO_CAPTURE_MESSAGE = "No speech heard. Try again."
 /** Spoken for a voice hand-off to chat when Speak replies to voice questions is off; the answer then stays in chat (#2290). */
 private const val HANDOFF_ACK_AUTO_SPEAK_OFF = "Sending to Jandal. The answer will be in chat."
 /** Spoken for a voice meal-planner hand-off when Speak replies to voice questions is off; the planner continues in chat. */
@@ -433,6 +438,9 @@ class ActionsViewModel @Inject constructor(
     /** Hold of a voice local answer while its speech plays; released when that speech stops, fails, or is cancelled (#2000). */
     private var answerSpeechHoldSeq = InferenceGenerationService.NO_HANDOFF
     private var pendingVoiceRetryJob: Job? = null
+
+    /** The re-ask just spoken, while its capture is open. A transcript that echoes it is silence (#2508). */
+    private var reaskEchoPrompt: String? = null
     private var captureDeadlineJob: Job? = null
     private var chunkedVoiceSpeechJob: Job? = null
     /**
@@ -563,6 +571,22 @@ class ActionsViewModel @Inject constructor(
                     is VoiceInputEvent.Transcript -> {
                         if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
                         actionsVoiceAwaitingFinal = false
+                        val echoedPrompt = reaskEchoPrompt
+                        reaskEchoPrompt = null
+                        if (echoedPrompt != null && isRetryPromptEcho(event.text, echoedPrompt)) {
+                            // #2508: the reopened mic heard the re-ask just spoken. It is silence, never a reply to send.
+                            Log.d(TAG, "ActionsViewModel: re-ask echo discarded as silence")
+                            _voiceCaptureState.value = VoiceCaptureState.Idle
+                            cancelCaptureDeadline()
+                            onVoiceCaptureSilence(
+                                mode = event.mode,
+                                message = ECHO_CAPTURE_MESSAGE,
+                                handedOff = false,
+                                retryable = true,
+                                deadline = false,
+                            )
+                            return@collect
+                        }
                         val normalizedTranscript = normalizeVoiceCommand(event.text)
                         _voiceCaptureState.value = VoiceCaptureState.Processing(event.mode, normalizedTranscript)
                         when (event.mode) {
@@ -585,6 +609,7 @@ class ActionsViewModel @Inject constructor(
                             return@collect
                         }
                         cancelCaptureDeadline()
+                        reaskEchoPrompt = null
                         // #790: Auto-retry with reprompt on voice errors during slot-fill or idle command.
                         // #1853: a capture that already handed off to asr4all is not retried; a retry
                         // would start the failing Android native recognizer again.
@@ -592,105 +617,13 @@ class ActionsViewModel @Inject constructor(
                             ?.let { voiceInputController.latestNoticeFor(it) } != null
                         // A deadline-ended capture is not re-prompted: a timeout is not silence (#2078).
                         val retryable = !handedOff && event.category != CAPTURE_DEADLINE_CATEGORY
-                        when (event.mode) {
-                            VoiceCaptureMode.SlotReply -> {
-                                if (pendingPlaceQuestion != null) {
-                                    onPlaceQuestionVoiceError(noRetry = !retryable)
-                                    return@collect
-                                }
-                                val pending = _pendingSlot.value
-                                if (pending != null && retryable) {
-                                    // #2413: a silent miss counts against the slot's cap, shared with its typed misses,
-                                    // whichever input opened the sheet.
-                                    val reask = pending.request.withMiss()
-                                    if (reask == null) {
-                                        Log.d(TAG, "ActionsViewModel: slot-reply silence past the cap, question left")
-                                        endOpenQuestion(pending.originalQuery, SLOT_LEFT_REPLY, InputMode.Voice)
-                                        return@collect
-                                    }
-                                    Log.d(
-                                        TAG,
-                                        "ActionsViewModel: slot-reply voice error — re-ask ${reask.misses}/$SLOT_REPLY_MAX_VOICE_RETRIES",
-                                    )
-                                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    _pendingSlot.value = pending.copy(request = reask, primeId = ++slotPrimeSeq)
-                                    // #2416: one apology, even when the question already carries one from a non-answer.
-                                    val retryPrompt = withRetryApology(reask.promptMessage)
-                                    // Re-arm so the existing SpeakingStopped handler restarts the mic. Only a sheet opened by
-                                    // voice has a mic to restart; a sheet opened by typing must not leave the flag set.
-                                    setSlotReplyAutoRearmArmed(
-                                        pending.inputMode == InputMode.Voice && spokenResponsesEnabled,
-                                        "slotReplyVoiceRetry",
-                                    )
-                                    // Flip pronouns on user slot values only — keep the "Sorry, I didn't
-                                    // catch that." lead-in and template framing literal (see #1012 RCA).
-                                    val spokenRetry = buildSpokenSlotPrompt(
-                                        reask,
-                                        prefix = retryApologyPrefix(reask.promptMessage),
-                                    )
-                                    expectedSlotPromptSpeech = spokenRetry
-                                    _slotPromptPlaybackStarted.value = false
-                                    speakForVoice(InputMode.Voice, retryPrompt, spokenOverride = spokenRetry)
-                                } else {
-                                    // Not retryable (handed off or a deadline), or no slot active: keep the slot visible.
-                                    Log.d(
-                                        TAG,
-                                        "ActionsViewModel: slot-reply voice error — no retry (handedOff=$handedOff), " +
-                                            "waiting for manual input",
-                                    )
-                                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    if (handedOff || event.category == CAPTURE_DEADLINE_CATEGORY) _error.value = event.message
-                                    setSlotReplyAutoRearmArmed(false, "slotReplyVoiceRetryExhausted")
-                                }
-                            }
-                            VoiceCaptureMode.Command -> {
-                                if (commandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && retryable) {
-                                    commandVoiceRetryCount++
-                                    Log.d(
-                                        TAG,
-                                        "ActionsViewModel: command voice error — retry " +
-                                            "$commandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES",
-                                    )
-                                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    // The mic reopens only after the re-prompt has played (#2241): speak() may return as
-                                    // soon as the engine queues it. A prompt that never starts, or spoken responses off,
-                                    // leaves the mic closed and the error visible (#2078, #2241).
-                                    // The prompt is a new reply: a cancelled earlier reply must not hide its SpeechStarted.
-                                    voiceSpeechCancelled = false
-                                    clearCancelledSpeech()
-                                    pendingVoiceSpeechJob = viewModelScope.launch {
-                                        val played = if (spokenResponsesEnabled) {
-                                            pendingSpeechText = COMMAND_RETRY_PROMPT
-                                            voiceOutputController.speakRetryPrompt(COMMAND_RETRY_PROMPT)
-                                        } else {
-                                            false
-                                        }
-                                        // The retry is no longer pending once it reopens the mic; clear it first so
-                                        // the mic's own speech cancel does not journal a skipped re-prompt.
-                                        pendingVoiceRetryJob = null
-                                        if (played) {
-                                            startVoiceCapture(VoiceCaptureMode.Command, userInitiated = false)
-                                        } else {
-                                            if (spokenResponsesEnabled) {
-                                                JandalEvents.record(
-                                                    "voice",
-                                                    "reprompt_skip",
-                                                    "reason" to RepromptSkipReason.NOT_SPOKEN,
-                                                )
-                                            }
-                                            _error.value = event.message
-                                        }
-                                    }.also { pendingVoiceRetryJob = it }
-                                } else {
-                                    _voiceCaptureState.value = VoiceCaptureState.Idle
-                                    _error.value = event.message
-                                }
-                            }
-                            VoiceCaptureMode.AlertCommand, VoiceCaptureMode.Dictation -> {
-                                _voiceCaptureState.value = VoiceCaptureState.Idle
-                                _error.value = event.message
-                            }
-                        }
+                        onVoiceCaptureSilence(
+                            mode = event.mode,
+                            message = event.message,
+                            handedOff = handedOff,
+                            retryable = retryable,
+                            deadline = event.category == CAPTURE_DEADLINE_CATEGORY,
+                        )
                     }
                     is VoiceInputEvent.ListeningStopped -> {
                         if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
@@ -2756,6 +2689,123 @@ class ActionsViewModel @Inject constructor(
      * Opens the mic for [mode]. [userInitiated] = false marks an automatic start (command retry,
      * slot-reply re-arm, slot sheet safety net), which is refused while [backgroundPaused] (#1918).
      */
+    /**
+     * A capture that ended without a usable answer: the slot or place re-ask, the command re-prompt, or the error.
+     * [message] is the error shown when nothing re-prompts. The reopened mic's echo of a re-ask lands here too (#2508).
+     */
+    private fun onVoiceCaptureSilence(
+        mode: VoiceCaptureMode,
+        message: String,
+        handedOff: Boolean,
+        retryable: Boolean,
+        deadline: Boolean,
+    ) {
+        when (mode) {
+            VoiceCaptureMode.SlotReply -> {
+                if (pendingPlaceQuestion != null) {
+                    onPlaceQuestionVoiceError(noRetry = !retryable)
+                    return
+                }
+                val pending = _pendingSlot.value
+                if (pending != null && retryable) {
+                    // #2413: a silent miss counts against the slot's cap, shared with its typed misses,
+                    // whichever input opened the sheet.
+                    val reask = pending.request.withMiss()
+                    if (reask == null) {
+                        Log.d(TAG, "ActionsViewModel: slot-reply silence past the cap, question left")
+                        endOpenQuestion(pending.originalQuery, SLOT_LEFT_REPLY, InputMode.Voice)
+                        return
+                    }
+                    Log.d(
+                        TAG,
+                        "ActionsViewModel: slot-reply voice error — re-ask ${reask.misses}/$SLOT_REPLY_MAX_VOICE_RETRIES",
+                    )
+                    _voiceCaptureState.value = VoiceCaptureState.Idle
+                    _pendingSlot.value = pending.copy(request = reask, primeId = ++slotPrimeSeq)
+                    // #2416: one apology, even when the question already carries one from a non-answer.
+                    val retryPrompt = withRetryApology(reask.promptMessage)
+                    // Re-arm so the existing SpeakingStopped handler restarts the mic. Only a sheet opened by
+                    // voice has a mic to restart; a sheet opened by typing must not leave the flag set.
+                    setSlotReplyAutoRearmArmed(
+                        pending.inputMode == InputMode.Voice && spokenResponsesEnabled,
+                        "slotReplyVoiceRetry",
+                    )
+                    // Flip pronouns on user slot values only — keep the "Sorry, I didn't
+                    // catch that." lead-in and template framing literal (see #1012 RCA).
+                    val spokenRetry = buildSpokenSlotPrompt(
+                        reask,
+                        prefix = retryApologyPrefix(reask.promptMessage),
+                    )
+                    expectedSlotPromptSpeech = spokenRetry
+                    _slotPromptPlaybackStarted.value = false
+                    // #2508: the reopened mic's echo of this re-ask is silence.
+                    reaskEchoPrompt = spokenRetry
+                    speakForVoice(InputMode.Voice, retryPrompt, spokenOverride = spokenRetry)
+                } else {
+                    // Not retryable (handed off or a deadline), or no slot active: keep the slot visible.
+                    Log.d(
+                        TAG,
+                        "ActionsViewModel: slot-reply voice error — no retry (handedOff=$handedOff), " +
+                            "waiting for manual input",
+                    )
+                    _voiceCaptureState.value = VoiceCaptureState.Idle
+                    if (handedOff || deadline) _error.value = message
+                    setSlotReplyAutoRearmArmed(false, "slotReplyVoiceRetryExhausted")
+                }
+            }
+            VoiceCaptureMode.Command -> {
+                if (commandVoiceRetryCount < COMMAND_MAX_VOICE_RETRIES && retryable) {
+                    commandVoiceRetryCount++
+                    Log.d(
+                        TAG,
+                        "ActionsViewModel: command voice error — retry " +
+                            "$commandVoiceRetryCount/$COMMAND_MAX_VOICE_RETRIES",
+                    )
+                    _voiceCaptureState.value = VoiceCaptureState.Idle
+                    // The mic reopens only after the re-prompt has played (#2241): speak() may return as
+                    // soon as the engine queues it. A prompt that never starts, or spoken responses off,
+                    // leaves the mic closed and the error visible (#2078, #2241).
+                    // The prompt is a new reply: a cancelled earlier reply must not hide its SpeechStarted.
+                    voiceSpeechCancelled = false
+                    clearCancelledSpeech()
+                    pendingVoiceSpeechJob = viewModelScope.launch {
+                        val played = if (spokenResponsesEnabled) {
+                            pendingSpeechText = COMMAND_RETRY_PROMPT
+                            voiceOutputController.speakRetryPrompt(COMMAND_RETRY_PROMPT)
+                        } else {
+                            false
+                        }
+                        // The retry is no longer pending once it reopens the mic; clear it first so
+                        // the mic's own speech cancel does not journal a skipped re-prompt.
+                        pendingVoiceRetryJob = null
+                        if (played) {
+                            // #2508: the reopened mic waits a moment after the re-prompt; its echo is silence.
+                            reaskEchoPrompt = COMMAND_RETRY_PROMPT
+                            delay(REASK_CAPTURE_DELAY_MS)
+                            startVoiceCapture(VoiceCaptureMode.Command, userInitiated = false)
+                        } else {
+                            if (spokenResponsesEnabled) {
+                                JandalEvents.record(
+                                    "voice",
+                                    "reprompt_skip",
+                                    "reason" to RepromptSkipReason.NOT_SPOKEN,
+                                )
+                            }
+                            _error.value = message
+                        }
+                    }.also { pendingVoiceRetryJob = it }
+                } else {
+                    _voiceCaptureState.value = VoiceCaptureState.Idle
+                    _error.value = message
+                }
+            }
+            VoiceCaptureMode.AlertCommand, VoiceCaptureMode.Dictation -> {
+                _voiceCaptureState.value = VoiceCaptureState.Idle
+                _error.value = message
+            }
+        }
+    }
+
     private fun startVoiceCapture(
         mode: VoiceCaptureMode,
         userInitiated: Boolean,
@@ -2773,6 +2823,7 @@ class ActionsViewModel @Inject constructor(
         )
         cancelPendingVoiceSlotReplyRestart()
         cancelPendingVoiceSpeech()
+        if (userInitiated) reaskEchoPrompt = null
         _error.value = null
         if (interruptPlayback) {
             stopAllVoiceOutput(SpeechStopReason.USER)
