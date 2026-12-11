@@ -329,6 +329,11 @@ class QuickIntentRouterFastPathAmbiguityTest {
     fun `and the last one is a list follow-up not a previous track, play the last track is`() {
         assertNotRegexIntent(setOf("previous_track"), "And the last one?")
         assertNotRegexIntent(setOf("previous_track"), "And the last one")
+        assertNotRegexIntent(setOf("previous_track"), "what was the last one")
+        assertRegexMatch("previous_track", route("last song", null))
+        assertRegexMatch("previous_track", route("last track", null))
+        assertRegexMatch("previous_track", route("previous one", null))
+        assertRegexMatch("previous_track", route("back one", null))
         assertRegexMatch("previous_track", route("play the last track", null))
     }
 
