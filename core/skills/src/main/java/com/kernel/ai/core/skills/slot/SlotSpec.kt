@@ -53,6 +53,22 @@ private val DAY_TOKEN = Regex(
 )
 
 /**
+ * A reply that is only "twelve", "midday", "noon" or "midnight" (optionally "at" first), as the clock it means (#2523):
+ * "twelve" is "12", so it asks midday or midnight on set_alarm and reads 12:00 on a reminder, as "12" does; "midday" and
+ * "noon" are "12 pm" (12:00); "midnight" is "12 am" (0:00). Other text is returned unchanged. The caller trims punctuation.
+ */
+private val LONE_NOON_OR_MIDNIGHT = Regex("""^(?:at\s+)?(twelve|midday|noon|midnight)$""", RegexOption.IGNORE_CASE)
+
+internal fun loneNoonOrMidnightAsDigits(text: String): String {
+    val word = LONE_NOON_OR_MIDNIGHT.find(text)?.groupValues?.get(1)?.lowercase() ?: return text
+    return when (word) {
+        "twelve" -> "12"
+        "midnight" -> "12 am"
+        else -> "12 pm"
+    }
+}
+
+/**
  * Extracts reminder schedule values from one natural-language reply (#2132).
  *
  * A reply can fill both `day` and `time`, e.g. "tomorrow at 5 pm". A bare hour 1 to 11 with no am/pm
@@ -65,7 +81,7 @@ fun parseReminderScheduleReply(
     now: LocalDateTime = LocalDateTime.now(),
     existingDayPart: String? = null,
 ): Map<String, String> {
-    val cleaned = normalizeSpokenClock(text.trim()).trimEnd('.', '!', '?')
+    val cleaned = loneNoonOrMidnightAsDigits(normalizeSpokenClock(text.trim()).trimEnd('.', '!', '?'))
     if (cleaned.isBlank()) return emptyMap()
 
     val replyDay = DAY_TOKEN.find(cleaned)?.groupValues?.get(1)?.let(::normalizeReminderDay)
@@ -218,6 +234,10 @@ fun bareAlarmTimeSchedule(
     now: LocalDateTime = LocalDateTime.now(),
 ): Map<String, String>? {
     if (intentName != "set_alarm" || missingSlot != "time") return null
+    // A lone "noon", "midday", "midnight" or "twelve" is the clock it means (#2523), so it is read as that clock.
+    val trimmed = message.trim().trimEnd('.', '!', '?')
+    val lone = loneNoonOrMidnightAsDigits(trimmed)
+    if (lone != trimmed) return alarmTimeParams(lone, now)
     return alarmTimeParams(message, now).takeIf { it.containsKey(BARE_TIME_PARAM) }
 }
 
