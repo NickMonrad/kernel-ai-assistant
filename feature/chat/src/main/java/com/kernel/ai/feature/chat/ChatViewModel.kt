@@ -302,8 +302,16 @@ class ChatViewModel @Inject constructor(
     private val startListeningCuePlayer: StartListeningCuePlayer,
     private val chatPreferences: ChatPreferences,
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
+    private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
 ) : ViewModel() {
     private enum class SubmitMode { Text, Voice }
+
+    init {
+        // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
+        greetingMatchGate.register(this) {
+            conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
+        }
+    }
 
     /**
      * The explicit voice-interaction mode chosen by the user for the current session.
@@ -1331,13 +1339,14 @@ class ChatViewModel @Inject constructor(
     }
 
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
-    private fun logBlankFallback(afterToolWithoutRetry: Boolean) {
+    private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
         Log.w(
             "KernelAI",
-            if (afterToolWithoutRetry) {
-                "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
-            } else {
-                "blank_response_guard: retry also produced 0 tokens — showing fallback"
+            when {
+                afterToolWithoutRetry && toolConfirmationShown ->
+                    "blank_response_guard: 0 tokens after a tool ran — no retry, showing the tool's confirmation"
+                afterToolWithoutRetry -> "blank_response_guard: 0 tokens after a tool ran — no retry, showing fallback"
+                else -> "blank_response_guard: retry also produced 0 tokens — showing fallback"
             },
         )
     }
@@ -4692,8 +4701,17 @@ class ChatViewModel @Inject constructor(
                                     // size (#2404). Only this blank arms the rebuild, not a later retry on the same turn.
                                     overflowRecoveryPending = true
                                 } else {
-                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted)
-                                    val fallback = "I lost my train of thought there — could you say that again?"
+                                    // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
+                                    // Read-only tools never reach here, so their instructions are never shown.
+                                    val toolConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
+                                    val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
+                                    // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
+                                    val spokenFallback = if (toolConfirmation != null) {
+                                        kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                    } else {
+                                        fallback
+                                    }
                                     _messages.update { msgs ->
                                         msgs.map {
                                             if (it.id == assistantMsgId) it.copy(content = fallback, isStreaming = false) else it
@@ -4707,7 +4725,7 @@ class ChatViewModel @Inject constructor(
                                     if (savedUserMsgId.isNotBlank() && !isLoadSkillAbortProbeFollowUp) {
                                         ragRepository.indexMessage(savedUserMsgId, convId, text)
                                     }
-                                    finalizeVoicePlaybackForResponse(fallback)
+                                    finalizeVoicePlaybackForResponse(spokenFallback)
                                     // Clear streaming tracking — mirrors the normal Complete path.
                                     activeStreamingMsgId = null
                                     activeStreamingPersistenceDisabled = false
@@ -5604,6 +5622,7 @@ class ChatViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         EpisodicSweepActivity.chatClosed(this)
+        greetingMatchGate.unregister(this)
         voicePresynthesis.discard()
         awaitingVoicePlaybackCompletion = false
         _voiceMode.value = null

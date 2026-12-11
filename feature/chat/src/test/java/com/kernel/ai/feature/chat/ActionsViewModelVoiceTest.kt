@@ -48,10 +48,10 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.verify
 import io.mockk.mockkObject
 import io.mockk.unmockkStatic
 import io.mockk.unmockkObject
-import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -6353,6 +6353,32 @@ class ActionsViewModelVoiceTest {
             viewModel.voiceCaptureState.value,
         )
     }
+    @Test
+    fun `actions registers a question check on the greeting gate on init and unregisters on clear`() = runTest(dispatcher) {
+        val greetingMatchGate = mockk<com.kernel.ai.core.voice.GreetingMatchGate>(relaxed = true)
+        val gatedViewModel = ActionsViewModel(
+            quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
+            skillRegistry = skillRegistry,
+            quickActionDao = quickActionDao,
+            speechStopCoordinator = speechStopCoordinator,
+            voiceInputController = admissionAwareVoiceInputController,
+            voiceOutputController = voiceOutputController,
+            voiceOutputPreferences = voiceOutputPreferences,
+            startListeningCuePlayer = startListeningCuePlayer,
+            voiceInputPreferences = voiceInputPreferences,
+            greetingMatchGate = greetingMatchGate,
+        )
+        advanceUntilIdle()
+        verify(exactly = 1) { greetingMatchGate.register(gatedViewModel, any()) }
+        invokeOnCleared(gatedViewModel)
+        verify(exactly = 1) { greetingMatchGate.unregister(gatedViewModel) }
+    }
+
+    private fun invokeOnCleared(viewModel: androidx.lifecycle.ViewModel) {
+        androidx.lifecycle.ViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+    }
+
 }
 
 private class ActionsAdmissionAwareVoiceInputController(
