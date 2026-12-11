@@ -174,6 +174,32 @@ class QuickIntentCalendarYearDeviceTest {
         assertEquals(false, router.route("remind me tonight at 3").isCalendar())
     }
 
+    @Test
+    fun memoTodoTaskPlaylistAndDigitTitlesDoNotBecomeCalendarEvents() {
+        listOf(
+            "add memo tonight at 3",
+            "add a voice memo tonight at 3",
+            "create a voice memo tonight at 7",
+            "add to-do call mum tonight at 3",
+            "add task call mum tonight at 3",
+            "add playlist road trip tonight at 3",
+            "add important date tonight at 3",
+            "add 3 apples tonight at 4",
+            "add R2D2 meetup tonight at 3",
+            "add team 5 practice tonight at 7",
+        ).forEach { input ->
+            assertEquals("\"$input\" must not be a calendar event", false, router.route(input).isCalendar())
+        }
+    }
+
+    @Test
+    fun aNumberBeforeTonightIsNotTheTime() {
+        // "for 4" is a party size: the "at" time after it is the time, so 19:00 (not 04:00 or an am/pm question).
+        assertEquals("19:00", calendarParams("book a table for 4 tonight at 7")["time"])
+        assertEquals("19:00", calendarParams("add dinner for 2 tonight at 7")["time"])
+        assertEquals("true", calendarParams("add dinner for 4 tonight at 3")["ambiguous_time"])
+    }
+
     private fun QuickIntentRouter.RouteResult.isCalendar(): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "create_calendar_event"
         is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName == "create_calendar_event"
