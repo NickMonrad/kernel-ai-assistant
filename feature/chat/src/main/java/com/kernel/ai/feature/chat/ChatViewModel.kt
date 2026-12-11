@@ -236,6 +236,21 @@ private fun launchOutlivingTitle(block: suspend CoroutineScope.() -> Unit) {
  * One DEBUG line per generation pass (#2487): why thinking is on or off, and the window's inputs. [used] is the larger of
  * [fixed] and the native count, which is what the room check reads. [native] is the engine's whole-conversation count.
  */
+/**
+ * DEBUG-only switch that forces thinking on for every pass (#2487 device test). Set from the chat input with
+ * `__orchtest:force_thinking:on`, `:off` (forces thinking off) or `:auto` (restores the headroom rule). Never set in release.
+ */
+internal object DebugThinkingOverride {
+    @Volatile
+    var forced: Boolean? = null
+}
+
+internal const val DEBUG_THINKING_COMMAND_PREFIX = "__orchtest:force_thinking:"
+
+/** Applies the debug override to a thinking-off decision: null means no override. */
+internal fun thinkingOffWithDebugOverride(decided: Boolean, forced: Boolean?): Boolean =
+    if (forced == null) decided else !forced
+
 internal fun thinkingPassTraceLine(
     reason: String,
     thinkingOff: Boolean,
@@ -1414,12 +1429,19 @@ class ChatViewModel @Inject constructor(
         // so a long chat is judged on what is really in the window (#2419).
         val usedTokens = maxOf(fixedTokens, nativeContextTokens ?: 0)
         val lowRoom = !ContextWindowManager.thinkingHasRoom(activeContextWindowSize, usedTokens, promptTokens)
-        val thinkingOff = blankRetry || lowRoom
+        val decidedOff = blankRetry || lowRoom
+        val forcedOverride = if (BuildConfig.DEBUG) DebugThinkingOverride.forced else null
+        val thinkingOff = thinkingOffWithDebugOverride(decidedOff, forcedOverride)
         if (BuildConfig.DEBUG) {
             Log.d(
                 "KernelOOM",
                 thinkingPassTraceLine(
-                    reason = if (blankRetry) "blankResponseRetry" else if (lowRoom) "lowRoom" else "room",
+                    reason = when {
+                        forcedOverride != null -> "debugOverride"
+                        blankRetry -> "blankResponseRetry"
+                        lowRoom -> "lowRoom"
+                        else -> "room"
+                    },
                     thinkingOff = thinkingOff,
                     window = activeContextWindowSize,
                     fixed = fixedTokens,
@@ -2820,6 +2842,16 @@ class ChatViewModel @Inject constructor(
             loadSkillNativeContinuationProbe -> LOAD_SKILL_NATIVE_CONTINUATION_PROBE_USER_TEXT
             safeRunIntentTest -> submittedText.removePrefix(SAFE_RUN_INTENT_TEST_PREFIX).trim()
             else -> submittedText
+        }
+        if (BuildConfig.DEBUG && submittedText.startsWith(DEBUG_THINKING_COMMAND_PREFIX)) {
+            DebugThinkingOverride.forced = when (submittedText.removePrefix(DEBUG_THINKING_COMMAND_PREFIX)) {
+                "on" -> true
+                "off" -> false
+                else -> null
+            }
+            Log.i("KernelAI", "debug_thinking_override forced=${DebugThinkingOverride.forced}")
+            _inputText.value = ""
+            return
         }
         if (text.isBlank()) {
             if (submitMode == SubmitMode.Voice) {

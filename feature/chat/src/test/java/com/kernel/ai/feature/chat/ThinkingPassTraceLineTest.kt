@@ -44,4 +44,13 @@ class ThinkingPassTraceLineTest {
         // 7000 - 1000 - 500 - 1024 = 4476.
         assertTrue(line.contains("headroom=4476"), line)
     }
+
+    @Test
+    fun `debug override forces thinking on or off and leaves the rule alone when unset (#2487)`() {
+        assertEquals(true, thinkingOffWithDebugOverride(decided = true, forced = false))
+        assertEquals(false, thinkingOffWithDebugOverride(decided = true, forced = true))
+        assertEquals(true, thinkingOffWithDebugOverride(decided = false, forced = false))
+        assertEquals(true, thinkingOffWithDebugOverride(decided = true, forced = null))
+        assertEquals(false, thinkingOffWithDebugOverride(decided = false, forced = null))
+    }
 }
