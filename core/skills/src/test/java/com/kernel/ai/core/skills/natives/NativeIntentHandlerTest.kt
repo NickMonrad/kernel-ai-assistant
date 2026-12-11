@@ -5520,27 +5520,6 @@ class NativeIntentHandlerTest {
             )
         }
 
-        private fun handlerAt(now: LocalDateTime, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): NativeIntentHandler = NativeIntentHandler(
-            context = context,
-            clockRepository = clockRepository,
-            clockAlertController = clockAlertController,
-            listItemDao = listItemDao,
-            listNameDao = listNameDao,
-            contactAliasRepository = contactAliasRepository,
-            importantDateRepository = importantDateRepository,
-            calendarBirthdayLookup = calendarBirthdayLookup,
-            calendarEventStore = calendarEventStore,
-            memoryRepository = mockk<MemoryRepository>(relaxed = true),
-            embeddingEngine = mockk<EmbeddingEngine>(relaxed = true),
-            cookingConversionService = cookingConversionService,
-            currencyConversionService = currencyConversionService,
-            userProfileRepository = mockk<UserProfileRepository>(relaxed = true),
-            noteDao = noteDao,
-            noteSmartTitleUseCase = noteSmartTitleUseCase,
-            listNotificationScheduler = listNotificationScheduler,
-            clock = java.time.Clock.fixed(now.atZone(zone).toInstant(), zone),
-        )
-
         @Test
         fun `add_reminder tonight at a passed time fails visibly instead of rolling to tomorrow`() {
             val now = LocalDateTime.of(2026, 11, 27, 20, 0)
@@ -5661,40 +5640,64 @@ class NativeIntentHandlerTest {
         assertEquals(9, localDate.dayOfMonth, "Day should be 9")
     }
 
+    private fun handlerAt(now: LocalDateTime, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): NativeIntentHandler = NativeIntentHandler(
+        context = context,
+        clockRepository = clockRepository,
+        clockAlertController = clockAlertController,
+        listItemDao = listItemDao,
+        listNameDao = listNameDao,
+        contactAliasRepository = contactAliasRepository,
+        importantDateRepository = importantDateRepository,
+        calendarBirthdayLookup = calendarBirthdayLookup,
+        calendarEventStore = calendarEventStore,
+        memoryRepository = mockk<MemoryRepository>(relaxed = true),
+        embeddingEngine = mockk<EmbeddingEngine>(relaxed = true),
+        cookingConversionService = cookingConversionService,
+        currencyConversionService = currencyConversionService,
+        userProfileRepository = mockk<UserProfileRepository>(relaxed = true),
+        noteDao = noteDao,
+        noteSmartTitleUseCase = noteSmartTitleUseCase,
+        listNotificationScheduler = listNotificationScheduler,
+        clock = java.time.Clock.fixed(now.atZone(zone).toInstant(), zone),
+    )
+
     @Test
     fun `resolveCalendarSchedule splits ISO datetime into date and time`() {
+        // Fixed clock, so the 2027 fixtures are never in the past (the real clock would move past them).
+        val fixed = handlerAt(LocalDateTime.of(2027, 6, 1, 12, 0))
         val method = NativeIntentHandler::class.java.getDeclaredMethod(
             "resolveCalendarSchedule",
             String::class.java,
             String::class.java,
         ).apply { isAccessible = true }
 
-        // E4B may pass "2026-06-06T09:00:00" as date with no separate time param.
-        // resolveCalendarSchedule should split it: date=2026-06-06, time="09:00".
-        val resolved = method.invoke(handler, "2026-06-06T09:00:00", null) as Pair<*, *>
+        // E4B may pass "2027-06-06T09:00:00" as date with no separate time param.
+        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478,
+        // and this handler runs on the real clock, so the fixture is in the future.)
+        val resolved = method.invoke(fixed, "2027-06-06T09:00:00", null) as Pair<*, *>
         val date = resolved.first as java.time.LocalDate
-        assertEquals(2026, date.year)
+        assertEquals(2027, date.year)
         assertEquals(6, date.monthValue)
         assertEquals(6, date.dayOfMonth)
         assertEquals("09:00", resolved.second)
 
-        // Space-separated variant: "2026-12-25 14:30" with no separate time
-        val resolved2 = method.invoke(handler, "2026-12-25 14:30", null) as Pair<*, *>
+        // Space-separated variant: "2027-12-25 14:30" with no separate time
+        val resolved2 = method.invoke(fixed, "2027-12-25 14:30", null) as Pair<*, *>
         val date2 = resolved2.first as java.time.LocalDate
-        assertEquals(2026, date2.year)
+        assertEquals(2027, date2.year)
         assertEquals(12, date2.monthValue)
         assertEquals(25, date2.dayOfMonth)
         assertEquals("14:30", resolved2.second)
 
         // Explicit time param takes priority over extracted time
-        val resolved3 = method.invoke(handler, "2026-06-06T09:00:00", "11:00") as Pair<*, *>
+        val resolved3 = method.invoke(fixed, "2027-06-06T09:00:00", "11:00") as Pair<*, *>
         assertEquals("11:00", resolved3.second)
 
         // Natural language like "Sunday at 3:00 p.m." must NOT be treated as ISO datetime
-        val resolved4 = method.invoke(handler, "Sunday at 3:00 p.m.", null) as Pair<*, *>
+        val resolved4 = method.invoke(fixed, "Sunday at 3:00 p.m.", null) as Pair<*, *>
         val date4 = resolved4.first as java.time.LocalDate
         assertEquals(
-            java.time.LocalDate.now().with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY)),
+            java.time.LocalDate.of(2027, 6, 1).with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.SUNDAY)),
             date4,
         )
         assertEquals("3:00 p.m.", resolved4.second)
