@@ -85,6 +85,22 @@ class UserProfileRepository @Inject constructor(
         )
     }
 
+    /**
+     * Writes [text] with the regex parse only, at once, with no LLM extraction (#2530). A save runs this first, so the
+     * text is kept even if the caller is cancelled during [save]'s extraction; [save] then upgrades the structure.
+     */
+    suspend fun saveRaw(text: String) {
+        val trimmed = text.take(maxLength)
+        val parsed = UserProfileParser.parse(trimmed)
+        dao.upsert(
+            UserProfileEntity(
+                profileText = trimmed,
+                updatedAt = System.currentTimeMillis(),
+                structuredJson = if (parsed.isEmpty()) null else parsed.toJson(),
+            )
+        )
+    }
+
     /** Remove the profile entirely. */
     suspend fun clear() = dao.clear()
 }

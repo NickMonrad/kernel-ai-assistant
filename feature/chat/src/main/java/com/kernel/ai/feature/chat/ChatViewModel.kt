@@ -380,9 +380,11 @@ class ChatViewModel @Inject constructor(
 
     /** Passed via nav arg; null means "start a new conversation". */
     private val navConversationId: String? = savedStateHandle["conversationId"]
-    /** #2530 intro chat: the next reply is saved to the profile, never sent to Gemma. Survives process death. */
-    private var pendingIntro: Boolean = savedStateHandle.get<Boolean>("introPending")
-        ?: (savedStateHandle.get<Boolean>("introChat") == true && navConversationId == null)
+    /**
+     * #2530 intro chat: the next reply is saved to the profile, never sent to Gemma. Written to the saved state when the
+     * opening is appended, so it survives process death.
+     */
+    private var pendingIntro: Boolean = savedStateHandle.get<Boolean>("introPending") ?: false
 
     private fun setIntroPending(pending: Boolean) {
         pendingIntro = pending
@@ -518,6 +520,8 @@ class ChatViewModel @Inject constructor(
     private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope)
     private var spokenResponsesEnabled = true
     private var autoSpeakEnabled = true
+    /** The auto-speak preference once it has loaded; null until then (#2530 opening). */
+    private var autoSpeakPreference: Boolean? = null
     private val _isSpeakingResponse = MutableStateFlow(false)
 
     /**
@@ -980,6 +984,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputPreferences.autoSpeak.collect { enabled ->
                 autoSpeakEnabled = enabled
+                autoSpeakPreference = enabled
             }
         }
         viewModelScope.launch {
@@ -1573,16 +1578,18 @@ class ChatViewModel @Inject constructor(
             }
             // else: new conversation, both flags stay false (defaults)
 
-            // #2530: a new intro chat opens with the deterministic opening. It is a local message, persisted like other
-            // local replies, and it is not spoken (no reply is pending at open).
-            if (isFreshConversation && pendingIntro) {
-                pendingVoiceReply = autoSpeakEnabled
+            // #2530: a new intro chat opens with the deterministic opening, a local message persisted like other local
+            // replies. It is spoken only when the auto-speak preference has loaded as true; before it loads, it stays silent.
+            if (isFreshConversation && savedStateHandle.get<Boolean>("introChat") == true) {
+                val speakOpening = autoSpeakPreference == true
+                pendingVoiceReply = speakOpening
+                setIntroPending(true)
                 appendAssistantMessage(
                     id,
                     IntroChat.ON_SCREEN_OPENING,
                     shouldIndex = false,
                     spokenSummary = IntroChat.SPOKEN_OPENING,
-                    speak = true,
+                    speak = speakOpening,
                     persist = true,
                 )
             }
@@ -1896,29 +1903,59 @@ class ChatViewModel @Inject constructor(
     private fun handleIntroReply(convId: String, text: String, submitMode: SubmitMode) {
         setIntroPending(false)
         pendingVoiceReply = submitMode == SubmitMode.Voice
+        val replyId = UUID.randomUUID().toString()
+        _messages.update {
+            it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text)
+        }
+        _messages.update {
+            it + ChatMessage(id = replyId, role = ChatMessage.Role.ASSISTANT, content = IntroChat.SAVING_PLACEHOLDER)
+        }
         viewModelScope.launch {
-            _messages.update {
-                it + ChatMessage(id = UUID.randomUUID().toString(), role = ChatMessage.Role.USER, content = text)
-            }
-            conversationRepository.addMessage(convId, "user", text)
-            val saved = !IntroChat.isSkip(text) && runCatching { userProfileRepository.save(text) }.isSuccess
-            val reply = when {
-                IntroChat.isSkip(text) -> IntroChat.SKIP_REPLY
-                saved -> IntroChat.savedReply(userProfileRepository.getName())
-                else -> IntroChat.SAVE_FAILED_REPLY
+            // Back during the extraction must not lose the save: the work runs outside this scope's cancellation.
+            val (reply, saved) = withContext(NonCancellable) {
+                conversationRepository.addMessage(convId, "user", text)
+                if (IntroChat.isSkip(text)) {
+                    IntroChat.SKIP_REPLY to false
+                } else {
+                    val combined = IntroChat.combined(
+                        existing = userProfileRepository.get(),
+                        reply = text,
+                        maxLength = userProfileRepository.maxLength,
+                    )
+                    val ok = saveIntroText(combined)
+                    val message = if (ok) {
+                        IntroChat.savedReply(userProfileRepository.getName())
+                    } else {
+                        IntroChat.SAVE_FAILED_REPLY
+                    }
+                    message to ok
+                }
             }
             conversationRepository.addMessage(convId, "assistant", reply)
-            _messages.update {
-                it + ChatMessage(
-                    id = UUID.randomUUID().toString(),
-                    role = ChatMessage.Role.ASSISTANT,
-                    content = reply,
-                    profileAction = saved,
-                )
+            _messages.update { list ->
+                list.map {
+                    if (it.id == replyId) it.copy(content = reply, profileAction = saved) else it
+                }
             }
             speakAssistantReplyIfNeeded(reply, if (saved) IntroChat.SAVED_SPOKEN else null)
         }
     }
+
+    /**
+     * Saves the intro text in two steps (#2530). The raw text with the regex parse is written first, so it is kept even
+     * if the chat is left during extraction. The LLM extraction then upgrades the structured fields. Cancellation is
+     * rethrown, never swallowed.
+     */
+    private suspend fun saveIntroText(text: String): Boolean =
+        try {
+            userProfileRepository.saveRaw(text)
+            userProfileRepository.save(text)
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            false
+        }
 
     /**
      * Adds UI-only assistant guidance that should be visible immediately but must not be
@@ -5724,7 +5761,6 @@ class ChatViewModel @Inject constructor(
         }
 
     override fun onCleared() {
-        pendingIntro = false
         super.onCleared()
         EpisodicSweepActivity.chatClosed(this)
         greetingMatchGate.unregister(this)

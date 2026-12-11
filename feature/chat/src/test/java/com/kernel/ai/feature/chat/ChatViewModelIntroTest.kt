@@ -51,6 +51,7 @@ import io.mockk.runs
 import io.mockk.unmockkStatic
 import io.mockk.coVerify
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -188,6 +189,8 @@ class ChatViewModelIntroTest {
         every { suggester.suggest(any()) } returns null
         coEvery { conversationRepository.createConversation() } returns "conv-new"
         coEvery { userProfileRepository.getName() } returns null
+        every { userProfileRepository.maxLength } returns 2000
+        coEvery { userProfileRepository.get() } returns ""
     }
 
     @AfterEach
@@ -313,5 +316,51 @@ class ChatViewModelIntroTest {
         advanceUntilIdle()
 
         assertFalse(vm.getConversationAsText().contains("Tell me a bit about yourself"))
+    }
+
+    @Test
+    fun `a restored chat still treats the next reply as the intro`() = runTest(dispatcher) {
+        val restored = SavedStateHandle(mapOf("conversationId" to convId, "introPending" to true))
+        val vm = createViewModel(restored)
+        advanceUntilIdle()
+
+        send(vm, "Test User. I'm a nurse.")
+
+        coVerify(exactly = 1) { userProfileRepository.save("Test User. I'm a nurse.") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a re-intro appends to the existing profile instead of replacing it`() = runTest(dispatcher) {
+        coEvery { userProfileRepository.get() } returns "Old fact."
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "Test User. I'm a nurse.")
+
+        coVerify(exactly = 1) { userProfileRepository.save("Old fact.\nTest User. I'm a nurse.") }
+    }
+
+    @Test
+    fun `a skip on a re-intro writes nothing`() = runTest(dispatcher) {
+        coEvery { userProfileRepository.get() } returns "Old fact."
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "skip it for now")
+
+        coVerify(exactly = 0) { userProfileRepository.save(any()) }
+        coVerify(exactly = 0) { userProfileRepository.saveRaw(any()) }
+    }
+
+    @Test
+    fun `leaving during extraction still keeps the raw text`() = runTest(dispatcher) {
+        coEvery { userProfileRepository.save(any()) } throws CancellationException("left the chat")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        send(vm, "Test User. I'm a nurse.")
+
+        coVerify(exactly = 1) { userProfileRepository.saveRaw("Test User. I'm a nurse.") }
     }
 }

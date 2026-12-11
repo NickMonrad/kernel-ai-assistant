@@ -119,4 +119,42 @@ class IntroChatTest {
         assertTrue(IntroChat.savedReply("Nick").startsWith("Thanks, Nick — I've saved that to your profile."))
         assertTrue(IntroChat.savedReply(null).startsWith("Thanks — I've saved that to your profile."))
     }
+
+    @Test
+    fun `replies that start with skip are skips`() {
+        assertTrue(IntroChat.isSkip("skip it"))
+        assertTrue(IntroChat.isSkip("skip for now"))
+        assertTrue(IntroChat.isSkip("skip, thanks"))
+        assertTrue(IntroChat.isSkip("Skip!"))
+    }
+
+    @Test
+    fun `bare skip words are skips with or without punctuation`() {
+        listOf("no", "No.", "nah", "not now", "cancel", "stop", "pass", "never mind", "no thanks!").forEach {
+            assertTrue(IntroChat.isSkip(it), it)
+        }
+    }
+
+    @Test
+    fun `a sentence that mentions skip is not a skip`() {
+        assertFalse(IntroChat.isSkip("I like to skip rope"))
+        assertFalse(IntroChat.isSkip("Test User, I'm a nurse who likes to skip"))
+    }
+
+    @Test
+    fun `an empty profile takes the reply unchanged`() {
+        assertEquals("Test User. I'm a nurse.", IntroChat.combined("", "Test User. I'm a nurse.", 2000))
+    }
+
+    @Test
+    fun `a re-intro is appended on a new line`() {
+        assertEquals("Old fact.\nTest User.", IntroChat.combined("Old fact.\n", "Test User.", 2000))
+    }
+
+    @Test
+    fun `only the oldest text is dropped when the combined text would exceed the limit`() {
+        val combined = IntroChat.combined(existing = "abcdef", reply = "XYZ", maxLength = 8)
+        assertEquals("cdef\nXYZ", combined)
+        assertEquals(8, combined.length)
+    }
 }

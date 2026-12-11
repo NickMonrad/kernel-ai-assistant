@@ -40,6 +40,19 @@ class AboutYouCardTest {
     }
 
     @Test
+    fun aDoubleTapOnIntroduceOpensOnlyOneChat() {
+        var introduced = 0
+        composeRule.setContent {
+            AboutYouCard(prompt = AboutYouPromptState(modelReady = true), onIntroduce = { introduced++ }, onDismiss = {})
+        }
+
+        composeRule.onNodeWithTag("about_you_introduce").performClick()
+        composeRule.onNodeWithTag("about_you_introduce").performClick()
+
+        assertTrue(introduced == 1)
+    }
+
+    @Test
     fun introduceAndNotNowReportTheirTaps() {
         var introduced = 0
         var dismissed = 0

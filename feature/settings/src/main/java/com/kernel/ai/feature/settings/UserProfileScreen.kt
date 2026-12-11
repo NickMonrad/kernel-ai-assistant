@@ -57,6 +57,7 @@ fun UserProfileScreen(
     val savedProfile by viewModel.profileText.collectAsStateWithLifecycle()
     val structured by viewModel.structuredProfile.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val conversationModelReady by viewModel.conversationModelReady.collectAsStateWithLifecycle()
 
     // Keep the last non-null structured value so StructuredProfileCard has a safe
     // reference during AnimatedVisibility's exit animation (prevents NPE when clear() fires).
@@ -210,6 +211,7 @@ fun UserProfileScreen(
 
             TextButton(
                 onClick = onIntroduceAgain,
+                enabled = conversationModelReady,
                 modifier = Modifier.heightIn(min = 48.dp).testTag("user_profile_introduce_again"),
             ) {
                 Text("Introduce yourself again")

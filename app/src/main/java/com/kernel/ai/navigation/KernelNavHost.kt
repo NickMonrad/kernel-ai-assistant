@@ -779,7 +779,13 @@ fun KernelNavHost(
                     ChatHandoffCover(quickActionHandoffPending) {
                         ChatScreen(
                             conversationId = null,
-                            onOpenUserProfile = { navController.navigate(ROUTE_USER_PROFILE) },
+                            onOpenUserProfile = {
+                                // Pops back to an existing profile entry instead of stacking a second one (#2530).
+                                navController.navigate(ROUTE_USER_PROFILE) {
+                                    popUpTo(ROUTE_USER_PROFILE) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             initialQuery = initialQuery,
                             speakInitialResponse = speakResponse,

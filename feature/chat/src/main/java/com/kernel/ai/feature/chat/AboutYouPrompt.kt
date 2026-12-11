@@ -12,6 +12,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -55,14 +59,35 @@ internal object IntroChat {
 
     const val SAVED_SPOKEN = "Saved. You can change it any time in Settings, under User Profile."
 
+    const val SAVING_PLACEHOLDER = "Saving…"
+
     const val SKIP_REPLY = "No problem. Ask me anything."
     const val SAVE_FAILED_REPLY = "Sorry, I couldn't save that. Try again, or add it in Settings › User Profile."
 
-    private val SKIP_WORDS = setOf("skip", "never mind", "nevermind", "no thanks", "no thank you")
+    /** Bare replies that skip. Matched after trimming punctuation and case. */
+    private val BARE_SKIPS = setOf("skip", "no", "nah", "not now", "cancel", "stop", "pass", "never mind", "no thanks")
 
-    /** True when the reply only asks to skip. Punctuation and case are ignored. */
-    fun isSkip(reply: String): Boolean =
-        reply.lowercase().trim().trimEnd('.', '!', '?', ' ') in SKIP_WORDS
+    /**
+     * True when the reply is a skip: a bare skip word, or a reply that starts with "skip" ("skip it", "skip for now",
+     * "skip, thanks"). A sentence that merely contains "skip" ("I like to skip rope") is not a skip.
+     */
+    fun isSkip(reply: String): Boolean {
+        val text = reply.lowercase().trim().trim { !it.isLetter() }
+        if (text.isEmpty()) return false
+        if (text in BARE_SKIPS) return true
+        val firstWord = text.substringBefore(' ').trim { !it.isLetter() }
+        return firstWord == "skip"
+    }
+
+    /**
+     * The profile text after an intro reply. An empty profile takes the reply unchanged. Otherwise the reply is
+     * appended on a new line, and only the oldest text is dropped when the result would exceed [maxLength].
+     */
+    fun combined(existing: String, reply: String, maxLength: Int): String {
+        if (existing.isBlank()) return reply
+        val joined = existing.trimEnd() + "\n" + reply.trim()
+        return if (joined.length > maxLength) joined.takeLast(maxLength) else joined
+    }
 
     /** The confirmation after a save, naming the user when the parsed profile has a name. */
     fun savedReply(name: String?): String {
@@ -82,6 +107,8 @@ internal fun AboutYouCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // A second tap before the chat opens would open two intro chats, so the first tap wins.
+    var introduced by remember { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxWidth().testTag("about_you_card"),
         shape = RoundedCornerShape(20.dp),
@@ -110,7 +137,12 @@ internal fun AboutYouCard(
                 )
             }
             Button(
-                onClick = onIntroduce,
+                onClick = {
+                    if (!introduced) {
+                        introduced = true
+                        onIntroduce()
+                    }
+                },
                 enabled = prompt.modelReady,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("about_you_introduce"),
             ) {
