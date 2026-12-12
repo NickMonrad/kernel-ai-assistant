@@ -372,6 +372,143 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals("Device status", savedContents.last())
     }
 
+    @Test
+    fun `#2589 raw call shape after a native tool is replaced with the visible result`() = runTest(dispatcher) {
+        val wikipediaSkill = mockk<Skill>()
+        every { wikipediaSkill.name } returns "query_wikipedia"
+        coEvery { wikipediaSkill.execute(any()) } returns SkillResult.Success("Wellington is the capital of New Zealand.")
+        every { skillRegistry.get("query_wikipedia") } returns wikipediaSkill
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "look up Wellington on Wikipedia",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("query_wikipedia(query=\"Wellington\")"),
+            chain = { realToolSet.queryWikipedia("Wellington") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("look up Wellington on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("Wellington is the capital of New Zealand.", savedContents.last())
+        assertFalse(savedContents.last().contains("query_wikipedia"))
+    }
+
+    @Test
+    fun `#2589 native query_wikipedia reply ending in a Source line stays visible and saved`() = runTest(dispatcher) {
+        val wikipediaSkill = mockk<Skill>()
+        every { wikipediaSkill.name } returns "query_wikipedia"
+        coEvery { wikipediaSkill.execute(any()) } returns SkillResult.Success("Wellington is the capital of New Zealand.")
+        every { skillRegistry.get("query_wikipedia") } returns wikipediaSkill
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "look up Wellington on Wikipedia",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"),
+            chain = { realToolSet.queryWikipedia("Wellington") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("look up Wellington on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        assertEquals("Wellington is the capital of New Zealand.\n\nSource: Wikipedia", savedContents.last())
+    }
+
+    @Test
+    fun `#2589 native query_wikipedia reply ending in a Source line is spoken in full`() = runTest(dispatcher) {
+        val wikipediaSkill = mockk<Skill>()
+        every { wikipediaSkill.name } returns "query_wikipedia"
+        coEvery { wikipediaSkill.execute(any()) } returns SkillResult.Success("Wellington is the capital of New Zealand.")
+        every { skillRegistry.get("query_wikipedia") } returns wikipediaSkill
+
+        val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<com.kernel.ai.core.voice.VoiceInputEvent>()
+        every { voiceInputController.events } returns voiceEvents
+        every { voiceInputController.notices } returns kotlinx.coroutines.flow.MutableSharedFlow(replay = 1)
+        coEvery { voiceInputController.startListening(any()) } returns
+            com.kernel.ai.core.voice.VoiceInputStartResult.Started(1L)
+        every { voiceInputController.stopListening() } just runs
+        every { voiceOutputController.events } returns kotlinx.coroutines.flow.MutableSharedFlow()
+        coEvery { voiceOutputController.warmUp() } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        coEvery { voiceOutputController.speak(any()) } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "look up Wellington on Wikipedia",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"),
+            chain = { realToolSet.queryWikipedia("Wellington") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceEvents.emit(
+            com.kernel.ai.core.voice.VoiceInputEvent.Transcript(
+                com.kernel.ai.core.voice.VoiceCaptureMode.Dictation,
+                "look up Wellington on Wikipedia",
+                captureSessionId = 1L,
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals("Wellington is the capital of New Zealand.\n\nSource: Wikipedia", savedContents.last())
+        // The reply is spoken through a streaming session; the source line is part of what is spoken.
+        coVerify {
+            voiceOutputController.openStreamingSession(
+                match<com.kernel.ai.core.voice.VoiceSpeakRequest> {
+                    it.text.contains("capital of New Zealand") && it.text.contains("Wikipedia")
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `#2583 bare query_wikipedia call on a weather turn retries once then shows the honest fallback`() =
+        runTest(dispatcher) {
+            every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+                input = "what is the weather like in Wellington",
+            )
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+                flowOf(
+                    GenerationResult.Token("query_wikipedia(query=\"Wellington weather\")"),
+                    GenerationResult.Complete(durationMs = 0),
+                ),
+                flowOf(
+                    GenerationResult.Token("query_wikipedia..."),
+                    GenerationResult.Complete(durationMs = 0),
+                ),
+            )
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onInputChanged("what is the weather like in Wellington")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+            assertEquals("I wasn't able to complete that action — please try again, or try phrasing it differently.", savedContents.last())
+            assertFalse(savedContents.last().contains("query_wikipedia"))
+        }
+
     // -----------------------------------------------------------------------
     // Scenario B — False confirmation followed by successful continuation
     // -----------------------------------------------------------------------
