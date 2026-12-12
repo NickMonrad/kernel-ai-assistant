@@ -81,6 +81,33 @@ class DebugActivationPrecisionTest {
     }
 
     @Test
+    fun `FP32 override skips the headroom check but keeps the absolute GPU floor`() {
+        val justAboveFloor = MIN_AVAIL_MEM_FOR_GPU_BYTES + gib / 4
+        val forced = planEngineAttempts(
+            BackendType.GPU,
+            justAboveFloor,
+            resolveGpuActivation(DebugActivationPrecision.FP32, null),
+            debugOverride = true,
+        )
+        assertEquals(ActivationDataType.FLOAT32, forced.first().activation)
+        assertEquals("debug_override", forced.first().reason)
+
+        val belowFloor = planEngineAttempts(
+            BackendType.GPU,
+            MIN_AVAIL_MEM_FOR_GPU_BYTES - 1,
+            resolveGpuActivation(DebugActivationPrecision.FP32, null),
+            debugOverride = true,
+        )
+        assertEquals(listOf(BackendType.CPU), belowFloor.map { it.backend })
+
+        // Auto still refuses FLOAT32 below the headroom line.
+        assertEquals(
+            "float32 memory short",
+            planEngineAttempts(BackendType.GPU, justAboveFloor, ActivationDataType.FLOAT32).first().reason,
+        )
+    }
+
+    @Test
     fun `FP16 override plans default GPU labelled debug_override`() {
         val attempts = planEngineAttempts(
             BackendType.GPU,

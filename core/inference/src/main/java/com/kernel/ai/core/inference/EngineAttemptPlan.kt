@@ -72,7 +72,9 @@ internal fun planGpuAttempts(
     if (gpuPreferred == null) {
         return listOf(EngineAttempt(BackendType.GPU, null, if (debugOverride) "debug_override" else "default precision"))
     }
-    if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
+    // A debug override (#968) skips the FLOAT32 headroom check so the forced precision really runs on
+    // a 7 GB phone. The absolute GPU floor above still applies, and a failed init falls back as usual.
+    if (!debugOverride && availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
     }
     return listOf(

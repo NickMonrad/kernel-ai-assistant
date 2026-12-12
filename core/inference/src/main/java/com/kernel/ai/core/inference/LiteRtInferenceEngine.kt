@@ -3092,7 +3092,9 @@ class LiteRtInferenceEngine @Inject constructor(
         if (gpuSkipped) {
             Log.w(TAG, "Available memory ($memInfoMb MB) below GPU minimum " +
                 "(${MIN_AVAIL_MEM_FOR_GPU_BYTES / (1024 * 1024)} MB) — skipping GPU backend")
-        } else if (gpuPreferred != null && availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
+        } else if (gpuPreferred != null && debugOverride == null &&
+            availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES
+        ) {
             Log.w(TAG, "Available memory ($memInfoMb MB) below FLOAT32 GPU minimum " +
                 "(${(MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) / (1024 * 1024)} MB) — GPU uses default precision")
         } else if (modelSize > 0 && availMem < modelSize) {
