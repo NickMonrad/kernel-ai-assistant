@@ -141,8 +141,10 @@ The rules:
   - **Word-changing rewrites** (mishearings such as `\bsarah\s+a\b` → "set a" at 3539, and the list ellipsis) build
     a **matching copy** only. Slot values, payloads and the classifier keep the user's words. This follows the #2551
     rule that every step sees the same stripped text (`QuickIntentRouter.kt` 5935).
-  - **Value-preserving rewrites** (spoken numbers and times, "seven thirty" → "7:30") may feed number and time
-    slots, because they change the form, not the words.
+  - **Value-preserving rewrites** (spoken numbers and times, "seven thirty" → "7:30") may feed a number or time
+    slot, but **only inside the span that slot captured**. Outside a captured number or time span, the user's words
+    stay. `normalizeSpokenNumbers` maps "oh" / "o" to 0 and joins runs of digits (`ActionsViewModel` about
+    3428–3444). Used anywhere else, it would change names and items.
   - Chat's re-route of a handed-off voice query passes the same input mode, so it gets the same verdict as Actions.
 - **What it replaces:**
   - `WAKE_LEAD_RE` and `INTENT_PREFIX_RE`;
@@ -320,7 +322,20 @@ run, and the classifier is never called. Because X goes through the frames, a fr
     - `loadSkill`, `getWeather`, `queryWikipedia`, `searchMemory`, `convertCurrency` and `getSystemInfo` are read-only.
 
     Example: "don't save my address" is a `Negation` turn, so the model cannot call `saveMemory`.
+  - The legacy text tool-call path is gated the same way: `ChatViewModel` (about 5119) → `tryExecuteToolCall` →
+    `SkillExecutor.execute`. `SkillExecutor` applies the same `mutates` check before it dispatches, so a tool call
+    written as text gets no way around the gate.
 - **Several clauses.** The hand-off carries the strictest verdict among the clauses that fall through (step 2).
+- **What the model receives on a hand-off:**
+  - the text of the clauses that fall through, and nothing else;
+  - a system note of what already ran or is waiting, in plain words, such as "Added 'stop the timer' to your to-do
+    list".
+
+  A framed payload's text never appears as an instruction.
+- **Framed payloads are gated too.** For that turn, a mutating tool call is also refused when its intent equals the
+  read route of any framed payload in the input. Example: in "remember to stop the timer, and turn the heater up a
+  bit", the first clause becomes a to-do item and the second goes to the model. The model cannot call
+  `cancel_timer`, even though it may read about the timer in the note.
 - **Actions and the widget.** They hand the text to chat. With the shared lead step, chat's route of the same text
   gives the same verdict. If a caller ever hands over different text, the verdict travels in the hand-off.
 - **When it lands.** This lands with or before migration PR 2. Without it, a frame only moves the command from the
@@ -391,7 +406,7 @@ deleted only when** two things hold:
 |---|---|---|---|
 | 0 | Golden table, JVM runner (pinned clock, spy classifier), device runner, baseline. Routes `LocalDate.now()` and `Clock.systemDefaultZone()` through the constructor clock. No routing change. | — | — |
 | 1 | Lead step (`RouterLeads`), shared with feature/chat, with Actions' voice preparation moved in behind `inputMode` | #2620; "kia ora Jandal, remind me to cancel the alarm"; "can't you just set an alarm for 7" | `WAKE_LEAD_RE` + `INTENT_PREFIX_RE` (merged), `PRONOUNCE_GREETING_LEAD`, the per-pattern optional "please / can you / kia ora" leads (removed gradually) |
-| 2a | Framed fall-through: `FallThrough.frame`, chat's non-tool turn, the mutating-tool gate at `KernelAIToolSet` dispatch, the `mutates` flag and contract `kind`, `routePayload` | Rows with a `Negation` / `Question` / `Statement` verdict check the chat turn type | — |
+| 2a | Framed fall-through: `FallThrough.frame`, chat's non-tool turn, the mutating-tool gate at `KernelAIToolSet` dispatch **and** in `SkillExecutor`, the framed-payload intent gate, the hand-off text and note, the `mutates` flag and contract `kind`, `routePayload` | Golden rows check verdicts. Chat-level unit tests (required; the table only exercises `route()`) check: a framed turn is a non-tool turn; `saveMemory`, `runJs` and mutating `runIntent` are refused; a text tool call through `SkillExecutor` is refused; "remember to stop the timer, and turn the heater up a bit" cannot reach `cancel_timer` | — |
 | 2 | Frames 2–4 (negation, statement, question) and the adjunct rule. Needs 2a. | "should I set an alarm", "did I set an alarm" | `NEGATED_COMMAND_HEAD_RE` (moved, not lost), `PAST_CANCEL_RE`, the veto halves of `TIMER_CANCEL_VETO_LEAD_RE`, `DND_NEGATION_OR_SCHEDULE_RE`, `TRACK_QUESTION_OR_LIST_RE`, and the repeated classifier-stage copies |
 | 3 | Frame 5: remind | #2615, #2582 rows, "tomorrow remind me to cancel the alarm" | `REMIND_CANCEL_TASK_RE`, `REMIND_CANCEL_BLOCKED_INTENTS`, `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE`, `REMEMBER_CANCEL_TASK_RE` |
 | 4 | Frames 6–8: remember, don't forget (to / that / noun phrase), forget | #2622 (first half), #2610, #2619 (with bulk add), the owner's D2 / D3 rows | `forgetToAddRewrite` + `ADD_ITEM_NOT_LIST_RE` + `NEGATION_IN_ITEM_RE` (#2613; exclusions reused by the grocery check), `FORGET_AND_COMMAND_RE`, `FORGET_COMMAND_START_RE`, the recursive veto |
