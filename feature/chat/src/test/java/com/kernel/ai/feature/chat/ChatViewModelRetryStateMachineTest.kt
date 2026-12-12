@@ -2847,9 +2847,16 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
-    fun `a read tool pass cut before its reply shows the tool's visible result, not the fallback (#2595)`() = runTest(dispatcher) {
+    fun `a read tool pass cut before its reply shows the article summary and source, not the fallback (#2595)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
-        setupSkill("query_wikipedia", SkillResult.Success("Ada Lovelace was an English mathematician."))
+        // The real article shape: the summary, the source line, then the model-only answer rule (#2603, H1).
+        setupSkill(
+            "query_wikipedia",
+            SkillResult.Success(
+                "Ada Lovelace was an English mathematician.\n\nSource: https://en.wikipedia.org/wiki/Ada_Lovelace\n\n" +
+                    "Answer the user from this article in your own words; do not paste it back verbatim. Do not write out the URL.",
+            ),
+        )
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
             flow {
@@ -2862,12 +2869,39 @@ class ChatViewModelRetryStateMachineTest {
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
         coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        assertTrue(savedContents.last().contains("Ada Lovelace was an English mathematician."), savedContents.last())
+        assertEquals("Ada Lovelace was an English mathematician.\n\nSource: https://en.wikipedia.org/wiki/Ada_Lovelace", savedContents.last())
+        assertFalse(savedContents.last().contains("Answer the user from this article"), savedContents.last())
         assertFalse(savedContents.last().contains("lost my train of thought"), savedContents.last())
     }
 
     @Test
-    fun `a pass cut after visible text keeps the partial reply and says how to retry (#2595)`() = runTest(dispatcher) {
+    fun `a read tool pass cut before its reply shows the clarifying line, never the model-only instruction (#2603)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupSkill(
+            "query_wikipedia",
+            SkillResult.Success(
+                "Wikipedia lists several topics named \"Mercury\" and does not single one out, so no article is quoted. " +
+                    "The user's question was \"What is Mercury?\". Do not repeat the Wikipedia listing. Ask the user which \"Mercury\" " +
+                    "they mean, or answer from your own knowledge and say which one you assumed.",
+            ),
+        )
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.queryWikipedia("Mercury")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        assertEquals("Wikipedia lists several topics called Mercury. Which one did you mean?", savedContents.last())
+        assertFalse(savedContents.last().contains("Ask the user"), savedContents.last())
+        assertFalse(savedContents.last().contains("Do not repeat"), savedContents.last())
+    }
+
+    @Test
+    fun `a pass cut after visible text keeps the partial reply only, saved without the retry note (#2595, #2603 M1)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
             flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
@@ -2880,8 +2914,9 @@ class ChatViewModelRetryStateMachineTest {
         sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
-        assertTrue(savedContents.last().startsWith("The third item is"), savedContents.last())
-        assertTrue(savedContents.last().contains("Send your message again to retry"), savedContents.last())
+        // The retry note is a UI-only flag: it is not saved, so it is not indexed, replayed or spoken.
+        assertEquals("The third item is", savedContents.last())
+        assertFalse(savedContents.last().contains("Send your message again"), savedContents.last())
         assertFalse(savedContents.last().contains("lost my train of thought"), savedContents.last())
     }
 

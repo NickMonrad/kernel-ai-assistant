@@ -1829,7 +1829,9 @@ class LiteRtInferenceEngine @Inject constructor(
         val sendStartedMs = AtomicLong(start)
         // Prefill allowance for the send timeout, from this pass's prompt size. An explicit override drops it, so a short
         // test or device value bounds the whole pass (#2591).
-        val sendAllowanceMs = if (thinkingWallClockOverrideMs != null || debugThinkingWallClockMs() != null) {
+        // An explicit override (test or debug setting) drops every prefill allowance, so the value bounds the whole pass (#2591, #2603).
+        val prefillOverridden = thinkingWallClockOverrideMs != null || debugThinkingWallClockMs() != null
+        val sendAllowanceMs = if (prefillOverridden) {
             0L
         } else {
             prefillAllowanceMs((chatConfig?.systemPrompt?.length ?: 0) + userMessage.length)
@@ -1838,6 +1840,12 @@ class LiteRtInferenceEngine @Inject constructor(
         // When the last visible token was emitted, or when a tool finished (#2595). The idle cut after text is measured from this.
         val lastVisibleMs = AtomicLong(start)
         val idleAfterTextMs = idleAfterTextOverrideMs ?: debugIdleAfterTextMs() ?: PASS_IDLE_AFTER_TEXT_MS
+        // Extra idle time for the first visible token after a tool: the continuation prefills the tool's response (#2603, M2).
+        // Set when a tool ends, cleared by the next visible token.
+        val idleAllowanceMs = AtomicLong(0L)
+        // The idle bound from the last activity. Activity is a visible token or any callback, so steady thought after text is not cut (#2603, L1).
+        fun lastActivityMs(): Long = maxOf(lastVisibleMs.get(), lastCallbackMs.get())
+        fun idleLimitMs(): Long = idleAfterTextMs + idleAllowanceMs.get()
         var lastTracedFedChars = 0
         // Set once a runaway pass is cut; completed by the last send's terminal native callback (#2419). The cut waits for it
         // before releasing the lock, so the retry's conversation rebuild never closes the conversation under a running decode.
@@ -1877,19 +1885,21 @@ class LiteRtInferenceEngine @Inject constructor(
             }
             visibleChunkCount.incrementAndGet()
             lastVisibleMs.set(System.currentTimeMillis())
+            idleAllowanceMs.set(0L)
             trySend(GenerationResult.Token(delta))
         }
 
         // A pass that showed visible text then went silent past the idle bound (#2595). The partial text is kept and the
         // flow ends with Complete(interruptedAfterText). Checked under the terminal lock, and never while a tool runs.
-        fun cutIdleAfterText(stream: ActiveStreamGeneration) {
+        // Returns false when the cut was refused (a tool started or a token raced the locked check), so the watchdog keeps running (#2603 review H2).
+        fun cutIdleAfterText(stream: ActiveStreamGeneration): Boolean {
             val cut = stream.cutThinkingBudget(
                 stillRunaway = {
                     !toolInFlight.get() && isIdleAfterTextTimedOut(
                         visibleChunks = visibleChunkCount.get(),
-                        lastVisibleMs = lastVisibleMs.get(),
+                        lastVisibleMs = lastActivityMs(),
                         nowMs = System.currentTimeMillis(),
-                        limitMs = idleAfterTextMs,
+                        limitMs = idleLimitMs(),
                     )
                 },
             ) {
@@ -1897,7 +1907,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.w(
                     TAG,
                     "thinking_trace watchdog_cut reason=pass_idle_after_text visibleChunks=${visibleChunkCount.get()} " +
-                        "idle_ms=${System.currentTimeMillis() - lastVisibleMs.get()} " +
+                        "idle_ms=${System.currentTimeMillis() - lastActivityMs()} " +
                         "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
                         "side_effect_tool=${sideEffectToolRan.get()}",
                 )
@@ -1910,13 +1920,15 @@ class LiteRtInferenceEngine @Inject constructor(
                 close()
             }
             if (!cut) Log.d(TAG, "thinking_trace idle_after_text_cut_skipped")
+            return cut
         }
 
         // Shared by the char budget, the wall-clock backstop, and the send timeouts (#2591). A send timeout ends a pass that
         // ran a side-effecting tool too: the cut keeps the tool's result, and the caller never re-runs the tool.
-        fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String) {
+        // Returns false when the cut was refused, so the watchdog keeps running (#2603 review H2).
+        fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String): Boolean {
             val sendTimeout = reason.startsWith(WATCHDOG_SEND_TIMEOUT_PREFIX)
-            stream.cutThinkingBudget(
+            return stream.cutThinkingBudget(
                 // Checked under the terminal lock, the same lock the tool-in-flight flag is set under (#2591).
                 stillRunaway = {
                     visibleChunkCount.get() == 0 && !toolInFlight.get() && (sendTimeout || !sideEffectToolRan.get())
@@ -1969,12 +1981,12 @@ class LiteRtInferenceEngine @Inject constructor(
                     if (!toolInFlight.get() &&
                         isIdleAfterTextTimedOut(
                             visibleChunks = visibleChunkCount.get(),
-                            lastVisibleMs = lastVisibleMs.get(),
+                            lastVisibleMs = lastActivityMs(),
                             nowMs = System.currentTimeMillis(),
-                            limitMs = idleAfterTextMs,
-                        )
-                    ) {
+                            limitMs = idleLimitMs(),
+                        ) &&
                         cutIdleAfterText(stream)
+                    ) {
                         return@launch
                     }
                     continue
@@ -2016,10 +2028,8 @@ class LiteRtInferenceEngine @Inject constructor(
                         else "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_visible_text"
                     else -> null
                 }
-                if (reason != null) {
-                    cutRunawayThinking(stream, reason)
-                    return@launch
-                }
+                // A refused cut keeps the watchdog running: the next tick checks again (#2603 review H2).
+                if (reason != null && cutRunawayThinking(stream, reason)) return@launch
             }
         }
 
@@ -2092,6 +2102,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                     ) return
                                     val toolResponses = ArrayList<Content>(message.toolCalls.size)
                                     var activeToolName = "unknown"
+                                    // Size of the responses the continuation prefills, for its idle allowance (#2603, M2).
+                                    var toolResultChars = 0
                                     try {
                                         for (toolCall in message.toolCalls) {
                                             if (!stream.isActive()) return
@@ -2112,6 +2124,7 @@ class LiteRtInferenceEngine @Inject constructor(
                                                 )
                                             }
                                             if (!stream.isActive()) return
+                                            toolResultChars += result.toString().length
                                             toolResponses += Content.ToolResponse(toolCall.name, result)
                                         }
                                     } catch (e: Exception) {
@@ -2137,6 +2150,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                         sendStartedMs.set(System.currentTimeMillis())
                                         // The idle clock restarts too: the time a tool ran is not silence (#2595).
                                         lastVisibleMs.set(System.currentTimeMillis())
+                                        // The continuation's first visible token gets the prefill allowance for the tool response (#2603, M2).
+                                        idleAllowanceMs.set(if (prefillOverridden) 0L else prefillAllowanceMs(toolResultChars))
                                         toolInFlight.set(false)
                                     }
 
