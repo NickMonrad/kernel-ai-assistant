@@ -399,6 +399,31 @@ class QuickIntentRouter(
     )
     private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
 
+    // #2566 — a negation directly before an action verb ("can't set a timer", "didn't set my alarm", "won't turn on the
+    // torch") is a complaint or a statement, not a command. The clause from the negation to the next punctuation is
+    // dropped before routing, so "don't stop the music, set a timer" still routes the timer. Only a few words may sit
+    // between the negation and the verb (subject pronouns, "just", "be", "have"). So "don't forget to remind me" and
+    // "remind me not to eat late" (the infinitive "to" is not in the list) and "set an alarm, don't be late" (no verb
+    // after "be") still route. "can you set a timer" has no negation and routes.
+    private val NEGATED_ACTION_CLAUSE_RE = Regex(
+        """\b(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|wasn['’]?t|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|never|not)\s+(?:(?:you|me|i|we|just|also|even|really|actually|ever|yet|be|have|been)\s+)*(?:set|setting|create|add|make|start|schedule|book|remind|cancel|delete|remove|clear|dismiss|stop|turn|switch|enable|disable|text|send|call|ring|dial|play|open|save|note|log|remember)\b.*?(?=[.!?,;:](?:\s|$)|$)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NEGATED_CLAUSE_EDGE_RE = Regex(
+        """^[\s,;:.!?]+|[\s,;:.!?]+$|^(?:and|but|then|so)\s+|\s+(?:and|but|then|so)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NEGATED_CLAUSE_FILLER_ONLY_RE = Regex(
+        """(?:(?:hey|ok|okay|jandal|and|but|then|so|please)\b[\s,]*)*""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** The input with every negated action clause removed, or null when nothing else is left to route. */
+    private fun withoutNegatedActionClauses(text: String): String? {
+        val remainder = NEGATED_ACTION_CLAUSE_RE.replace(text, " ").replace(NEGATED_CLAUSE_EDGE_RE, "").trim()
+        return remainder.takeUnless { it.isEmpty() || NEGATED_CLAUSE_FILLER_ONLY_RE.matches(it) }
+    }
+
     private val DOTTED_MERIDIEM_RE = Regex("""\b([ap])\.m\b\.?""", RegexOption.IGNORE_CASE)
 
     private val O_CLOCK_RE = Regex("""\s*o[’']?clock\b""", RegexOption.IGNORE_CASE)
@@ -5773,7 +5798,7 @@ class QuickIntentRouter(
         RouteResult.FallThrough(input = input.trim())
     }
 
-    private fun routeUnguarded(input: String): RouteResult {
+    private fun routeUnguarded(input: String, regexOnly: Boolean = false): RouteResult {
         // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
         val trimmed = INTENT_PREFIX_RE.replace(stripWakeLead(input), "")
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
@@ -5783,6 +5808,18 @@ class QuickIntentRouter(
         // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
         if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
+        }
+        // #2566 — a negated action clause is never a command. Route what is left after it ("don't stop the music, set a
+        // timer" → the timer). When nothing else is left, or the rest falls through, the whole input goes to the LLM.
+        if (NEGATED_ACTION_CLAUSE_RE.containsMatchIn(trimmed)) {
+            val remainder = withoutNegatedActionClauses(trimmed) ?: return RouteResult.FallThrough(input = trimmed)
+            // The rest is routed by the regex stage only: the classifier never sees a fragment such as "I".
+            val routed = routeUnguarded(remainder, regexOnly = true)
+            return if (routed is RouteResult.RegexMatch || routed is RouteResult.NeedsSlot) {
+                routed
+            } else {
+                RouteResult.FallThrough(input = trimmed)
+            }
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
@@ -5891,7 +5928,7 @@ class QuickIntentRouter(
 
 
         // Stage 2: BERT-tiny classifier (if available). #2455 — skipped for a long input, see LONG_INPUT_CHARS.
-        (if (longInput) null else classifier)?.let { cls ->
+        (if (longInput || regexOnly) null else classifier)?.let { cls ->
             val result = cls.classify(trimmed)
             // #1455 — same daypart guard as Stage 1: never let the classifier claim a
             // get_weather answer for wording the weather skill cannot represent.
