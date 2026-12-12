@@ -135,9 +135,15 @@ The rules:
   sets the alarm. "Could you not set an alarm" stays a negation, as it is today.
 - **Text normalisation.** Apostrophe and STT-comma normalisation (today's `regexNormalized`) moves here, so every
   later step sees one text.
-- **Actions' preparation.** Actions' `normalizeVoiceCommand` preparation moves here too: spoken times and numbers,
-  mishearings, and the list ellipsis. Every caller then sends the router the same text, and chat's re-route of a
-  handed-off query gets the same verdict as Actions.
+- **Actions' voice preparation** moves here, behind an input-mode flag: `route(text, inputMode)`. Today Actions runs
+  `normalizeVoiceCommand` on voice input only (`ActionsViewModel` 1812).
+  - It never runs on typed input.
+  - **Word-changing rewrites** (mishearings such as `\bsarah\s+a\b` → "set a" at 3539, and the list ellipsis) build
+    a **matching copy** only. Slot values, payloads and the classifier keep the user's words. This follows the #2551
+    rule that every step sees the same stripped text (`QuickIntentRouter.kt` 5935).
+  - **Value-preserving rewrites** (spoken numbers and times, "seven thirty" → "7:30") may feed number and time
+    slots, because they change the form, not the words.
+  - Chat's re-route of a handed-off voice query passes the same input mode, so it gets the same verdict as Actions.
 - **What it replaces:**
   - `WAKE_LEAD_RE` and `INTENT_PREFIX_RE`;
   - `PRONOUNCE_GREETING_LEAD`;
@@ -293,7 +299,14 @@ wins. "X's route" means X routed alone through step 4 and **read, not run**:
   - No best guess, so the recovery orchestrator does nothing.
   - Chat treats a framed fall-through as a **non-tool turn**: no tool rules in the prompt. `looksLikeToolQuery` is not
     consulted for that turn.
-  - Any `run_intent` call to a **mutating** intent is refused for that turn.
+  - Any call to a **mutating tool** is refused for that turn. `KernelAIToolSet` checks this at dispatch, for every
+    tool:
+    - `runIntent` is gated by the target intent's `mutates` flag;
+    - `saveMemory` is always mutating;
+    - `runJs` is treated as mutating, because a skill script can have side effects;
+    - `loadSkill`, `getWeather`, `queryWikipedia`, `searchMemory`, `convertCurrency` and `getSystemInfo` are read-only.
+
+    Example: "don't save my address" is a `Negation` turn, so the model cannot call `saveMemory`.
 - **Several clauses.** The hand-off carries the strictest verdict among the clauses that fall through (step 2).
 - **Actions and the widget.** They hand the text to chat. With the shared lead step, chat's route of the same text
   gives the same verdict. If a caller ever hands over different text, the verdict travels in the hand-off.
@@ -317,7 +330,7 @@ wins. "X's route" means X routed alone through step 4 and **read, not run**:
 - The flag is the single source for three checks:
   - the question frame (frame 4);
   - the orchestrator, which never executes a mutating best guess without confirmation;
-  - the framed-turn `run_intent` gate.
+  - the framed-turn tool gate in `KernelAIToolSet`.
 - A unit test fails when a router intent has no contract, flag or kind.
 
 **Other rules:**
@@ -362,8 +375,8 @@ deleted only when** two things hold:
 | PR | Adds | Fixes rows from | Guards it should make redundant |
 |---|---|---|---|
 | 0 | Golden table, JVM runner (pinned clock, spy classifier), device runner, baseline. Routes `LocalDate.now()` and `Clock.systemDefaultZone()` through the constructor clock. No routing change. | — | — |
-| 1 | Lead step (`RouterLeads`), shared with feature/chat, with Actions' `normalizeVoiceCommand` moved in | #2620; "kia ora Jandal, remind me to cancel the alarm"; "can't you just set an alarm for 7" | `WAKE_LEAD_RE` + `INTENT_PREFIX_RE` (merged), `PRONOUNCE_GREETING_LEAD`, the per-pattern optional "please / can you / kia ora" leads (removed gradually) |
-| 2a | Framed fall-through: `FallThrough.frame`, chat's non-tool turn, the mutating `run_intent` gate, the `mutates` flag, `routePayload` | Rows with a `Negation` / `Question` / `Statement` verdict check the chat turn type | — |
+| 1 | Lead step (`RouterLeads`), shared with feature/chat, with Actions' voice preparation moved in behind `inputMode` | #2620; "kia ora Jandal, remind me to cancel the alarm"; "can't you just set an alarm for 7" | `WAKE_LEAD_RE` + `INTENT_PREFIX_RE` (merged), `PRONOUNCE_GREETING_LEAD`, the per-pattern optional "please / can you / kia ora" leads (removed gradually) |
+| 2a | Framed fall-through: `FallThrough.frame`, chat's non-tool turn, the mutating-tool gate at `KernelAIToolSet` dispatch, the `mutates` flag and contract `kind`, `routePayload` | Rows with a `Negation` / `Question` / `Statement` verdict check the chat turn type | — |
 | 2 | Frames 2–4 (negation, statement, question) and the adjunct rule. Needs 2a. | "should I set an alarm", "did I set an alarm" | `NEGATED_COMMAND_HEAD_RE` (moved, not lost), `PAST_CANCEL_RE`, the veto halves of `TIMER_CANCEL_VETO_LEAD_RE`, `DND_NEGATION_OR_SCHEDULE_RE`, `TRACK_QUESTION_OR_LIST_RE`, and the repeated classifier-stage copies |
 | 3 | Frame 5: remind | #2615, #2582 rows, "tomorrow remind me to cancel the alarm" | `REMIND_CANCEL_TASK_RE`, `REMIND_CANCEL_BLOCKED_INTENTS`, `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE`, `REMEMBER_CANCEL_TASK_RE` |
 | 4 | Frames 6–8: remember, don't forget (to / that / noun phrase), forget | #2622 (first half), #2610, #2619 (with bulk add), the owner's D2 / D3 rows | `forgetToAddRewrite` + `ADD_ITEM_NOT_LIST_RE` + `NEGATION_IN_ITEM_RE` (#2613; exclusions reused by the grocery check), `FORGET_AND_COMMAND_RE`, `FORGET_COMMAND_START_RE`, the recursive veto |
@@ -398,7 +411,7 @@ build after each PR, so a device regression can be compared with the old path.
 - **A framed turn must not act through the model.** This holds only once PR 2a lands.
   - Framed fall-throughs carry no best guess.
   - Chat makes them non-tool turns.
-  - Mutating `run_intent` calls are refused for that turn.
+  - Mutating tool calls (`runIntent` to a mutating intent, `saveMemory`, `runJs`) are refused for that turn.
 - **Joined requests (D1).**
   - Doing both means a misjudged split can run two commands where the user meant one.
   - A split needs a separator followed by a head. Owning frames (6, 6b, 9, 10a, 11) are never split, and payload
