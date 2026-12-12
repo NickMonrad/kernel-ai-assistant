@@ -79,7 +79,8 @@ class QuickIntentCalendarYearDeviceTest {
 
     @Test
     fun amPmSuffixesColonsAndDotsAreNotBareHours() {
-        assertEquals(null, calendarParams("add dentist on June 5 3pm to my calendar")["time"])
+        // #2536: "3pm" after a day and month is the time, read as written.
+        assertEquals("3pm", calendarParams("add dentist on June 5 3pm to my calendar")["time"])
         assertEquals(null, calendarParams("add dentist on June 5 3:30 to my calendar")["time"])
         assertEquals(null, calendarParams("add dentist on June 5 2.30 to my calendar")["time"])
     }
@@ -205,6 +206,38 @@ class QuickIntentCalendarYearDeviceTest {
         // An explicit "for 7pm" keeps priority over the house number after "at" (#2521 review).
         assertEquals("7pm", calendarParams("add dinner for 7pm at 12 Queen St to my calendar")["time"])
         assertEquals("7pm", calendarParams("add dinner on June 5 for 7pm at 12 Queen St to my calendar")["time"])
+    }
+
+    // #2536 on device: the day and month regexes, "for <duration>" and the "at" word boundary run on the Android ICU engine.
+
+    @Test
+    fun forDurationIsNotATimeAfterMonthDay() {
+        val params = calendarParams("add dentist on June 5 3 for 2 hours to my calendar")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:00", params["time"])
+    }
+
+    @Test
+    fun tonightAfterMonthDayIsADayPartAndAsksAmPm() {
+        val params = calendarParams("add dentist on June 5 3 tonight to my calendar")
+        assertEquals("5 June", params["date"])
+        assertEquals("true", params["ambiguous_time"])
+    }
+
+    @Test
+    fun atInsideAWordIsNotATime() {
+        assertEquals("15:00", calendarParams("create an event called great 8 at 3 tomorrow")["time"])
+    }
+
+    @Test
+    fun addToTheListIsNotACreateList() {
+        assertEquals(false, router.route("add eggs to the list tonight at 3").intentIs("create_list"))
+    }
+
+    private fun QuickIntentRouter.RouteResult.intentIs(name: String): Boolean = when (this) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == name
+        is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName == name
+        else -> false
     }
 
     private fun QuickIntentRouter.RouteResult.isCalendar(): Boolean = when (this) {

@@ -226,10 +226,54 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
-    fun `an am or pm after the number is not a bare hour`() {
+    fun `an am or pm after the number is a time, not a bare hour (#2536)`() {
         val params = extractParams("add dentist on June 5 3pm")
         assertEquals("5 June", params["date"])
+        assertEquals("3pm", params["time"])
+        assertEquals("3:30 pm", extractParams("add dentist on 5 June 3:30 pm")["time"])
+        assertEquals("3pm", extractParams("add dentist on June 5 3pm to my calendar")["time"])
+    }
+
+    @Test
+    fun `a trailing number with no am or pm and no at time is still a bare hour (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 3")["date"])
+    }
+
+    @Test
+    fun `tonight after a day and month is a day part, not the date (#2536)`() {
+        val params = extractParams("add dentist on June 5 3 tonight")
+        assertEquals("5 June", params["date"])
+        assertEquals("true", params[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
         assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `tonight with no day and month stays a relative date (#2536)`() {
+        assertEquals("tonight", extractParams("add dentist tonight at 7")["date"])
+        assertEquals("19:00", extractParams("add dentist tonight at 7")["time"])
+    }
+
+    @Test
+    fun `a for duration is not a time, so the trailing hour keeps its time (#2536)`() {
+        val params = extractParams("add dentist on June 5 3 for 2 hours")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:00", params["time"])
+        assertEquals("15:00", extractParams("add dentist tomorrow for 2 hours at 3")["time"])
+        assertEquals("15:00", extractParams("schedule a meeting tomorrow for 30 minutes at 3")["time"])
+    }
+
+    @Test
+    fun `a for head count is not a time (#2536)`() {
+        assertEquals("19:00", extractParams("book a table for 4 people at 7")["time"])
+        assertEquals(null, extractParams("book a table for 4 people")["time"])
+    }
+
+    @Test
+    fun `at inside a word is not a time (#2536)`() {
+        assertEquals("15:00", extractParams("create an event called great 8 at 3 tomorrow")["time"])
+        assertEquals("08:00", extractParams("meet at 8 tomorrow")["time"])
+        assertEquals("15:00", extractParams("add dentist at 3 tomorrow")["time"])
     }
 
     @Test
