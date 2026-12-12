@@ -1,0 +1,40 @@
+package com.kernel.ai.feature.chat
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Runs the #2583 raw tool-call detector on a device. Android's `java.util.regex` is ICU-backed while JVM unit
+ * tests use the JDK engine, so a construct that compiles or matches differently on Android passes JVM tests and
+ * fails only here. BARE_TOOL_CALL_SHAPE_REGEX is a file-level val, so a compile failure would break every chat
+ * turn. Cases match the JVM tests in ChatTextUtilsTest (RawToolCallTests).
+ */
+@RunWith(AndroidJUnit4::class)
+class LooksLikeRawToolCallDeviceTest {
+
+    @Test
+    fun existing_wrapper_and_json_shapes_are_detected_on_android_regex() {
+        assertTrue(looksLikeRawToolCall("<|tool_call>call:run_intent{intent_name:<|\"|>meal_planner<|\"|>}"))
+        assertTrue(looksLikeRawToolCall("""{"name":"load_skill","arguments":{"skill_name":"meal_planner"}}"""))
+    }
+
+    @Test
+    fun bare_call_shapes_are_detected_on_android_regex() {
+        assertTrue(looksLikeRawToolCall("call:query_wikipedia{query:<|\"|>Wellington weather<|\"|>}"))
+        assertTrue(looksLikeRawToolCall("query_wikipedia(query=\"Wellington weather\")"))
+        assertTrue(looksLikeRawToolCall("query_wikipedia..."))
+        assertTrue(looksLikeRawToolCall("Let me check that for you. query_wikipedia(query=\"Wellington weather\")"))
+        assertTrue(looksLikeRawToolCall("<tool_call>query_wikipedia(query=\"Wellington weather\")"))
+    }
+
+    @Test
+    fun normal_and_prose_replies_are_not_detected_on_android_regex() {
+        assertFalse(looksLikeRawToolCall("Here are the three meals I came up with."))
+        assertFalse(looksLikeRawToolCall("On Wikipedia: the week is a unit of time equal to seven days."))
+        assertFalse(looksLikeRawToolCall("You can ask me to use the \"query_wikipedia\" skill for facts."))
+        assertFalse(looksLikeRawToolCall("Jandal uses `query_wikipedia` for factual lookups."))
+    }
+}
