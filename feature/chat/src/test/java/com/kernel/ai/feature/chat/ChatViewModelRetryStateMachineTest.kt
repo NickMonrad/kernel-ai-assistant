@@ -2847,6 +2847,45 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `a read tool pass cut before its reply shows the tool's visible result, not the fallback (#2595)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupSkill("query_wikipedia", SkillResult.Success("Ada Lovelace was an English mathematician."))
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flow {
+                realToolSet.queryWikipedia("Ada Lovelace")
+                emit(GenerationResult.Complete(durationMs = 0))
+            },
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        assertTrue(savedContents.last().contains("Ada Lovelace was an English mathematician."), savedContents.last())
+        assertFalse(savedContents.last().contains("lost my train of thought"), savedContents.last())
+    }
+
+    @Test
+    fun `a pass cut after visible text keeps the partial reply and says how to retry (#2595)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(GenerationResult.Token("Noted: apple, banana, kiwi."), GenerationResult.Complete(durationMs = 0)),
+            flowOf(
+                GenerationResult.Token("The third item is"),
+                GenerationResult.Complete(durationMs = 0, interruptedAfterText = true),
+            ),
+        )
+
+        sendBlankRetryTurns()
+
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertTrue(savedContents.last().startsWith("The third item is"), savedContents.last())
+        assertTrue(savedContents.last().contains("Send your message again to retry"), savedContents.last())
+        assertFalse(savedContents.last().contains("lost my train of thought"), savedContents.last())
+    }
+
+    @Test
     fun `a later blank turn with no tool does not repeat an earlier confirmation`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         setupSkill("save_memory", SkillResult.Success("\u2713 Saved: \"apples\"."))

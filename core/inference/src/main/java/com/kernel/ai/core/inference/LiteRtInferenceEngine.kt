@@ -154,6 +154,19 @@ internal const val PREFILL_CPU_SAFE_TOKENS_PER_SEC = 20L
 internal fun prefillAllowanceMs(promptChars: Int): Long =
     (promptChars / THINKING_CHARS_PER_TOKEN) * 1_000L / PREFILL_CPU_SAFE_TOKENS_PER_SEC
 
+/**
+ * Idle bound for a pass that has shown visible text (#2595). Measured from the last visible token, not the send start, and
+ * never while a tool runs. Generous on purpose: a long CPU pause is not a stall, but a silent native stream holds the lock.
+ */
+internal const val PASS_IDLE_AFTER_TEXT_MS = 90_000L
+
+/** Debug-only override for [PASS_IDLE_AFTER_TEXT_MS], read from Settings.Global like [DEBUG_THINKING_WALL_CLOCK_SETTING] (#2595). */
+private const val DEBUG_IDLE_AFTER_TEXT_SETTING = "pr2595_idle_after_text_ms"
+
+/** True when a pass with visible text has had no visible token for [limitMs] (#2595). */
+internal fun isIdleAfterTextTimedOut(visibleChunks: Int, lastVisibleMs: Long, nowMs: Long, limitMs: Long): Boolean =
+    visibleChunks > 0 && nowMs - lastVisibleMs >= limitMs
+
 /** The one tool with no side effect: it only loads skill instructions. Any other tool call stops the thinking cuts (#2419). */
 private const val READ_ONLY_TOOL_NAME = "load_skill"
 
@@ -1175,6 +1188,9 @@ class LiteRtInferenceEngine @Inject constructor(
     /** Overrides [THINKING_WALL_CLOCK_MS] so tests can exercise the wall-clock cut (#2419). */
     internal var thinkingWallClockOverrideMs: Long? = null
 
+    /** Overrides [PASS_IDLE_AFTER_TEXT_MS] so tests can cut a pass that went silent after visible text (#2595). */
+    internal var idleAfterTextOverrideMs: Long? = null
+
     /** Overrides [NATIVE_SETTLE_TIMEOUT_MS] for the thinking-cut settle so tests can exercise its timeout (#2419). */
     internal var thinkingCutSettleOverrideMs: Long? = null
 
@@ -1483,10 +1499,15 @@ class LiteRtInferenceEngine @Inject constructor(
     }
 
     /** Debug builds only: the [DEBUG_THINKING_WALL_CLOCK_SETTING] override in ms, or null when unset (#2419). */
-    private fun debugThinkingWallClockMs(): Long? {
+    private fun debugThinkingWallClockMs(): Long? = debugSettingMs(DEBUG_THINKING_WALL_CLOCK_SETTING)
+
+    /** Debug builds only: the [DEBUG_IDLE_AFTER_TEXT_SETTING] override in ms, or null when unset (#2595). */
+    private fun debugIdleAfterTextMs(): Long? = debugSettingMs(DEBUG_IDLE_AFTER_TEXT_SETTING)
+
+    private fun debugSettingMs(name: String): Long? {
         if (!BuildConfig.DEBUG) return null
         return try {
-            Settings.Global.getLong(context.contentResolver, DEBUG_THINKING_WALL_CLOCK_SETTING, 0L).takeIf { it > 0 }
+            Settings.Global.getLong(context.contentResolver, name, 0L).takeIf { it > 0 }
         } catch (e: Exception) {
             null
         }
@@ -1814,6 +1835,9 @@ class LiteRtInferenceEngine @Inject constructor(
             prefillAllowanceMs((chatConfig?.systemPrompt?.length ?: 0) + userMessage.length)
         }
         val lastCallbackMs = AtomicLong(start)
+        // When the last visible token was emitted, or when a tool finished (#2595). The idle cut after text is measured from this.
+        val lastVisibleMs = AtomicLong(start)
+        val idleAfterTextMs = idleAfterTextOverrideMs ?: debugIdleAfterTextMs() ?: PASS_IDLE_AFTER_TEXT_MS
         var lastTracedFedChars = 0
         // Set once a runaway pass is cut; completed by the last send's terminal native callback (#2419). The cut waits for it
         // before releasing the lock, so the retry's conversation rebuild never closes the conversation under a running decode.
@@ -1852,7 +1876,40 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.i(TAG, "TTFT (Time to First Token): ${firstTokenMs}ms [backend=${_activeBackend.value}]")
             }
             visibleChunkCount.incrementAndGet()
+            lastVisibleMs.set(System.currentTimeMillis())
             trySend(GenerationResult.Token(delta))
+        }
+
+        // A pass that showed visible text then went silent past the idle bound (#2595). The partial text is kept and the
+        // flow ends with Complete(interruptedAfterText). Checked under the terminal lock, and never while a tool runs.
+        fun cutIdleAfterText(stream: ActiveStreamGeneration) {
+            val cut = stream.cutThinkingBudget(
+                stillRunaway = {
+                    !toolInFlight.get() && isIdleAfterTextTimedOut(
+                        visibleChunks = visibleChunkCount.get(),
+                        lastVisibleMs = lastVisibleMs.get(),
+                        nowMs = System.currentTimeMillis(),
+                        limitMs = idleAfterTextMs,
+                    )
+                },
+            ) {
+                thinkingCut.set(true)
+                Log.w(
+                    TAG,
+                    "thinking_trace watchdog_cut reason=pass_idle_after_text visibleChunks=${visibleChunkCount.get()} " +
+                        "idle_ms=${System.currentTimeMillis() - lastVisibleMs.get()} " +
+                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "side_effect_tool=${sideEffectToolRan.get()}",
+                )
+                trySend(
+                    GenerationResult.Complete(
+                        durationMs = System.currentTimeMillis() - start,
+                        interruptedAfterText = true,
+                    ),
+                )
+                close()
+            }
+            if (!cut) Log.d(TAG, "thinking_trace idle_after_text_cut_skipped")
         }
 
         // Shared by the char budget, the wall-clock backstop, and the send timeouts (#2591). A send timeout ends a pass that
@@ -1905,7 +1962,23 @@ class LiteRtInferenceEngine @Inject constructor(
             var lastSilenceLogMs = 0L
             while (true) {
                 delay(watchdogTickMs)
-                if (visibleChunkCount.get() > 0 || !stream.isActive()) return@launch
+                if (!stream.isActive()) return@launch
+                if (visibleChunkCount.get() > 0) {
+                    // Visible text has started: only the idle bound from the last token applies (#2595). The thought
+                    // budgets below never cut a pass with visible text.
+                    if (!toolInFlight.get() &&
+                        isIdleAfterTextTimedOut(
+                            visibleChunks = visibleChunkCount.get(),
+                            lastVisibleMs = lastVisibleMs.get(),
+                            nowMs = System.currentTimeMillis(),
+                            limitMs = idleAfterTextMs,
+                        )
+                    ) {
+                        cutIdleAfterText(stream)
+                        return@launch
+                    }
+                    continue
+                }
                 val now = System.currentTimeMillis()
                 if (BuildConfig.DEBUG) {
                     val silentMs = now - lastCallbackMs.get()
@@ -2062,6 +2135,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                         // does not count against the continuation's timeout (#2591). The clock restarts
                                         // before the flag clears, so a cut check never sees a stale start with the flag down.
                                         sendStartedMs.set(System.currentTimeMillis())
+                                        // The idle clock restarts too: the time a tool ran is not silence (#2595).
+                                        lastVisibleMs.set(System.currentTimeMillis())
                                         toolInFlight.set(false)
                                     }
 

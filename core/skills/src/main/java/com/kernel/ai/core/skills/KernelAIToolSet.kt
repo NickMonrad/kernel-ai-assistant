@@ -202,6 +202,8 @@ class KernelAIToolSet @Inject constructor(
         private const val LOAD_SKILL_NAME = "load_skill"
         /** Tools that change device or memory state. Only their successes may be confirmed to the user (#2473). */
         private val ACTION_TOOL_NAMES = setOf("run_intent", "save_memory")
+        /** Read-only tools whose result is shown to the user if their pass is cut after the tool ran (#2595). */
+        private val VISIBLE_READ_RESULT_TOOL_NAMES = setOf("query_wikipedia", "get_weather")
         private val SAFE_IDENTIFIER_ARG = Regex("\"(skill_name|intent_name)\":\"([^\"]*)\"")
         private val TOMORROW_WORD = Regex("\\btomorrow\\b", RegexOption.IGNORE_CASE)
         private val TODAY_WORD = Regex("\\btoday\\b", RegexOption.IGNORE_CASE)
@@ -533,6 +535,20 @@ class KernelAIToolSet @Inject constructor(
      */
     fun actionSuccessTextInCurrentAttempt(): String? =
         attemptActionSuccesses.map { it.text }.takeIf { it.isNotEmpty() }?.joinToString("\n")
+
+    /**
+     * The visible result of the turn's last read-only tool, when that tool's result is meant for the user (#2595). Used when a
+     * pass is cut after the tool ran and the reply is blank. Only the allowlisted tools qualify: any other read result is
+     * text for the model and is never shown (see the read-only test in ChatViewModelRetryStateMachineTest).
+     */
+    fun readToolVisibleResultInTurn(): String? {
+        val name = terminalToolName ?: return null
+        if (name !in VISIBLE_READ_RESULT_TOOL_NAMES) return null
+        if (!terminalToolOutcome.isSuccess() || terminalToolWasDirectReply) return null
+        return terminalToolResult
+            ?.let(::toVisibleWikipediaEvidenceResult)
+            ?.takeIf(String::isNotBlank)
+    }
 
     /**
      * What voice speaks for the same successful action results, joined in call order, or null when there are none (#2473).

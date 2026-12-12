@@ -1454,6 +1454,9 @@ class ChatViewModel @Inject constructor(
         return true
     }
 
+    /** Appended to a reply cut after visible text went silent (#2595). The user retries by sending the message again. */
+    private val PASS_IDLE_CUT_NOTICE = "\n\n(Reply cut short: the model stopped responding. Send your message again to retry.)"
+
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
     private fun logBlankFallback(afterToolWithoutRetry: Boolean, toolConfirmationShown: Boolean = false) {
         Log.w(
@@ -4847,6 +4850,11 @@ class ChatViewModel @Inject constructor(
                             // A reply that reached the window after streaming keeps its text and is flagged for the UI only; the next turn rebuilds (N9, F7).
                             val cutAtWindow = result.contextTokenCount?.let { it >= activeContextWindowSize } == true
                             if (cutAtWindow) requestHistoryReplay("completionAtWindow")
+                            // A pass cut after visible text keeps its partial reply and says how to retry (#2595).
+                            if (result.interruptedAfterText) {
+                                Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
+                                accumulatedContent.append(PASS_IDLE_CUT_NOTICE)
+                            }
                             val fullContent = accumulatedContent.toString()
                             if (kernelAIToolSet.wasToolCalled()) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
@@ -4941,14 +4949,17 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
                                     // Read-only tools never reach here, so their instructions are never shown.
-                                    val toolConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    val actionConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    // A read tool's visible result (#2595): shown instead of the fallback when the pass is cut after it ran.
+                                    val readResult = if (actionConfirmation == null) kernelAIToolSet.readToolVisibleResultInTurn() else null
+                                    val toolConfirmation = actionConfirmation ?: readResult
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
                                     val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
-                                    val spokenFallback = if (toolConfirmation != null) {
-                                        kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
-                                    } else {
-                                        fallback
+                                    val spokenFallback = when {
+                                        actionConfirmation != null -> kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                        readResult != null -> readResult
+                                        else -> fallback
                                     }
                                     _messages.update { msgs ->
                                         msgs.map {
