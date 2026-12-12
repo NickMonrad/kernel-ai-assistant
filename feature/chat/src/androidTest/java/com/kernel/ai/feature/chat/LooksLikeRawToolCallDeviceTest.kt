@@ -31,6 +31,21 @@ class LooksLikeRawToolCallDeviceTest {
     }
 
     @Test
+    fun json_tool_call_shapes_are_detected_on_android_regex() {
+        assertTrue(looksLikeRawToolCall("{\"name\":\"query_wikipedia\"}"))
+        assertTrue(looksLikeRawToolCall("{\n\"name\": \"query_wikipedia\"}"))
+        assertTrue(looksLikeRawToolCall("{\"name\": \"queryWikipedia\"}"))
+        assertTrue(looksLikeRawToolCall("```json\n{\"name\": \"query_wikipedia\", \"arguments\": {}}\n```"))
+    }
+
+    @Test
+    fun json_names_that_are_not_tools_are_not_detected_on_android_regex() {
+        assertFalse(looksLikeRawToolCall("{\"name\": \"run_jsx\"}"))
+        assertFalse(looksLikeRawToolCall("{\"name\": \"load_skills\"}"))
+        assertFalse(looksLikeRawToolCall("The \"name\": \"get_weather\" field is set."))
+    }
+
+    @Test
     fun tool_code_and_plain_single_call_fences_are_detected_on_android_regex() {
         assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")\n```"))
         assertTrue(looksLikeRawToolCall("```\nquery_wikipedia(query=\"Wellington weather\")\n```"))
