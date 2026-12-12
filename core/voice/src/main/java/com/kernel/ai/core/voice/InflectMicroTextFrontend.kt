@@ -120,7 +120,13 @@ object InflectMicroTextFrontend {
      * Upper bound on characters in a reply's first speech chunk (#2505). The first chunk is the first audio, so it is
      * cut at a short sentence or clause boundary instead of waiting for a paragraph-sized chunk.
      */
-    const val MAX_FIRST_SPEECH_CHUNK_CHARS = 70
+    const val MAX_FIRST_SPEECH_CHUNK_CHARS = 90
+
+    /**
+     * Lower bound on the first chunk (#2505 follow-up): a tiny first clause ("Sure.") gives the next chunk too little
+     * time to synthesize, and the reply underruns. A cut shorter than this is not used.
+     */
+    const val MIN_FIRST_SPEECH_CHUNK_CHARS = 40
 
     /**
      * Splits normalized text into speech chunks of at most [maxChunkChars] characters, greedily packing whole
@@ -140,7 +146,7 @@ object InflectMicroTextFrontend {
         val text = normalizedText.trim()
         if (text.isEmpty()) return emptyList()
         if (firstChunkMaxChars != null && text.length > firstChunkMaxChars) {
-            splitFirstChunk(text, minOf(firstChunkMaxChars, maxChunkChars))?.let { (first, rest) ->
+            splitFirstChunk(text, minOf(firstChunkMaxChars, maxChunkChars), minOf(MIN_FIRST_SPEECH_CHUNK_CHARS, firstChunkMaxChars))?.let { (first, rest) ->
                 return listOf(first) + speechChunks(rest, maxChunkChars)
             }
         }
@@ -216,17 +222,17 @@ object InflectMicroTextFrontend {
     }
 
     /**
-     * Cuts [text] (trimmed, longer than [maxChars]) into a first chunk of at most [maxChars] and the rest (#2505). The
-     * cut goes at the longest sentence or clause boundary that fits; a word boundary is used only when no punctuation
-     * fits. Cuts never fall inside a number ([splitsNumber]). Returns null when no allowed boundary fits.
+     * Cuts [text] (trimmed, longer than [maxChars]) into a first chunk of [minChars] to [maxChars] characters and the
+     * rest (#2505). The cut goes at the longest sentence or clause boundary that fits; a word boundary is used only when
+     * no punctuation fits. Cuts never fall inside a number ([splitsNumber]). Returns null when no allowed cut fits.
      */
-    private fun splitFirstChunk(text: String, maxChars: Int): Pair<String, String>? {
+    private fun splitFirstChunk(text: String, maxChars: Int, minChars: Int): Pair<String, String>? {
         var punctuatedCut: Int? = null
         var wordCut: Int? = null
         for (index in text.indices) {
             if (!text[index].isWhitespace()) continue
             val head = text.substring(0, index).trimEnd()
-            if (head.isEmpty()) continue
+            if (head.isEmpty() || head.length < minChars) continue
             if (head.length > maxChars) break
             val rest = text.substring(index).trimStart()
             if (rest.isEmpty() || splitsNumber(head, rest)) continue
