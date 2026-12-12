@@ -135,14 +135,36 @@ object TranscriptNormaliser {
      * "and <amount> <unit>" tail. Anything else ("set a timeline", "set a time to leave", "set a time for
      * 5pm") is untouched. Digits are `[0-9]`, not `\d`, so the JVM and ICU engines match the same inputs.
      */
-    private val MISHEARD_SET_TIMER: Regex = run {
-        val amount = "(?:(?:twenty|thirty|forty|fifty|sixty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?" +
+    private const val TIMER_AMOUNT =
+        "(?:(?:twenty|thirty|forty|fifty|sixty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?" +
             "|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen" +
             "|sixteen|seventeen|eighteen|nineteen|[0-9]+)"
-        val unit = "(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)"
-        val duration = "half an hour|$amount $unit(?: (?:and )?$amount $unit)?"
-        Regex("""^(set|see) (a) (time|tim|timer)((?: for (?:$duration))?)$""", RegexOption.IGNORE_CASE)
-    }
+    private const val TIMER_UNIT = "(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)"
+    private const val TIMER_DURATION = "half an hour|$TIMER_AMOUNT $TIMER_UNIT(?: (?:and )?$TIMER_AMOUNT $TIMER_UNIT)?"
+
+    private val MISHEARD_SET_TIMER: Regex = Regex(
+        """^(set|see) (a) (time|tim|timer)((?: for (?:$TIMER_DURATION))?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * #2167 routing: connector mishears of the same command. "set a time of a five seconds", "set a time at for
+     * five seconds" become "set a timer for <duration>"; a dangling connector with no duration ("set a time of")
+     * becomes "set a timer", so the timer slot question is asked. The article before the duration is dropped, since
+     * the router reads "for five seconds". "time it" is rewritten only when a duration follows; alone it stays as heard.
+     */
+    private val MISHEARD_SET_TIMER_CONNECTED: Regex = Regex(
+        """^(set|see) (a) (time|tim) (?:(?:for|of|at) )+(?:(?:a|an) )?($TIMER_DURATION)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MISHEARD_SET_TIMER_DANGLING: Regex = Regex(
+        """^(set|see) (a) (time|tim)(?: (?:for|of|at))+$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MISHEARD_TIME_IT_DURATION: Regex = Regex(
+        """^(time) (it) (?:(?:for|of|at) )*(?:(?:a|an) )?($TIMER_DURATION)$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
      * "turn on the light" heard as "turn on the line" (#2386). Whole utterance only: a turn/switch on-or-off head,
@@ -235,6 +257,18 @@ object TranscriptNormaliser {
                 val head = "${m.groupValues[1].lowercase()}-${m.groupValues[3].lowercase()}"
                 Log.w(TAG, "MISHEARD_SET_TIMER applied head=$head duration=${if (m.groupValues[4].isNotEmpty()) "yes" else "no"}")
             }
+        }
+        MISHEARD_SET_TIMER_CONNECTED.matchEntire(out)?.let { m ->
+            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")} for ${m.groupValues[4]}"
+            Log.w(TAG, "MISHEARD_SET_TIMER connected applied duration=yes")
+        }
+        MISHEARD_SET_TIMER_DANGLING.matchEntire(out)?.let { m ->
+            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}"
+            Log.w(TAG, "MISHEARD_SET_TIMER dangling applied duration=no")
+        }
+        MISHEARD_TIME_IT_DURATION.matchEntire(out)?.let { m ->
+            out = "${matchCase(m.groupValues[1], "set")} a timer for ${m.groupValues[3]}"
+            Log.w(TAG, "MISHEARD_TIME_IT applied duration=yes")
         }
         MISHEARD_LIGHT_COMMAND.find(out)?.let { m ->
             out = "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[3]} ${matchCase(m.groupValues[4], "light")}"
