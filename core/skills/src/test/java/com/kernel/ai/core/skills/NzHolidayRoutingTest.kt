@@ -54,6 +54,14 @@ class NzHolidayRoutingTest {
     }
 
     @Test
+    fun `when's Queen's Birthday this year routes with the this year word`() {
+        val match = regexMatch("when's Queen's Birthday this year")
+        assertEquals("get_date_diff", match.intent.intentName)
+        assertEquals("Queen's Birthday", match.intent.params["target_date"])
+        assertEquals("this", match.intent.params["year"])
+    }
+
+    @Test
     fun `when is a non-holiday this year still falls through to the model`() {
         val result = router.route("when is Christmas this year")
         assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, result, "result=$result")

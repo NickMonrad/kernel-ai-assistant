@@ -160,6 +160,8 @@ class NzPublicHolidaysTest {
         "labour day, LABOUR_DAY",
         "Labor Day, LABOUR_DAY",
         "Matariki, MATARIKI",
+        "Queen's Birthday, KINGS_BIRTHDAY",
+        "queens birthday, KINGS_BIRTHDAY",
         "the Matariki, MATARIKI",
     )
     fun nameOfMatchesHolidayPhrases(text: String, expected: String) {
@@ -170,7 +172,29 @@ class NzPublicHolidaysTest {
     fun nameOfIgnoresOtherPhrases() {
         assertNull(NzPublicHolidays.nameOf("Christmas"))
         assertNull(NzPublicHolidays.nameOf("mum's birthday"))
-        assertNull(NzPublicHolidays.nameOf("Queen's Birthday"))
+    }
+
+    @Test
+    fun queensBirthdayIsTheKingsBirthdayPublicHoliday() {
+        // The holiday was renamed from Queen's Birthday to King's Birthday in 2023.
+        val today = LocalDate.of(2026, 3, 1)
+        assertEquals(LocalDate.of(2026, 6, 1), date(answer("Queen's Birthday", yearWord = "this", today = today)))
+        assertEquals(LocalDate.of(2027, 6, 7), date(answer("queen's birthday", yearWord = "next", today = today)))
+    }
+
+    @Test
+    fun trailingPunctuationDoesNotStopTheAnswer() {
+        val today = LocalDate.of(2026, 1, 10)
+        assertEquals(LocalDate.of(2026, 7, 10), date(answer("Matariki?", today = today)))
+        assertEquals(LocalDate.of(2026, 6, 1), date(answer("King's Birthday?", today = today)))
+        assertEquals(LocalDate.of(2026, 10, 26), date(answer("Labour Day!", today = today)))
+    }
+
+    @Test
+    fun explicitYearWithIn() {
+        val today = LocalDate.of(2026, 1, 10)
+        assertEquals(LocalDate.of(2027, 6, 25), date(answer("Matariki in 2027", today = today)))
+        assertEquals(LocalDate.of(2027, 6, 7), date(answer("King's Birthday in 2027?", today = today)))
     }
 
     @Test
@@ -185,7 +209,7 @@ class NzPublicHolidaysTest {
     }
 
     @ParameterizedTest(name = "\"{0}\" is a calendar birthday")
-    @CsvSource("mum's birthday", "Sam's birthday", "my birthday", "Freya birthday")
+    @CsvSource("mum's birthday", "Sam's birthday", "my birthday", "Freya birthday", "Mike King's birthday", "Mike Queen's birthday")
     fun ordinaryBirthdaysStillUseTheCalendar(text: String) {
         assertFalse(NzPublicHolidays.isRoyalBirthday(text))
     }

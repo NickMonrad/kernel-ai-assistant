@@ -2952,8 +2952,8 @@ class NativeIntentHandler @Inject constructor(
             return SkillResult.DirectReply(message, spokenSummary = message)
         }
         val targetDate = (holidayAnswer as? NzHolidayAnswer.Date)?.date
-        ?: parseDateString(targetStr, preferPast = preferPast)
-        ?: run {
+            ?: parseDateString(targetStr, preferPast = preferPast)
+            ?: run {
             val selfDateLabel = canonicalSelfImportantDateLabel(targetStr)
             if (selfDateLabel != null) {
                 val message = "I don't know your $selfDateLabel yet. " +

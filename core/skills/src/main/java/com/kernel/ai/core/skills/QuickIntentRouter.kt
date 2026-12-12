@@ -4303,7 +4303,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "get_date_diff",
             regex = Regex(
-                """when(?:\s+is|'s|’s)\s+(?:the\s+)?(king['’]?s\s+birthday|labou?r\s+day|matariki)\s+(this|next)\s+year\b""",
+                """when(?:\s+is|'s|’s)\s+(?:the\s+)?(king['’]?s\s+birthday|queen['’]?s\s+birthday|labou?r\s+day|matariki)\s+(this|next)\s+year\b""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ ->

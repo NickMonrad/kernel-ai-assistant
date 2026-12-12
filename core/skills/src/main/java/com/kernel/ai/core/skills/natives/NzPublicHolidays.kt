@@ -52,13 +52,13 @@ internal object NzPublicHolidays {
     /** The holiday a user's phrase names, or null. Apostrophes, a leading "the" and case are ignored. */
     fun nameOf(text: String): NzPublicHoliday? {
         val normalized = text.lowercase(Locale.ENGLISH)
-            .replace(Regex("[''’`]"), "")
+            .replace(Regex("[‘’'`]"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
             .removePrefix("the ")
             .trim()
         return when (normalized) {
-            "kings birthday", "king birthday" -> NzPublicHoliday.KINGS_BIRTHDAY
+            "kings birthday", "king birthday", "queens birthday", "queen birthday" -> NzPublicHoliday.KINGS_BIRTHDAY
             "labour day", "labor day" -> NzPublicHoliday.LABOUR_DAY
             "matariki", "matariki day" -> NzPublicHoliday.MATARIKI
             else -> null
@@ -72,8 +72,10 @@ internal object NzPublicHolidays {
     fun isRoyalBirthday(text: String): Boolean =
         ROYAL_BIRTHDAY.containsMatchIn(text)
 
-    private val ROYAL_BIRTHDAY = Regex("""\b(?:king|queen)(?:['’]s|s)?\s+birthday\b""", RegexOption.IGNORE_CASE)
-    private val TRAILING_YEAR = Regex("""^(.+?)\s+(\d{4})$""")
+    private val ROYAL_BIRTHDAY =
+        Regex("""^\s*(?:the\s+)?(?:king|queen)(?:['’]s|s)?\s+birthday\s*$""", RegexOption.IGNORE_CASE)
+    private val TRAILING_YEAR = Regex("""^(.+?)\s+(?:in\s+)?(\d{4})$""")
+    private val TRAILING_PUNCTUATION = Regex("""[?.!]+$""")
 
     /**
      * Answers a holiday question.
@@ -83,7 +85,7 @@ internal object NzPublicHolidays {
      * Returns null when [text] names no NZ public holiday.
      */
     fun answer(text: String, yearWord: String?, today: LocalDate, preferPast: Boolean): NzHolidayAnswer? {
-        val trimmed = text.trim()
+        val trimmed = text.trim().replace(TRAILING_PUNCTUATION, "").trim()
         val trailing = TRAILING_YEAR.matchEntire(trimmed)
         val holiday = nameOf(trailing?.groupValues?.get(1) ?: trimmed) ?: return null
         val explicitYear = trailing?.groupValues?.get(2)?.toInt()

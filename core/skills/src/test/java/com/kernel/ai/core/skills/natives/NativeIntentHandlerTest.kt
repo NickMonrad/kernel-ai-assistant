@@ -4230,6 +4230,28 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `get_date_diff a named person's King birthday still uses the calendar`() {
+        // #2447 review: only a royal birthday phrase is excluded. "Mike King's birthday" is a calendar birthday.
+        stubNoStoredOrCalendarDates(hasCalendarPermission = true)
+        every { calendarBirthdayLookup.findBirthday("Mike King's birthday") } returns
+            CalendarBirthdayLookup.BirthdayEntry("Mike King", "mike king", 3, 14)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Mike King's birthday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.DirectReply).content.contains("Mar"), "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff a named person's King birthday asks for calendar permission when denied`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Mike King's birthday"))
+
+        assertCapabilityRequired(result, CapabilityKey.CalendarLookup, "get_date_diff")
+    }
+
+    @Test
     fun `get_date_diff queen's birthday never requests calendar permission`() {
         stubNoStoredOrCalendarDates(hasCalendarPermission = false)
 
