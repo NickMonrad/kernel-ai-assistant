@@ -5561,8 +5561,9 @@ class ChatViewModel @Inject constructor(
             voiceOutputController.stop()
             _voiceCaptureState.value = VoiceCaptureState.Idle
             _voicePlaybackState.value = VoicePlaybackState.Idle
-            val id = conversationRepository.createConversation()
-            conversationId = id
+            // No conversation is created here: the chat route that the header "+" navigates to
+            // creates the one new conversation in initializeConversation(). Creating one here too
+            // doubled every tap (#2548).
             clearPendingCalendarPermission()
             _messages.value = emptyList()
             _conversationTitle.value = null
@@ -5613,8 +5614,9 @@ class ChatViewModel @Inject constructor(
         // a history replay and flush the title artefacts before the next generation (#172).
         requestHistoryReplay("titleGeneration")
         try {
-            // generateOnce() reuses the existing conversation session (LiteRT only supports
-            // one session at a time) and acquires generationMutex so it waits if engine is busy.
+            // generateOnce() runs on its own tool-less conversation (#2550), so the chat session is swapped out
+            // and back; requestHistoryReplay above restores the chat history. It acquires generationMutex, so
+            // it waits if the engine is busy.
             val raw = inferenceEngine.generateOnce(titlePrompt, systemPrompt = null, thinkingEnabled = false)
             Log.d("KernelAI", "Raw title output: \"$raw\"")
             val title = raw
