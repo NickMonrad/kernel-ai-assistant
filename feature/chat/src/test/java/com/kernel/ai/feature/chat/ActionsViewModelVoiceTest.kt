@@ -3871,6 +3871,71 @@ class ActionsViewModelVoiceTest {
         verify(exactly = 0) { quickIntentRouter.route("cancel") }
     }
 
+    private suspend fun TestScope.answerDurationSlotInCommandMode(reply: String) {
+        primeDurationSlot()
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, reply, captureSessionId = 1L))
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `a restated set a time for five minutes fills the duration slot with 300 seconds (#2585)`() =
+        runTest(dispatcher) {
+            val timerSkill = stubSetTimerSkill()
+            answerDurationSlotInCommandMode("set a time for five minutes")
+
+            coVerify(exactly = 1) {
+                timerSkill.execute(match { it.arguments["duration_seconds"] == "300" })
+            }
+        }
+
+    @Test
+    fun `a restated set a timer for 10 minutes fills the duration slot with 600 seconds (#2585)`() =
+        runTest(dispatcher) {
+            val timerSkill = stubSetTimerSkill()
+            answerDurationSlotInCommandMode("set a timer for 10 minutes")
+
+            coVerify(exactly = 1) {
+                timerSkill.execute(match { it.arguments["duration_seconds"] == "600" })
+            }
+        }
+
+    @Test
+    fun `a random sentence does not fill the duration slot (#2585)`() = runTest(dispatcher) {
+        val timerSkill = stubSetTimerSkill()
+        answerDurationSlotInCommandMode("what is the weather like")
+
+        coVerify(exactly = 0) { timerSkill.execute(any()) }
+        assertNotNull(viewModel.pendingSlot.value)
+    }
+
+    @Test
+    fun `a Command event from another session is ignored while a slot reply is open (#2585)`() = runTest(dispatcher) {
+        primeDurationSlot()
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+        val timerSkill = stubSetTimerSkill()
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        runCurrent()
+        viewModel.startVoiceSlotReply()
+        runCurrent()
+
+        // Session 99 is another surface's capture: the open slot reply must not take its transcript.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.Command, captureSessionId = 99L))
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "set a timer for 10 minutes", captureSessionId = 99L))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { timerSkill.execute(any()) }
+        assertNotNull(viewModel.pendingSlot.value)
+    }
+
     // ── #2416: one apology per silent re-ask of the am/pm question ───────────
 
     @Test
