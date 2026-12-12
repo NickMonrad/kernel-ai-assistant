@@ -157,10 +157,14 @@ class RunIntentSkill @Inject constructor(
             }
         }
 
+        internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory")
+
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(
             "get_weather" to "Dedicated top-level tool; use get_weather.",
             "get_system_info" to "Dedicated top-level tool; use get_system_info.",
             "save_memory" to "Dedicated top-level tool; use save_memory.",
+            "forget_memory" to "Chat only: the user says 'forget that ...' and confirms in chat.",
+            "confirm_forget_memory" to "Chat only: follows the user's yes in chat.",
             "convert_currency" to "Dedicated top-level tool; use convert_currency.",
             "smart_home_on" to "Non-callable stub; integration unavailable.",
             "smart_home_off" to "Non-callable stub; integration unavailable.",
@@ -218,7 +222,8 @@ class RunIntentSkill @Inject constructor(
             appendLine("${category.title}: $actions")
         }
         appendLine("Excluded:")
-        MODEL_EXCLUDED_INTENTS.forEach { (intent, reason) -> appendLine("$intent: $reason") }
+        // Chat-only intents (forget_memory) are never offered to the model, so they are not listed here.
+        MODEL_EXCLUDED_INTENTS.filterKeys { it !in CHAT_ONLY_INTENTS }.forEach { (intent, reason) -> appendLine("$intent: $reason") }
         appendLine("Alarm: use set_alarm for clock-time alarms, wake-ups, or reminders at a time; pass time/day as said. A label may be a name given with called/named/labelled or a purpose after 'for' (for example, for work, for my flight, or for meds); never infer one from a time, day, or part of day. Reminders in X minutes/seconds use set_timer.")
         appendLine("Never use a time, day, or part of day as an alarm label.")
         appendLine("Calendar: create_calendar_event for event requests; preserve relative dates, use HH:MM, and set duration_minutes from start/end.")

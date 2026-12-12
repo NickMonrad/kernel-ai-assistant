@@ -869,9 +869,13 @@ class KernelAIToolSet @Inject constructor(
             "search_memory",
             "get_system_info",
         )
-        if (resolvedIntentName in reservedSkillNames) {
+        if (resolvedIntentName in reservedSkillNames || resolvedIntentName in RunIntentSkill.CHAT_ONLY_INTENTS) {
             recordRunIntentRejected(IntentOutcome.UNKNOWN_SKILL)
-            val error = "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
+            val error = if (resolvedIntentName in RunIntentSkill.CHAT_ONLY_INTENTS) {
+                "Invalid run_intent call: '$resolvedIntentName' runs only from chat when the user answers a forget question. Tell the user to say 'forget that …' or use the Memory screen."
+            } else {
+                "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
+            }
             lastToolResult = error
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
@@ -1150,7 +1154,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather.")
+    @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather. To delete a memory the user can say 'forget that ...' or use the Memory screen; you have no tool that deletes memories.")
     fun searchMemory(
         @ToolParam(description = "What to search for in saved memories and past messages.") query: String,
     ): Map<String, String> {

@@ -97,6 +97,13 @@ Reports dir: {REPORTS_DIR}
         help="Exclude tests matching any of these tags (comma-separated)",
     )
     parser.add_argument(
+        "--allow-real-calls",
+        action="store_true",
+        default=False,
+        help="Include make_call / places_call cases, which DIAL IMMEDIATELY on the device. "
+             "Never pass this on owner or test phones; it is never enabled automatically.",
+    )
+    parser.add_argument(
         "--case",
         metavar="IDS",
         default=None,
@@ -164,6 +171,7 @@ Reports dir: {REPORTS_DIR}
             tags=tags_list,
             exclude_tags=exclude_tags_list,
             case_ids=case_ids_list,
+            allow_real_calls=args.allow_real_calls,
             model_readiness=args.model_readiness,
             serial=args.serial,
             unlock_pin=args.unlock_pin,
@@ -184,6 +192,7 @@ Reports dir: {REPORTS_DIR}
             tags=tags_list,
             exclude_tags=exclude_tags_list,
             case_ids=case_ids_list,
+            allow_real_calls=args.allow_real_calls,
             model_readiness=args.model_readiness,
             serial=args.serial,
             unlock_pin=args.unlock_pin,

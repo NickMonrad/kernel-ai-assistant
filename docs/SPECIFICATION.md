@@ -437,6 +437,8 @@ Current deterministic slot-fill coverage in this sprint is:
 | `add_to_list` | `item`, `list_name` |
 | `make_call` | `contact` |
 | `save_memory` | `content` |
+| `forget_memory` | `query` (chat only; finds matching memories and asks; deletes nothing) |
+| `confirm_forget_memory` | `memory_ids` (set by the forget question, chat only; deletes the held memories after a yes) |
 | `create_list` | `list_name` |
 
 `add_to_list` has no implicit default shopping-list fallback in this slot contract.
