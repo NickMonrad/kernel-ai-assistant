@@ -149,6 +149,8 @@ import com.kernel.ai.core.voice.latestNoticeFor
 import com.kernel.ai.core.voice.noticesFor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.NonCancellable
@@ -201,7 +203,10 @@ private const val TAG = "KernelAI"
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 
 /** Shown when heat ends a reply (#2324). */
-internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal has paused. Try again when it cools down."
+/** Longest wait for a finishing chunk before the heat notice is spoken anyway (#2579). */
+internal const val THERMAL_DRAIN_WAIT_MS = 15_000L
+
+internal const val THERMAL_CRITICAL_NOTICE ="Your phone is too hot, so Jandal has paused. Try again when it cools down."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
@@ -336,15 +341,22 @@ class ChatViewModel @Inject constructor(
                 tier == ThermalTier.CRITICAL && generating
             }.distinctUntilChanged().filter { it }.collect {
                 Log.w(TAG, "Thermal CRITICAL: ending generation")
+                // #2579: the chunk now playing finishes and queued chunks are dropped. The stops below must not cut it.
+                val draining = voiceOutputController.stopAfterCurrentChunk()
                 inferenceEngine.cancelGeneration()
                 val convId = conversationId
                 if (activeStreamingMsgId != null) {
                     // cancelGeneration() clears the voice turn, so note it first: the notice is spoken only for a voice turn (#2579).
                     val voiceTurn = pendingVoiceReply
-                    cancelGeneration()
+                    thermalSpeechDrain = true
+                    try {
+                        cancelGeneration()
+                    } finally {
+                        thermalSpeechDrain = false
+                    }
                     // The notice goes into the chat as an assistant message, not the error slot (which shows the quip).
                     if (convId != null) {
-                        viewModelScope.launch { appendThermalNotice(convId, voiceTurn) }
+                        viewModelScope.launch { appendThermalNotice(convId, voiceTurn, awaitPlayback = draining) }
                     }
                 }
             }
@@ -1621,19 +1633,39 @@ class ChatViewModel @Inject constructor(
         return false
     }
 
+    /** True while the CRITICAL collector cancels a turn, so that cancel does not stop the chunk finishing (#2579). */
+    private var thermalSpeechDrain = false
+
     /** #2324: at CRITICAL heat, ends a model turn with the notice before any load. Returns true when refused. */
     private suspend fun refuseModelTurnForHeat(convId: String): Boolean {
         if (!thermalRefusesModelTurn()) return false
-        appendThermalNotice(convId)
+        val draining = voiceOutputController.stopAfterCurrentChunk()
+        appendThermalNotice(convId, awaitPlayback = draining)
         return true
     }
 
     /**
      * Adds the CRITICAL heat notice to the chat (#2324). It is spoken only when a reply of this turn would be spoken:
      * speech on and the turn came from voice (#2579). [voiceTurn] is read before any reset of the turn state.
+     * [awaitPlayback]: a chunk is still finishing, and a new reply would cut it, so the notice waits for it to end (bounded).
      */
-    private suspend fun appendThermalNotice(convId: String, voiceTurn: Boolean = pendingVoiceReply) {
+    private suspend fun appendThermalNotice(
+        convId: String,
+        voiceTurn: Boolean = pendingVoiceReply,
+        awaitPlayback: Boolean = false,
+    ) {
+        // Subscribed before the append, so an end that lands during it is not missed.
+        val drained = if (awaitPlayback) {
+            viewModelScope.async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(THERMAL_DRAIN_WAIT_MS) {
+                    voiceOutputController.events.first { it is VoiceOutputEvent.SpeakingStopped }
+                }
+            }
+        } else {
+            null
+        }
         appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false, speak = false)
+        drained?.await()
         pendingVoiceReply = voiceTurn
         speakAssistantReplyIfNeeded(THERMAL_CRITICAL_NOTICE)
     }
@@ -5713,6 +5745,8 @@ class ChatViewModel @Inject constructor(
         voicePresynthesis.discard()
         // Chat's own turn start must not silence a hand-off line Actions is still speaking (#2290).
         if (leaveHandoffAck && handoffAckMayBePlaying) return
+        // At CRITICAL heat the chunk in progress finishes instead of stopping at once (#2579).
+        if (thermalSpeechDrain) return
         if (reason != null) voiceOutputController.stopFor(reason) else voiceOutputController.stop()
     }
 

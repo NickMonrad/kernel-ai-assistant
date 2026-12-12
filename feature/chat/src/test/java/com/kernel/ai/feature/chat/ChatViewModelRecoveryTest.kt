@@ -386,6 +386,25 @@ class ChatViewModelRecoveryTest {
     }
 
     @Test
+    fun `CRITICAL heat during playback finishes the chunk in progress, not an immediate stop`() = runTest(dispatcher) {
+        every { voiceOutputController.stopAfterCurrentChunk() } returns true
+        createViewModel(thermalGovernor = criticalGovernor(generating = true))
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { voiceOutputController.stopAfterCurrentChunk() }
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `CRITICAL heat with nothing playing falls back to a plain stop, which is a no-op`() = runTest(dispatcher) {
+        every { voiceOutputController.stopAfterCurrentChunk() } returns false
+        createViewModel(thermalGovernor = criticalGovernor(generating = true))
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { voiceOutputController.stopAfterCurrentChunk() }
+    }
+
+    @Test
     fun `closing a chat at SEVERE heat skips episodic distillation`() = runTest(dispatcher) {
         val viewModel = createViewModel(thermalGovernor = heatGovernor(PowerManager.THERMAL_STATUS_SEVERE))
         advanceUntilIdle()

@@ -135,6 +135,37 @@ class VoiceReplyStreamTest {
     ) = Harness(sink, hooks, generation, unavailable)
 
     @Test
+    fun `finishing during playback plays the chunk already written and drops the rest`() = runBlocking {
+        // Heat at CRITICAL (#2579): the first chunk is held in its write, so the finish lands while it plays.
+        val sink = FakeSink()
+        sink.blockFirstWrite = CountDownLatch(1)
+        val h = harness(sink)
+        val appending = scope.launch { h.stream.append(longReply, isFinal = false) }
+        assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
+
+        assertTrue(h.stream.finishCurrentChunk())
+        sink.blockFirstWrite!!.countDown()
+        appending.join()
+        h.stream.awaitPlayback()
+
+        val track = sink.tracks.single()
+        assertEquals(listOf(1f), track.writes)
+        assertTrue(track.drained)
+        assertFalse(track.discarded)
+    }
+
+    @Test
+    fun `finishing a reply that never played does nothing`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+
+        h.stream.finishCurrentChunk()
+        h.stream.awaitPlayback()
+
+        assertTrue(sink.tracks.isEmpty())
+    }
+
+    @Test
     fun `chunks play in order on one track and the track drains on the final append`() = runBlocking {
         val sink = FakeSink()
         val hooks = FakeHooks()

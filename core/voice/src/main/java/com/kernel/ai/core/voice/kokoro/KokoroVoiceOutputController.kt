@@ -349,6 +349,12 @@ class KokoroVoiceOutputController internal constructor(
     }
 
     /**
+     * Heat path (#2579): the chunk now playing finishes and plays out, and queued and later chunks are dropped. Returns
+     * false when no Kokoro reply is playing, so the caller falls back to [stop] (nothing is playing either way).
+     */
+    fun finishCurrentChunk(): Boolean = activeReply.get()?.finishCurrentChunk() ?: false
+
+    /**
      * Frees the engine (about 0.95 GB resident) under memory pressure, after a switch to another voice engine, or before
      * the pack is deleted. Runs after any chunk already synthesizing. A reply still playing finds its engine gone and
      * hands its unspoken rest to Inflect Micro.

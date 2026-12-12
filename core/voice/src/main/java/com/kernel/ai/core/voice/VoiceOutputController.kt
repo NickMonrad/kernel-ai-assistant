@@ -136,6 +136,16 @@ interface VoiceOutputController {
 
     fun stop()
 
+    /**
+     * Heat path (#2579): the chunk now playing finishes, and queued and later chunks are dropped. Returns true when a
+     * reply is finishing that way, so the caller may wait for [VoiceOutputEvent.SpeakingStopped]. Engines without a
+     * chunk-level stop fall back to [stop] at once, and return false.
+     */
+    fun stopAfterCurrentChunk(): Boolean {
+        stop()
+        return false
+    }
+
     /** Suspending variant of [stop]; default delegates to [stop]. */
     suspend fun stopSpeaking() { stop() }
 }
