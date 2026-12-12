@@ -150,7 +150,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                     ) { chunkText ->
                         InflectMicroTextFrontend.applyPhonemeOverrides(
                             withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
-                                InflectPhonemizer.phonemize(chunkText, checkNotNull(prepared).dataDirectory)
+                                phonemizer(chunkText, checkNotNull(prepared).dataDirectory)
                             },
                         )
                     }

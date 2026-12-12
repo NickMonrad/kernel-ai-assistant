@@ -148,6 +148,46 @@ class InflectMicroFirstChunkTest {
         }
     }
 
+    /**
+     * Ordinary 120-character chunking (no first-chunk cap) must not cut inside a number run either (#2501 review L-c).
+     * The sentence has no commas, so it goes through the word packer; the prefix length is swept so a number phrase
+     * sits at many positions near the boundary.
+     */
+    @Test
+    fun ordinary_chunking_never_cuts_inside_a_number_run() {
+        for (count in 0..60) {
+            val text = "word ".repeat(count) + "one million two hundred thousand dollars were paid in full today by the council."
+            val chunks = InflectMicroTextFrontend.speechChunks(text)
+            assertEquals(text, chunks.joinToString(" "), "text changed at prefix $count")
+            for (index in 0 until chunks.size - 1) {
+                val lastToken = chunks[index].substringAfterLast(' ').trim(' ', ',', '.', '!', '?', ';', ':').lowercase()
+                val nextToken = chunks[index + 1].substringBefore(' ').trim(' ', ',', '.', '!', '?', ';', ':').lowercase()
+                assertFalse(
+                    isNumberish(lastToken) && isNumberish(nextToken),
+                    "prefix $count splits a number phrase: \"${chunks[index]}\" | \"${chunks[index + 1]}\"",
+                )
+            }
+        }
+    }
+
+    /**
+     * The number-run regex on the JVM. The same probes run on a device (NumberRunRegexDeviceTest) because ICU's `\w`
+     * counts "ā" as a word character and the JVM's does not; the letter-or-digit classes make both agree.
+     */
+    @Test
+    fun number_run_probes_match_on_the_jvm() {
+        assertEquals(emptyList<String>(), numberRunTexts("The count says 1,234,567 at the last census"))
+        assertEquals(emptyList<String>(), numberRunTexts("Please remind me at 7:45 to leave"))
+        assertEquals(listOf("fifteen thousand"), numberRunTexts("roughly fifteen thousand people"))
+        assertEquals(listOf("fifteen thousand"), numberRunTexts("about fifteen thousand people"))
+        assertEquals(emptyList<String>(), numberRunTexts("The bill came to 234,567 dollars"))
+        assertEquals(emptyList<String>(), numberRunTexts("ā7 seven"))
+        assertEquals(listOf("5 seven"), numberRunTexts("rima 5 seven"))
+    }
+
+    private fun numberRunTexts(text: String): List<String> =
+        InflectMicroTextFrontend.numberRunRanges(text).map { text.substring(it.first, it.last + 1) }
+
     @Test
     fun short_replies_within_the_cap_stay_whole() {
         assertEquals(listOf("Sure. Done."), InflectMicroTextFrontend.speechChunks("Sure. Done.", firstChunkMaxChars = cap))

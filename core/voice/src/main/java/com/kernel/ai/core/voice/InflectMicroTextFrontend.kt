@@ -33,11 +33,18 @@ object InflectMicroTextFrontend {
     /** A number phrase: digit groups, number words (incl. respelled teens), "point", ordinals. */
     private const val NUMBER_TOKEN = "(?:\\d+(?:[.,:]\\d+)*|$NUMBER_WORD_ALTERNATION|teen|point|first|second|third|fourth|fifth|" +
         "sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|thirtieth|fortieth|fiftieth|hundredth|thousandth|millionth)"
-    /** A run of two or more number tokens joined by spaces, "and" or hyphens; a first-chunk cut never falls inside one (H1). */
+    /**
+     * A run of two or more number tokens joined by spaces, "and" or hyphens; a cut never falls inside one (H1). Word
+     * boundaries are spelled as letter-or-digit classes, not `\\b` or `\\w`: ICU's `\\w` counts "ā" as a word character
+     * and the JVM's does not, so the run would otherwise differ between device and unit tests (#2501 review).
+     */
     private val numberRunRegex = Regex(
-        "(?<![\\w])$NUMBER_TOKEN(?:(?:\\s+(?:and\\s+)?|\\s*-\\s*)$NUMBER_TOKEN)+(?![\\w])",
+        "(?<![\\p{L}\\p{N}])$NUMBER_TOKEN(?:(?:\\s+(?:and\\s+)?|\\s*-\\s*)$NUMBER_TOKEN)+(?![\\p{L}\\p{N}])",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Character ranges of the number runs in [text] (see [numberRunRegex]). Exposed for tests. */
+    internal fun numberRunRanges(text: String): List<IntRange> = numberRunRegex.findAll(text).map { it.range }.toList()
 
     private val teenSplitPatterns = listOf(
         "thirteen" to "thir teen", "fourteen" to "four teen", "fifteen" to "fif teen", "sixteen" to "six teen",
@@ -261,7 +268,7 @@ object InflectMicroTextFrontend {
      * no punctuation fits. Cuts never fall inside a number ([splitsNumber]). Returns null when no allowed cut fits.
      */
     private fun splitFirstChunk(text: String, maxChars: Int, minChars: Int, punctuatedMinChars: Int): Pair<String, String>? {
-        val numberRuns = numberRunRegex.findAll(text).map { it.range }.toList()
+        val numberRuns = numberRunRanges(text)
         // The loop ascends, so the last qualifying punctuated cut is the longest one that fits.
         var punctuatedCut: Int? = null
         var wordCut: Int? = null
@@ -305,10 +312,29 @@ object InflectMicroTextFrontend {
         }
     }
 
+    /**
+     * Packs words into pieces of at most [maxChunkChars]. A number run is one unit, so an ordinary split never cuts
+     * inside it (#2501 review L-c). A run longer than the cap is kept whole as its own piece rather than cut.
+     */
     private fun wordPieces(text: String, maxChunkChars: Int): List<String> {
+        val runs = numberRunRanges(text)
+        val words = Regex("\\S+").findAll(text).map { it.range.first to it.value }.toList()
+        val units = mutableListOf<String>()
+        var index = 0
+        while (index < words.size) {
+            val start = words[index].first
+            var end = start + words[index].second.length
+            index++
+            // The whitespace before a word sits at first - 1; a cut there lands inside a run when it is strictly within one.
+            while (index < words.size && runs.any { (words[index].first - 1) > it.first && (words[index].first - 1) <= it.last }) {
+                end = words[index].first + words[index].second.length
+                index++
+            }
+            units += text.substring(start, end)
+        }
         val pieces = mutableListOf<String>()
         val current = StringBuilder()
-        for (word in text.split(whitespace).filter(String::isNotEmpty)) {
+        for (word in units) {
             when {
                 current.isEmpty() -> current.append(word)
                 current.length + 1 + word.length <= maxChunkChars -> current.append(' ').append(word)

@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,6 +40,8 @@ class InflectMicroPrimeOnLoadTest {
         every { context.getExternalFilesDir("models") } returns File(root, "models")
         every { context.filesDir } returns File(root, "files")
         every { voiceOutputPreferences.selectedSherpaVoice } returns flowOf(SherpaPiperVoice.JennyDioco)
+        every { voiceOutputPreferences.voiceGain } returns flowOf(1f)
+        every { voiceOutputPreferences.voicePitch } returns flowOf(1f)
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(
             lowMemory = false,
             memAvailableBytes = 4L * 1024 * 1024 * 1024,
@@ -122,6 +125,33 @@ class InflectMicroPrimeOnLoadTest {
         assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
         awaitSynthesisCalls(1)
         verify(atLeast = 1) { runner.resetCancellation() }
+    }
+
+    /**
+     * The reply's first append goes through openReply's chunker with [firstSpeechChunkCap] (#2505 review L-a). The
+     * uncapped first chunk here is 112 characters; a hard-coded null in openReply would send that on to synthesis.
+     */
+    @Test
+    fun a_reply_first_append_is_chunked_with_the_first_chunk_cap() = runBlocking {
+        val phonemized = CopyOnWriteArrayList<String>()
+        val controller = controllerWithRunner(synthesisReturns = true).apply {
+            phonemizer = { text, _ ->
+                phonemized += text
+                "həlˈoʊ."
+            }
+        }
+        assertEquals(VoiceOutputResult.Spoken, controller.prepareForReply())
+        val reply = "Sure, I can help you plan the trip today. " +
+            "Then we can book the bus, the hotel and the rooms for the whole group. " +
+            "After that we pick the route and the times."
+
+        controller.openStreamingSession(VoiceSpeakRequest(reply)).append(reply, isFinal = true)
+
+        val first = withTimeout(5_000) {
+            while (phonemized.none { it.startsWith("Sure") }) delay(10)
+            phonemized.first { it.startsWith("Sure") }
+        }
+        assertTrue(first.length <= InflectMicroTextFrontend.MAX_FIRST_SPEECH_CHUNK_CHARS, first)
     }
 
     @Test
