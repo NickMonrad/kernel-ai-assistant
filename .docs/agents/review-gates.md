@@ -38,7 +38,7 @@ Per-subsystem evidence and regression checks for PR review. Use the section whos
 
 **Regressions:** `conversation.reset()` clears the KV cache, not just state variables; token counts go through `safeTokenCount()`; 3+ independent intents keep distinct parameters; warmup completes in the expected window.
 
-**Commands:** `./gradlew :core:inference:testDebugUnitTest`; `python3 scripts/adb_skill_test.py --tags safe_smoke` (session isolation); `--tags deterministic_core` (blank responses).
+**Commands:** `./gradlew :core:inference:testDebugUnitTest`; `python3 scripts/adb_skill_test.py --tags safe_smoke` (session isolation); `--tags deterministic_core` (blank responses; selects 77 cases by default). Routing evidence on the S21/S23U should add `--allow-long-clock`, which selects all 97 `deterministic_core` cases; without it the run skips the 20 cases that set a long timer, alarm or reminder.
 
 ## Permissions
 
