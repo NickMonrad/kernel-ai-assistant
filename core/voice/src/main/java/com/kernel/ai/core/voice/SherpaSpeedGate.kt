@@ -21,14 +21,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SPEED_GATE_TAG = "SherpaSpeedGate"
 
-/** Median synthesis RTF of the high voice above which the device counts as slow (#2267). */
-internal const val SHERPA_SLOW_MEDIAN_RTF = 0.8
+/**
+ * Median synthesis RTF of the high voice above which the device counts as slow (#2267).
+ * Set between the measured fast and slow phones: the S23U measured 0.50 to 0.51 (three clean runs), the S21 0.71 to 0.73.
+ * The 0.96 S23U figure came from a Gemma load competing for the CPU and is not a device speed (#2267 comments).
+ */
+internal const val SHERPA_SLOW_MEDIAN_RTF = 0.6
 
 /**
- * Shadow mode (#2267): the gate measures, stores and logs, but its decision does not pick the voice while this is false.
- * An undecided phone then speaks the high voice, as before the gate. Turn it on only after the device matrix in the PR.
+ * Applies the speed gate decision (#2267, Build 14). On, a slow phone defaults to the medium voice when its pack is on disk,
+ * and a fast phone keeps the high voice. Off, the gate only measures and logs (shadow mode) and the high voice is used.
  */
-const val SHERPA_SPEED_GATE_APPLY_DECISION = false
+const val SHERPA_SPEED_GATE_APPLY_DECISION = true
 
 /** The default voice on a slow device: the medium Jenny Dioco pack. The high voice (Cori) stays the default elsewhere. */
 internal val SHERPA_SLOW_DEFAULT_VOICE: SherpaPiperVoice = SherpaPiperVoice.JennyDioco

@@ -105,9 +105,61 @@ class SherpaSpeedGateTest {
         val harness = Harness()
         val gate = harness.gate()
 
-        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.8, 0.8, 0.8)))
+        val atThreshold = SHERPA_SLOW_MEDIAN_RTF
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(atThreshold, atThreshold, atThreshold)))
 
         assertEquals(SherpaPiperVoice.CoriHigh, gate.voiceForSpeech())
+    }
+
+    @Test
+    fun `S21 measured slow median defaults to the medium voice`() = runBlocking {
+        val harness = Harness()
+        val gate = harness.gate()
+
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.70, 0.71, 0.73)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.71, 0.72, 0.73)))
+
+        assertEquals(true, harness.stored?.slow)
+        assertEquals(SherpaPiperVoice.JennyDioco, gate.voiceForSpeech())
+    }
+
+    @Test
+    fun `S23U clean fast median keeps the high voice`() = runBlocking {
+        val harness = Harness()
+        val gate = harness.gate()
+
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(0.50, 0.51, 0.51)))
+
+        assertEquals(false, harness.stored?.slow)
+        assertEquals(SherpaPiperVoice.CoriHigh, gate.voiceForSpeech())
+    }
+
+    @Test
+    fun `explicit user voice wins over a stored slow decision`() {
+        val slow = SherpaSpeedGateResult(versionCode = 42L, medianRtf = 0.71, packStamp = "pack-1")
+
+        assertEquals(
+            SherpaPiperVoice.CoriHigh,
+            sherpaVoiceFor(
+                SherpaPiperVoice.CoriHigh, slow, mediumDownloaded = true, isReleaseBuild = false, applyDecision = true,
+            ),
+        )
+        assertEquals(
+            SherpaPiperVoice.CoriHigh,
+            sherpaVoiceFor(
+                SherpaPiperVoice.CoriHigh, null, mediumDownloaded = true, isReleaseBuild = false, applyDecision = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `slow decision with the medium pack missing keeps the high voice`() {
+        val slow = SherpaSpeedGateResult(versionCode = 42L, medianRtf = 0.71, packStamp = "pack-1")
+
+        assertEquals(
+            SherpaPiperVoice.CoriHigh,
+            sherpaVoiceFor(null, slow, mediumDownloaded = false, isReleaseBuild = false, applyDecision = true),
+        )
     }
 
     @Test
