@@ -1,6 +1,10 @@
 package com.kernel.ai.feature.chat
 
+import android.os.PowerManager
 import android.util.Log
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalStatusSource
 import androidx.lifecycle.SavedStateHandle
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.EmbeddingEngine
@@ -46,6 +50,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.google.ai.edge.litertlm.ToolProvider
 import io.mockk.coEvery
+import io.mockk.verify
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
@@ -58,6 +63,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -167,7 +174,9 @@ class ChatViewModelRecoveryTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): ChatViewModel = ChatViewModel(
+    private fun createViewModel(
+        thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
+    ): ChatViewModel = ChatViewModel(
         savedStateHandle = SavedStateHandle(),
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         inferenceEngine = inferenceEngine,
@@ -202,7 +211,31 @@ class ChatViewModelRecoveryTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+        thermalGovernor = thermalGovernor,
     )
+
+    @Test
+    fun `at CRITICAL heat a turn that needs the model is refused with the notice and no inference starts`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val governor = ThermalGovernor(
+            source = object : ThermalStatusSource {
+                override val status: StateFlow<Int> = MutableStateFlow(PowerManager.THERMAL_STATUS_CRITICAL)
+            },
+            clockMs = { 0L },
+            log = {},
+        )
+        governor.onStatus(PowerManager.THERMAL_STATUS_CRITICAL)
+        val viewModel = createViewModel(thermalGovernor = governor)
+        advanceUntilIdle()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        verify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        verify(atLeast = 1) { quickIntentRouter.route(any()) }
+        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", THERMAL_CRITICAL_NOTICE) }
+    }
 
     @Test
     fun `chatViewModelAcceptsRecoveryDependency`() = runTest(dispatcher) {

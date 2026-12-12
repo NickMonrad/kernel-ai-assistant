@@ -196,7 +196,7 @@ private const val TAG = "KernelAI"
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
 
 /** Shown when heat ends a reply (#2324). */
-internal const val THERMAL_CRITICAL_NOTICE = "Your phone is hot, so Jandal stopped the reply. Try again once it has cooled."
+internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal has paused. Try again when it cools down."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
@@ -1891,6 +1891,24 @@ class ChatViewModel @Inject constructor(
      * [shouldIndex] — set false for device action responses, slot-fill prompts, and error
      * messages that should not surface in future RAG retrievals.
      */
+    /**
+     * True, with the notice shown, when a turn that needs the model arrives at CRITICAL heat (#2324). [needsPlanner] covers
+     * an active or explicitly started meal plan, which also runs the model. [exempt] covers the DEBUG probe turns.
+     */
+    private suspend fun refuseModelTurnForHeat(
+        convId: String,
+        route: QuickIntentRouter.RouteResult,
+        needsPlanner: Boolean,
+        exempt: Boolean,
+    ): Boolean {
+        val needsModel = route is QuickIntentRouter.RouteResult.FallThrough || needsPlanner
+        if (!needsModel || exempt || thermalGovernor.tier.value != ThermalTier.CRITICAL) return false
+        Log.w(TAG, "Thermal CRITICAL: refusing a model turn")
+        pendingVoiceReply = false
+        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
+        return true
+    }
+
     private suspend fun appendAssistantMessage(
         convId: String,
         content: String,
@@ -3147,6 +3165,8 @@ class ChatViewModel @Inject constructor(
             val hasActiveMealPlanSession = !safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 mealPlanSessionRepository.hasActiveSessionForConversation(convId)
+            // #2324: at CRITICAL heat a model turn is refused before any load or generation (routes without the model still run).
+            if (refuseModelTurnForHeat(convId, mealPlannerRoute, hasActiveMealPlanSession || explicitMealPlannerStart, safeRunIntentTest || isLoadSkillAbortProbeFollowUp)) return@launch
             if (!safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)

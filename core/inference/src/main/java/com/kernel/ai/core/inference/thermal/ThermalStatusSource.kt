@@ -18,6 +18,20 @@ object IdleThermalStatusSource : ThermalStatusSource {
     override val status: StateFlow<Int> = MutableStateFlow(PowerManager.THERMAL_STATUS_NONE)
 }
 
+/** Headroom forecast window in seconds for the turn log (#2324). */
+private const val HEADROOM_FORECAST_SECONDS = 10
+
+/**
+ * Thermal status, tier and headroom for a log line, read now (#2324). Headroom is NaN where the device does not forecast.
+ * Never throws: a log line must not fail a turn.
+ */
+fun thermalLogFields(context: Context): String = runCatching {
+    val power = context.getSystemService(PowerManager::class.java)
+    val status = power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
+    val headroom = power?.getThermalHeadroom(HEADROOM_FORECAST_SECONDS) ?: Float.NaN
+    "thermal=$status tier=${thermalTierFor(status)} headroom=${"%.2f".format(headroom)}"
+}.getOrDefault("thermal=unknown")
+
 /** Reads `PowerManager` thermal status and listens for changes. Process-lifetime, so it is never unregistered (#2324). */
 @Singleton
 class PowerManagerThermalStatusSource @Inject constructor(
