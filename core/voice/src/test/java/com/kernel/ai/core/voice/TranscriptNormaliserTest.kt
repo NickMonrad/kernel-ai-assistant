@@ -678,4 +678,48 @@ class TranscriptNormaliserTest {
         val once = TranscriptNormaliser.normalise("What? Turn on the line")
         assertEquals(once, TranscriptNormaliser.normalise(once))
     }
+
+    @Test
+    fun `set a time for a clock time is not a timer and stays as heard`() {
+        assertEquals("set a time for 5 o'clock", TranscriptNormaliser.normalise("set a time for 5 o'clock"))
+        assertEquals("set a time of 5 o'clock", TranscriptNormaliser.normalise("set a time of 5 o'clock"))
+    }
+
+    @Test
+    fun `set a time for tomorrow is not a timer and stays as heard`() {
+        assertEquals("set a time for tomorrow", TranscriptNormaliser.normalise("set a time for tomorrow"))
+    }
+
+    @Test
+    fun `time it without a duration stays as heard`() {
+        assertEquals("time it right", TranscriptNormaliser.normalise("time it right"))
+    }
+
+    @Test
+    fun `negated timer command is not rewritten`() {
+        assertEquals(
+            "don't set a timer for five seconds",
+            TranscriptNormaliser.normalise("don't set a timer for five seconds"),
+        )
+    }
+
+    @Test
+    fun `timer mishear with a lead-in is not rewritten (anchored at the start)`() {
+        assertEquals(
+            "hey jandal set a time of five seconds",
+            TranscriptNormaliser.normalise("hey jandal set a time of five seconds"),
+        )
+    }
+
+    @Test
+    fun `timer rules off leaves a free-text slot reply untouched`() {
+        assertEquals(
+            "set a time of five seconds",
+            TranscriptNormaliser.normalise("set a time of five seconds", timerRules = false),
+        )
+        assertEquals(
+            "set a time for five seconds",
+            TranscriptNormaliser.normalise("set a time for five seconds", timerRules = false),
+        )
+    }
 }

@@ -6,11 +6,12 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 
 /**
- * #2167 — timer mishears reach the router as normalised text (TranscriptNormaliser, on the voice path). These tests
- * route the normalised forms, so "Set a time of a five seconds." arrives here as "Set a timer for five seconds".
+ * #2167 input contract: the router receives the output of TranscriptNormaliser, so these tests route the normalised
+ * forms directly (for example "Set a time of a five seconds." arrives here as "Set a timer for five seconds"). They
+ * do not exercise the normaliser; the raw-to-route path is covered by TimerMishearPipelineTest in the app module.
  * They also pin the false positives: phrases that must not become set_timer.
  */
-class QuickIntentRouterTimerMishearTest {
+class QuickIntentRouterTimerInputContractTest {
 
     private val router = QuickIntentRouter()
 

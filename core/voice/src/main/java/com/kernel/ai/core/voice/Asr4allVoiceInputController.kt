@@ -892,7 +892,7 @@ class Asr4allVoiceInputController internal constructor(
         // Superseded: no finish, no error, no transcript.
         if (discard.get()) return
         if (textHeard) emitSpeechEndedOnce(c)
-        val text = TranscriptNormaliser.normalise(eng.finish().trim())
+        val text = TranscriptNormaliser.normalise(eng.finish().trim(), timerRules = mode.allowsTimerMishearRules)
         // Summary for the te reo harness (#2361). Logged after the discard check: a superseded capture returns above
         // and writes no summary, so the harness reads only captures that ran to the end.
         Log.d(TAG, asr4allCaptureSummaryLine(sessionId, c.end, c.capturedMs, c.peakRms, c.vadHeard, textHeard, text.length))

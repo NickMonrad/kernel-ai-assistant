@@ -12,6 +12,11 @@ import android.util.Log
  * - [KIWI_PHONETIC_REPLACEMENTS] — word-level Kiwi/Māori mishears (#935, #939, #1852)
  * - [STT_UNIT_ALIAS_REPLACEMENTS] — unit/abbreviation normalisations (#1017)
  * - [MISHEARD_SET_TIMER] — "set a timer" heard as "set a time"/"set a tim"/"see a timer" (#2167)
+ * - [MISHEARD_SET_TIMER_CONNECTED], [MISHEARD_SET_TIMER_DANGLING], [MISHEARD_TIME_IT_DURATION] — connector mishears
+ *   "set a time of/at for <duration>", "set a time of", "time it <duration>" (#2167)
+ *   The timer rules run only when [normalise] is called with `timerRules = true`, which the voice controllers
+ *   do for [VoiceCaptureMode.allowsTimerMishearRules] turns (Command and AlertCommand). A slot reply is free text
+ *   and is never rewritten by them.
  * - [MISHEARD_LIGHT_COMMAND] — "turn on the line" heard for "turn on the light" (#2386)
  * - [MISHEARD_ADD_LIST_COMMAND] — "add" misheard as "I've"/"I'd"/"ad" in list commands (#1820)
  * - [US_TO_NZ_SPELLING] — US→NZ spelling of words the recogniser writes (#2177)
@@ -129,12 +134,7 @@ object TranscriptNormaliser {
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * "set a timer" heard as "set a time" / "set a tim" / "see a timer" (#2167). Matched on the whole
-     * utterance: a timer head, an optional "for <duration>" with digit or number-word amounts, optional
-     * "and <amount> <unit>" tail. Anything else ("set a timeline", "set a time to leave", "set a time for
-     * 5pm") is untouched. Digits are `[0-9]`, not `\d`, so the JVM and ICU engines match the same inputs.
-     */
+    /** Shared duration grammar for the timer-mishear rules: number words or digits, with an optional "and <amount> <unit>" tail. */
     private const val TIMER_AMOUNT =
         "(?:(?:twenty|thirty|forty|fifty|sixty)(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?" +
             "|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen" +
@@ -142,29 +142,67 @@ object TranscriptNormaliser {
     private const val TIMER_UNIT = "(?:hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)"
     private const val TIMER_DURATION = "half an hour|$TIMER_AMOUNT $TIMER_UNIT(?: (?:and )?$TIMER_AMOUNT $TIMER_UNIT)?"
 
+    /**
+     * "set a timer" heard as "set a time" / "set a tim" / "see a timer" (#2167), with an optional "for <duration>".
+     * Whole utterance; the heard case is kept. Digits are `[0-9]`, not `\d`, so the JVM and ICU engines match the same inputs.
+     */
     private val MISHEARD_SET_TIMER: Regex = Regex(
         """^(set|see) (a) (time|tim|timer)((?: for (?:$TIMER_DURATION))?)$""",
         RegexOption.IGNORE_CASE,
     )
 
     /**
-     * #2167 routing: connector mishears of the same command. "set a time of a five seconds", "set a time at for
-     * five seconds" become "set a timer for <duration>"; a dangling connector with no duration ("set a time of")
-     * becomes "set a timer", so the timer slot question is asked. The article before the duration is dropped, since
-     * the router reads "for five seconds". "time it" is rewritten only when a duration follows; alone it stays as heard.
+     * Connector mishear (#2167): "set a time of a five seconds", "set a time at for five seconds" become
+     * "set a timer for five seconds". Groups: 1 set/see, 2 article, 3 head, 4 first connector, 5 duration. The
+     * article before the duration is dropped, since the router reads "for five seconds". The connector keeps its heard case.
      */
     private val MISHEARD_SET_TIMER_CONNECTED: Regex = Regex(
-        """^(set|see) (a) (time|tim) (?:(?:for|of|at) )+(?:(?:a|an) )?($TIMER_DURATION)$""",
+        """^(set|see) (a) (time|tim) ((?:for|of|at)) (?:(?:for|of|at) )*(?:(?:a|an) )?($TIMER_DURATION)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Dangling connector (#2167): "set a time of" becomes "set a timer", so the timer slot question is asked. */
     private val MISHEARD_SET_TIMER_DANGLING: Regex = Regex(
         """^(set|see) (a) (time|tim)(?: (?:for|of|at))+$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /**
+     * "time it" (#2167): groups 1 "time", 2 "it", 3 optional first connector, 4 duration. Rewritten only when a
+     * duration follows; "time it" alone is too ambiguous and stays as heard.
+     */
     private val MISHEARD_TIME_IT_DURATION: Regex = Regex(
-        """^(time) (it) (?:(?:for|of|at) )*(?:(?:a|an) )?($TIMER_DURATION)$""",
+        """^(time) (it) ((?:for|of|at))? ?(?:(?:for|of|at) )*(?:(?:a|an) )?($TIMER_DURATION)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** The four timer-mishear rules (#2167, #2353), applied to a whole command turn only. */
+    private fun applyTimerMishearRules(text: String): String {
+        var out = text
+        MISHEARD_SET_TIMER.matchEntire(out)?.let { m ->
+            val fixed = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}${m.groupValues[4]}"
+            if (fixed != out) {
+                out = fixed
+                // Log the matched head form and whether a duration followed, never the transcript text.
+                val head = "${m.groupValues[1].lowercase()}-${m.groupValues[3].lowercase()}"
+                Log.w(TAG, "MISHEARD_SET_TIMER applied head=$head duration=${if (m.groupValues[4].isNotEmpty()) "yes" else "no"}")
+            }
+        }
+        MISHEARD_SET_TIMER_CONNECTED.matchEntire(out)?.let { m ->
+            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")} ${matchCase(m.groupValues[4], "for")} ${m.groupValues[5]}"
+            Log.w(TAG, "MISHEARD_SET_TIMER connected applied duration=yes")
+        }
+        MISHEARD_SET_TIMER_DANGLING.matchEntire(out)?.let { m ->
+            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}"
+            Log.w(TAG, "MISHEARD_SET_TIMER dangling applied duration=no")
+        }
+        MISHEARD_TIME_IT_DURATION.matchEntire(out)?.let { m ->
+            val connector = if (m.groupValues[3].isEmpty()) "for" else matchCase(m.groupValues[3], "for")
+            out = "${matchCase(m.groupValues[1], "set")} a timer $connector ${m.groupValues[4]}"
+            Log.w(TAG, "MISHEARD_TIME_IT applied duration=yes")
+        }
+        return out
+    }
 
     /**
      * "turn on the light" heard as "turn on the line" (#2386). Whole utterance only: a turn/switch on-or-off head,
@@ -230,7 +268,7 @@ object TranscriptNormaliser {
      * - Does not collapse whitespace — downstream consumers handle spacing.
      * - Drops trailing sentence punctuation and whitespace before the rules run.
      */
-    fun normalise(text: String): String {
+    fun normalise(text: String, timerRules: Boolean = true): String {
         if (text.isBlank()) return text
         var out = stripTrailingSentencePunctuation(text)
         for ((re, replacement) in WEATHER_MISHEAR_REPLACEMENTS) {
@@ -249,27 +287,7 @@ object TranscriptNormaliser {
         for ((re, replacement) in STT_UNIT_ALIAS_REPLACEMENTS) {
             out = re.replace(out, replacement)
         }
-        MISHEARD_SET_TIMER.matchEntire(out)?.let { m ->
-            val fixed = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}${m.groupValues[4]}"
-            if (fixed != out) {
-                out = fixed
-                // Log the matched head form and whether a duration followed, never the transcript text.
-                val head = "${m.groupValues[1].lowercase()}-${m.groupValues[3].lowercase()}"
-                Log.w(TAG, "MISHEARD_SET_TIMER applied head=$head duration=${if (m.groupValues[4].isNotEmpty()) "yes" else "no"}")
-            }
-        }
-        MISHEARD_SET_TIMER_CONNECTED.matchEntire(out)?.let { m ->
-            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")} for ${m.groupValues[4]}"
-            Log.w(TAG, "MISHEARD_SET_TIMER connected applied duration=yes")
-        }
-        MISHEARD_SET_TIMER_DANGLING.matchEntire(out)?.let { m ->
-            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")}"
-            Log.w(TAG, "MISHEARD_SET_TIMER dangling applied duration=no")
-        }
-        MISHEARD_TIME_IT_DURATION.matchEntire(out)?.let { m ->
-            out = "${matchCase(m.groupValues[1], "set")} a timer for ${m.groupValues[3]}"
-            Log.w(TAG, "MISHEARD_TIME_IT applied duration=yes")
-        }
+        if (timerRules) out = applyTimerMishearRules(out)
         MISHEARD_LIGHT_COMMAND.find(out)?.let { m ->
             out = "${m.groupValues[1]}${m.groupValues[2]} ${m.groupValues[3]} ${matchCase(m.groupValues[4], "light")}"
             Log.w(TAG, "MISHEARD_LIGHT applied")
