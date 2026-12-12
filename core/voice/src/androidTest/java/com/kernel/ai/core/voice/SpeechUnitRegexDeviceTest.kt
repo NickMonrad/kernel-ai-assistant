@@ -40,6 +40,18 @@ class SpeechUnitRegexDeviceTest {
     }
 
     @Test
+    fun codes_and_long_digit_runs_read_digit_by_digit_on_android_regex() {
+        assertEquals("My PIN is two oh one nine.", EnglishSpeechTextNormaliser.normalize("My PIN is 2019.", false))
+        assertEquals("The code is Kiwi-two oh two four!", EnglishSpeechTextNormaliser.normalize("The code is Kiwi-2024!", false))
+        assertEquals("Kiwi-two thousand and twenty four!", EnglishSpeechTextNormaliser.normalize("Kiwi-2024!", false))
+        assertEquals(
+            "four oh oh oh one two three four five six seven eight nine oh one two",
+            EnglishSpeechTextNormaliser.normalize("4000123456789012", false),
+        )
+        assertEquals("She moved in twenty twenty seven.", EnglishSpeechTextNormaliser.normalize("She moved in 2027.", false))
+    }
+
+    @Test
     fun bracketed_conversion_keeps_first_unit_on_android_regex() {
         assertEquals(
             "Mount Ruapehu is 23 km northeast of Ohakune.",

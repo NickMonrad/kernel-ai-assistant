@@ -357,6 +357,44 @@ class EnglishSpeechTextNormaliserTest {
     }
 
     @Test
+    fun numbers_next_to_a_code_word_read_digit_by_digit() {
+        assertEquals("My PIN is two oh one nine.", kokoroText("My PIN is 2019."))
+        assertEquals("The code is four four one seven.", kokoroText("The code is 4417."))
+        assertEquals("four four one seven is the code.", kokoroText("4417 is the code."))
+        assertEquals("Your locker combination is oh oh four two.", kokoroText("Your locker combination is 0042."))
+        assertEquals("order number four four one seven", kokoroText("order number 4417"))
+        assertEquals("The password is nine nine oh oh.", kokoroText("The password is 9900."))
+        assertEquals("Your booking reference is one two three four five six.", kokoroText("Your booking reference is 123456."))
+        assertEquals("the extension is two oh four", kokoroText("the extension is 204"))
+    }
+
+    @Test
+    fun mixed_tokens_read_digit_by_digit_only_with_a_code_word() {
+        assertEquals("Kiwi-two thousand and twenty four!", kokoroText("Kiwi-2024!"))
+        assertEquals("The code is Kiwi-two oh two four!", kokoroText("The code is Kiwi-2024!"))
+    }
+
+    @Test
+    fun long_digit_runs_without_separators_read_digit_by_digit_unless_an_amount() {
+        assertEquals(
+            "four oh oh oh one two three four five six seven eight nine oh one two",
+            kokoroText("4000123456789012"),
+        )
+        assertEquals("twelve thousand three hundred and forty five people", kokoroText("12345 people"))
+    }
+
+    @Test
+    fun years_amounts_decimals_minus_and_plain_quantities_keep_their_readings() {
+        assertEquals("She moved in twenty twenty seven.", kokoroText("She moved in 2027."))
+        assertEquals("born in nineteen ninety", kokoroText("born in 1990"))
+        assertEquals("one thousand four hundred and seventy five dollars", kokoroText("\$1,475"))
+        assertEquals("one thousand four hundred and seventy five people", kokoroText("1,475 people"))
+        assertEquals("sixteen point six", kokoroText("16.6"))
+        assertEquals("It is minus five today.", kokoroText("It is -5 today."))
+        assertEquals("There are three people with an account.", kokoroText("There are 3 people with an account."))
+    }
+
+    @Test
     fun very_long_digit_runs_are_read_digit_by_digit_without_overflow() {
         assertEquals(
             "one two three four five six seven eight nine oh one two three four five six seven eight nine oh one two three",

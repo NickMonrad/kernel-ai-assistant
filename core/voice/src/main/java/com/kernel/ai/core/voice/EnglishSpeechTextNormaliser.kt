@@ -303,6 +303,22 @@ object EnglishSpeechTextNormaliser {
     private val mixedToken = Regex("""(?<![\p{L}0-9])(?=[\p{L}0-9]*\p{L})(?=[\p{L}0-9]*[0-9])[\p{L}0-9]+(?![\p{L}0-9])""")
     private val alnumParts = Regex("""\p{L}+|[0-9]+""")
     private val plainNumber = Regex("""(?<![\p{L}\p{N}])(\d{1,3}(?:,\d{3})+|\d+)(?![\p{L}\p{N}])""")
+    /**
+     * Codes read digit by digit (#2621): a number with a code word in the same short phrase ("PIN 4417", "your code is
+     * 4417", "4417 is the code", "order number 4417"), and a run of five or more digits with no separators, unless an
+     * amount word is near it ("12345 people", "worth 12345"). "0" reads "oh", as in phone numbers.
+     */
+    private val codeWords =
+        "code|PIN|password|passcode|locker|combination|account|reference|ref|order number|booking|confirmation|extension"
+    private val codeBefore = Regex(
+        """(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})[\s:#.-]*(?:(?:is|was|are|of|the|my|your|a|an|no|number|for)[\s:#.-]+){0,2}(?:\p{L}+-)?\z""",
+    )
+    private val codeAfter = Regex("""(?i)\A[\s:#-]*(?:(?:is|was|are|the|my|your|a|an|for)\s+){0,2}(?:$codeWords)(?!\p{L})""")
+    private val amountBefore = Regex("""(?i)(?<!\p{L})(?:about|over|around|nearly|almost|approximately|worth|costs?|paid|price|total|than)\s+\z""")
+    private val amountAfter = Regex(
+        """(?i)\A[ \t]*(?:people|persons|dollars|euros|pounds|cents|bucks|users|views|followers|visitors|downloads|students|members|votes|kilometres|kilometers|km|metres|meters|kg|grams|litres)(?!\p{L})""",
+    )
+    private val digitRun = Regex("""(?<![\p{L}0-9.,:/$])([0-9]+)(?![0-9]|[.,/:][0-9])""")
 
     /** Letter name for spelled letters ("B" → "bee"). Non-letters are returned unchanged. */
     fun letterName(letter: Char): String = letterNames[letter.uppercaseChar()] ?: letter.toString()
@@ -441,8 +457,24 @@ object EnglishSpeechTextNormaliser {
             "${match.groupValues[1]} ${yearWords(match.groupValues[2].toInt())}"
         }
         value = mixedToken.replace(value) { match -> expandMixedToken(match) }
+        val digitSource = value
+        value = digitRun.replace(digitSource) { match -> expandCodeOrLongDigits(digitSource, match) }
         value = plainNumber.replace(value) { match -> integerWords(match.groupValues[1].replace(",", "")) }
         return value
+    }
+
+    /** Digit by digit for a code-context number or a long plain run (#2621); other numbers keep their existing reading. */
+    private fun expandCodeOrLongDigits(source: String, match: MatchResult): String {
+        val digits = match.groupValues[1]
+        val start = match.range.first
+        val end = match.range.last + 1
+        val coded = codeBefore.containsMatchIn(source.substring(0, start).takeLast(80)) ||
+            codeAfter.containsMatchIn(source.substring(end).take(80))
+        val afterHyphen = start > 0 && source[start - 1] in "-−–"
+        val amount = amountBefore.containsMatchIn(source.substring(0, start).takeLast(40)) ||
+            amountAfter.containsMatchIn(source.substring(end).take(40))
+        val longRun = digits.length >= 5 && !afterHyphen && !amount
+        return if (coded || longRun) expandDigits(digits) else integerWords(digits)
     }
 
     /**
