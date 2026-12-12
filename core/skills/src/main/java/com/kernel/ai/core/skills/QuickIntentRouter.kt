@@ -260,8 +260,9 @@ class QuickIntentRouter(
     // reaches its save_memory pattern, the same as any other "remember to X".
     private val REMEMBER_CANCEL_TASK_RE = Regex(
         // The stop verb must act directly on the alarm or timer: between the verb and the noun there is no comma, no
-        // full stop, no semicolon and no "and" ("remember to clear the table and set a timer" is not a stop).
-        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:set\s+(?:a|an)\s+reminder\b|remember\s+(?:to|that)\b).*?\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b""",
+        // full stop, no semicolon and no "and" ("remember to clear the table and set a timer" is not a stop). A split
+        // form ("switch the timer off", "turn the alarm off") puts the noun before "off", so it has its own branch.
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:(?:set|add|create|make)\s+(?:me\s+)?(?:an?\s+)?reminders?\b|remember\s+(?:to|that)\b).*?(?:(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b|(?:turn|switch)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b(?:(?!\band\b)[^,;.])*?\boff\b|(?:turn|switch)\s+(?:[^\s,;.]+\s+){1,3}?off\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b)""",
         RegexOption.IGNORE_CASE,
     )
     private val REMIND_CANCEL_BLOCKED_INTENTS =
