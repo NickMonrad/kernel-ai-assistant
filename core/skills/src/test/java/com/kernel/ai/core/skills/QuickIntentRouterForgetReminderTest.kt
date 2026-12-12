@@ -172,9 +172,11 @@ class QuickIntentRouterForgetReminderTest {
             strings = [
                 "don't let me forget to cancel the alarm for 7",
                 "don't let me forget to remove the timer for 5 minutes",
-                "don't forget to delete the alarm at 7",
+                "don't let me forget to delete the alarm at 7",
                 "don't let me forget to stop the timer",
-                "don't forget to turn off the alarm",
+                "don't let me forget to turn off the alarm",
+                "don't let me forget to clear the alarm for 7",
+                "don't let me forget to dismiss the alarm for 7",
             ],
         )
         fun `cancel of an alarm or timer does not create one`(input: String) {

@@ -251,7 +251,7 @@ class QuickIntentRouter(
 
     // #2567 — a cancel, remove, delete, stop or turn-off of an alarm or timer is never rewritten into a reminder.
     private val CANCEL_ALARM_OR_TIMER_TASK_RE = Regex(
-        """^(?:cancel|remove|delete|stop|turn\s+off)\b.*\b(?:alarms?|timers?)\b""",
+        """^(?:cancel|remove|delete|stop|turn\s+off|switch\s+off|clear|dismiss)\b.*\b(?:alarms?|timers?)\b""",
         RegexOption.IGNORE_CASE,
     )
 
