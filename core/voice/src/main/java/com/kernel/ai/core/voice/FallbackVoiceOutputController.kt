@@ -343,7 +343,7 @@ class FallbackVoiceOutputController @Inject constructor(
     private suspend fun speakWithInflectOrAndroid(request: VoiceSpeakRequest): VoiceOutputResult {
         val handOff = HandOff()
         return speakAttempt(inflect, handOff) {
-            val inflectResult = inflect.warmUp()
+            val inflectResult = inflect.prepareForReply()
             if (inflectResult !is VoiceOutputResult.Unavailable) {
                 activate(inflect)
                 val spoken = inflect.speak(request)
@@ -482,7 +482,7 @@ class FallbackVoiceOutputController @Inject constructor(
     private suspend fun speakWithInflectFallback(request: VoiceSpeakRequest): VoiceOutputResult {
         val handOff = HandOff()
         return speakAttempt(inflect, handOff) {
-            val warmUpResult = inflect.warmUp()
+            val warmUpResult = inflect.prepareForReply()
             if (warmUpResult !is VoiceOutputResult.Unavailable) {
                 activate(inflect)
                 val inflectResult = inflect.speak(request)
@@ -509,7 +509,7 @@ class FallbackVoiceOutputController @Inject constructor(
         request: VoiceSpeakRequest,
         engine: VoiceOutputEngine,
     ): VoiceOutputStreamingSession {
-        val warmUpResult = inflect.warmUp()
+        val warmUpResult = inflect.prepareForReply()
         if (warmUpResult !is VoiceOutputResult.Unavailable) {
             activate(inflect)
             val inflectSession = recordedStreamSession(engine, inflect, inflect.openStreamingSession(request))
