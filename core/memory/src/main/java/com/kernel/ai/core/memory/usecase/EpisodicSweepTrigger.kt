@@ -31,6 +31,8 @@ private const val SWEEP_TAG = "KernelAI"
  * in the background, or no chat screen may be open. The device must not be hot and Battery Saver must be off. A null
  * [batteryTempC] (unknown) does not block the sweep.
  *
+ * [thermalSevere] is true at thermal status SEVERE or above (#2324), and the sweep waits until the phone cools.
+ *
  * [userGenerating] must exclude the sweep's own generation, or the sweep would close its own gate and re-arm itself.
  */
 fun episodicSweepAllowed(
@@ -40,8 +42,9 @@ fun episodicSweepAllowed(
     chatOpen: Boolean,
     batteryTempC: Double?,
     batterySaver: Boolean,
+    thermalSevere: Boolean = false,
 ): Boolean {
-    if (!engineReady || userGenerating || batterySaver) return false
+    if (!engineReady || userGenerating || batterySaver || thermalSevere) return false
     if (batteryTempC != null && batteryTempC >= EPISODIC_SWEEP_MAX_BATTERY_C) return false
     return appInBackground || !chatOpen
 }

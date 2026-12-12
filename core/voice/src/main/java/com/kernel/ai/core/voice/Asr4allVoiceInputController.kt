@@ -613,6 +613,9 @@ class Asr4allVoiceInputController internal constructor(
             capSamples = limits.capSamples,
             cueGuardSamples = (cueGuardMs * SAMPLE_RATE / 1000).toInt(),
         )
+        val tap = VoiceCaptureTapHolder.tap
+        var postRollLeft = -1
+        tap?.onStart(c.sessionId)
         try {
             if (!c.buffer.isClosed) c.recorder.startRecording()
             while (!c.buffer.isClosed) {
@@ -639,8 +642,16 @@ class Asr4allVoiceInputController internal constructor(
                 }
                 // Recognised text is a hint, not a verdict: the endpointer counts it only before the utterance is armed.
                 val decoded = c.decodedSpeech.getAndSet(false)
+                if (postRollLeft >= 0) {
+                    // Debug tap only (#2167): audio after the cut is inspected, never fed to the engine or the endpointer.
+                    tap?.onChunk(buf, n, vad, decoded, endpoint.armed, null, postRoll = true)
+                    postRollLeft -= n
+                    if (postRollLeft <= 0) break
+                    continue
+                }
                 val wasHeard = endpoint.heardSpeech
                 val reason = endpoint.onChunk(n, speech = vad, hint = decoded)
+                tap?.onChunk(buf, n, vad, decoded, endpoint.armed, reason?.name, postRoll = false)
                 c.capturedMs = endpoint.capturedMs
                 c.vadHeard = endpoint.heardSpeech
                 if (endpoint.heardSpeech && !wasHeard) {
@@ -664,7 +675,8 @@ class Asr4allVoiceInputController internal constructor(
                     // The mic closes now; the consumer still decodes what was captured.
                     if (endpoint.armed) emitSpeechEndedOnce(c)
                     endCapture(c, reason.toCaptureEnd())
-                    c.buffer.close()
+                    val postRoll = tap?.postRollSamples ?: 0
+                    if (postRoll > 0) postRollLeft = postRoll else c.buffer.close()
                 }
             }
         } catch (e: Exception) {
@@ -677,6 +689,7 @@ class Asr4allVoiceInputController internal constructor(
             stopRecorder(c.recorder)
             releaseAudioFocus(c.focus)
             _inputLevel.value = 0f
+            tap?.onEnd()
         }
     }
 
@@ -892,7 +905,7 @@ class Asr4allVoiceInputController internal constructor(
         // Superseded: no finish, no error, no transcript.
         if (discard.get()) return
         if (textHeard) emitSpeechEndedOnce(c)
-        val text = TranscriptNormaliser.normalise(eng.finish().trim())
+        val text = TranscriptNormaliser.normalise(eng.finish().trim(), timerRules = mode.allowsTimerMishearRules)
         // Summary for the te reo harness (#2361). Logged after the discard check: a superseded capture returns above
         // and writes no summary, so the harness reads only captures that ran to the end.
         Log.d(TAG, asr4allCaptureSummaryLine(sessionId, c.end, c.capturedMs, c.peakRms, c.vadHeard, textHeard, text.length))

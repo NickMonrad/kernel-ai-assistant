@@ -601,6 +601,47 @@ class TranscriptNormaliserTest {
         assertEquals("what time is it", TranscriptNormaliser.normalise("what time is it"))
     }
 
+    // ── #2167 — connector mishears from the device captures (routing layer) ──
+
+    @Test
+    fun `set a time with of or at connectors becomes set a timer for the duration`() {
+        assertEquals("Set a timer for five seconds", TranscriptNormaliser.normalise("Set a time of a five seconds."))
+        assertEquals("Set a timer for five seconds", TranscriptNormaliser.normalise("Set a time at for five seconds."))
+        assertEquals("set a timer for 10 minutes", TranscriptNormaliser.normalise("set a time of 10 minutes"))
+        assertEquals("set a timer for five minutes", TranscriptNormaliser.normalise("set a time of a five minutes"))
+    }
+
+    @Test
+    fun `set a time with a dangling connector asks the timer question`() {
+        assertEquals("Set a timer", TranscriptNormaliser.normalise("Set a time of"))
+        assertEquals("set a timer", TranscriptNormaliser.normalise("set a time at for"))
+        assertEquals("set a timer", TranscriptNormaliser.normalise("set a tim of"))
+    }
+
+    @Test
+    fun `time it becomes set a timer only when a duration follows`() {
+        assertEquals("Set a timer for five minutes", TranscriptNormaliser.normalise("Time it for five minutes."))
+        assertEquals("set a timer for 3 minutes", TranscriptNormaliser.normalise("time it of 3 minutes"))
+        assertEquals("Time it", TranscriptNormaliser.normalise("Time it."))
+        assertEquals("time it to go", TranscriptNormaliser.normalise("time it to go"))
+    }
+
+    @Test
+    fun `connector rule leaves non-timer set a time phrases alone`() {
+        assertEquals("set a time for the meeting", TranscriptNormaliser.normalise("set a time for the meeting"))
+        assertEquals("set a time to call mum", TranscriptNormaliser.normalise("set a time to call mum"))
+        assertEquals("set the time", TranscriptNormaliser.normalise("set the time"))
+        assertEquals("set a time of day", TranscriptNormaliser.normalise("set a time of day"))
+        assertEquals("set a time of 5pm", TranscriptNormaliser.normalise("set a time of 5pm"))
+        assertEquals("what time is it", TranscriptNormaliser.normalise("what time is it"))
+    }
+
+    @Test
+    fun `connector rewrite is idempotent`() {
+        val once = TranscriptNormaliser.normalise("Set a time at for five seconds")
+        assertEquals(once, TranscriptNormaliser.normalise(once))
+    }
+
     // ── #2386 — "turn on the light" heard as "turn on the line" ────────────────
 
     @Test
@@ -636,5 +677,49 @@ class TranscriptNormaliserTest {
     fun `turn on the line rewrite is idempotent`() {
         val once = TranscriptNormaliser.normalise("What? Turn on the line")
         assertEquals(once, TranscriptNormaliser.normalise(once))
+    }
+
+    @Test
+    fun `set a time for a clock time is not a timer and stays as heard`() {
+        assertEquals("set a time for 5 o'clock", TranscriptNormaliser.normalise("set a time for 5 o'clock"))
+        assertEquals("set a time of 5 o'clock", TranscriptNormaliser.normalise("set a time of 5 o'clock"))
+    }
+
+    @Test
+    fun `set a time for tomorrow is not a timer and stays as heard`() {
+        assertEquals("set a time for tomorrow", TranscriptNormaliser.normalise("set a time for tomorrow"))
+    }
+
+    @Test
+    fun `time it without a duration stays as heard`() {
+        assertEquals("time it right", TranscriptNormaliser.normalise("time it right"))
+    }
+
+    @Test
+    fun `negated timer command is not rewritten`() {
+        assertEquals(
+            "don't set a timer for five seconds",
+            TranscriptNormaliser.normalise("don't set a timer for five seconds"),
+        )
+    }
+
+    @Test
+    fun `timer mishear with a lead-in is not rewritten (anchored at the start)`() {
+        assertEquals(
+            "hey jandal set a time of five seconds",
+            TranscriptNormaliser.normalise("hey jandal set a time of five seconds"),
+        )
+    }
+
+    @Test
+    fun `timer rules off leaves a free-text slot reply untouched`() {
+        assertEquals(
+            "set a time of five seconds",
+            TranscriptNormaliser.normalise("set a time of five seconds", timerRules = false),
+        )
+        assertEquals(
+            "set a time for five seconds",
+            TranscriptNormaliser.normalise("set a time for five seconds", timerRules = false),
+        )
     }
 }

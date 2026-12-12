@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import com.google.ai.edge.litertlm.ActivationDataType
+import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.inference.diagnostics.EngineActivation
 import com.kernel.ai.core.inference.diagnostics.EngineInitReason
 import com.kernel.ai.core.inference.diagnostics.JandalEvents
@@ -2088,7 +2089,8 @@ class LiteRtInferenceEngine @Inject constructor(
                                         Log.i(
                                             TAG,
                                             "Generation complete: total=${durationMs}ms, TTFT=${firstTokenMs}ms, " +
-                                                "visibleChunks=${visibleChunkCount.get()} [backend=${_activeBackend.value}]",
+                                                "visibleChunks=${visibleChunkCount.get()} [backend=${_activeBackend.value}] " +
+                                                thermalLogFields(context),
                                         )
                                         Log.d(
                                             TAG,
@@ -2131,10 +2133,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                 }
                                 stream.finish {
                                     if (throwable is CancellationException) {
-                                        Log.i(TAG, "Generation cancelled by user")
+                                        Log.i(TAG, "Generation cancelled by user ${thermalLogFields(context)}")
                                         close()
                                     } else {
-                                        Log.e(TAG, "Generation error", throwable)
+                                        Log.e(TAG, "Generation error ${thermalLogFields(context)}", throwable)
                                         close(liteRtGenerationFailure("Generation failed: ${throwable.message}", throwable))
                                     }
                                 }
