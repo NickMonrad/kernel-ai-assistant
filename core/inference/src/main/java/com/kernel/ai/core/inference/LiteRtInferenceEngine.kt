@@ -80,8 +80,10 @@ private val toolCallJsonSerializer = GsonBuilder().serializeNulls().create()
 private const val SCREEN_INTERACTIVE_POLL_MS = 500L
 private const val SCREEN_INTERACTIVE_TIMEOUT_MS = 10_000L
 private const val GPU_INIT_TIMEOUT_MS = 60_000L
-/** Bound on one native conversation create or close under generationMutex (#2562). Past it the handle is abandoned. */
-private const val NATIVE_REBUILD_TIMEOUT_MS = 30_000L
+/** Bound on one native conversation create or close (#2562). It matches GPU_INIT_TIMEOUT_MS: past it the handle is abandoned. */
+private const val NATIVE_REBUILD_TIMEOUT_MS = 60_000L
+/** How long a lock held by a native close may block the llm-inference thread before the close is skipped (#2562). */
+private const val CLOSE_LOCK_WAIT_MS = 2_000L
 /** Debug-only global setting for same-build A/B; releases never restart periodically. */
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
@@ -1189,16 +1191,23 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /**
      * Set when a native conversation create or close did not return within [NATIVE_REBUILD_TIMEOUT_MS] (#2562). The
-     * stuck handles are abandoned, not closed, and every native rebuild or close throws until re-initialisation succeeds.
+     * handles are abandoned, not closed. Native calls throw and the engine reports not ready until a later [initialize]
+     * succeeds, which is refused while the abandoned engine is still open or after a second hang.
      */
     @Volatile
     private var nativeBroken = false
 
-    /** Test seam: overrides [NATIVE_REBUILD_TIMEOUT_MS] so the bound is exercised without a 30 s wait (#2562). */
-    internal var nativeRebuildTimeoutOverrideMs: Long? = null
+    /** Native calls abandoned in this process. A second one leaves the engine unavailable until restart (#2562). */
+    private val nativeHangCount = java.util.concurrent.atomic.AtomicInteger(0)
 
-    /** Test seam: replaces [initialize] in the background re-initialisation after an abandoned native call (#2562). */
-    internal var nativeRecoveryOverride: (suspend (ModelConfig) -> Unit)? = null
+    /**
+     * True while an abandoned engine is still open. Its close is queued behind the stuck native call, so it runs only
+     * once that call returns, and [initialize] is refused until then (#2562).
+     */
+    private val abandonedEngineOpen = AtomicBoolean(false)
+
+    /** Test seam: overrides [NATIVE_REBUILD_TIMEOUT_MS] so the bound is exercised without a 60 s wait (#2562). */
+    internal var nativeRebuildTimeoutOverrideMs: Long? = null
 
     /**
      * Single thread for native conversation creates and closes under generationMutex. One thread keeps those calls on the
@@ -1206,8 +1215,6 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     @Volatile
     private var nativeCallExecutor: ExecutorService = newNativeCallExecutor()
-
-    /** Background re-initialisation after an abandoned native call (#2562). Runs on [LlmDispatcher] like the engine. */
     private val nativeRecoveryScope = CoroutineScope(LlmDispatcher + SupervisorJob())
 
     // -------------------------------------------------------------------------
@@ -1246,6 +1253,14 @@ class LiteRtInferenceEngine @Inject constructor(
     override suspend fun initialize(config: ModelConfig) {
         initializationMutex.withLock {
             if (_isReady.value) return@withLock
+            // Re-initialising after a stuck native call is refused while the abandoned engine still holds its memory, and
+            // after a second hang (#2562). The caller gets a clear error and does not load a second engine on top of it.
+            if (nativeHangCount.get() >= 2) {
+                throw InferenceException("Engine is unavailable after repeated stuck native calls; restart the app (#2562)")
+            }
+            if (abandonedEngineOpen.get()) {
+                throw InferenceException("The previous engine is still releasing after a stuck native call; try again later (#2562)")
+            }
 
             try {
                 JandalEvents.record("engine", "init_stage", "stage" to ModelInitStage.START)
@@ -1395,13 +1410,16 @@ class LiteRtInferenceEngine @Inject constructor(
             var conversationCloseFailure: Conversation? = null
             var engineCloseFailure: Engine? = null
             try {
-                staleConversation?.close()
+                // Bounded (#2562): a stuck close abandons the handles instead of hanging initialize().
+                if (staleConversation != null) boundedNative("close stale conversation") { staleConversation.close() }
             } catch (error: Exception) {
                 conversationCloseFailure = staleConversation
                 closeFailure = error
             }
+            // Detached before its close: an abandonment then never queues a second close for this engine.
+            engine = null
             try {
-                staleEngine?.close()
+                if (staleEngine != null) boundedNative("close stale engine") { staleEngine.close() }
             } catch (error: Exception) {
                 engineCloseFailure = staleEngine
                 if (closeFailure == null) {
@@ -1411,9 +1429,15 @@ class LiteRtInferenceEngine @Inject constructor(
                 }
             }
 
-            // Preserve any object whose close failed so a later retry can release it again.
-            conversation = conversationCloseFailure
-            engine = engineCloseFailure
+            if (nativeBroken) {
+                // A stuck close abandoned the handles. They must not be restored, or they would be closed again (#2562).
+                conversation = null
+                engine = null
+            } else {
+                // Preserve any object whose close failed so a later retry can release it again.
+                conversation = conversationCloseFailure
+                engine = engineCloseFailure
+            }
             closeFailure?.let {
                 throw InferenceException(
                     "Could not release the previous native engine before retrying initialization.",
@@ -2246,7 +2270,8 @@ class LiteRtInferenceEngine @Inject constructor(
         // A close in progress holds the lock: never block the caller on it. The one-shot then still owns _isGenerating
         // and clears it when it ends. Clearing it here would let a later Stop or a teardown treat a running decode as
         // idle (#2490).
-        if (conversationCloseLock.tryLock()) {
+        val lock = conversationCloseLock
+        if (lock.tryLock()) {
             try {
                 val conv = conversation
                 if (conv != null && _isGenerating.value) cancelConversation(conv)
@@ -2254,7 +2279,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // Closed after the read: cancelProcess() throws before any native call.
                 Log.w(TAG, "cancelGeneration: one-shot cancel failed — ignoring", e)
             } finally {
-                conversationCloseLock.unlock()
+                lock.unlock()
             }
             _isGenerating.value = false
         } else {
@@ -2612,10 +2637,12 @@ class LiteRtInferenceEngine @Inject constructor(
                     ExperimentalFlags.enableConversationConstrainedDecoding = true
                     try {
                         val conv = try {
-                            eng.createConversation(convConfigWithTool)
+                            boundedNative("createConversation(structured)") { eng.createConversation(convConfigWithTool) }
                         } catch (e: Exception) {
-                            Log.w(TAG, "generateStructuredOnce: conversation creation failed", e)
                             resetExperimentalFlags()
+                            // A stuck engine is a failure, not an empty answer (#2562).
+                            if (nativeBroken) throw e
+                            Log.w(TAG, "generateStructuredOnce: conversation creation failed", e)
                             return@withContext ""
                         }
                         val nativeSettled = CompletableDeferred<Unit>()
@@ -3053,13 +3080,22 @@ class LiteRtInferenceEngine @Inject constructor(
         // createEngineWithFallback() — it does not need to be reset here.
     }
 
-    /** Clears [conversation] under [conversationCloseLock] and returns it, so a teardown closes a detached handle. */
+    /**
+     * Clears [conversation] under [conversationCloseLock] and returns it, so a teardown closes a detached handle. The wait
+     * is bounded: a native close that holds the lock may be stuck, and this runs on LlmDispatcher (#2562). When the lock
+     * cannot be taken, the handle is abandoned rather than returned, so no native call is made on it.
+     */
     private fun detachConversation(): Conversation? {
-        conversationCloseLock.lock()
+        val lock = conversationCloseLock
+        if (!lock.tryLock(CLOSE_LOCK_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            Log.w(TAG, "detach: close lock held by a native call; abandoning the conversation handle (#2562)")
+            conversation = null
+            return null
+        }
         try {
             return conversation.also { conversation = null }
         } finally {
-            conversationCloseLock.unlock()
+            lock.unlock()
         }
     }
 
@@ -3184,6 +3220,15 @@ class LiteRtInferenceEngine @Inject constructor(
         val created = boundedNative("createConversation($reason)") {
             eng.createConversation(buildConversationConfig(backend, config))
         }
+        if (engine !== eng || nativeBroken) {
+            // The engine was replaced while the create ran: close the new conversation rather than install it (#2562).
+            try {
+                boundedNative("close discarded conversation") { created.close() }
+            } catch (e: Exception) {
+                Log.w(TAG, "discard conversation after engine replacement failed: ${e.message}")
+            }
+            throw InferenceException("Engine was replaced during conversation rebuild ($reason)")
+        }
         installedConfig = config
         conversationDirty = false
         conversationPoisoned = false
@@ -3197,59 +3242,62 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     private suspend fun <T> boundedNative(label: String, block: () -> T): T {
         if (nativeBroken) {
-            throw InferenceException("Engine is re-initialising after a stuck $label (#2562)")
+            throw InferenceException("Engine is unavailable after a stuck $label (#2562)")
         }
+        val executor = nativeCallExecutor
         val done = CompletableDeferred<Result<T>>()
-        nativeCallExecutor.execute {
+        executor.execute {
             val result = runCatching(block)
-            // A result that arrives after abandonment is closed here, since nothing will install it.
+            // A result that arrives after abandonment is closed here, on the stuck thread, before the queued engine close.
             if (!done.complete(result)) (result.getOrNull() as? AutoCloseable)?.close()
         }
         val bound = nativeRebuildTimeoutOverrideMs ?: NATIVE_REBUILD_TIMEOUT_MS
         val result = withContext(NonCancellable) { withTimeoutOrNull(bound) { done.await() } }
         if (result == null) {
             done.cancel()
-            abandonNativeHandles(label, bound)
-            throw InferenceException("Native $label did not return within ${bound / 1000}s; re-initialising the engine")
+            abandonNativeHandles(executor, label, bound)
+            throw InferenceException("Native $label did not return within ${bound / 1000}s; the engine is unavailable (#2562)")
         }
         return result.getOrThrow()
+    }
+
+    /**
+     * Abandons the handles of a native call that did not return (#2562). They are dropped, not closed here, since closing
+     * them would wait on the same call. The engine is closed by a task queued behind the stuck call on the same executor:
+     * it runs as soon as that call returns, and [abandonedEngineOpen] blocks re-initialisation until then. The stuck
+     * executor is shut down after the queue is set. A new executor takes later calls, and the close lock is replaced
+     * because the stuck close may hold the old one.
+     */
+    private fun abandonNativeHandles(stuck: ExecutorService, label: String, boundMs: Long) {
+        Log.e(TAG, "$label did not return within ${boundMs}ms; abandoning native handles (#2562)")
+        nativeHangCount.incrementAndGet()
+        nativeBroken = true
+        _isReady.value = false
+        val staleEngine = engine
+        conversation = null
+        engine = null
+        installedConfig = null
+        _activeBackend.value = null
+        _resolvedMaxTokens.value = 0
+        abandonedEngineOpen.set(true)
+        conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
+        nativeCallExecutor = newNativeCallExecutor()
+        stuck.execute {
+            try {
+                staleEngine?.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "close abandoned engine failed: ${e.message}")
+            } finally {
+                abandonedEngineOpen.set(false)
+            }
+        }
+        stuck.shutdown()
     }
 
     /** Closes [closeable] on the bounded native path. Callers hold [generationMutex] (#2562). */
     private suspend fun closeConversationBounded(closeable: AutoCloseable?, label: String) {
         if (closeable == null) return
         boundedNative("close $label") { safeClose(closeable, label) }
-    }
-
-    /**
-     * Drops the handles of a native call that did not return (#2562). They are not closed, since closing them would wait
-     * on the same native call. The close lock and the call thread are replaced, because the stuck call may hold both.
-     * Then the engine is re-initialised in the background from [chatConfig]. Until that succeeds, native rebuilds
-     * throw and the engine reports not ready.
-     */
-    private fun abandonNativeHandles(label: String, boundMs: Long) {
-        Log.e(TAG, "$label did not return within ${boundMs}ms; abandoning native handles and re-initialising (#2562)")
-        nativeBroken = true
-        _isReady.value = false
-        conversation = null
-        engine = null
-        installedConfig = null
-        _activeBackend.value = null
-        _resolvedMaxTokens.value = 0
-        conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
-        nativeCallExecutor = newNativeCallExecutor()
-        val config = chatConfig ?: return
-        nativeRecoveryScope.launch {
-            try {
-                val recover = nativeRecoveryOverride
-                if (recover != null) recover(config) else initialize(config)
-                nativeBroken = false
-                Log.i(TAG, "Engine re-initialised after an abandoned native call (#2562)")
-            } catch (e: Exception) {
-                _isReady.value = false
-                Log.e(TAG, "Engine re-initialisation after an abandoned native call failed", e)
-            }
-        }
     }
 
     private fun safeClose(closeable: AutoCloseable?, label: String) {
@@ -3262,13 +3310,17 @@ class LiteRtInferenceEngine @Inject constructor(
             try { closeable?.close() } catch (e: Exception) { Log.w(TAG, "close $label: ${e.message}") }
             return
         }
-        conversationCloseLock.lock()
+        val lock = conversationCloseLock
+        if (!lock.tryLock(CLOSE_LOCK_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            Log.w(TAG, "close $label skipped: close lock held by a native call (#2562)")
+            return
+        }
         try {
             closeable.close()
         } catch (e: Exception) {
             Log.w(TAG, "close $label: ${e.message}")
         } finally {
-            conversationCloseLock.unlock()
+            lock.unlock()
         }
     }
 

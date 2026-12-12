@@ -5,11 +5,17 @@ import android.provider.Settings
 import android.util.Log
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
+import com.kernel.ai.core.inference.hardware.HardwareProfileDetector
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.runs
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
@@ -25,14 +31,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * #2562: a native conversation create that never returns must not hold generationMutex. The fake [Engine] hangs its
- * first createConversation until tearDown; the engine must abandon it within the bound, release the mutex, re-initialise
- * in the background, and then serve the next turn.
+ * #2562: a native conversation create or close that never returns must not hold generationMutex, and must not be
+ * re-initialised automatically. The fake native calls hang on demand until the test releases them. A release lets the
+ * queued engine close run, and each test waits for that close before tearDown unmocks Log.
  */
 @OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
 class LiteRtInferenceEngineRebuildTimeoutTest {
-    private val context = io.mockk.mockk<android.content.Context>(relaxed = true)
-    private val hardwareProfileDetector = mockk<com.kernel.ai.core.inference.hardware.HardwareProfileDetector>(relaxed = true)
+    private val context = mockk<android.content.Context>(relaxed = true)
+    private val hardwareProfileDetector = mockk<HardwareProfileDetector>(relaxed = true)
     private val inferenceEngine = LiteRtInferenceEngine(context, hardwareProfileDetector)
     private val config = ModelConfig(
         modelPath = "/models/test.litertlm",
@@ -40,13 +46,20 @@ class LiteRtInferenceEngineRebuildTimeoutTest {
         systemPrompt = "system prompt A",
     )
     private val engineFake = mockk<Engine>(relaxed = true)
-    private val releaseHang = CountDownLatch(1)
-    private val createCalls = AtomicInteger(0)
+    private var releaseHang = CountDownLatch(1)
+    private val releaseClose = CountDownLatch(1)
+    private val hangingCreates = AtomicInteger(1)
+    private val creates = AtomicInteger(0)
+    private val engineCloses = Channel<Unit>(Channel.UNLIMITED)
 
     @BeforeEach
     fun setUp() {
         mockkStatic(Settings.Global::class)
         every { Settings.Global.getInt(any<ContentResolver>(), any<String>(), any<Int>()) } returns 0
+        mockkObject(InferenceGenerationService.Companion)
+        every { InferenceGenerationService.start(any()) } returns true
+        every { InferenceGenerationService.stop(any()) } just runs
+        every { InferenceGenerationService.stopAfterReply(any()) } just runs
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -55,12 +68,12 @@ class LiteRtInferenceEngineRebuildTimeoutTest {
         every { Log.e(any<String>(), any<String>()) } returns 0
         every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { engineFake.createConversation(any()) } answers {
-            if (createCalls.incrementAndGet() == 1) {
-                // The first rebuild hangs like a stuck native call; it returns only when the test ends.
-                releaseHang.await(60, TimeUnit.SECONDS)
-            }
+            creates.incrementAndGet()
+            // The first `hangingCreates` creates block until the test releases them, like a stuck native call.
+            if (hangingCreates.getAndDecrement() > 0) releaseHang.await(60, TimeUnit.SECONDS)
             mockk<Conversation>(relaxed = true)
         }
+        every { engineFake.close() } answers { engineCloses.trySend(Unit) }
         setPrivateField("engine", engineFake)
         setPrivateField("chatConfig", config)
         setPrivateField("installedConfig", config)
@@ -72,53 +85,134 @@ class LiteRtInferenceEngineRebuildTimeoutTest {
     @AfterEach
     fun tearDown() {
         releaseHang.countDown()
-        // Log stays mocked: the background re-initialisation may still log after the test body returns. Unmocking here
-        // made that log throw on LlmDispatcher, and the uncaught exception failed the next test class in CI (#2562).
+        releaseClose.countDown()
+        // Wait for any queued engine close, so no background Log call runs after Log is unmocked.
+        runBlocking { withTimeout(5_000) { while (abandonedEngineOpen()) delay(10) } }
         unmockkStatic(Settings.Global::class)
+        unmockkObject(InferenceGenerationService.Companion)
+        unmockkStatic(Log::class)
     }
 
     @Test
-    fun `hung rebuild is abandoned within the bound, releases generationMutex, and the next reset proceeds`() = runBlocking<Unit> {
-        val recovered = CompletableDeferred<ModelConfig>()
-        inferenceEngine.nativeRecoveryOverride = { cfg ->
-            // Stands in for initialize(): a fresh engine and no conversation, then the engine is ready again.
-            setPrivateField("engine", engineFake)
-            setPrivateField("chatConfig", cfg)
-            recovered.complete(cfg)
-        }
-
+    fun `hung create abandons the call, frees generationMutex, refuses re-init until the old engine closes, and does not re-init eagerly`() = runBlocking<Unit> {
         val started = System.nanoTime()
         val failure = runCatching { withTimeout(5_000) { inferenceEngine.resetConversation() } }.exceptionOrNull()
         val elapsedMs = (System.nanoTime() - started) / 1_000_000
 
         assertInstanceOf(InferenceException::class.java, failure)
-        assertTrue(elapsedMs < 5_000, "reset took ${elapsedMs}ms; the bound should be 200ms")
-        assertFalse(generationMutexLocked(), "generationMutex must be released after an abandoned rebuild")
+        assertTrue(elapsedMs < 5_000, "reset took ${elapsedMs}ms; the bound is 200ms")
+        assertFalse(generationMutexLocked(), "generationMutex must be released after an abandoned create")
+        assertFalse(inferenceEngine.isReady.value)
+        assertTrue(nativeBroken())
+        assertEquals(null, getPrivateField("engine"))
 
-        withTimeout(5_000) { recovered.await() }
-        withTimeout(5_000) { inferenceEngine.resetConversation() }
+        // A turn that arrives while the stuck call is still running gets NotReady at once, without waiting on it.
+        val outcome = withTimeout(2_000) { inferenceEngine.generateOnceOutcome("generate a title") }
+        assertEquals(OneShotOutcome.NotReady, outcome)
 
-        assertEquals(2, createCalls.get())
+        // Re-initialisation is refused while the abandoned engine is still open.
+        val refused = runCatching { inferenceEngine.initialize(config) }.exceptionOrNull()
+        assertInstanceOf(InferenceException::class.java, refused)
+        assertTrue(refused?.message.orEmpty().contains("still releasing"))
+
+        // No eager re-init: nothing creates a conversation on its own while the call is stuck.
+        delay(300)
+        assertEquals(1, createCalls())
+
+        // When the stuck call returns, the queued close frees the old engine.
+        releaseHang.countDown()
+        awaitEngineClosed()
+        assertFalse(abandonedEngineOpen())
     }
 
     @Test
-    fun `turn during re-initialisation gets NotReady at once, not a wait on the stuck call`() = runBlocking<Unit> {
-        val gate = CompletableDeferred<Unit>()
-        inferenceEngine.nativeRecoveryOverride = { gate.await() }
+    fun `hung conversation close abandons the call and the engine closes once it returns`() = runBlocking<Unit> {
+        val hungClose = mockk<Conversation>(relaxed = true)
+        every { hungClose.close() } answers { releaseClose.await(60, TimeUnit.SECONDS); Unit }
+        setPrivateField("conversation", hungClose)
 
-        runCatching { withTimeout(5_000) { inferenceEngine.resetConversation() } }
+        val failure = runCatching { withTimeout(5_000) { inferenceEngine.resetConversation() } }.exceptionOrNull()
 
-        val outcome = withTimeout(2_000) { inferenceEngine.generateOnceOutcome("generate a title") }
-
-        assertEquals(OneShotOutcome.NotReady, outcome)
+        assertInstanceOf(InferenceException::class.java, failure)
         assertFalse(generationMutexLocked())
-        gate.complete(Unit)
+        assertTrue(nativeBroken())
+        assertEquals(0, createCalls(), "a stuck close must not reach the create")
+
+        releaseClose.countDown()
+        awaitEngineClosed()
+        assertFalse(abandonedEngineOpen())
     }
 
-    private fun generationMutexLocked(): Boolean {
-        val field = LiteRtInferenceEngine::class.java.getDeclaredField("generationMutex")
+    @Test
+    fun `hung swap on a one-shot abandons the call, fails the one-shot, and frees generationMutex`() = runBlocking<Unit> {
+        // generateOnce with a different system prompt swaps the shared conversation; the swap's create hangs.
+        val failure = runCatching {
+            withTimeout(5_000) { inferenceEngine.generateOnce("distil the chat", systemPrompt = "system prompt B") }
+        }.exceptionOrNull()
+
+        assertInstanceOf(InferenceException::class.java, failure)
+        assertFalse(generationMutexLocked(), "a one-shot that hangs in its swap must release generationMutex")
+        assertTrue(nativeBroken())
+
+        releaseHang.countDown()
+        awaitEngineClosed()
+        assertFalse(abandonedEngineOpen())
+    }
+
+    @Test
+    fun `a second hang leaves the engine unavailable until restart`() = runBlocking<Unit> {
+        // First hang, released and closed.
+        runCatching { withTimeout(5_000) { inferenceEngine.resetConversation() } }
+        releaseHang.countDown()
+        awaitEngineClosed()
+
+        // Stand in for a successful re-initialisation: the engine is back and the broken flag is cleared.
+        setPrivateField("engine", engineFake)
+        setPrivateField("nativeBroken", false)
+        setPrivateField("conversation", null)
+        setPrivateField("conversationDirty", true)
+        releaseHang = CountDownLatch(1)
+        hangingCreates.set(1)
+
+        // Second hang.
+        val failure = runCatching { withTimeout(5_000) { inferenceEngine.resetConversation() } }.exceptionOrNull()
+        assertInstanceOf(InferenceException::class.java, failure)
+        assertEquals(2, nativeHangCount())
+
+        releaseHang.countDown()
+        awaitEngineClosed()
+
+        // Even with the old engine closed, initialise is refused for good.
+        val refused = runCatching { inferenceEngine.initialize(config) }.exceptionOrNull()
+        assertInstanceOf(InferenceException::class.java, refused)
+        assertTrue(refused?.message.orEmpty().contains("restart the app"))
+        assertTrue(nativeBroken())
+    }
+
+    /** Waits for the queued engine close, then for the flag that is cleared just after it. */
+    private suspend fun awaitEngineClosed() {
+        withTimeout(5_000) {
+            engineCloses.receive()
+            while (abandonedEngineOpen()) delay(5)
+        }
+    }
+
+    private fun createCalls(): Int = creates.get()
+
+    private fun nativeBroken(): Boolean = getPrivateField("nativeBroken") as Boolean
+
+    private fun abandonedEngineOpen(): Boolean =
+        (getPrivateField("abandonedEngineOpen") as java.util.concurrent.atomic.AtomicBoolean).get()
+
+    private fun nativeHangCount(): Int =
+        (getPrivateField("nativeHangCount") as java.util.concurrent.atomic.AtomicInteger).get()
+
+    private fun generationMutexLocked(): Boolean = (getPrivateField("generationMutex") as Mutex).isLocked
+
+    private fun getPrivateField(fieldName: String): Any? {
+        val field = LiteRtInferenceEngine::class.java.getDeclaredField(fieldName)
         field.isAccessible = true
-        return (field.get(inferenceEngine) as Mutex).isLocked
+        return field.get(inferenceEngine)
     }
 
     private fun setPrivateField(fieldName: String, value: Any?) {
