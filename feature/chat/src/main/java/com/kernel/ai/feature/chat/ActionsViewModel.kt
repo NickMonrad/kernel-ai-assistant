@@ -1937,6 +1937,8 @@ class ActionsViewModel @Inject constructor(
         // the same rule ChatViewModel applies through SlotFillerManager.consumesReplyOrDropsQuestion.
         if (pending.request.missingSlot.name == "list_name" && QuickIntentRouter.isRememberSaveClause(text)) {
             Log.d(TAG, "ADB_SLOT_STATE action=dropListQuestion intent=${pending.request.intentName} reason=rememberSaveClause")
+            setSlotReplyAutoRearmArmed(false, "onSlotReplyDropListQuestion")
+            clearExpectedSlotPromptSpeech()
             _pendingSlot.value = null
             executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
             return

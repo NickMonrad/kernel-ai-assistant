@@ -57,6 +57,49 @@ class ActionsViewModelTest {
     private val voiceOutputController: VoiceOutputController = mockk()
     private val voiceOutputPreferences: VoiceOutputPreferences = mockk()
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
+    private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
+    private val insertedActions = mutableListOf<QuickActionEntity>()
+    private val spokenResponsesEnabled = MutableStateFlow(false)
+
+    private lateinit var viewModel: ActionsViewModel
+
+    @BeforeEach
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        mockkStatic(Log::class)
+        every { Log.d(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any()) } returns 0
+        every { quickActionDao.observeAll() } returns flowOf(emptyList())
+        coEvery { quickActionDao.insert(capture(insertedActions)) } just Runs
+        every { voiceInputController.events } returns emptyFlow()
+        every { voiceInputController.stopListening() } just Runs
+        coEvery { voiceInputController.prewarm() } just Runs
+        every { voiceOutputController.events } returns emptyFlow()
+        every { voiceOutputController.stop() } just Runs
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns spokenResponsesEnabled
+        every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> CapturingRunIntentSkill.default
+                else -> null
+            }
+        }
+        viewModel = ActionsViewModel(
+            quickIntentRouter = quickIntentRouter,
+            slotValidationRegistry = SlotValidationRegistry(),
+            skillRegistry = skillRegistry,
+            quickActionDao = quickActionDao,
+            speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
+            voiceInputController = voiceInputController,
+            voiceOutputController = voiceOutputController,
+            voiceOutputPreferences = voiceOutputPreferences,
+            startListeningCuePlayer = startListeningCuePlayer,
+            voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+        )
+    }
+
     @Test
     fun `a typed remember sentence drops the open Which list question and runs as save_memory (#2551)`() = runTest(dispatcher) {
         val runIntentSkill = CapturingRunIntentSkill()
@@ -107,49 +150,6 @@ class ActionsViewModelTest {
                 "list_name" to "remember the milk",
             ),
             runIntentSkill.calls.single().arguments,
-        )
-    }
-
-    private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
-    private val insertedActions = mutableListOf<QuickActionEntity>()
-    private val spokenResponsesEnabled = MutableStateFlow(false)
-
-    private lateinit var viewModel: ActionsViewModel
-
-    @BeforeEach
-    fun setUp() {
-        Dispatchers.setMain(dispatcher)
-        mockkStatic(Log::class)
-        every { Log.d(any<String>(), any<String>()) } returns 0
-        every { Log.w(any<String>(), any<String>()) } returns 0
-        every { Log.e(any<String>(), any<String>(), any()) } returns 0
-        every { quickActionDao.observeAll() } returns flowOf(emptyList())
-        coEvery { quickActionDao.insert(capture(insertedActions)) } just Runs
-        every { voiceInputController.events } returns emptyFlow()
-        every { voiceInputController.stopListening() } just Runs
-        coEvery { voiceInputController.prewarm() } just Runs
-        every { voiceOutputController.events } returns emptyFlow()
-        every { voiceOutputController.stop() } just Runs
-        every { voiceOutputPreferences.spokenResponsesEnabled } returns spokenResponsesEnabled
-        every { voiceOutputPreferences.placeDidYouMeanEnabled } returns flowOf(false)
-        every { skillRegistry.get(any()) } answers {
-            when (firstArg<String>()) {
-                "run_intent" -> CapturingRunIntentSkill.default
-                else -> null
-            }
-        }
-        viewModel = ActionsViewModel(
-            quickIntentRouter = quickIntentRouter,
-            slotValidationRegistry = SlotValidationRegistry(),
-            skillRegistry = skillRegistry,
-            quickActionDao = quickActionDao,
-            speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
-            voiceInputController = voiceInputController,
-            voiceOutputController = voiceOutputController,
-            voiceOutputPreferences = voiceOutputPreferences,
-            startListeningCuePlayer = startListeningCuePlayer,
-            voiceInputPreferences = voiceInputPreferences,
-            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
     }
 
