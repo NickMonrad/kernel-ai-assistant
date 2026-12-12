@@ -14,8 +14,10 @@ import io.mockk.mockkStatic
 import io.mockk.runs
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeout
@@ -187,6 +189,22 @@ class LiteRtInferenceEngineRebuildTimeoutTest {
         assertInstanceOf(InferenceException::class.java, refused)
         assertTrue(refused?.message.orEmpty().contains("restart the app"))
         assertTrue(nativeBroken())
+    }
+
+    @Test
+    fun `memory-pressure release is skipped while generationMutex is held by a stuck native call`() = runBlocking<Unit> {
+        (getPrivateField("_isReady") as MutableStateFlow<Boolean>).value = true
+        val mutex = getPrivateField("generationMutex") as Mutex
+        assertTrue(mutex.tryLock())
+        try {
+            inferenceEngine.releaseForMemoryPressure()
+            // Nothing is torn down and nothing is closed: the engine stays loaded for the next trim event.
+            assertTrue(inferenceEngine.isReady.value)
+            assertEquals(engineFake, getPrivateField("engine"))
+            verify(exactly = 0) { engineFake.close() }
+        } finally {
+            mutex.unlock()
+        }
     }
 
     /** Waits for the queued engine close, then for the flag that is cleared just after it. */

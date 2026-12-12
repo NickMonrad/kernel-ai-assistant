@@ -1215,7 +1215,6 @@ class LiteRtInferenceEngine @Inject constructor(
      */
     @Volatile
     private var nativeCallExecutor: ExecutorService = newNativeCallExecutor()
-    private val nativeRecoveryScope = CoroutineScope(LlmDispatcher + SupervisorJob())
 
     // -------------------------------------------------------------------------
     // Lifecycle
@@ -1642,6 +1641,12 @@ class LiteRtInferenceEngine @Inject constructor(
     override fun releaseForMemoryPressure() {
         if (!_isReady.value) return // Already unloaded — nothing to do
         if (_isGenerating.value) return // Don't interrupt active generation
+        if (generationMutex.isLocked) {
+            // A native rebuild or close may be stuck under the mutex. Teardown would wait on the Engine monitor from
+            // LlmDispatcher, so skip it: the engine stays loaded and the next memory-pressure event can retry (#2562).
+            Log.w(TAG, "releaseForMemoryPressure skipped: generation mutex is held")
+            return
+        }
         _isReady.value = false
         _isGenerating.value = false
         _evictionEvents.tryEmit(Unit) // Notify observers before async teardown
