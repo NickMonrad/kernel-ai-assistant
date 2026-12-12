@@ -5,7 +5,7 @@ Closes #
 <!-- Summary of changes. Link related issues. -->
 
 ## Unrequested changes
-<!-- Every change the issue did not ask for (added guard, check, caveat, fallback, scope, or user-facing/legal wording), or "None". -->
+<!-- Every change the issue (or, with no issue, the stated goal) did not ask for (added guard, check, caveat, fallback, scope, or user-facing/legal wording), or "None". -->
 
 ## Risk Tier
 <!-- Low / Medium / High. See .docs/agents/risk-based-evidence-policy.md -->
