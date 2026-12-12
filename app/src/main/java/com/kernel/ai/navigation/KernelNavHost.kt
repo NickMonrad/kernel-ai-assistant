@@ -158,6 +158,8 @@ private const val ARG_CONVERSATION_ID = "conversationId"
 private const val ARG_INITIAL_QUERY = "initialQuery"
 private const val ARG_MINIMAL_CONTEXT = "minimalContext"
 private const val ARG_SPEAK_RESPONSE = "speakResponse"
+/** #2530: a new chat opened from the welcome card; its first reply is saved to the profile, not sent to Gemma. */
+private const val ARG_INTRO_CHAT = "introChat"
 private const val ARG_START_VOICE = "startVoice"
 private val LISTS_WIDGET_DEEP_LINK = Regex("^lists/\\d+$")
 private const val ARG_WIDGET_QUERY = "widgetQuery"
@@ -182,6 +184,7 @@ internal fun buildChatRoute(
     speakResponse: Boolean = false,
     externalDraft: String? = null,
     queryHoldSeq: Int = InferenceGenerationService.NO_HANDOFF,
+    introChat: Boolean = false,
 ): String {
     val encodedQuery = initialQuery?.trim()?.takeIf { it.isNotEmpty() }?.let(::encodeRouteQueryValue)
     val encodedDraft = externalDraft?.takeIf { it.isNotBlank() }?.let(::encodeRouteQueryValue)
@@ -189,6 +192,7 @@ internal fun buildChatRoute(
         encodedQuery?.let { add("$ARG_INITIAL_QUERY=$it") }
         if (minimalContext) add("$ARG_MINIMAL_CONTEXT=true")
         if (speakResponse) add("$ARG_SPEAK_RESPONSE=true")
+        if (introChat) add("$ARG_INTRO_CHAT=true")
         encodedDraft?.let { add("$ARG_DRAFT_QUERY=$it") }
         if (queryHoldSeq != InferenceGenerationService.NO_HANDOFF) add("$ARG_QUERY_HOLD_SEQ=$queryHoldSeq")
     }
@@ -566,6 +570,9 @@ fun KernelNavHost(
                 composable(ROUTE_LIST) {
                     Box(modifier = Modifier.padding(innerPadding)) {
                         ConversationListScreen(
+                            onIntroduceYourself = {
+                                navController.navigate(buildChatRoute(introChat = true))
+                            },
                             onOpenSetupWizard = {
                                 navController.navigate(ROUTE_SETUP_WIZARD) { launchSingleTop = true }
                             },
@@ -731,7 +738,7 @@ fun KernelNavHost(
                 }
 
                 composable(
-                    route = "$ROUTE_CHAT?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_MINIMAL_CONTEXT={$ARG_MINIMAL_CONTEXT}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}",
+                    route = "$ROUTE_CHAT?$ARG_INITIAL_QUERY={$ARG_INITIAL_QUERY}&$ARG_MINIMAL_CONTEXT={$ARG_MINIMAL_CONTEXT}&$ARG_SPEAK_RESPONSE={$ARG_SPEAK_RESPONSE}&$ARG_INTRO_CHAT={$ARG_INTRO_CHAT}&$ARG_DRAFT_QUERY={$ARG_DRAFT_QUERY}&$ARG_QUERY_HOLD_SEQ={$ARG_QUERY_HOLD_SEQ}",
                     arguments = listOf(
                         navArgument(ARG_INITIAL_QUERY) {
                             type = NavType.StringType
@@ -743,6 +750,10 @@ fun KernelNavHost(
                             defaultValue = false
                         },
                         navArgument(ARG_SPEAK_RESPONSE) {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        },
+                        navArgument(ARG_INTRO_CHAT) {
                             type = NavType.BoolType
                             defaultValue = false
                         },
@@ -768,6 +779,13 @@ fun KernelNavHost(
                     ChatHandoffCover(quickActionHandoffPending) {
                         ChatScreen(
                             conversationId = null,
+                            onOpenUserProfile = {
+                                // Pops back to an existing profile entry instead of stacking a second one (#2530).
+                                navController.navigate(ROUTE_USER_PROFILE) {
+                                    popUpTo(ROUTE_USER_PROFILE) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            },
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             initialQuery = initialQuery,
                             speakInitialResponse = speakResponse,
@@ -935,6 +953,7 @@ fun KernelNavHost(
                 composable(ROUTE_USER_PROFILE) {
                     UserProfileScreen(
                         onBack = { navController.popBackOrNavigateHome() },
+                        onIntroduceAgain = { navController.navigate(buildChatRoute(introChat = true)) },
                     )
                 }
 
