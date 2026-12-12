@@ -186,6 +186,10 @@ first words after its own leads decide how far it reaches:
 - **Direct clauses** split at any separator followed by a head.
 - **Closed shapes** never split before their end. A closed shape is "add / put X to / on <list>" (frame 10b), which
   ends at the list name. After that, a separator plus a head starts a new clause.
+  - It is a closed shape only when a **real list name** follows "to" or "on": an existing list, or a phrase ending in
+    "list".
+  - "add the dentist on Friday, and set an alarm on my phone" is not a list add to "my phone". With no list name,
+    the input splits as usual.
   - "add milk, bread, and play dough to the shopping list" is one list add: ", and play" is inside the shape.
   - "add milk to my list and set a timer for 5 minutes" is a list add, then a timer.
 - **Media titles are open.** A media title after "play" is never split: "play Stop and Stare" stays whole.
@@ -280,15 +284,21 @@ run, and the classifier is never called. Because X goes through the frames, a fr
    - "remember to tell Sarah to set an alarm for 6" (X is a message frame) and "don't forget to check whether I set
      an alarm for 7" (the match doesn't start X) never set an alarm. They fall to the later rules.
 3. **X is "remind me to Y":** frame 5.
-2. **X's route is another mutating clock or device intent** (contract kind `clock` or `device` with `mutates`):
-   cancelling an alarm or timer, toggles, volume, DND, media control. It **never runs**, and becomes a to-do item with
-   X verbatim, its time included:
+2. **X's route is any other mutating clock or device intent** (contract kind `clock` or `device` with `mutates`) that
+   rule 1 didn't take. This includes `set_alarm` and `set_timer` matches that don't start X, as well as cancelling an
+   alarm or timer, toggles, volume, DND and media control. X **never runs**, and becomes a to-do item with X
+   verbatim, its time included:
    - "remember to cancel the alarm" → to-do "cancel the alarm";
-   - "don't forget to stop the timer at 5" → to-do "stop the timer at 5".
+   - "don't forget to stop the timer at 5" → to-do "stop the timer at 5";
+   - "don't forget to check whether I set an alarm for 7" → to-do "check whether I set an alarm for 7".
 
    People tasks (call, text, email, navigate) are not clock or device intents. They fall to rules 4 and 5.
 4. **X has a time or day:** `add_reminder{item = X without the time, time / day}`, a reminder that notifies. "Don't
    forget to call mum at 5" is a reminder at 17:00.
+   - **A time inside a nested frame** is not the reminder's. It stays in the item, and the reminder asks for its own
+     time (`NeedsSlot(time)`). "Remember to tell Sarah to set an alarm for 6" gives
+     `add_reminder{item = "tell Sarah to set an alarm for 6"}` and asks when. Frame 5 does the same for "remind me
+     to tell Sarah to set an alarm for 6".
 5. **No time:**
    - **Grocery-shaped X with no list named** ("…to add milk", "…to buy milk", "…to pick up eggs") →
      `add_to_list{item, list_name = "shopping list"}`.
@@ -332,8 +342,11 @@ run, and the classifier is never called. Because X goes through the frames, a fr
     list".
 
   A framed payload's text never appears as an instruction.
+- **The conversation history** records the hand-off text plus the note, not the full user message. On a later turn,
+  the model can't find the framed command in its history and act on it.
 - **Framed payloads are gated too.** For that turn, a mutating tool call is also refused when its intent equals the
-  read route of any framed payload in the input. Example: in "remember to stop the timer, and turn the heater up a
+  read route of any framed payload in the input. **Every** framed payload is read for this gate (regex only), frame
+  10b's list items included. Example: in "remember to stop the timer, and turn the heater up a
   bit", the first clause becomes a to-do item and the second goes to the model. The model cannot call
   `cancel_timer`, even though it may read about the timer in the note.
 - **Actions and the widget.** They hand the text to chat. With the shared lead step, chat's route of the same text
@@ -406,7 +419,7 @@ deleted only when** two things hold:
 |---|---|---|---|
 | 0 | Golden table, JVM runner (pinned clock, spy classifier), device runner, baseline. Routes `LocalDate.now()` and `Clock.systemDefaultZone()` through the constructor clock. No routing change. | — | — |
 | 1 | Lead step (`RouterLeads`), shared with feature/chat, with Actions' voice preparation moved in behind `inputMode` | #2620; "kia ora Jandal, remind me to cancel the alarm"; "can't you just set an alarm for 7" | `WAKE_LEAD_RE` + `INTENT_PREFIX_RE` (merged), `PRONOUNCE_GREETING_LEAD`, the per-pattern optional "please / can you / kia ora" leads (removed gradually) |
-| 2a | Framed fall-through: `FallThrough.frame`, chat's non-tool turn, the mutating-tool gate at `KernelAIToolSet` dispatch **and** in `SkillExecutor`, the framed-payload intent gate, the hand-off text and note, the `mutates` flag and contract `kind`, `routePayload` | Golden rows check verdicts. Chat-level unit tests (required; the table only exercises `route()`) check: a framed turn is a non-tool turn; `saveMemory`, `runJs` and mutating `runIntent` are refused; a text tool call through `SkillExecutor` is refused; "remember to stop the timer, and turn the heater up a bit" cannot reach `cancel_timer` | — |
+| 2a | Framed fall-through: `FallThrough.frame`, chat's non-tool turn, the mutating-tool gate at `KernelAIToolSet` dispatch **and** in `SkillExecutor`, the framed-payload intent gate, the hand-off text and note, the `mutates` flag and contract `kind`, `routePayload` | Golden rows check verdicts. Chat-level unit tests (required; the table only exercises `route()`) check: a framed turn is a non-tool turn; `saveMemory`, `runJs` and mutating `runIntent` are refused; a text tool call through `SkillExecutor` is refused; "remember to stop the timer, and turn the heater up a bit" cannot reach `cancel_timer`; "add cancel the alarm to my to-do list, and turn the heater up a bit" cannot reach `cancel_alarm`; the engine's conversation history holds the hand-off text and the note, not the full user message | — |
 | 2 | Frames 2–4 (negation, statement, question) and the adjunct rule. Needs 2a. | "should I set an alarm", "did I set an alarm" | `NEGATED_COMMAND_HEAD_RE` (moved, not lost), `PAST_CANCEL_RE`, the veto halves of `TIMER_CANCEL_VETO_LEAD_RE`, `DND_NEGATION_OR_SCHEDULE_RE`, `TRACK_QUESTION_OR_LIST_RE`, and the repeated classifier-stage copies |
 | 3 | Frame 5: remind | #2615, #2582 rows, "tomorrow remind me to cancel the alarm" | `REMIND_CANCEL_TASK_RE`, `REMIND_CANCEL_BLOCKED_INTENTS`, `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE`, `REMEMBER_CANCEL_TASK_RE` |
 | 4 | Frames 6–8: remember, don't forget (to / that / noun phrase), forget | #2622 (first half), #2610, #2619 (with bulk add), the owner's D2 / D3 rows | `forgetToAddRewrite` + `ADD_ITEM_NOT_LIST_RE` + `NEGATION_IN_ITEM_RE` (#2613; exclusions reused by the grocery check), `FORGET_AND_COMMAND_RE`, `FORGET_COMMAND_START_RE`, the recursive veto |

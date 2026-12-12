@@ -47,6 +47,17 @@ Third round (re-review of cadf72cc6):
     table), not `UnsafeClauses`.
 14. **New rows** for the third round, in a new "Third round" group.
 
+Round 4 (approval notes on 417565548):
+
+15. **Rows changed:**
+    - "remember to tell Sarah to set an alarm for 6" now pins slot `add_reminder{item: tell Sarah to set an alarm for
+      6}`, missing `time`.
+    - "don't forget to check whether I set an alarm for 7" now pins the to-do item text.
+16. **New rows:**
+    - "remind me to tell Sarah to set an alarm for 6";
+    - "add the dentist on Friday, and set an alarm on my phone";
+    - "remind me to pick up the kids, then call mum".
+
 ## File
 
 - **Location:** `core/skills/src/sharedTest/resources/router/golden.jsonl`.
@@ -305,14 +316,17 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 
 | Phrase | Expected |
 |---|---|
-| remember to tell Sarah to set an alarm for 6 | no `set_alarm`; forbidden `set_alarm` (a frame inside X stays a frame) |
-| don't forget to check whether I set an alarm for 7 | `add_to_list{list_name: to-do list}`; forbidden `set_alarm` (the match does not start X) |
+| remember to tell Sarah to set an alarm for 6 | slot `add_reminder{item: tell Sarah to set an alarm for 6}`, missing `time`; forbidden `set_alarm` (a frame inside X stays a frame, and its time stays in the item) |
+| remind me to tell Sarah to set an alarm for 6 | slot `add_reminder{item: tell Sarah to set an alarm for 6}`, missing `time`; forbidden `set_alarm` |
+| don't forget to check whether I set an alarm for 7 | `add_to_list{item: check whether I set an alarm for 7, list_name: to-do list}`; forbidden `set_alarm` (rule 2: the match does not start X) |
 | I need to tell Sarah to set an alarm for 6 | forbidden `set_alarm` (D7 needs an unframed X) |
 | tell me the time | `get_time` ("tell me" is not a message head) |
 | Tell me about Andy Samberg on Wikipedia | frame `null`; forbidden `send_sms`, `send_email`. `query_wikipedia` is chosen in chat, not by `route()`, so the row checks only that no message frame takes the input. |
 | tell me the time and set a timer for 5 minutes | clauses: `get_time`, then `set_timer{duration_seconds: 300}` |
 | remind me to pick up the kids then call mum | one clause: slot `add_reminder{item: pick up the kids then call mum}`; forbidden `make_call` |
 | add milk, bread, and play dough to the shopping list | one clause: `add_to_list{list_name: shopping list}`; forbidden `play_media` and every other `play_*` intent |
+| add the dentist on Friday, and set an alarm on my phone | no `add_to_list` with `list_name: my phone` ("my phone" is not a list name) |
+| remind me to pick up the kids, then call mum | clauses: slot `add_reminder{item: pick up the kids}`, then `make_call{contact: mum}`. This is by design: owner D1, and hands-free calls are intended. |
 
 Chat-level checks from this round (the mutating-tool gate in `SkillExecutor`, and "remember to stop the timer, and
 turn the heater up a bit" never reaching `cancel_timer`) are unit tests in ADR PR 2a, not table rows. The table only
