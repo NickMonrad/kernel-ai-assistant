@@ -346,6 +346,23 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `header plus on an open chat creates exactly one conversation (#2548)`() = runTest(dispatcher) {
+        val openChat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-open")))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { conversationRepository.createConversation() }
+
+        // The header "+" tap: the open chat resets itself without creating anything.
+        openChat.startNewConversation()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { conversationRepository.createConversation() }
+
+        // Then the chat route it navigates to starts with no conversation id and creates the one row.
+        chatViewModel(SavedStateHandle())
+        advanceUntilIdle()
+        coVerify(exactly = 1) { conversationRepository.createConversation() }
+    }
+
+    @Test
     fun `chat registers a greeting question check on init and unregisters on clear`() = runTest(dispatcher) {
         val greetingMatchGate = mockk<com.kernel.ai.core.voice.GreetingMatchGate>(relaxed = true)
         val viewModel = ChatViewModel(
