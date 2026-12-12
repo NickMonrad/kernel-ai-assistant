@@ -59,6 +59,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
@@ -70,10 +72,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "LiteRtInferenceEngine"
+
+/** A daemon thread for native conversation calls (#2562). A stuck call must not keep the JVM alive. */
+private fun newNativeCallExecutor(): ExecutorService =
+    Executors.newSingleThreadExecutor { r -> Thread(r, "LiteRtNativeCall").apply { isDaemon = true } }
 private val toolCallJsonSerializer = GsonBuilder().serializeNulls().create()
 private const val SCREEN_INTERACTIVE_POLL_MS = 500L
 private const val SCREEN_INTERACTIVE_TIMEOUT_MS = 10_000L
 private const val GPU_INIT_TIMEOUT_MS = 60_000L
+/** Bound on one native conversation create or close under generationMutex (#2562). Past it the handle is abandoned. */
+private const val NATIVE_REBUILD_TIMEOUT_MS = 30_000L
 /** Debug-only global setting for same-build A/B; releases never restart periodically. */
 private const val DEBUG_GPU_RESTART_SETTING = "pr1756_gpu_restart"
 /** Debug-only global setting (ms): a shorter thinking wall clock, so a device run can force the cut and retry (#2419). */
@@ -1153,7 +1161,8 @@ class LiteRtInferenceEngine @Inject constructor(
      * runs on the caller's thread without [generationMutex], so without this lock the one-shot's restore could close
      * the conversation between cancelProcess()'s alive check and its native call (#2490).
      */
-    private val conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
+    @Volatile
+    private var conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
 
     /** Id of the one-shot holding [generationMutex], or 0. Read by [cancelGeneration] (#2490). */
     private val activeOneShotId = java.util.concurrent.atomic.AtomicLong(0L)
@@ -1177,6 +1186,29 @@ class LiteRtInferenceEngine @Inject constructor(
 
     /** Serializes initialization; duplicate callers wait and reuse a successful initialization. */
     private val initializationMutex = Mutex()
+
+    /**
+     * Set when a native conversation create or close did not return within [NATIVE_REBUILD_TIMEOUT_MS] (#2562). The
+     * stuck handles are abandoned, not closed, and every native rebuild or close throws until re-initialisation succeeds.
+     */
+    @Volatile
+    private var nativeBroken = false
+
+    /** Test seam: overrides [NATIVE_REBUILD_TIMEOUT_MS] so the bound is exercised without a 30 s wait (#2562). */
+    internal var nativeRebuildTimeoutOverrideMs: Long? = null
+
+    /** Test seam: replaces [initialize] in the background re-initialisation after an abandoned native call (#2562). */
+    internal var nativeRecoveryOverride: (suspend (ModelConfig) -> Unit)? = null
+
+    /**
+     * Single thread for native conversation creates and closes under generationMutex. One thread keeps those calls on the
+     * same thread across rebuilds. After an abandonment it is replaced, because the stuck call still occupies the old one.
+     */
+    @Volatile
+    private var nativeCallExecutor: ExecutorService = newNativeCallExecutor()
+
+    /** Background re-initialisation after an abandoned native call (#2562). Runs on [LlmDispatcher] like the engine. */
+    private val nativeRecoveryScope = CoroutineScope(LlmDispatcher + SupervisorJob())
 
     // -------------------------------------------------------------------------
     // Lifecycle
@@ -1301,6 +1333,7 @@ class LiteRtInferenceEngine @Inject constructor(
                         _activeBackend.value = backendType
                         _resolvedMaxTokens.value = resolvedConfig.maxTokens
                         gpuResetCount = 0
+                        nativeBroken = false
                         _isReady.value = true
 
                         Log.i(TAG, "Engine ready — backend: $backendType, maxTokens: ${resolvedConfig.maxTokens}")
@@ -1452,8 +1485,9 @@ class LiteRtInferenceEngine @Inject constructor(
             // Wait for generationMutex so we don't close the conversation while
             // generate() or generateOnce() is suspended mid-flight using it.
             generationMutex.withLock {
-                safeClose(conversation, "conversation")
+                val old = conversation
                 conversation = null
+                closeConversationBounded(old, "conversation")
                 try {
                     conversation = createConversationRebuild(eng, backend, config, "resetConversation")
                 } finally {
@@ -1497,7 +1531,7 @@ class LiteRtInferenceEngine @Inject constructor(
         val oldConversation = conversation
         conversation = null
         try {
-            oldConversation?.close()
+            if (oldConversation != null) boundedNative("close aborted conversation") { oldConversation.close() }
         } catch (e: Exception) {
             _isReady.value = false
             throw InferenceException("Failed to close aborted native conversation; engine is unavailable", e)
@@ -2555,7 +2589,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 try {
                     // Now safe to swap config and close shared conversation
                     if (shouldSwapConfig) {
-                        safeClose(conversation, "conversation")
+                        closeConversationBounded(conversation, "conversation")
                         // Never keep a closed handle: the restore below must rebuild it (#1920).
                         conversation = null
                     }
@@ -2738,7 +2772,7 @@ class LiteRtInferenceEngine @Inject constructor(
                             withContext(NonCancellable) {
                                 if (structuredSent) cancelAndSettle(conv, nativeSettled, "generateStructuredOnce", nativeTerminal)
                             }
-                            safeClose(conv, "structured-conv")
+                            closeConversationBounded(conv, "structured-conv")
                         }
                     } finally {
                         resetExperimentalFlags()
@@ -2794,8 +2828,9 @@ class LiteRtInferenceEngine @Inject constructor(
                 Log.d(TAG, "resetConversationForConfig reason=$reason: installed while waiting; no rebuild")
                 return@withLock
             }
-            safeClose(conversation, "conversation")
+            val old = conversation
             conversation = null
+            closeConversationBounded(old, "conversation")
             val createStartedAt = System.currentTimeMillis()
             try {
                 conversation = createConversationRebuild(eng, backend, config, reason)
@@ -3051,13 +3086,14 @@ class LiteRtInferenceEngine @Inject constructor(
      * when it is missing, poisoned, built with another config, or (with [freshHistory]) dirty. Callers settle native
      * work with [cancelAndSettle] before this closes the old conversation (#2418).
      */
-    private fun installConversationLocked(config: ModelConfig, freshHistory: Boolean, reason: String) {
+    private suspend fun installConversationLocked(config: ModelConfig, freshHistory: Boolean, reason: String) {
         val eng = engine ?: return
         val stale = conversation == null || conversationPoisoned || installedConfig != config ||
             (freshHistory && conversationDirty)
         if (!stale) return
-        safeClose(conversation, "conversation")
+        val old = conversation
         conversation = null
+        closeConversationBounded(old, "conversation")
         try {
             conversation = createConversationRebuild(eng, _activeBackend.value ?: BackendType.CPU, config, reason)
         } finally {
@@ -3109,12 +3145,13 @@ class LiteRtInferenceEngine @Inject constructor(
      * Replaces the shared [conversation] with a fresh one on the current config. Callers hold [generationMutex].
      * Closing the old conversation waits for its native tasks to settle.
      */
-    private fun replaceCancelledConversation() {
+    private suspend fun replaceCancelledConversation() {
         val eng = engine ?: return
         val config = chatConfig ?: return
         val reason = if (conversationPoisoned) "cancelledConversation" else "installedConfigMismatch"
-        safeClose(conversation, "cancelled conversation")
+        val old = conversation
         conversation = null
+        closeConversationBounded(old, "cancelled conversation")
         try {
             conversation = createConversationRebuild(
                 eng,
@@ -3135,7 +3172,7 @@ class LiteRtInferenceEngine @Inject constructor(
      * the clean flag is set only after creation succeeds, so a failed rebuild is retried by the next
      * reset instead of being skipped as clean (#1920).
      */
-    private fun createConversationRebuild(
+    private suspend fun createConversationRebuild(
         eng: Engine,
         backend: BackendType,
         config: ModelConfig,
@@ -3144,11 +3181,75 @@ class LiteRtInferenceEngine @Inject constructor(
         conversationRebuildCount++
         _conversationEpoch.update { it + 1 }
         Log.i(TAG, "CONV_REBUILD count=$conversationRebuildCount reason=$reason backend=$backend")
-        val created = eng.createConversation(buildConversationConfig(backend, config))
+        val created = boundedNative("createConversation($reason)") {
+            eng.createConversation(buildConversationConfig(backend, config))
+        }
         installedConfig = config
         conversationDirty = false
         conversationPoisoned = false
         return created
+    }
+
+    /**
+     * Runs one native conversation create or close on [nativeCallExecutor] and waits for it, bounded (#2562). A coroutine
+     * timeout cannot interrupt a blocking native call, so the call runs off [LlmDispatcher] and is abandoned if it does
+     * not return. The wait is NonCancellable: a Stop cannot leave a half-built conversation behind.
+     */
+    private suspend fun <T> boundedNative(label: String, block: () -> T): T {
+        if (nativeBroken) {
+            throw InferenceException("Engine is re-initialising after a stuck $label (#2562)")
+        }
+        val done = CompletableDeferred<Result<T>>()
+        nativeCallExecutor.execute {
+            val result = runCatching(block)
+            // A result that arrives after abandonment is closed here, since nothing will install it.
+            if (!done.complete(result)) (result.getOrNull() as? AutoCloseable)?.close()
+        }
+        val bound = nativeRebuildTimeoutOverrideMs ?: NATIVE_REBUILD_TIMEOUT_MS
+        val result = withContext(NonCancellable) { withTimeoutOrNull(bound) { done.await() } }
+        if (result == null) {
+            done.cancel()
+            abandonNativeHandles(label, bound)
+            throw InferenceException("Native $label did not return within ${bound / 1000}s; re-initialising the engine")
+        }
+        return result.getOrThrow()
+    }
+
+    /** Closes [closeable] on the bounded native path. Callers hold [generationMutex] (#2562). */
+    private suspend fun closeConversationBounded(closeable: AutoCloseable?, label: String) {
+        if (closeable == null) return
+        boundedNative("close $label") { safeClose(closeable, label) }
+    }
+
+    /**
+     * Drops the handles of a native call that did not return (#2562). They are not closed, since closing them would wait
+     * on the same native call. The close lock and the call thread are replaced, because the stuck call may hold both.
+     * Then the engine is re-initialised in the background from [chatConfig]. Until that succeeds, native rebuilds
+     * throw and the engine reports not ready.
+     */
+    private fun abandonNativeHandles(label: String, boundMs: Long) {
+        Log.e(TAG, "$label did not return within ${boundMs}ms; abandoning native handles and re-initialising (#2562)")
+        nativeBroken = true
+        _isReady.value = false
+        conversation = null
+        engine = null
+        installedConfig = null
+        _activeBackend.value = null
+        _resolvedMaxTokens.value = 0
+        conversationCloseLock = java.util.concurrent.locks.ReentrantLock()
+        nativeCallExecutor = newNativeCallExecutor()
+        val config = chatConfig ?: return
+        nativeRecoveryScope.launch {
+            try {
+                val recover = nativeRecoveryOverride
+                if (recover != null) recover(config) else initialize(config)
+                nativeBroken = false
+                Log.i(TAG, "Engine re-initialised after an abandoned native call (#2562)")
+            } catch (e: Exception) {
+                _isReady.value = false
+                Log.e(TAG, "Engine re-initialisation after an abandoned native call failed", e)
+            }
+        }
     }
 
     private fun safeClose(closeable: AutoCloseable?, label: String) {
