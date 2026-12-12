@@ -51,6 +51,46 @@ Rules for extraction:
         private val WORD = Regex("""[\p{L}\p{N}\p{M}]+""")
         private val MARKS = Regex("""\p{M}+""")
         private val WHITESPACE = Regex("""\s+""")
+
+        /**
+         * Post-check (#2540): the model must not add words to a location.
+         * - No location from the model: null. The parser is not consulted, so "I'm from the
+         *   marketing team" does not save "the marketing team".
+         * - Otherwise, the longest leading word-prefix of the model's location that appears as whole
+         *   words in [freeText] (ignoring case and diacritics) is kept, in the user's own spelling.
+         *   "Hamilton, Canada" for "...Hamilton with my wife" gives "Hamilton".
+         * - If no prefix matches, the heuristic parser's location (read from the user's text) is the
+         *   last resort.
+         */
+        internal fun keepLocationFromInput(location: String?, freeText: String): String? {
+            if (location == null) return null
+            val words = WORD.findAll(location).map { it.value }.toList()
+            if (words.isEmpty()) return null
+            for (count in words.size downTo 1) {
+                matchInInput(words.take(count), freeText)?.let { return it }
+            }
+            return UserProfileParser.parse(freeText).location
+        }
+    
+        /** The user's spelling of [location] words if they match whole words in [freeText], else null. */
+        private fun matchInInput(location: List<String>, freeText: String): String? {
+            val wanted = location.map { foldWord(it) }
+            if (wanted.isEmpty()) return null
+            val words = WORD.findAll(freeText).toList()
+            for (start in 0..words.size - wanted.size) {
+                val matches = wanted.indices.all { foldWord(words[start + it].value) == wanted[it] }
+                if (matches) {
+                    val first = words[start].range.first
+                    val last = words[start + wanted.size - 1].range.last
+                    return freeText.substring(first, last + 1).replace(WHITESPACE, " ")
+                }
+            }
+            return null
+        }
+    
+        /** Lowercase, with diacritics removed ("Taupō" -> "taupo"). */
+        private fun foldWord(word: String): String =
+            Normalizer.normalize(word, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
     }
 
     /**
@@ -89,35 +129,4 @@ Rules for extraction:
             null
         }
     }
-
-    /**
-     * Post-check (#2540): the model must not add words to a location. If every word of the
-     * extracted location appears, in order, as whole words of [freeText] (ignoring case and
-     * diacritics), save the user's own spelling of those words. Otherwise fall back to the
-     * heuristic parser, which only reads the user's text. If that finds nothing, drop it.
-     */
-    private fun keepLocationFromInput(location: String?, freeText: String): String? {
-        val fromModel = location?.let { matchInInput(it, freeText) }
-        return fromModel ?: UserProfileParser.parse(freeText).location
-    }
-
-    /** The user's spelling of [location] if it matches whole words in [freeText], else null. */
-    private fun matchInInput(location: String, freeText: String): String? {
-        val wanted = WORD.findAll(location).map { foldWord(it.value) }.toList()
-        if (wanted.isEmpty()) return null
-        val words = WORD.findAll(freeText).toList()
-        for (start in 0..words.size - wanted.size) {
-            val matches = wanted.indices.all { foldWord(words[start + it].value) == wanted[it] }
-            if (matches) {
-                val first = words[start].range.first
-                val last = words[start + wanted.size - 1].range.last
-                return freeText.substring(first, last + 1).replace(WHITESPACE, " ")
-            }
-        }
-        return null
-    }
-
-    /** Lowercase, with diacritics removed ("Taupō" -> "taupo"). */
-    private fun foldWord(word: String): String =
-        Normalizer.normalize(word, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
 }

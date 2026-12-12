@@ -128,7 +128,7 @@ class UserProfileExtractionUseCaseTest {
     }
 
     @Test
-    fun `invented country falls back to the parser's location from the user's text`() = runTest {
+    fun `invented country is dropped and the user's place kept`() = runTest {
         coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
             """{"location":"Hamilton, Canada"}"""
         val result = useCase.extract("I live in Hamilton")
@@ -136,11 +136,33 @@ class UserProfileExtractionUseCaseTest {
     }
 
     @Test
-    fun `Hamilton New Zealand without a comma falls back to the user's words`() = runTest {
+    fun `invented country next to a longer sentence keeps only the place`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Hamilton, Canada"}"""
+        val result = useCase.extract("I live in Hamilton with my wife and two kids")
+        assertEquals("Hamilton", result?.location)
+    }
+
+    @Test
+    fun `Hamilton New Zealand with a Canada guess keeps the shared prefix word`() = runTest {
         coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
             """{"location":"Hamilton, Canada"}"""
         val result = useCase.extract("I live in Hamilton New Zealand")
-        assertEquals("Hamilton New Zealand", result?.location)
+        assertEquals("Hamilton", result?.location)
+    }
+
+    @Test
+    fun `no model location stays null and the parser is not used`() = runTest {
+        val inputs = listOf(
+            "I'm from the marketing team",
+            "I have a big family",
+            "I live in fear of spiders",
+            "Location: unknown",
+        )
+        for (input in inputs) {
+            coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns "{}"
+            assertEquals(null, useCase.extract(input)?.location, "location for: $input")
+        }
     }
 
     @Test
