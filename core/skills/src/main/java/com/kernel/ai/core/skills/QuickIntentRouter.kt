@@ -281,7 +281,7 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val ADD_ITEM_NOT_LIST_RE = Regex(
-        """\b(?:reminders?|alarms?|timers?|notes?|calendar|appointments?|meetings?|events?|birthdays?|anniversar(?:y|ies)|parties|party|christmas|easter|today|tonight|tomorrow|yesterday|weekend|weeks?|days?|nights?|mornings?|afternoons?|evenings?|hours?|minutes?|mins?|seconds?|hrs?|months?|years?|trips?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|january|february|march|april|may|june|july|august|september|october|november|december|on|at|with|for|by|before|after|until|next|last|this|every|call|calls|ring|text|email|kids?|mum|mom|dad|sam|am|pm|a|an)\b|\d+\s*(?:am|pm|a\.m\.|p\.m\.|minutes?|mins?|hours?|hrs?|seconds?|days?|weeks?|months?|years?)\b|\d{1,2}:\d{2}|\b\d+(?:st|nd|rd|th)\b""",
+        """\b(?:reminders?|alarms?|timers?|notes?|calendar|appointments?|meetings?|events?|birthdays?|anniversar(?:y|ies)|parties|party|christmas|easter|today|tonight|tomorrow|yesterday|weekend|weeks?|days?|nights?|mornings?|afternoons?|evenings?|hours?|minutes?|mins?|seconds?|hrs?|months?|years?|trips?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|january|february|march|april|may|june|july|august|september|october|november|december|on|at|with|for|by|before|after|until|next|last|this|every|call|calls|ring|text|email|kids?|mum|mom|dad|sam|am|pm)\b|\d+\s*(?:am|pm|a\.m\.|p\.m\.|minutes?|mins?|hours?|hrs?|seconds?|days?|weeks?|months?|years?)\b|\d{1,2}:\d{2}|\b\d+(?:st|nd|rd|th)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val NEGATION_IN_ITEM_RE = Regex(

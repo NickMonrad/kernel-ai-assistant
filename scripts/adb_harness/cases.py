@@ -195,8 +195,13 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("pop coffee on my list", "add_to_list"),
         TestCase("put sunscreen on the holiday list", "add_to_list"),
         # §7E: Complementary positive test — must route to add_to_list, not save_memory
+        TestCase("Don't forget to add milk to my shopping list", "add_to_list",
+                 expect_params={"item": "milk", "list_name": "shopping"}),
+        # Bare form: the app asks which list (NeedsSlot), then the reply names it (#2610).
         TestCase("Don't forget to add milk", "add_to_list",
-                 expect_params={"item": "milk"}),
+                 slot_reply="shopping",
+                 expect_params={"item": "milk", "list_name": "shopping"},
+                 expect_initial_log_contains="NeedsSlot"),
         # get_list_items
         TestCase("show my todo list", "get_list_items",
                  expect_params={"list_name": "todo"}),
@@ -640,7 +645,7 @@ PHASES: list[tuple[str, list[TestCase]]] = [
                  expect_llm_fallthrough=True),
         TestCase("Don't forget to add milk",
                  forbidden_intents=["save_memory"],
-                 expect_llm_fallthrough=True),
+                 allowed_intents=["add_to_list"]),
         # ── §8C: Weather false-positives ──────────────────────────────────
         TestCase("How hot was the summer of '69",
                  forbidden_intents=["get_weather"],

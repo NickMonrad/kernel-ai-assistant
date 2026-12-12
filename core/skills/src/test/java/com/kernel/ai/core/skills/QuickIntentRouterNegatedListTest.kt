@@ -224,6 +224,46 @@ class QuickIntentRouterNegatedListTest {
             assertEquals("save_memory", match.intent.intentName, "intent for '$input'")
         }
 
+        @ParameterizedTest(name = "\"{0}\" routes to add_to_list (short grocery item)")
+        @ValueSource(
+            strings = [
+                "don't forget to add hot cross buns",
+                "don't forget to add an avocado",
+                "don't forget to add a dozen eggs",
+                "please please don't forget to add milk",
+            ],
+        )
+        fun `short grocery items with an article or a repeated please route to add_to_list`(input: String) {
+            assertEquals("add_to_list", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
+        }
+
+        @ParameterizedTest(name = "\"{0}\" is not a list add (person, time, ordinal, for-phrase)")
+        @ValueSource(
+            strings = [
+                "don't forget to add Mum's chutney",
+                "don't forget to add milk at 5:30",
+                "don't forget to add the 5th",
+                "don't forget to add cat food for Pixel",
+            ],
+        )
+        fun `person, digit time, ordinal and for-phrase items do not write the list`(input: String) {
+            assertNotEquals("add_to_list", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
+        }
+
+        @Test
+        fun `bare don't forget to add milk is a NeedsSlot for list_name`() {
+            val result = regexOnlyRouter.route("don't forget to add milk")
+            val slot = assertInstanceOf(QuickIntentRouter.RouteResult.NeedsSlot::class.java, result, "route for bare form")
+            assertEquals("add_to_list", slot.intent.intentName)
+            assertEquals("list_name", slot.missingSlot.name)
+        }
+
+        @ParameterizedTest(name = "\"{0}\" falls through (negation in the item or the whole prompt)")
+        @ValueSource(strings = ["add eggs but not milk to my list", "add gluten free bread without seeds to my list"])
+        fun `negated add to the list falls through`(input: String) {
+            assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, regexOnlyRouter.route(input), "route for '$input'")
+        }
+
         @ParameterizedTest(name = "\"{0}\" is not a list add (date, time, task or negation)")
         @ValueSource(
             strings = [
