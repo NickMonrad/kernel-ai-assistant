@@ -244,9 +244,9 @@ The frames are checked in this order. The first frame that matches owns the resu
 |---|---|---|---|---|
 | 1 | Paste | over 200 characters, checked on the **whole** input before any split (step 2) | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
 | 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb. Not negations: "don't forget", "don't let me forget", and a `politeQuestion` "can't you…". | Framed fall-through: `Negation` | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
-| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + a `set_alarm` or `set_timer` payload is a direct request, like D3 (owner D7): "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. Anything else → framed fall-through `Statement`, and nothing runs ("I need to cancel the alarm at some point"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
+| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + X, where X (read as in frame 7) is unframed and its `set_alarm` or `set_timer` match starts at X's first token, is a direct request, like D3 (owner D7). "I need to tell Sarah to set an alarm for 6" is not. "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. Anything else → framed fall-through `Statement`, and nothing runs ("I need to cancel the alarm at some point"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
 | 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6) | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
-| 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X", plus the adjunct forms above | `add_reminder{item = X verbatim, time / day}`. X is never routed. **Reminder time:** from the frame (the adjunct, or "at T" in the head). A trailing time in X ("…to call mum at 5") is the reminder time, as today, **unless X is itself a clock command** (set or cancel an alarm, timer or reminder). That time belongs to X and never silently becomes the reminder time: the reminder asks (`NeedsSlot(time)`). | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567), `REMEMBER_CANCEL_TASK_RE` (#2614); #2615 |
+| 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X", plus the adjunct forms above | `add_reminder{item = X verbatim, time / day}`. X is never routed. **Reminder time:** from the frame (the adjunct, or "at T" in the head). A trailing time in X ("…to call mum at 5") is the reminder time, as today, **unless X is itself a clock command** (set or cancel an alarm, timer or reminder; X is read as in frame 7). That time belongs to X and never silently becomes the reminder time: the reminder asks (`NeedsSlot(time)`). | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567), `REMEMBER_CANCEL_TASK_RE` (#2614); #2615 |
 | 6 | Remember-that / note-that | "remember (that) S", "don't forget that S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
 | 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. The noun phrase never starts with "to" or "that" (those are frames 7 and 6). A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. A time, with or without a day ("don't forget the dentist at 3 tomorrow") → `add_reminder` (derived from D2 and D8, not separately ruled). Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
 | 7 | Remember-to / don't-forget-to (owner D2, D3) | "remember to X", "don't forget to X" | An action, not a memory. X never runs, with **one exception** (D3), and is routed by the rules under this table. | `forgetToAddRewrite` and its exclusion lists (#2613), the "remember to" / "don't forget to" halves of the save_memory patterns, #2619 |
@@ -258,12 +258,18 @@ The frames are checked in this order. The first frame that matches owns the resu
 | 12 | None (direct) | everything else | Step 4 | — |
 
 **Rules for frame 7** (owner D2 and D3, 13 Dec). They apply in the order 1 → 3 → 2 → 4 → 5, and the first that fits
-wins. "X's route" means X routed alone through step 4 and **read, not run**:
+wins.
 
-1. **X's route is `set_alarm` or `set_timer` (D3):** a direct request. It runs exactly like the bare command. The rule
-   uses X's route, not its wording:
+**Reading X.** "X's route" means X routed alone through steps 3 and 4, with the regex patterns only. It is read, never
+run, and the classifier is never called. Because X goes through the frames, a frame inside X stays a frame:
+"remember to tell Sarah to set an alarm for 6" reads as a message frame, not as `set_alarm`.
+
+1. **X is unframed, and its `set_alarm` or `set_timer` match starts at X's first token (D3):** a direct request. It runs
+   exactly like the bare command. The rule uses X's route, not its wording:
    - "remember to set an alarm for 7" sets the alarm and asks "7 am or pm?" first, as today;
-   - "remember to wake me up at 6" takes the alarm path too.
+   - "remember to wake me up at 6" takes the alarm path too;
+   - "remember to tell Sarah to set an alarm for 6" (X is a message frame) and "don't forget to check whether I set
+     an alarm for 7" (the match doesn't start X) never set an alarm. They fall to the later rules.
 3. **X is "remind me to Y":** frame 5.
 2. **X's route is another mutating clock or device intent** (contract kind `clock` or `device` with `mutates`):
    cancelling an alarm or timer, toggles, volume, DND, media control. It **never runs**, and becomes a to-do item with
@@ -338,7 +344,9 @@ wins. "X's route" means X routed alone through step 4 and **read, not run**:
 - **The classifier never sees a framed clause.** The frame decides before Stage 2.
 - **Detection** uses a closed list of head words at the clause start or after an adjunct. Use token checks where
   possible, as `StoredValueRecall` does, and short anchored regexes otherwise.
-- **Frames don't nest.** A payload is taken verbatim. "Remind me to remember to …" is not parsed again.
+- **Frames don't nest.** A payload is stored verbatim, and a frame inside it never runs. Payloads are read only
+  to decide frame 7's rule 1, D7, and frame 5's "is X a clock command". That reading goes through the frames with
+  the regex patterns only, so a nested frame stays a frame.
 
 ### Step 4: Intent and slots
 
