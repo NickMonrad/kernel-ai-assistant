@@ -1,6 +1,5 @@
 package com.kernel.ai.core.memory.usecase
 
-import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
@@ -583,7 +582,11 @@ class EpisodicDistillationUseCaseTest {
                 summaryPrompts += prompt
                 if (first) {
                     first = false
-                    throw ContextOverflowException("Input token ids are too long")
+                    // As the engine passes it through: a raw native error, not the mapped ContextOverflowException.
+                    throw RuntimeException(
+                        "native generation failed",
+                        RuntimeException("Input token ids are too long (Status Code: 3)"),
+                    )
                 }
             }
             OneShotOutcome.Completed(SHARED_FACT)
@@ -597,6 +600,36 @@ class EpisodicDistillationUseCaseTest {
             "the retry must use smaller chunks than the attempt that overflowed",
         )
         coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+    }
+
+    @Test
+    fun `an in-budget distillation that hits input-too-long is retried once at half budget`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        var calls = 0
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            calls++
+            if (calls == 1) throw RuntimeException("native", RuntimeException("Status Code: 8 Not enough space left"))
+            OneShotOutcome.Completed(storedSentence)
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertEquals(2, calls, "one failed call and one retry")
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, storedSentence, any()) }
+    }
+
+    @Test
+    fun `an unrelated engine error still fails the run and records it`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } throws IllegalStateException("boom")
+
+        repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) { useCase.sweepPending() }
+
+        coVerify(exactly = EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) {
+            inferenceEngine.generateOnceOutcome(any(), any(), any(), any())
+        }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
     }
 
     @Test

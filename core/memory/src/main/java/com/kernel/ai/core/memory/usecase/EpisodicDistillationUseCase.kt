@@ -50,6 +50,30 @@ internal fun tokenUnits(text: String): Int {
 /** Token cost of [text], rounded up, so a budget check never under-counts (#2555). */
 internal fun tokenCost(text: String): Int = (tokenUnits(text) + UNITS_PER_TOKEN - 1) / UNITS_PER_TOKEN
 
+private val INPUT_TOO_LONG_MARKERS = listOf(
+    "Input token ids are too long",
+    "Not enough space left in the context window",
+    "Prefill input length exceeds available state entries",
+)
+private val INPUT_TOO_LONG_STATUSES = setOf("3", "8", "9")
+private const val STATUS_MARKER = "Status Code:"
+
+/**
+ * True when [error] or a cause in its chain reports that the input exceeded the context window (#2555). The engine passes
+ * the native error through unmapped, so this matches the message text and the LiteRT status code, not only
+ * ContextOverflowException.
+ */
+internal fun isInputTooLong(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.take(8).any { cause ->
+        if (cause is ContextOverflowException) return@any true
+        val message = cause.message ?: return@any false
+        if (INPUT_TOO_LONG_MARKERS.any { message.contains(it) }) return@any true
+        val start = message.indexOf(STATUS_MARKER)
+        if (start < 0) return@any false
+        val digits = message.substring(start + STATUS_MARKER.length).trimStart().takeWhile { it in '0'..'9' }
+        digits in INPUT_TOO_LONG_STATUSES
+    }
+
 /**
  * Distils a conversation into standalone episodic memory sentences on conversation close.
  *
@@ -257,7 +281,7 @@ Return only standalone memory sentences, one per line, with no bullets or number
             // the summariser only sees the transcript below rather than the active chat session's
             // user profile or prior KV-cache context. generateOnce swaps and restores the config
             // without resetting the live conversation, so an open chat's reply is not cancelled (#2499).
-            val response = when (val reply = askOnce(conversationId, distilPrompt(sentenceRange, distilInput), DISTIL_SYSTEM_PROMPT)) {
+            val response = when (val reply = distillOnce(conversationId, turnLines, sentenceRange, distilInput)) {
                 is Reply.Text -> reply.text
                 is Reply.Halted -> return reply.step
             }
@@ -435,7 +459,8 @@ $notes
         for (chunk in chunks) {
             val reply = try {
                 askOnce(conversationId, summaryPrompt(chunk), DISTIL_SYSTEM_PROMPT)
-            } catch (e: ContextOverflowException) {
+            } catch (e: Exception) {
+                if (e is CancellationException || !isInputTooLong(e)) throw e
                 if (halved) {
                     Log.w(TAG, "Episodic distillation input still too long at half budget for $conversationId")
                     recordFailure(conversationId)
@@ -463,6 +488,36 @@ $notes
             return Reply.Halted(Step.Failed)
         }
         return fitTranscript(conversationId, notes, sentenceRange, depth + 1)
+    }
+
+    /**
+     * The final distillation call. If the engine reports the input too long, the transcript is condensed at half the budget
+     * and the call is retried once; a second overflow fails the run (#2555).
+     */
+    private suspend fun distillOnce(
+        conversationId: String,
+        turnLines: List<String>,
+        sentenceRange: String,
+        distilInput: String,
+    ): Reply {
+        try {
+            return askOnce(conversationId, distilPrompt(sentenceRange, distilInput), DISTIL_SYSTEM_PROMPT)
+        } catch (e: Exception) {
+            if (e is CancellationException || !isInputTooLong(e)) throw e
+        }
+        Log.w(TAG, "Episodic distillation input too long for $conversationId; retrying at half budget")
+        val halved = when (val reply = fitTranscript(conversationId, turnLines, sentenceRange, halved = true)) {
+            is Reply.Halted -> return reply
+            is Reply.Text -> reply.text
+        }
+        return try {
+            askOnce(conversationId, distilPrompt(sentenceRange, halved), DISTIL_SYSTEM_PROMPT)
+        } catch (e: Exception) {
+            if (e is CancellationException || !isInputTooLong(e)) throw e
+            Log.w(TAG, "Episodic distillation input still too long at half budget for $conversationId")
+            recordFailure(conversationId)
+            Reply.Halted(Step.Failed)
+        }
     }
 
     /** One isolated one-shot call, with the engine outcome mapped to a [Reply]. */
