@@ -851,7 +851,7 @@ def _resolve_phases(phases: list[str] | None) -> list[str] | None:
     return [phase_names[i] for i in sorted(selected_indices)]
 
 # ── Clock-item safety: teardown and misroute guard ─────────────────────────
-_CLOCK_SET_INTENTS = frozenset({"set_alarm", "set_timer", "add_minute_timer",
+_CLOCK_SET_INTENTS = frozenset({"set_alarm", "set_timer", "add_reminder", "add_minute_timer",
                                 "start_timer", "start_alarm"})
 _MAX_TEARDOWN_ALARM_CANCELS = 5
 _ALARM_CANCELLED_RESULTS = frozenset({"success", "success_no_llm", "direct_reply"})
@@ -932,7 +932,7 @@ def _clock_teardown() -> None:
     except Exception as exc:
         print(f"  [teardown] WARNING: timer cancel failed: {exc}")
 
-    for task in dict.fromkeys(_reminder_tasks_run):  # each distinct task once, in run order
+    for task in _reminder_tasks_run:  # one removal per recorded reminder case, in run order
         msg = f"remove {task} from my reminders"
         try:
             result = _last_result(_teardown_send(msg, "remove_from_list"), "remove_from_list")

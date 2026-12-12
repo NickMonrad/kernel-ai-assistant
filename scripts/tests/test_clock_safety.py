@@ -133,6 +133,12 @@ class ShortTimerTests(unittest.TestCase):
         self.assertTrue(sets_long_clock(TestCase("Set a 5 minute egg timer", "set_timer",
                                                  tags=[SETS_CLOCK_TAG])))
 
+    def test_every_slot_reply_must_be_short(self) -> None:
+        # Mutant guard: one short reply and one long reply must not count as a short timer.
+        mixed = TestCase("set a timer", "set_timer", slot_replies=["10 seconds", "5 minutes"],
+                         tags=[SETS_CLOCK_TAG])
+        self.assertTrue(sets_long_clock(mixed))
+
     def test_alarm_and_reminder_are_long_clock_without_a_duration(self) -> None:
         self.assertTrue(sets_long_clock(TestCase("set an alarm for 11pm", "set_alarm", tags=[SETS_CLOCK_TAG])))
         self.assertTrue(sets_long_clock(TestCase("remind me to call mum", "add_reminder",
@@ -174,7 +180,7 @@ class TeardownReminderTests(unittest.TestCase):
                                          tags=["sets_clock"]), False)
         self.assertEqual(runners._reminder_tasks_run, ["buy milk"])
 
-    def test_teardown_removes_each_recorded_reminder(self) -> None:
+    def test_teardown_sends_one_removal_per_recorded_case(self) -> None:
         runners._reminder_tasks_run.extend(["buy milk", "buy milk", "take out the bins"])
         with patch.object(runners, "_teardown_send",
                           side_effect=lambda m, i: _adb_tool_complete("remove_from_list", "success")) as send:
@@ -183,8 +189,25 @@ class TeardownReminderTests(unittest.TestCase):
         self.assertEqual(msgs, [
             "cancel all timers",
             "remove buy milk from my reminders",
+            "remove buy milk from my reminders",
             "remove take out the bins from my reminders",
         ])
+
+    def test_reminder_only_run_sends_removal_through_run_with_teardown(self) -> None:
+        reminder = TestCase("remind me to buy milk at 5pm", "add_reminder", tags=["sets_clock"])
+
+        def body(**_kwargs):
+            with patch.object(runners, "set_real_call_case_allowed"):
+                runners._begin_case(reminder, False)
+            return 0
+
+        with patch.object(runners, "_run_tests_body", side_effect=body), \
+                patch.object(runners, "_teardown_send",
+                             side_effect=lambda m, i: _adb_tool_complete(i, "success")) as send, \
+                contextlib.redirect_stdout(io.StringIO()):
+            runners.run_tests(dry_run=False)
+        msgs = [c.args[0] for c in send.call_args_list]
+        self.assertIn("remove buy milk from my reminders", msgs)
 
     def test_no_reminder_removal_when_no_reminder_ran(self) -> None:
         with patch.object(runners, "_teardown_send",

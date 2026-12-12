@@ -109,7 +109,8 @@ Reports dir: {REPORTS_DIR}
         default=False,
         help="Include cases that set an alarm, a reminder, or a timer over 10 s. Without this flag the "
              "run skips them, because it may not cancel them. Cancelling is best-effort: the teardown "
-             "clears timers, reminders and this run's alarms, but a pre-existing alarm can be removed too.",
+             "clears timers, reminders and this run's alarms, but a pre-existing alarm can be removed too. "
+             "Reminder removal deletes the first exact text match in the to-do list.",
     )
     parser.add_argument(
         "--case",
