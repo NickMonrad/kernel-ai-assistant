@@ -832,7 +832,10 @@ fun KernelNavHost(
                             onOpenVoiceSettings = { navController.navigate(ROUTE_VOICE_TERMS) },
                             onBack = { navController.popBackOrNavigateHome() },
                             onNewConversation = {
-                                navController.navigate(ROUTE_CHAT)
+                                // Drop the old chat's entry so Back never lands on its cleared view (#2548).
+                                navController.navigate(ROUTE_CHAT) {
+                                    popUpTo("$ROUTE_CHAT/{$ARG_CONVERSATION_ID}") { inclusive = true }
+                                }
                             },
                             onNavigateToList = { navController.popBackOrNavigateHome() },
                             onNavigateToSettings = {
