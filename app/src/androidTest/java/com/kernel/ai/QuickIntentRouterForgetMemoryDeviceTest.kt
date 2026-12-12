@@ -36,6 +36,15 @@ class QuickIntentRouterForgetMemoryDeviceTest {
         assertForgetMemory("forget that I’m allergic to nuts", "I’m allergic to nuts")
         assertForgetMemory("forget what I said about my dentist", "my dentist")
         assertForgetMemory("delete the memory about Sarah’s gift", "Sarah’s gift")
+        assertForgetMemory("forget that the test owl 2581", "the test owl 2581")
+        assertForgetMemory("forget that the test owl 2581 likes tea", "the test owl 2581 likes tea")
+    }
+
+    @Test
+    fun clockAndReminderForgetFallsThroughToTheCommand() {
+        assertNotForgetMemory("forget that alarm at 7")
+        assertNotForgetMemory("forget that my timer")
+        assertNotForgetMemory("forget that reminder about mum")
     }
 
     @Test
