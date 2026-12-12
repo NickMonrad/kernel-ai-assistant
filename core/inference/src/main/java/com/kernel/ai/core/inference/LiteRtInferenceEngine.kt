@@ -113,6 +113,9 @@ internal fun isThinkingBudgetExceeded(visibleChunks: Int, thinkingChars: Int): B
 /**
  * Wall-clock backstop for a thinking pass with no visible text (#2419). Timed from the first fed thought callback, so prefill
  * is excluded. The char budget never fired on a real 164 s stall, so this runs on a timer and does not need a callback.
+ *
+ * The same value bounds a send with no visible text from its start (#2591), plus a [prefillAllowanceMs] for its prompt, so
+ * a long-context prefill on CPU or a hot phone is not cut.
  */
 internal const val THINKING_WALL_CLOCK_MS = 100_000L
 
@@ -128,6 +131,28 @@ internal fun isThinkingWallClockExceeded(
     nowMs: Long,
     limitMs: Long = THINKING_WALL_CLOCK_MS,
 ): Boolean = visibleChunks == 0 && thinkingStartedMs != null && nowMs - thinkingStartedMs >= limitMs
+
+/**
+ * Time bound for a send with no visible text, timed from the start of that send (#2591). Unlike the thinking clock it does
+ * not wait for a thought callback, so a native pass that never reports anything still ends. Used for a thinking pass with no
+ * thought, the final retry, and a pass after a side-effecting tool.
+ */
+internal fun isSendWithoutVisibleTextTimedOut(visibleChunks: Int, sendStartMs: Long, nowMs: Long, limitMs: Long): Boolean =
+    visibleChunks == 0 && nowMs - sendStartMs >= limitMs
+
+/** Watchdog reasons that come from [isSendWithoutVisibleTextTimedOut] start with this prefix (#2591). */
+internal const val WATCHDOG_SEND_TIMEOUT_PREFIX = "pass_timeout_"
+
+/** Conservative prefill speed used to size the send timeout for a long prompt, so a slow CPU or hot phone is not cut (#2591). */
+internal const val PREFILL_CPU_SAFE_TOKENS_PER_SEC = 20L
+
+/**
+ * Extra time a send may spend on prefill before the send timeout applies (#2591). Sized from the prompt's characters at
+ * [THINKING_CHARS_PER_TOKEN] per token, which overestimates tokens and so errs toward a longer allowance.
+ * The native tool declarations (about 1k tokens) are not counted here; the base limit covers them (#2591).
+ */
+internal fun prefillAllowanceMs(promptChars: Int): Long =
+    (promptChars / THINKING_CHARS_PER_TOKEN) * 1_000L / PREFILL_CPU_SAFE_TOKENS_PER_SEC
 
 /** The one tool with no side effect: it only loads skill instructions. Any other tool call stops the thinking cuts (#2419). */
 private const val READ_ONLY_TOOL_NAME = "load_skill"
@@ -1779,6 +1804,15 @@ class LiteRtInferenceEngine @Inject constructor(
         val fedCharsBeforeVisible = AtomicInteger(0)
         // Wall-clock backstop inputs (#2419): when the first thought callback arrived, and when any callback last arrived.
         val thinkingStartedMs = AtomicLong(-1L)
+        // When the current send began. Reset per send, like thinkingStartedMs, so a tool continuation is timed from its own start (#2591).
+        val sendStartedMs = AtomicLong(start)
+        // Prefill allowance for the send timeout, from this pass's prompt size. An explicit override drops it, so a short
+        // test or device value bounds the whole pass (#2591).
+        val sendAllowanceMs = if (thinkingWallClockOverrideMs != null || debugThinkingWallClockMs() != null) {
+            0L
+        } else {
+            prefillAllowanceMs((chatConfig?.systemPrompt?.length ?: 0) + userMessage.length)
+        }
         val lastCallbackMs = AtomicLong(start)
         var lastTracedFedChars = 0
         // Set once a runaway pass is cut; completed by the last send's terminal native callback (#2419). The cut waits for it
@@ -1788,6 +1822,10 @@ class LiteRtInferenceEngine @Inject constructor(
         val sendSettled = AtomicReference(CompletableDeferred(Unit))
         // A tool other than load_skill has run in this pass: it may have had side effects, so the pass is never cut (#2419).
         val sideEffectToolRan = AtomicBoolean(false)
+        // A tool is executing now. Set under the terminal lock with sideEffectToolRan, and never cut while set: a cut
+        // during a tool would end the turn while the action still runs, and the user would repeat it (#2591).
+        // A tool that never returns blocks the cut by design, so each tool relies on its own IO or network timeout (#2591).
+        val toolInFlight = AtomicBoolean(false)
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
         val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
         val thinkingStateMachine = ThinkingStreamStateMachine(
@@ -1817,15 +1855,24 @@ class LiteRtInferenceEngine @Inject constructor(
             trySend(GenerationResult.Token(delta))
         }
 
-        // Shared by the char budget (reason thinking_budget_exceeded) and the wall-clock backstop (thinking_wallclock_exceeded).
+        // Shared by the char budget, the wall-clock backstop, and the send timeouts (#2591). A send timeout ends a pass that
+        // ran a side-effecting tool too: the cut keeps the tool's result, and the caller never re-runs the tool.
         fun cutRunawayThinking(stream: ActiveStreamGeneration, reason: String) {
-            stream.cutThinkingBudget(stillRunaway = { visibleChunkCount.get() == 0 && !sideEffectToolRan.get() }) {
+            val sendTimeout = reason.startsWith(WATCHDOG_SEND_TIMEOUT_PREFIX)
+            stream.cutThinkingBudget(
+                // Checked under the terminal lock, the same lock the tool-in-flight flag is set under (#2591).
+                stillRunaway = {
+                    visibleChunkCount.get() == 0 && !toolInFlight.get() && (sendTimeout || !sideEffectToolRan.get())
+                },
+            ) {
                 thinkingCut.set(true)
                 Log.w(
                     TAG,
-                    "$reason thought_tokens=${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
-                        "elapsed_ms=${System.currentTimeMillis() - start} budget_tokens=$THINKING_BUDGET_TOKENS " +
-                        "visibleChunks=0",
+                    "thinking_trace watchdog_cut reason=$reason thought_tokens=" +
+                        "${maxOf(thinkingCharCount.get(), fedCharsBeforeVisible.get()) / THINKING_CHARS_PER_TOKEN} " +
+                        "elapsed_ms=${System.currentTimeMillis() - start} send_elapsed_ms=${System.currentTimeMillis() - sendStartedMs.get()} " +
+                        "budget_tokens=$THINKING_BUDGET_TOKENS thought_started=${thinkingStartedMs.get() >= 0} " +
+                        "side_effect_tool=${sideEffectToolRan.get()} final_retry=$finalRetry visibleChunks=0",
                 )
                 trySend(GenerationResult.Complete(durationMs = System.currentTimeMillis() - start))
                 close()
@@ -1849,7 +1896,9 @@ class LiteRtInferenceEngine @Inject constructor(
         // Timer-based watchdog (#2419). A stuck native stream sends no callbacks, so this cannot depend on one. Both cuts run
         // here, never inside a native callback, so native cancel is not called from LiteRT-LM's own callback thread.
         // Debug builds log a trace line every THINKING_TRACE_EVERY_CHARS fed chars and when callbacks go silent. Every build
-        // cuts a pass with no visible text that has thought past THINKING_BUDGET_TOKENS or THINKING_WALL_CLOCK_MS.
+        // cuts a pass with no visible text that has thought past THINKING_BUDGET_TOKENS or THINKING_WALL_CLOCK_MS. A send with
+        // no visible text past its send timeout is cut too, including the final retry, a tool continuation, and a pass that
+        // never reports a thought (#2591). Never while a tool is executing (toolInFlight).
         val wallClockMs = thinkingWallClockOverrideMs ?: debugThinkingWallClockMs() ?: THINKING_WALL_CLOCK_MS
         val watchdogTickMs = thinkingWatchdogTickOverrideMs ?: THINKING_WATCHDOG_TICK_MS
         val thinkingWatchdog = launch {
@@ -1870,15 +1919,28 @@ class LiteRtInferenceEngine @Inject constructor(
                     }
                 }
                 val thoughtStarted = thinkingStartedMs.get().takeIf { it >= 0 }
+                val sendTimedOut = isSendWithoutVisibleTextTimedOut(
+                    visibleChunks = visibleChunkCount.get(),
+                    sendStartMs = sendStartedMs.get(),
+                    nowMs = now,
+                    limitMs = wallClockMs + sendAllowanceMs,
+                )
                 val reason = when {
-                    // The final retry is the last pass before the fallback, and its conversation has no thought channel:
-                    // a cut there only swaps a late answer for the fallback (#2419). A low-room thinking-off pass is cut.
-                    finalRetry -> null
-                    // A side-effecting tool ran: a cut would make the blank-response retry run it again.
-                    sideEffectToolRan.get() -> null
+                    // A side-effecting tool ran: the char budget and thought clock stay off, so a cut cannot make the
+                    // blank-response retry run the tool again. Only the send timeout ends the pass, with the tool's result (#2591).
+                    sideEffectToolRan.get() ->
+                        if (sendTimedOut) "${WATCHDOG_SEND_TIMEOUT_PREFIX}side_effect" else null
+                    // The final retry has no thought channel, so the thought budgets do not apply. It is still bounded (#2591).
+                    finalRetry -> if (sendTimedOut) "${WATCHDOG_SEND_TIMEOUT_PREFIX}final_retry" else null
                     isThinkingBudgetExceeded(visibleChunkCount.get(), fedCharsBeforeVisible.get()) -> "thinking_budget_exceeded"
                     isThinkingWallClockExceeded(visibleChunkCount.get(), thoughtStarted, now, wallClockMs) ->
                         "thinking_wallclock_exceeded"
+                    // One send-timeout branch for every other pass with no visible text (#2591). A thinking pass with a
+                    // started thought is bounded by the thought clock above; this branch covers the rest, including
+                    // thinking-off passes, which had no bound before.
+                    sendTimedOut && (!thinkingEnabledForGeneration || thoughtStarted == null) ->
+                        if (thinkingEnabledForGeneration) "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_thought"
+                        else "${WATCHDOG_SEND_TIMEOUT_PREFIX}no_visible_text"
                     else -> null
                 }
                 if (reason != null) {
@@ -1901,6 +1963,7 @@ class LiteRtInferenceEngine @Inject constructor(
                 // Budget and clock are per send: a tool continuation starts from zero (#2419).
                 fedCharsBeforeVisible.set(0)
                 thinkingStartedMs.set(-1L)
+                sendStartedMs.set(System.currentTimeMillis())
                 lastTracedFedChars = 0
                 val settled = CompletableDeferred<Unit>()
                 sendSettled.set(settled)
@@ -1948,7 +2011,12 @@ class LiteRtInferenceEngine @Inject constructor(
                                     thinkingStartedMs.set(-1L)
                                     // Marked under the terminal lock, so a cut decided at the same moment sees it (#2419).
                                     val sideEffecting = message.toolCalls.any { it.name != READ_ONLY_TOOL_NAME }
-                                    if (!stream.whileActive { if (sideEffecting) sideEffectToolRan.set(true) }) return
+                                    // toolInFlight is set in the same locked call, so no cut can land between the two flags (#2591).
+                                    if (!stream.whileActive {
+                                            if (sideEffecting) sideEffectToolRan.set(true)
+                                            toolInFlight.set(true)
+                                        }
+                                    ) return
                                     val toolResponses = ArrayList<Content>(message.toolCalls.size)
                                     var activeToolName = "unknown"
                                     try {
@@ -1989,6 +2057,12 @@ class LiteRtInferenceEngine @Inject constructor(
                                             close(InferenceException("Tool execution failed: ${e.message}", e))
                                         }
                                         return
+                                    } finally {
+                                        // The tool returned or failed: the send clock restarts from here, so a slow tool
+                                        // does not count against the continuation's timeout (#2591). The clock restarts
+                                        // before the flag clears, so a cut check never sees a stale start with the flag down.
+                                        sendStartedMs.set(System.currentTimeMillis())
+                                        toolInFlight.set(false)
                                     }
 
                                     if (stream.isActive()) {
