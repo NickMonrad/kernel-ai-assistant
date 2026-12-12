@@ -36,26 +36,27 @@ MINIMAL_PROFILE = "Sam here, I'm a designer in London. Keep it brief."
 PHASES: list[tuple[str, list[TestCase]]] = [
     ("alarm_timer", [
         # set_alarm
+        # sets_clock: every case here creates an alarm, timer or reminder (see selectors.sets_long_clock)
         TestCase("set an alarm for 11pm", "set_alarm",
-                 tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
-        TestCase("wake me up at 11:30", "set_alarm"),
-        TestCase("set an alarm for tomorrow at 9am", "set_alarm"),
-        TestCase("alarm 11:30pm", "set_alarm"),
-        TestCase("can you wake me at 11:30", "set_alarm"),
-        TestCase("I need an alarm for 11 tonight", "set_alarm"),
+                 tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe", "sets_clock"]),
+        TestCase("wake me up at 11:30", "set_alarm", tags=["deterministic_core", "sets_clock"]),
+        TestCase("set an alarm for tomorrow at 9am", "set_alarm", tags=["deterministic_core", "sets_clock"]),
+        TestCase("alarm 11:30pm", "set_alarm", tags=["deterministic_core", "sets_clock"]),
+        TestCase("can you wake me at 11:30", "set_alarm", tags=["deterministic_core", "sets_clock"]),
+        TestCase("I need an alarm for 11 tonight", "set_alarm", tags=["deterministic_core", "sets_clock"]),
         # set_alarm — #1315 disambiguation variants
-        TestCase("set an alarm for Monday at 7am", "set_alarm"),
-        TestCase("wake me up Monday at 7am", "set_alarm"),
-        TestCase("set my alarm for tomorrow morning", "set_alarm"),
+        TestCase("set an alarm for Monday at 7am", "set_alarm", tags=["deterministic_core", "sets_clock"]),
+        TestCase("wake me up Monday at 7am", "set_alarm", tags=["deterministic_core", "sets_clock"]),
+        TestCase("set my alarm for tomorrow morning", "set_alarm", tags=["deterministic_core", "sets_clock"]),
         # add_reminder — explicit future-task prompts, distinct from save_memory
-        TestCase("remind me to call the dentist Monday", "add_reminder"),
-        TestCase("remind me at 9am Monday to call the dentist", "add_reminder"),
-        TestCase("remind me to pick up dry cleaning tomorrow evening", "add_reminder"),
+        TestCase("remind me to call the dentist Monday", "add_reminder", tags=["deterministic_core", "sets_clock"]),
+        TestCase("remind me at 9am Monday to call the dentist", "add_reminder", tags=["deterministic_core", "sets_clock"]),
+        TestCase("remind me to pick up dry cleaning tomorrow evening", "add_reminder", tags=["deterministic_core", "sets_clock"]),
         # add_reminder — #1315 disambiguation variants
-        TestCase("remind me to call the dentist tomorrow", "add_reminder"),
-        TestCase("remind me to buy milk at 5pm", "add_reminder"),
-        TestCase("set a reminder to take out the bins", "add_reminder"),
-        TestCase("reminder to call mum next week", "add_reminder"),
+        TestCase("remind me to call the dentist tomorrow", "add_reminder", tags=["deterministic_core", "sets_clock"]),
+        TestCase("remind me to buy milk at 5pm", "add_reminder", tags=["deterministic_core", "sets_clock"]),
+        TestCase("set a reminder to take out the bins", "add_reminder", tags=["deterministic_core", "sets_clock"]),
+        TestCase("reminder to call mum next week", "add_reminder", tags=["deterministic_core", "sets_clock"]),
         # cancel_alarm
         TestCase("cancel my 11pm alarm", "cancel_alarm",
                  tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
@@ -64,11 +65,11 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("get rid of all alarms", "cancel_alarm"),
         # set_timer
         TestCase("set a timer for 10 seconds", "set_timer",
-                 tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
-        TestCase("start a 2 hour timer", "set_timer"),
-        TestCase("timer 2 hours", "set_timer"),
-        TestCase("start a 3 hour timer", "set_timer"),
-        TestCase("countdown 2 hours", "set_timer"),
+                 tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe", "sets_clock"]),
+        TestCase("start a 2 hour timer", "set_timer", tags=["deterministic_core", "sets_clock"]),
+        TestCase("timer 2 hours", "set_timer", tags=["deterministic_core", "sets_clock"]),
+        TestCase("start a 3 hour timer", "set_timer", tags=["deterministic_core", "sets_clock"]),
+        TestCase("countdown 2 hours", "set_timer", tags=["deterministic_core", "sets_clock"]),
         # cancel_timer
         TestCase("cancel the timer", "cancel_timer",
                  tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
@@ -402,7 +403,7 @@ PHASES: list[tuple[str, list[TestCase]]] = [
             expect_params={"time": "7am"},
             expect_initial_log_contains="NeedsSlot",
             # Not safe_smoke: a 7am reply creates a real alarm that cancel cases cannot clear.
-            tags=["slot_fill"],
+            tags=["slot_fill", "sets_clock"],
         ),
         TestCase(
             "set a timer",
@@ -410,7 +411,7 @@ PHASES: list[tuple[str, list[TestCase]]] = [
             slot_reply="10 seconds",
             expect_params={"duration_seconds": "10"},
             expect_initial_log_contains="NeedsSlot",
-            tags=["slot_fill", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"],
+            tags=["slot_fill", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe", "sets_clock"],
         ),
         TestCase(
             "open an app",
@@ -623,7 +624,7 @@ PHASES: list[tuple[str, list[TestCase]]] = [
                  allowed_intents=["set_timer"],
                  expect_llm_fallthrough=True,
                  # Explicit tags: a 5-minute timer is not safe_smoke (phase default would add it).
-                 tags=["false_positive"]),
+                 tags=["false_positive", "sets_clock"]),
         # ── §5E: List false-positives ──────────────────────────────────────
         TestCase("List all the capitals of Europe",
                  forbidden_intents=["create_list", "get_list_items"],
