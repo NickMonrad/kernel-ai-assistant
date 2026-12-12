@@ -1210,4 +1210,14 @@ class PronunciationLexiconTest {
         assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.US))
         assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.GB))
     }
+
+    @Test
+    fun `spoken word lookup returns the lexicon spelling ignoring case, macrons and spacing`() {
+        install("Tauranga" to "Tow-ran-ga", "Whakatāne" to "Fah-kah-tah-nay")
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals("Whakatāne", PronunciationWords.spokenWordFor("whakatane"))
+        assertEquals("Whakatāne", PronunciationWords.spokenWordFor("  Whakatāne  "))
+        assertEquals(null, PronunciationWords.spokenWordFor("Hamilton"))
+        assertEquals(null, PronunciationWords.spokenWordFor(""))
+    }
 }

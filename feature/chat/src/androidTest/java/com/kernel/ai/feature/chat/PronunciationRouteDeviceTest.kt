@@ -1,5 +1,7 @@
 package com.kernel.ai.feature.chat
 
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kernel.ai.core.voice.PronunciationWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -63,5 +65,16 @@ class PronunciationRouteDeviceTest {
             pronunciationReply("Kia ora Jandal, please how do you pronounce tangihanga", emptyList()),
         )
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("e hoa, how is tangihanga pronounced", emptyList()))
+    }
+
+    @Test
+    fun lexicon_place_names_and_the_haka_route_on_android_regex() {
+        PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals(
+            "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+            pronunciationReply("how do you pronounce Tauranga", emptyList()),
+        )
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList()))
     }
 }

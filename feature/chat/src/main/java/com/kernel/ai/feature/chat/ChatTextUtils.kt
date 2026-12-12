@@ -8,6 +8,7 @@ import com.kernel.ai.core.voice.SpeechLinkText
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.SpeechTerminalPunctuation
 import com.kernel.ai.core.skills.isFactualWikipediaQuestion
+import com.kernel.ai.core.voice.PronunciationWords
 import com.kernel.ai.feature.chat.model.ToolCallInfo
 import java.text.Normalizer
 import java.util.regex.Pattern
@@ -944,10 +945,14 @@ private const val MAORI_CATEGORY = "maori"
 // only when the term passes the te reo spelling gate, so English entries in the same categories never do.
 private val TE_REO_ENTRY_CATEGORIES = setOf("te_ao_maori", "fauna", "food")
 private val PARENTHETICAL_NOTE = Regex("""\s*\([^)]*\)""")
+private val LEADING_THE = Regex("""^the$NZ_SPACE+""", RegexOption.IGNORE_CASE)
+
+/** "The Haka" -> "Haka": the English article in front of a te reo term is not part of the word. */
+private fun stripLeadingThe(text: String): String = LEADING_THE.replace(text.trim(), "")
 
 private fun isCuratedTeReoEntry(entry: JandalPersona.NzTruthEntry): Boolean =
     entry.category == MAORI_CATEGORY ||
-        (entry.category in TE_REO_ENTRY_CATEGORIES && isTeReoSpelling(PARENTHETICAL_NOTE.replace(entry.term, "")))
+        (entry.category in TE_REO_ENTRY_CATEGORIES && isTeReoSpelling(stripLeadingThe(PARENTHETICAL_NOTE.replace(entry.term, ""))))
 
 // #2574: a greeting or "please" in front of the question or the wake lead ("Kia ora Jandal, ", "e hoa, ", "please ").
 private val PRONOUNCE_GREETING_LEAD =
@@ -983,7 +988,8 @@ internal fun nzLookupKey(text: String): String =
     NON_LOOKUP_CHARS.replace(stripMacrons(text).lowercase(), "")
 
 private fun JandalPersona.NzTruthEntry.lookupKeys(): Set<String> =
-    (listOf(term, PARENTHETICAL_NOTE.replace(term, "")) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+    (listOf(term, PARENTHETICAL_NOTE.replace(term, ""), stripLeadingThe(PARENTHETICAL_NOTE.replace(term, ""))) + aliases)
+        .map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
 
 private fun isNzLookupTerm(term: String): Boolean =
     term.trim().length >= 3 || term.equals("Eh", ignoreCase = true)
@@ -1107,6 +1113,7 @@ private fun stripPoliteWords(subject: String): String =
 internal fun pronunciationReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
+    spokenWordFor: (String) -> String? = { term -> PronunciationWords.spokenWordFor(term) },
 ): String? {
     val query = stripPronounceLeads(text)
     val pronounceSubject = listOf(PRONOUNCE_QUERY, HOW_IS_PRONOUNCED_QUERY)
@@ -1116,21 +1123,29 @@ internal fun pronunciationReply(
     val rawSubject = pronounceSubject ?: howDoSubject ?: sayOnlySubject ?: return null
     val subject = stripPoliteWords(rawSubject)
     if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
-    val curated = lookupNzTerm(subject, nzTruths)?.takeIf(::isCuratedTeReoEntry)
+    val bare = stripLeadingThe(subject)
+    if (bare.isEmpty()) return null
+    val curated = lookupNzTerm(bare, nzTruths)?.takeIf(::isCuratedTeReoEntry)
     if (curated != null) {
         return "Here's how I say it: ${PARENTHETICAL_NOTE.replace(curated.term, "").trim()}. $TE_AKA_PRONUNCIATION_POINTER"
     }
-    val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(subject).size == 1)
-    return if (gateApplies && isTeReoSpelling(subject)) TE_AKA_PRONUNCIATION_POINTER else null
+    // #2575: a te reo place name from the TTS lexicon ("Tauranga", "Whakatāne") answers with the lexicon's spelling.
+    // The gate runs on the lexicon's own word, so an English lexicon entry ("Jandal") never gets the curated reply.
+    spokenWordFor(bare)?.takeIf(::isTeReoSpelling)?.let { word ->
+        return "Here's how I say it: $word. $TE_AKA_PRONUNCIATION_POINTER"
+    }
+    val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(bare).size == 1)
+    return if (gateApplies && isTeReoSpelling(bare)) TE_AKA_PRONUNCIATION_POINTER else null
 }
 
 /** Local answer for a typed turn: a pronunciation reply first, then a known NZ term definition. */
 internal fun deterministicNzReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
+    spokenWordFor: (String) -> String? = { term -> PronunciationWords.spokenWordFor(term) },
 ): String? {
     val leadless = stripPronounceLeads(text)
-    pronunciationReply(leadless, nzTruths)?.let { return it }
+    pronunciationReply(leadless, nzTruths, spokenWordFor)?.let { return it }
     val entry = detectKnownNzTerm(leadless, nzTruths) ?: return null
     return buildKnownNzContextReply(entry, leadless)
 }
