@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
+import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.voice.AudioTrackVoicePcmSink
 import com.kernel.ai.core.voice.PronunciationLexicon
 import com.kernel.ai.core.voice.SpeakingStopGate
@@ -167,7 +168,7 @@ class KokoroVoiceOutputController internal constructor(
         val cancellation = currentCoroutineContext()
         synthesisLock.withLock {
             val result = measureSpeedLocked(voice, cancellation, onRun)
-            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF))
+            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context)))
             result
         }
     }
