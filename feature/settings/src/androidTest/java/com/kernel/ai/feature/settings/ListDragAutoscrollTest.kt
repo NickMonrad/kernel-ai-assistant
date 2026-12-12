@@ -88,15 +88,17 @@ class ListDragAutoscrollTest {
             moveBy(Offset(1f, 0f))
             moveBy(Offset(1f, 0f))
         }
-        composeTestRule.runOnIdle { assertFalse(probe.requireState().isScrollInProgress) }
+        try {
+            composeTestRule.runOnIdle { assertFalse(probe.requireState().isScrollInProgress) }
 
-        composeTestRule.runOnIdle { probe.stepRequested = true }
-        composeTestRule.waitUntil(timeoutMillis = 5_000) { probe.step != null }
-        val step = checkNotNull(probe.step)
-        assertTrue("the autoscroll step threw ${step.exceptionOrNull()}", step.isSuccess)
-        assertTrue("the autoscroll step consumed nothing", step.getOrThrow() < 0f)
-
-        composeTestRule.onAllNodesWithTag(HANDLE_TAG)[0].performTouchInput { up() }
+            composeTestRule.runOnIdle { probe.stepRequested = true }
+            composeTestRule.waitUntil(timeoutMillis = 5_000) { probe.step != null }
+            val step = checkNotNull(probe.step)
+            assertTrue("the autoscroll step threw ${step.exceptionOrNull()}", step.isSuccess)
+            assertTrue("the autoscroll step consumed nothing", step.getOrThrow() < 0f)
+        } finally {
+            composeTestRule.onAllNodesWithTag(HANDLE_TAG)[0].performTouchInput { up() }
+        }
     }
 
     private class AutoscrollProbe {
