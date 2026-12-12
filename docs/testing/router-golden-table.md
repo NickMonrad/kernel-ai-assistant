@@ -38,6 +38,15 @@ Second round (re-review of 3a6085339):
     - A typed row must never be affected by a voice rewrite.
 11. **New rows** for the second round, in the last group of "Owner-ruled and review rows".
 
+Third round (re-review of cadf72cc6):
+
+12. **Spy and payload reading.** The router reads some payloads (frame 7's rule 1, D7, frame 5's clock check), and
+    that reading is regex-only. A row fails if any recorded `classify()` argument equals a payload text that was read,
+    as well as a framed clause's text.
+13. **Rows changed.** "tell me a joke and then remind me to cancel the alarm" now expects two clauses (see the
+    table), not `UnsafeClauses`.
+14. **New rows** for the third round, in a new "Third round" group.
+
 ## File
 
 - **Location:** `core/skills/src/sharedTest/resources/router/golden.jsonl`.
@@ -98,8 +107,12 @@ Second round (re-review of 3a6085339):
 | `input` | `"typed"` or `"voice"`, passed as the router's `inputMode` once ADR PR 1 adds it | `"typed"` |
 
 **Spy rule.** The spy records the argument of every `classify()` call. A row tagged `frame:*` fails if any recorded
-argument equals the text of a clause that the router framed, after that clause's leads are stripped. The classifier
-must never see a framed clause. A direct clause in the same input may reach it.
+argument equals:
+
+- the text of a clause that the router framed, after that clause's leads are stripped;
+- or a payload text that the router read (frame 7's rule 1, D7, or frame 5's clock check).
+
+The classifier must never see a framed clause or a payload. A direct clause in the same input may reach it.
 
 ### Scope
 
@@ -277,7 +290,7 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | set a timer for 5 minutes, then could you remind me to stop the alarm | clauses: `set_timer{duration_seconds: 300}`, then slot `add_reminder{item: stop the alarm}`; forbidden `cancel_alarm` |
 | a three-sentence pasted recipe (over 200 characters) that says "set a timer for 20 minutes" in its middle | fallthrough, no `set_timer` |
 | if it rains tomorrow, then set an alarm for 6 | fallthrough, frame `Conditional`, bestGuess null; forbidden `set_alarm` |
-| tell me a joke and then remind me to cancel the alarm | fallthrough, frame `UnsafeClauses`, bestGuess null; forbidden `cancel_alarm` |
+| tell me a joke and then remind me to cancel the alarm | clauses: fallthrough (no frame), then slot `add_reminder{item: cancel the alarm}`; forbidden `cancel_alarm` |
 | set an alarm tomorrow for 7:30 a.m. called rugby | one clause: `set_alarm{time: 7:30, label: rugby}` (#2536) |
 | turn off the 6 p.m. alarm | one clause: `cancel_alarm` (#2536) |
 | put tortilla chips, beef mince, and kidney beans on my grocery list | one clause: `add_to_list{list_name: grocery list}` |
@@ -287,6 +300,23 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | don't forget the dentist at 3 tomorrow | `add_reminder{item: the dentist, time: 15:00}` (derived from D2 and D8) |
 | text Sarah a message saying hi (typed) | `send_sms{contact: Sarah}`. The voice rewrite `sarah a` → `set a` must not touch typed input. |
 | sarah a timer for 5 minutes (`input: voice`, `caller:actions`) | `set_timer{duration_seconds: 300}`, matched through the voice rewrite; `known_fail` until ADR PR 1 |
+
+**Third round (re-review of cadf72cc6):**
+
+| Phrase | Expected |
+|---|---|
+| remember to tell Sarah to set an alarm for 6 | no `set_alarm`; forbidden `set_alarm` (a frame inside X stays a frame) |
+| don't forget to check whether I set an alarm for 7 | `add_to_list{list_name: to-do list}`; forbidden `set_alarm` (the match does not start X) |
+| I need to tell Sarah to set an alarm for 6 | forbidden `set_alarm` (D7 needs an unframed X) |
+| tell me the time | `get_time` ("tell me" is not a message head) |
+| Tell me about Andy Samberg on Wikipedia | frame `null`; forbidden `send_sms`, `send_email`. `query_wikipedia` is chosen in chat, not by `route()`, so the row checks only that no message frame takes the input. |
+| tell me the time and set a timer for 5 minutes | clauses: `get_time`, then `set_timer{duration_seconds: 300}` |
+| remind me to pick up the kids then call mum | one clause: slot `add_reminder{item: pick up the kids then call mum}`; forbidden `make_call` |
+| add milk, bread, and play dough to the shopping list | one clause: `add_to_list{list_name: shopping list}`; forbidden `play_media` and every other `play_*` intent |
+
+Chat-level checks from this round (the mutating-tool gate in `SkillExecutor`, and "remember to stop the timer, and
+turn the heater up a bit" never reaching `cancel_timer`) are unit tests in ADR PR 2a, not table rows. The table only
+exercises `route()`.
 
 ## Baseline (13 Dec 2026, main 90733a6dd, `QuickIntentRouter()` regex only, JVM)
 
