@@ -274,6 +274,79 @@ class LiteRtInferenceEngineThinkingCutTest {
         assertTrue(warned("skipped"), warnings.toString())
     }
 
+    @Test
+    fun `a thinking pass that never reports a thought is cut from the send start (#2591)`() = runBlocking {
+        inferenceEngine.thinkingWallClockOverrideMs = TICK_MS * 10
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        // The native task receives the send and never calls back: no thought, no token, no done.
+        withTimeout(3_000) { callbacks.receive() }
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        assertTrue(emitted.last() is GenerationResult.Complete, "silent pass ends with Complete: $emitted")
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("watchdog_cut reason=pass_timeout_no_thought"), warnings.toString())
+    }
+
+    @Test
+    fun `the final retry that never answers is cut by the send timeout (#2591)`() = runBlocking {
+        inferenceEngine.thinkingWallClockOverrideMs = TICK_MS * 10
+        val retryConversation = fakeConversation(cancelCallsBack = true)
+        every { engineFake.createConversation(any()) } returns retryConversation
+        val results = async(Dispatchers.Default) {
+            inferenceEngine.generateWithoutThinking("hi", finalRetry = true).toList()
+        }
+        withTimeout(3_000) { callbacks.receive() }
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        assertTrue(emitted.last() is GenerationResult.Complete, "silent final retry ends with Complete: $emitted")
+        verify(exactly = 1) { retryConversation.cancelProcess() }
+        assertTrue(warned("watchdog_cut reason=pass_timeout_final_retry"), warnings.toString())
+    }
+
+    @Test
+    fun `a pass after a side-effecting tool that never answers ends without re-running the tool (#2591)`() = runBlocking {
+        inferenceEngine.thinkingWallClockOverrideMs = TICK_MS * 10
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        // The continuation after the tool result never answers.
+        withTimeout(3_000) { callbacks.receive() }
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        assertTrue(emitted.last() is GenerationResult.Complete, "side-effect pass ends with Complete: $emitted")
+        // Exactly one continuation was sent: the timeout did not send the tool call again.
+        verify(exactly = 1) { conversation.sendMessageAsync(any<Message>(), any<MessageCallback>(), any<Map<String, Any>>()) }
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("watchdog_cut reason=pass_timeout_side_effect"), warnings.toString())
+    }
+
+    @Test
+    fun `the next turn runs after a send timeout (#2591)`() = runBlocking {
+        inferenceEngine.thinkingWallClockOverrideMs = TICK_MS * 10
+        val first = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }
+        withTimeout(6_000) { first.await() }
+
+        val next = async(Dispatchers.Default) { inferenceEngine.generate("next").toList() }
+        val nextCallback = withTimeout(3_000) { callbacks.receive() }
+        nextCallback.onMessage(Message.model("Recovered"))
+        nextCallback.onDone()
+        val emitted = withTimeout(3_000) { next.await() }
+
+        assertEquals("Recovered", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        verifyOrder {
+            conversation.cancelProcess()
+            engineFake.createConversation(any())
+        }
+    }
+
     private fun warned(text: String): Boolean = synchronized(warnings) { warnings.any { it.contains(text) } }
 
     private fun thought(chars: Int): Message =
