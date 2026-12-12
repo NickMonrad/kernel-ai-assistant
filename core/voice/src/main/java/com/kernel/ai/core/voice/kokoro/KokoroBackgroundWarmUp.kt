@@ -193,7 +193,7 @@ internal fun kokoroWarmUpFloorBytes(totalMemBytes: Long): Long =
 internal const val KOKORO_LOAD_MIN_AVAILABLE_BYTES = 1_280L * 1024 * 1024
 
 /** Shown only for a memory-short check; the card adds which voice stays selected. */
-internal const val KOKORO_LOW_MEMORY_MESSAGE = "This phone doesn't have enough free memory for Kokoro right now."
+const val KOKORO_LOW_MEMORY_MESSAGE = "This phone doesn't have enough free memory for Kokoro right now."
 
 /** Shown once per app process when a reply falls back to another voice for lack of memory (#2522). */
 const val KOKORO_MEMORY_FALLBACK_MESSAGE = "Kokoro needed more free memory, so Jandal used a different voice for that reply."
