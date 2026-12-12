@@ -35,12 +35,14 @@ class QuickIntentRouterNegatedActionDeviceTest {
         assertFallsThrough("Jandal won’t set a timer for 5 minutes")
         assertFallsThrough("Jandal didn't set my alarm for 7am")
         assertFallsThrough("Jandal didn't set my alarm for 7:30am")
+        assertFallsThrough("it isn't playing music")
+        assertFallsThrough("don't text dad, call mum")
     }
 
     @Test
     fun positiveFormsStillRoute() {
         assertRegexIntent("set a timer for 5 minutes", "set_timer")
         assertRegexIntent("set an alarm for 7am", "set_alarm")
-        assertRegexIntent("don't stop the music, set a timer for 5 minutes", "set_timer")
+        assertRegexIntent("play Don't Stop Me Now", "play_media")
     }
 }
