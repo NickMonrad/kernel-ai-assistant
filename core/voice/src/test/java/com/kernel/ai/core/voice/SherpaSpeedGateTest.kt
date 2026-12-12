@@ -153,6 +153,50 @@ class SherpaSpeedGateTest {
     }
 
     @Test
+    fun `production default applies the decision: slow medium, fast high`() = runBlocking {
+        val slowHarness = Harness()
+        val slowGate = SherpaSpeedGate(
+            readExplicitVoice = { null },
+            readDecision = { slowHarness.stored },
+            saveDecision = { slowHarness.stored = it },
+            readCandidate = { slowHarness.candidate },
+            saveCandidate = { slowHarness.candidate = it },
+            versionCode = { 42L },
+            packStamp = { "pack-1" },
+            mediumDownloaded = { true },
+            isMediumDownloadSuppressed = { false },
+            recordMediumDownloadRequested = {},
+            requestMediumDownload = {},
+            thermalStatus = { 0 },
+            isReleaseBuild = false,
+            settleMs = 0L,
+        )
+        slowGate.measureIfUndecided(slowHarness.busy, slowHarness.measuring(listOf(0.71, 0.71, 0.71)))
+        slowGate.measureIfUndecided(slowHarness.busy, slowHarness.measuring(listOf(0.71, 0.71, 0.71)))
+        assertEquals(SherpaPiperVoice.JennyDioco, slowGate.voiceForSpeech())
+
+        val fastHarness = Harness()
+        val fastGate = SherpaSpeedGate(
+            readExplicitVoice = { null },
+            readDecision = { fastHarness.stored },
+            saveDecision = { fastHarness.stored = it },
+            readCandidate = { fastHarness.candidate },
+            saveCandidate = { fastHarness.candidate = it },
+            versionCode = { 42L },
+            packStamp = { "pack-1" },
+            mediumDownloaded = { true },
+            isMediumDownloadSuppressed = { false },
+            recordMediumDownloadRequested = {},
+            requestMediumDownload = {},
+            thermalStatus = { 0 },
+            isReleaseBuild = false,
+            settleMs = 0L,
+        )
+        fastGate.measureIfUndecided(fastHarness.busy, fastHarness.measuring(listOf(0.51, 0.51, 0.51)))
+        assertEquals(SherpaPiperVoice.CoriHigh, fastGate.voiceForSpeech())
+    }
+
+    @Test
     fun `slow decision with the medium pack missing keeps the high voice`() {
         val slow = SherpaSpeedGateResult(versionCode = 42L, medianRtf = 0.71, packStamp = "pack-1")
 
