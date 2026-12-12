@@ -901,10 +901,25 @@ private val DIRECT_NZ_MEANING_QUERY = Regex(
 // puts a real NBSP into the class, so JVM and ICU match the same characters.
 private const val NZ_SPACE = "[\\s\u00A0]"
 
-private val PRONUNCIATION_QUERY = Regex(
-    """^$NZ_SPACE*(?:how$NZ_SPACE+do$NZ_SPACE+you$NZ_SPACE+(?:pronounce|say)|pronunciation$NZ_SPACE+of)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+// Explicit pronunciation asks: any word that passes the te reo spelling gate may get the Te Aka pointer.
+private val PRONOUNCE_QUERY = Regex(
+    """^$NZ_SPACE*(?:how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+pronounce|(?:can|could)$NZ_SPACE+you$NZ_SPACE+pronounce|pronunciation$NZ_SPACE+of|pronounce)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
+
+private val HOW_IS_PRONOUNCED_QUERY = Regex(
+    """^$NZ_SPACE*how$NZ_SPACE+is$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE+pronounced$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// "say X" is ambiguous ("say hi", "say hello to Mum"), so these forms answer only curated te reo terms.
+private val SAY_QUERY = Regex(
+    """^$NZ_SPACE*(?:how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+say|(?:can|could)$NZ_SPACE+you$NZ_SPACE+say|say)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// Te reo syllables: optional onset (ng, wh, or h k m n p r t w) then one vowel; macrons are stripped first.
+private val TE_REO_WORD = Regex("""(?:(?:ng|wh|[hkmnprtw])?[aeiou])+""")
 
 // "how do you say goodbye in Japanese" is not a te reo question; the model answers it.
 private val OTHER_LANGUAGE_PHRASE = Regex("""$NZ_SPACE+in$NZ_SPACE+""", RegexOption.IGNORE_CASE)
@@ -1020,24 +1035,34 @@ internal fun detectKnownNzTerm(
     return lookupNzTerm(fallbackTerm, nzTruths)
 }
 
+/** True when every space-separated token is plausible te reo orthography, e.g. "whanau", "pōwhiri", "tangihanga". */
+internal fun isTeReoSpelling(text: String): Boolean {
+    val tokens = stripMacrons(text.trim()).lowercase().split(Regex("$NZ_SPACE+")).filter { it.isNotEmpty() }
+    return tokens.isNotEmpty() && tokens.sumOf { it.length } >= 2 && tokens.all { TE_REO_WORD.matches(it) }
+}
+
 /**
- * Deterministic reply for "how do you pronounce / say <word>" and "pronunciation of <word>".
+ * Deterministic reply for pronunciation questions ("can you pronounce X", "how do you pronounce X",
+ * "pronunciation of X", "how is X pronounced") and curated "how do you say X" / "say X" forms.
  * It never prints a respelling. A curated te reo word gets "Here's how I say it: <word>." and the TTS
- * lexicon (PronunciationLexicon) supplies the sound. Any other word gets the Te Aka pointer only.
+ * lexicon (PronunciationLexicon) supplies the sound. An uncurated word gets the Te Aka pointer only when
+ * it is plausible te reo spelling; anything else returns null so normal chat answers.
  * Returns null when the text is not a pronunciation question or names another language.
  */
 internal fun pronunciationReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
 ): String? {
-    val match = PRONUNCIATION_QUERY.matchEntire(text.trim()) ?: return null
-    val subject = match.groupValues[1].trim()
-    if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
+    val query = text.trim()
+    val pronounceSubject = listOf(PRONOUNCE_QUERY, HOW_IS_PRONOUNCED_QUERY)
+        .firstNotNullOfOrNull { it.matchEntire(query)?.groupValues?.get(1) }
+    val subject = (pronounceSubject ?: SAY_QUERY.matchEntire(query)?.groupValues?.get(1))?.trim()
+    if (subject.isNullOrEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
     val curated = lookupNzTerm(subject, nzTruths)?.takeIf { it.category == MAORI_CATEGORY }
-    return if (curated != null) {
-        "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
-    } else {
-        TE_AKA_PRONUNCIATION_POINTER
+    return when {
+        curated != null -> "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
+        pronounceSubject != null && isTeReoSpelling(subject) -> TE_AKA_PRONUNCIATION_POINTER
+        else -> null
     }
 }
 

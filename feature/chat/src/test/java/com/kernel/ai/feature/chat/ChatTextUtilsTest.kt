@@ -1819,15 +1819,76 @@ class ChatTextUtilsTest {
         }
 
         @Test
-        fun `non-te-reo entry gets only the Te Aka pointer, not the curated template`() {
-            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce jandal", teReoEntries))
+        fun `non-te-reo curated entry is not routed to the Te Aka pointer or the curated template`() {
+            assertNull(pronunciationReply("how do you pronounce jandal", teReoEntries))
+            assertNull(pronunciationReply("can you pronounce jandals", teReoEntries))
+        }
+
+        @Test
+        fun `can you pronounce and could you pronounce route like how do you pronounce`() {
+            val expected = "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(expected, pronunciationReply("Can you pronounce whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("can you pronounce whanau?", teReoEntries))
+            assertEquals(expected, pronunciationReply("Could you pronounce whānau?", teReoEntries))
+            assertEquals(expected, pronunciationReply("could you say whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how would you say whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how do I say whanau", teReoEntries))
+            assertEquals(expected, pronunciationReply("how is whanau pronounced?", teReoEntries))
+            assertEquals(expected, pronunciationReply("say whanau", teReoEntries))
+        }
+
+        @Test
+        fun `can you pronounce an uncurated te reo spelling gets only the Te Aka pointer`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("can you pronounce tangihanga", teReoEntries))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced", teReoEntries))
+        }
+
+        @Test
+        fun `non-te-reo words are not routed to the Te Aka pointer`() {
+            listOf(
+                "how do you pronounce Fano",
+                "can you pronounce hello",
+                "can you pronounce Jandal",
+                "could you pronounce Sydney",
+                "how is Fano pronounced",
+                "pronounce Fano",
+                "how do you pronounce a",
+            ).forEach { question ->
+                assertNull(pronunciationReply(question, teReoEntries), question)
+            }
+        }
+
+        @Test
+        fun `bare say and can-you-say forms do not guess the Te Aka pointer for ordinary words`() {
+            listOf(
+                "say hi",
+                "say hello to my mum",
+                "can you say hi",
+                "could you say mama",
+                "how do you say tangihanga",
+                "how do you say hi",
+            ).forEach { question ->
+                assertNull(pronunciationReply(question, teReoEntries), question)
+            }
+        }
+
+        @Test
+        fun `spelling gate accepts te reo orthography and rejects other spellings`() {
+            listOf("whanau", "whānau", "Tangihanga", "pōwhiri", "kia ora", "ngā mihi").forEach { word ->
+                assertTrue(isTeReoSpelling(word), word)
+            }
+            listOf("Fano", "hello", "jandal", "strength", "sky", "a", "", "hi there").forEach { word ->
+                assertFalse(isTeReoSpelling(word), word)
+            }
         }
 
         @Test
         fun `other-language and non-pronunciation questions are not routed`() {
             assertNull(pronunciationReply("how do you say goodbye in Japanese", teReoEntries))
+            assertNull(pronunciationReply("can you pronounce whanau in Japanese", teReoEntries))
             assertNull(pronunciationReply("how do you say thank you in te reo", teReoEntries))
             assertNull(pronunciationReply("what does whanau mean", teReoEntries))
+            assertNull(pronunciationReply("can you tell me about whanau", teReoEntries))
         }
 
         @Test
