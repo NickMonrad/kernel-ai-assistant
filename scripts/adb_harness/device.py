@@ -297,6 +297,35 @@ def _filter_lines_after_boundary(text: str, boundary: str) -> str:
     return after[nl + 1:] if nl >= 0 else ""
 
 
+# ── Real-call guard (hang up the moment a make_call is dispatched) ────────────
+MAKE_CALL_MARKER = "NativeIntentHandler.handle: intent=make_call"
+# Set by the runners per case: True only for a places_call case under --allow-real-calls.
+_real_call_case_allowed = False
+
+
+def set_real_call_case_allowed(allowed: bool) -> None:
+    """Tell the call guard whether the case about to run may dial a real call."""
+    global _real_call_case_allowed
+    _real_call_case_allowed = allowed
+
+
+def hang_up_if_call_dialled(log_text: str) -> bool:
+    """If *log_text* shows a make_call dispatch, end the call at once and return True.
+
+    Called inside every logcat poll loop, before any keep-alive tap, so a dialled
+    call is not left open on the in-call screen. Allowed cases also hang up here;
+    the runners keep their own post-case hang-up.
+    """
+    if MAKE_CALL_MARKER not in log_text:
+        return False
+    if _real_call_case_allowed:
+        print("  [call] allowed case dialled a call — hanging up at once")
+    else:
+        print("  !!! [call] make_call dispatched by a case that must not dial — hanging up at once !!!")
+    run_adb("shell", "input", "keyevent", "KEYCODE_ENDCALL")
+    return True
+
+
 def capture_fresh_logcat(
     action: Callable[[], None],
     timeout: float = WAIT_SECONDS,
@@ -351,6 +380,8 @@ def capture_fresh_logcat(
             drain()
             text = "\n".join(accumulated)
             filtered = _filter_lines_after_boundary(text, boundary)
+            if hang_up_if_call_dialled(filtered):
+                break
             if expected and expected in filtered:
                 break
             if keep_foreground:
@@ -520,6 +551,8 @@ def _keep_foreground_until_inference_starts(
     while time.time() < deadline:
         time.sleep(poll_interval)
         device_log = run_adb(*device_logcat_args)
+        if hang_up_if_call_dialled(device_log):
+            return
         if "InferenceGenerationService" in device_log or "OrchTest:" in device_log:
             return
         _tap_keepalive()

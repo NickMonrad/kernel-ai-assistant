@@ -46,6 +46,7 @@ from adb_harness.model_readiness import (
 )
 from adb_harness.device import (
     capture_fresh_logcat,
+    set_real_call_case_allowed,
     restore_run_stayon,
     set_run_stayon,
     _keep_foreground_until_inference_starts,
@@ -848,7 +849,10 @@ def _resolve_phases(phases: list[str] | None) -> list[str] | None:
 # ── Clock-item safety: teardown and misroute guard ─────────────────────────
 _CLOCK_SET_INTENTS = frozenset({"set_alarm", "set_timer", "add_minute_timer",
                                 "start_timer", "start_alarm"})
-_clock_selection_seen = False
+_NO_ALARMS_REPLY = "No app alarms to cancel"
+_MAX_TEARDOWN_ALARM_CANCELS = 5
+_clock_set_sent = False      # a clock-setting case was actually sent this run
+_alarm_routes_run = 0        # set_alarm routes that actually ran this run
 
 
 def _is_clock_setting(tc: TestCase) -> bool:
@@ -856,28 +860,71 @@ def _is_clock_setting(tc: TestCase) -> bool:
         a in _CLOCK_SET_INTENTS for a in (tc.allowed_intents or []))
 
 
-def _note_clock_selection(selected: list[tuple[int, int, TestCase]]) -> None:
-    """Record that this run selected at least one clock-setting case."""
-    global _clock_selection_seen
-    if any(_is_clock_setting(tc) for _, _, tc in selected):
-        _clock_selection_seen = True
+def _begin_case(tc: TestCase, allow_real_calls: bool) -> None:
+    """Called just before a case is sent: arms the teardown and the call guard."""
+    global _clock_set_sent
+    if _is_clock_setting(tc):
+        _clock_set_sent = True
+    set_real_call_case_allowed(allow_real_calls and places_real_call(tc))
+
+
+def _count_alarm_route(actual_intent: str | None) -> None:
+    global _alarm_routes_run
+    if actual_intent == "set_alarm":
+        _alarm_routes_run += 1
+
+
+def _teardown_send(msg: str, intent: str) -> str:
+    """Send a teardown utterance and return its logcat. Never a call-allowed case."""
+    set_real_call_case_allowed(False)
+    return capture_fresh_logcat(
+        lambda: send_text(msg), timeout=WAIT_SECONDS,
+        expected=f"NativeIntentHandler.handle: intent={intent}", keep_foreground=False,
+    )
 
 
 def _clock_teardown() -> None:
-    """Clear alarms and timers a run may have set. Runs in a ``finally``, so aborted runs clean up too."""
+    """Clear timers and the alarms this run set. Runs in a ``finally``, so aborted runs clean up too.
+
+    Timers: "cancel all timers" (all=true). Alarms: the bare cancel removes only the NEXT
+    alarm, so it is sent at most once per set_alarm route that actually ran, and stops at
+    "No app alarms to cancel". With no alarm route run, no alarm cancel is sent. This can
+    still remove an alarm that existed before the run.
+    """
     print()
-    print("  [teardown] clock-setting cases were selected — clearing alarms and timers ...")
-    for msg in ("turn off all my alarms", "cancel all timers"):
+    print("  [teardown] clearing clock items the run set ...")
+    try:
+        logcat = _teardown_send("cancel all timers", "cancel_timer")
+        if "intent=cancel_timer" in logcat:
+            print("  [teardown]   cancelled timers")
+        else:
+            print("  [teardown] WARNING: \"cancel all timers\" did not route to cancel_timer — timers may remain")
+    except Exception as exc:
+        print(f"  [teardown] WARNING: timer cancel failed: {exc}")
+
+    if _alarm_routes_run == 0:
+        print("  [teardown]   no set_alarm route ran — no alarm cancel sent")
+        return
+    for n in range(min(_alarm_routes_run, _MAX_TEARDOWN_ALARM_CANCELS)):
         try:
-            capture_fresh_logcat(lambda m=msg: send_text(m), timeout=WAIT_SECONDS,
-                                 expected=None, keep_foreground=False)
-            print(f"  [teardown]   sent \"{msg}\"")
-        except Exception as exc:  # teardown must never mask the run's own result
-            print(f"  [teardown] WARNING: \"{msg}\" failed: {exc}")
+            logcat = _teardown_send("cancel my alarm", "cancel_alarm")
+        except Exception as exc:
+            print(f"  [teardown] WARNING: alarm cancel failed: {exc}")
+            return
+        if _NO_ALARMS_REPLY in logcat:
+            print(f"  [teardown]   no app alarms left after {n} cancel(s)")
+            return
+        if "intent=cancel_alarm" not in logcat:
+            print("  [teardown] WARNING: bare alarm cancel did not route to cancel_alarm — alarms may remain")
+            return
+        print(f"  [teardown]   cancelled next alarm ({n + 1}/{_alarm_routes_run})")
+    if _alarm_routes_run > _MAX_TEARDOWN_ALARM_CANCELS:
+        print(f"  [teardown] WARNING: {_alarm_routes_run} alarms were set but only "
+              f"{_MAX_TEARDOWN_ALARM_CANCELS} cancels were sent")
 
 
 def _misroute_call_detected(tc: TestCase, logcat: str, allow_real_calls: bool) -> bool:
-    """True if a non-call case dialled a real call. Hangs up and warns loudly.
+    """True if a case dialled a real call it must not. The device guard has already hung up.
 
     Allowed call cases (``--allow-real-calls`` plus a places_call case) are exempt.
     """
@@ -886,20 +933,26 @@ def _misroute_call_detected(tc: TestCase, logcat: str, allow_real_calls: bool) -
     if allow_real_calls and places_real_call(tc):
         return False
     print()
-    print(f"  !!! MISROUTE: \"{tc.message}\" dialled a real call (make_call) — hanging up, case FAILED !!!")
-    run_adb("shell", "input", "keyevent", "KEYCODE_ENDCALL")
+    print(f"  !!! MISROUTE: \"{tc.message}\" dialled a real call (make_call) — case FAILED !!!")
     return True
+
+
+def _run_with_teardown(dry_run: bool, body, kwargs: dict) -> int:
+    """Run *body*; always tear down clock items afterwards if any clock-setting case was sent."""
+    global _clock_set_sent, _alarm_routes_run
+    _clock_set_sent = False
+    _alarm_routes_run = 0
+    try:
+        return body(dry_run=dry_run, **kwargs)
+    finally:
+        if not dry_run and _clock_set_sent:
+            _clock_teardown()
+        set_real_call_case_allowed(False)
 
 
 def run_tests(dry_run: bool = False, **kwargs) -> int:
     """Run the cumulative suite; always clears clock items afterwards when any were selected."""
-    global _clock_selection_seen
-    _clock_selection_seen = False
-    try:
-        return _run_tests_body(dry_run=dry_run, **kwargs)
-    finally:
-        if not dry_run and _clock_selection_seen:
-            _clock_teardown()
+    return _run_with_teardown(dry_run, _run_tests_body, kwargs)
 
 
 def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: str | None = None,
@@ -1242,7 +1295,6 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
     )
-    _note_clock_selection(selected_tests)
 
     # Print filter summary if any non-phase filter is active
     filter_parts: list[str] = []
@@ -1277,6 +1329,7 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
         for _phase_idx, _case_idx, tc in phase_group:
             global_index = len(results) + 1  # 1-based, runs only over selected tests
             print(f"  [{global_index:3d}/{total_tests}] \"{tc.message}\" ...", end=" ", flush=True)
+            _begin_case(tc, allow_real_calls)
 
             first_turn_warn: str | None = None
             logcat = ""
@@ -1393,6 +1446,7 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
             misrouted = _misroute_call_detected(tc, logcat, allow_real_calls)
             if misrouted:
                 intent_passed = False
+            _count_alarm_route(actual_intent)
 
             # DirectReply verification — best-effort, warn but don't fail the test
             reply_warn: str | None = None
@@ -1981,6 +2035,7 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
     ``run_tests()``, extracted for use in the phase-isolated runner.
     """
     print(f"  [{index:3d}/{total_tests}] \"{tc.message}\" ...", end=" ", flush=True)
+    _begin_case(tc, allow_real_calls)
 
     case_cleanup_failed = False
     first_turn_warn: str | None = None
@@ -2080,6 +2135,7 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
     misrouted = _misroute_call_detected(tc, logcat, allow_real_calls)
     if misrouted:
         intent_passed = False
+    _count_alarm_route(actual_intent)
 
     # Reply verification
     reply_warn: str | None = None
@@ -2193,13 +2249,7 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
 
 def run_isolated_phases(dry_run: bool = False, **kwargs) -> int:
     """Run the phase-isolated suite; always clears clock items afterwards when any were selected."""
-    global _clock_selection_seen
-    _clock_selection_seen = False
-    try:
-        return _run_isolated_body(dry_run=dry_run, **kwargs)
-    finally:
-        if not dry_run and _clock_selection_seen:
-            _clock_teardown()
+    return _run_with_teardown(dry_run, _run_isolated_body, kwargs)
 
 
 def _run_isolated_body(dry_run: bool = False,
@@ -2239,7 +2289,6 @@ def _run_isolated_body(dry_run: bool = False,
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
     )
-    _note_clock_selection(selected_tests)
 
     if not selected_tests:
         print("No tests selected.")

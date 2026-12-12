@@ -99,11 +99,15 @@ class CallGuardTests(unittest.TestCase):
 
 
 class TeardownAndMisrouteTests(unittest.TestCase):
-    def test_teardown_runs_after_abort_when_clock_case_selected(self) -> None:
+    def setUp(self) -> None:
+        runners._clock_set_sent = False
+        runners._alarm_routes_run = 0
+
+    def test_teardown_runs_after_abort_when_clock_case_was_sent(self) -> None:
         clock = TestCase("set a timer for 10 seconds", "set_timer")
 
         def boom(**_kwargs):
-            runners._note_clock_selection([(0, 0, clock)])
+            runners._begin_case(clock, False)
             raise RuntimeError("aborted mid-run")
 
         with patch.object(runners, "_run_tests_body", side_effect=boom), \
@@ -112,11 +116,11 @@ class TeardownAndMisrouteTests(unittest.TestCase):
                 runners.run_tests(dry_run=False)
         teardown.assert_called_once()
 
-    def test_no_teardown_without_clock_case(self) -> None:
+    def test_no_teardown_when_no_clock_case_was_sent(self) -> None:
         plain = TestCase("what time is it", "get_time")
 
         def ok(**_kwargs):
-            runners._note_clock_selection([(0, 0, plain)])
+            runners._begin_case(plain, False)
             return 0
 
         with patch.object(runners, "_run_tests_body", side_effect=ok), \
@@ -124,20 +128,81 @@ class TeardownAndMisrouteTests(unittest.TestCase):
             runners.run_tests(dry_run=False)
         teardown.assert_not_called()
 
-    def test_misroute_hangs_up_and_fails_non_call_case(self) -> None:
+    def test_no_alarm_cancel_when_no_set_alarm_route_ran(self) -> None:
+        with patch.object(runners, "_teardown_send", return_value="intent=cancel_timer") as send:
+            runners._clock_teardown()
+        self.assertEqual([c.args[0] for c in send.call_args_list], ["cancel all timers"])
+
+    def test_alarm_cancels_bounded_by_routes_and_stop_on_no_alarms(self) -> None:
+        runners._alarm_routes_run = 3
+        replies = iter([
+            "intent=cancel_timer",           # timers
+            "intent=cancel_alarm",           # first alarm cancel
+            "No app alarms to cancel intent=cancel_alarm",  # stop early
+        ])
+        with patch.object(runners, "_teardown_send", side_effect=lambda m, i: next(replies)) as send:
+            runners._clock_teardown()
+        msgs = [c.args[0] for c in send.call_args_list]
+        self.assertEqual(msgs, ["cancel all timers", "cancel my alarm", "cancel my alarm"])
+        self.assertNotIn("turn off all my alarms", msgs)
+
+    def test_misroute_fails_non_call_case_but_allowed_case_passes(self) -> None:
         tc = TestCase("remind me to call the dentist", "add_reminder")
         log = "NativeIntentHandler.handle: intent=make_call"
-        with patch.object(runners, "run_adb") as adb:
-            self.assertTrue(runners._misroute_call_detected(tc, log, allow_real_calls=False))
-            self.assertTrue(runners._misroute_call_detected(tc, log, allow_real_calls=True))
-        adb.assert_any_call("shell", "input", "keyevent", "KEYCODE_ENDCALL")
+        self.assertTrue(runners._misroute_call_detected(tc, log, allow_real_calls=False))
+        allowed = TestCase("call voicemail", "make_call", tags=[PLACES_CALL_TAG])
+        self.assertFalse(runners._misroute_call_detected(allowed, log, allow_real_calls=True))
 
-    def test_allowed_call_case_is_not_a_misroute(self) -> None:
-        tc = TestCase("call voicemail", "make_call", tags=[PLACES_CALL_TAG])
-        log = "NativeIntentHandler.handle: intent=make_call"
-        with patch.object(runners, "run_adb") as adb:
-            self.assertFalse(runners._misroute_call_detected(tc, log, allow_real_calls=True))
-        adb.assert_not_called()
+
+class CallGuardDeviceTests(unittest.TestCase):
+    """ENDCALL must be sent before any keep-alive tap when a make_call is dispatched."""
+
+    MAKE_CALL = "NativeIntentHandler.handle: intent=make_call"
+
+    def _run(self, fn) -> list[tuple]:
+        import adb_harness.device as device
+        calls: list[tuple] = []
+        state = {"boundary": ""}
+
+        def fake_run_adb(*args, **_kw):
+            calls.append(args)
+            if args[:2] == ("logcat", "-d"):
+                return f"{state['boundary']}\n{self.MAKE_CALL}" if state["boundary"] else self.MAKE_CALL
+            if args and str(args[-1]).startswith("__ADB_HARNESS_BOUNDARY_"):
+                state["boundary"] = args[-1]
+            return ""
+
+        with patch.object(device, "run_adb", side_effect=fake_run_adb), \
+                patch.object(device.time, "sleep", lambda *_a, **_k: None), \
+                patch.object(device, "_tap_keepalive", side_effect=lambda: calls.append(("TAP",))):
+            fn(device)
+        return calls
+
+    def _assert_hangup_before_taps(self, calls: list[tuple]) -> None:
+        endcall = [i for i, c in enumerate(calls) if c[-1:] == ("KEYCODE_ENDCALL",)]
+        taps = [i for i, c in enumerate(calls) if c == ("TAP",) or "tap" in c]
+        self.assertTrue(endcall, "ENDCALL was not sent")
+        if taps:
+            self.assertLess(endcall[0], taps[0], "a tap happened before ENDCALL")
+
+    def test_capture_loop_hangs_up_before_tapping(self) -> None:
+        import adb_harness.device as device
+        device.set_real_call_case_allowed(False)
+        try:
+            calls = self._run(lambda d: d.capture_fresh_logcat(
+                lambda: None, timeout=5, expected="never", keep_foreground=True))
+        finally:
+            device.set_real_call_case_allowed(False)
+        self._assert_hangup_before_taps(calls)
+
+    def test_keep_foreground_loop_hangs_up_before_tapping(self) -> None:
+        import adb_harness.device as device
+        device.set_real_call_case_allowed(True)
+        try:
+            calls = self._run(lambda d: d._keep_foreground_until_inference_starts(timeout=5))
+        finally:
+            device.set_real_call_case_allowed(False)
+        self._assert_hangup_before_taps(calls)
 
 
 if __name__ == "__main__":
