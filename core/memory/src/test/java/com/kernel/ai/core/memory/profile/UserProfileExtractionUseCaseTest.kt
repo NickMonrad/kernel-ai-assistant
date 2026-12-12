@@ -185,6 +185,30 @@ class UserProfileExtractionUseCaseTest {
     }
 
     @Test
+    fun `one-word prefix of a no-comma location is not taken from the input`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"New Plymouth"}"""
+        val result = useCase.extract("I have a new job in Plymouth")
+        assertEquals(null, result?.location)
+    }
+
+    @Test
+    fun `no-comma location falls back to the parser, not a word prefix`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Palmerston North"}"""
+        val result = useCase.extract("I live in North Palmerston")
+        assertEquals("North Palmerston", result?.location)
+    }
+
+    @Test
+    fun `one-word first comma part is accepted as a prefix`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Hamilton, Canada"}"""
+        val result = useCase.extract("I live in Hamilton with my wife and two kids")
+        assertEquals("Hamilton", result?.location)
+    }
+
+    @Test
     fun `macron spelling is kept from the user's text in both directions`() = runTest {
         coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
             """{"location":"Taupo"}"""

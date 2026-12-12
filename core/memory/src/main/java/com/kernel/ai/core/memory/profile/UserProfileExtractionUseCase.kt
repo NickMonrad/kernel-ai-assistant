@@ -66,12 +66,16 @@ Rules for extraction:
             if (location == null) return null
             val words = WORD.findAll(location).map { it.value }.toList()
             if (words.isEmpty()) return null
+            // A one-word prefix is accepted only as the first comma-separated part of the model's
+            // location ("Hamilton" from "Hamilton, Canada"), so "New" from "New Plymouth" is not.
+            val firstPartIsOneWord = location.contains(',') &&
+                WORD.findAll(location.substringBefore(',')).count() == 1
             for (count in words.size downTo 1) {
+                if (count == 1 && words.size > 1 && !firstPartIsOneWord) break
                 matchInInput(words.take(count), freeText)?.let { return it }
             }
             return UserProfileParser.parse(freeText).location
         }
-    
         /** The user's spelling of [location] words if they match whole words in [freeText], else null. */
         private fun matchInInput(location: List<String>, freeText: String): String? {
             val wanted = location.map { foldWord(it) }
@@ -87,7 +91,6 @@ Rules for extraction:
             }
             return null
         }
-    
         /** Lowercase, with diacritics removed ("Taupō" -> "taupo"). */
         private fun foldWord(word: String): String =
             Normalizer.normalize(word, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
