@@ -112,6 +112,7 @@ import com.kernel.ai.core.permissions.repairsInAppPermissions
 import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.permissions.PermissionDenialClassifier
 import com.kernel.ai.core.voice.VoiceOutputController
+import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
@@ -1002,9 +1003,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputPreferences.spokenResponsesEnabled.collect { enabled ->
                 spokenResponsesEnabled = enabled
-                if (enabled) {
-                    voiceOutputController.warmUp()
-                } else {
+                if (!enabled) {
                     awaitingVoicePlaybackCompletion = false
                     pendingVoiceReply = false
                     _voiceMode.value = null
@@ -1013,6 +1012,20 @@ class ChatViewModel @Inject constructor(
                     stopVoicePlayback()
                 }
             }
+        }
+        viewModelScope.launch {
+            // #2501: the Quick Actions toggle warms every engine, as before. Chat voice replies warm Inflect only,
+            // because Kokoro's warm-up follows the Quick Actions toggle (KokoroBackgroundWarmUp). Re-runs on each
+            // off-to-on change.
+            combine(
+                voiceOutputPreferences.spokenResponsesEnabled,
+                voiceOutputPreferences.autoSpeak,
+                voiceOutputPreferences.selectedEngine,
+            ) { quickActionsSpoken, chatVoiceReplies, engine ->
+                quickActionsSpoken || (chatVoiceReplies && engine == VoiceOutputEngine.InflectMicroExperimental)
+            }
+                .distinctUntilChanged()
+                .collect { warmNeeded -> if (warmNeeded) voiceOutputController.warmUp() }
         }
         viewModelScope.launch {
             voiceOutputPreferences.autoSpeak.collect { enabled ->
