@@ -307,8 +307,16 @@ object EnglishSpeechTextNormaliser {
     /** Letter name for spelled letters ("B" → "bee"). Non-letters are returned unchanged. */
     fun letterName(letter: Char): String = letterNames[letter.uppercaseChar()] ?: letter.toString()
 
+    /**
+     * All-caps words read as ordinary words, not letter by letter (#2629): "Your PIN is 0042" reads "pin", not "pee eye en".
+     * Only these exact spellings change. Other all-caps runs keep their acronym reading ("NZ", "SMS", "TV").
+     */
+    private val wordAcronymExceptions = mapOf("PIN" to "pin", "PINS" to "pins", "PINs" to "pins")
+    private val wordAcronymException = Regex("""(?<![\p{L}\p{N}])(PINS|PINs|PIN)(?![\p{L}\p{N}])""")
+
     fun normalize(text: String, twentyFourHour: Boolean): String {
-        var value = bracketedArea.replace(text) { match -> "${match.groupValues[1]} " }
+        var value = wordAcronymException.replace(text) { match -> wordAcronymExceptions.getValue(match.value) }
+        value = bracketedArea.replace(value) { match -> "${match.groupValues[1]} " }
         value = dollarMinus.replace(value) { "-\$" }
         value = doubleMinus.replace(value, "-")
         value = versionPrefix.replace(value, "version ")

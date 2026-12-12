@@ -193,6 +193,20 @@ class InflectMicroTextFrontendTest {
     }
 
     @Test
+    fun pin_is_read_as_the_word_and_other_acronyms_are_still_spelled() {
+        val spoken = InflectMicroTextFrontend.normalize("Your PIN is 0042.", false)
+        assertTrue(spoken.startsWith("Your pin is "), spoken)
+        assertFalse(spoken.contains("pee"), spoken)
+        assertEquals("Your pins are safe.", InflectMicroTextFrontend.normalize("Your PINs are safe.", false))
+        assertEquals("Check the pin.", InflectMicroTextFrontend.normalize("Check the pin.", false))
+        assertEquals("ess em ess", InflectMicroTextFrontend.normalize("SMS", false))
+        assertEquals("tee vee", InflectMicroTextFrontend.normalize("TV", false))
+        assertEquals("en zed", InflectMicroTextFrontend.normalize("NZ", false))
+        assertEquals("gee pee ess", InflectMicroTextFrontend.normalize("GPS", false))
+        assertEquals("eh tee em", InflectMicroTextFrontend.normalize("ATM", false))
+    }
+
+    @Test
     fun twelve_hour_setting_keeps_pm_through_the_inflect_acronym_step() {
         assertEquals("Meet at seven thirty pm.", InflectMicroTextFrontend.normalize("Meet at 19:30.", false))
     }

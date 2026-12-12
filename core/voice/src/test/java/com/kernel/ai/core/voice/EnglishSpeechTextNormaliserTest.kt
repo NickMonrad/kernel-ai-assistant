@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -641,5 +642,15 @@ class EnglishSpeechTextNormaliserTest {
         assertEquals("\u0663", EnglishSpeechTextNormaliser.integerWords("\u0663"))
         assertEquals("\uFF13", EnglishSpeechTextNormaliser.integerWords("\uFF13"))
         assertEquals("", EnglishSpeechTextNormaliser.integerWords(""))
+    }
+
+    @Test
+    fun pin_is_read_as_the_word_on_the_kokoro_lane() {
+        val spoken = kokoroText("Your PIN is 0042.")
+        assertTrue(spoken.startsWith("Your pin is "), spoken)
+        assertFalse(spoken.contains("pee"), spoken)
+        assertEquals("Your pins are safe.", kokoroText("Your PINs are safe."))
+        assertEquals("Enter your pin.", kokoroText("Enter your pin."))
+        assertEquals("Pin codes are set.", kokoroText("Pin codes are set."))
     }
 }
