@@ -149,6 +149,7 @@ internal const val PREFILL_CPU_SAFE_TOKENS_PER_SEC = 20L
 /**
  * Extra time a send may spend on prefill before the send timeout applies (#2591). Sized from the prompt's characters at
  * [THINKING_CHARS_PER_TOKEN] per token, which overestimates tokens and so errs toward a longer allowance.
+ * The native tool declarations (about 1k tokens) are not counted here; the base limit covers them (#2591).
  */
 internal fun prefillAllowanceMs(promptChars: Int): Long =
     (promptChars / THINKING_CHARS_PER_TOKEN) * 1_000L / PREFILL_CPU_SAFE_TOKENS_PER_SEC
@@ -1823,6 +1824,7 @@ class LiteRtInferenceEngine @Inject constructor(
         val sideEffectToolRan = AtomicBoolean(false)
         // A tool is executing now. Set under the terminal lock with sideEffectToolRan, and never cut while set: a cut
         // during a tool would end the turn while the action still runs, and the user would repeat it (#2591).
+        // A tool that never returns blocks the cut by design, so each tool relies on its own IO or network timeout (#2591).
         val toolInFlight = AtomicBoolean(false)
         // thinkingOverride = false drops thinking for this send only: the per-send enable_thinking flag is withheld below (#2419).
         val thinkingEnabledForGeneration = chatConfig?.thinkingEnabled == true && thinkingOverride != false
@@ -2057,9 +2059,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                         return
                                     } finally {
                                         // The tool returned or failed: the send clock restarts from here, so a slow tool
-                                        // does not count against the continuation's timeout (#2591).
-                                        toolInFlight.set(false)
+                                        // does not count against the continuation's timeout (#2591). The clock restarts
+                                        // before the flag clears, so a cut check never sees a stale start with the flag down.
                                         sendStartedMs.set(System.currentTimeMillis())
+                                        toolInFlight.set(false)
                                     }
 
                                     if (stream.isActive()) {
