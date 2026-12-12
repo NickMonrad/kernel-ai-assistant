@@ -70,7 +70,10 @@ class LLMToolsHarnessTimingTest(unittest.TestCase):
 
         self.assertEqual(1, exit_code)
         self.assertEqual(360, poll_markers.call_args.kwargs["timeout"])
-        self.assertEqual({"timeout": 120.0}, keep_foreground.call_args_list[-1].kwargs)
+        last_kwargs = keep_foreground.call_args_list[-1].kwargs
+        self.assertEqual(120.0, last_kwargs["timeout"])
+        # The make_call guard only looks after the case's own boundary.
+        self.assertTrue(last_kwargs["boundary"].startswith("__LLM_TOOLS_CASE_BOUNDARY_"))
         report_results = save_report.call_args.args[0]
         self.assertEqual(30.0, report_results[0].elapsed_seconds)
         self.assertEqual(35.0, save_report.call_args.kwargs["elapsed"])

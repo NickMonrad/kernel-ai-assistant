@@ -19,6 +19,14 @@ def _parse_arg_list(val: str | None) -> list[str] | None:
     return [v.strip() for v in val.split(",") if v.strip()]
 
 
+PLACES_CALL_TAG = "places_call"
+
+
+def places_real_call(tc: TestCase) -> bool:
+    """True if running *tc* on a device would dial a real phone call."""
+    return tc.expect_intent == "make_call" or PLACES_CALL_TAG in tc.tags
+
+
 def _select_tests(
     phases: list[tuple[str, list[TestCase]]],
     phase_filter: list[str] | None = None,
@@ -26,14 +34,19 @@ def _select_tests(
     tags: list[str] | None = None,
     exclude_tags: list[str] | None = None,
     case_ids: list[str] | None = None,
+    allow_real_calls: bool = False,
 ) -> list[tuple[int, int, TestCase]]:
     """Filter *phases* by name and metadata selectors.
 
     Returns a list of ``(phase_idx, case_idx, test_case)`` tuples matching
     all active filters (logical AND across filter groups).
+
+    Cases that would place a real call are dropped unless *allow_real_calls*
+    is True; each dropped case is reported and counted as skipped, not failed.
     """
     phase_names = [name for name, _ in phases]
     result: list[tuple[int, int, TestCase]] = []
+    skipped_calls = 0
 
     for phase_idx, (phase_name, cases) in enumerate(phases):
         if phase_filter is not None and phase_name not in phase_filter:
@@ -47,8 +60,16 @@ def _select_tests(
                 continue
             if case_ids is not None and tc.id not in case_ids:
                 continue
+            if not allow_real_calls and places_real_call(tc):
+                print(f"  skipped: places a real call — {tc.id}: \"{tc.message}\"")
+                skipped_calls += 1
+                continue
             result.append((phase_idx, case_idx, tc))
 
+    if skipped_calls:
+        print(f"  skipped {skipped_calls} case(s) that place a real call "
+              f"(pass --allow-real-calls to include them; never on owner or test phones)")
+        print()
     return result
 
 
