@@ -613,6 +613,9 @@ class Asr4allVoiceInputController internal constructor(
             capSamples = limits.capSamples,
             cueGuardSamples = (cueGuardMs * SAMPLE_RATE / 1000).toInt(),
         )
+        val tap = VoiceCaptureTapHolder.tap
+        var postRollLeft = -1
+        tap?.onStart(c.sessionId)
         try {
             if (!c.buffer.isClosed) c.recorder.startRecording()
             while (!c.buffer.isClosed) {
@@ -639,8 +642,16 @@ class Asr4allVoiceInputController internal constructor(
                 }
                 // Recognised text is a hint, not a verdict: the endpointer counts it only before the utterance is armed.
                 val decoded = c.decodedSpeech.getAndSet(false)
+                if (postRollLeft >= 0) {
+                    // Debug tap only (#2167): audio after the cut is inspected, never fed to the engine or the endpointer.
+                    tap?.onChunk(buf, n, vad, decoded, endpoint.armed, null, postRoll = true)
+                    postRollLeft -= n
+                    if (postRollLeft <= 0) break
+                    continue
+                }
                 val wasHeard = endpoint.heardSpeech
                 val reason = endpoint.onChunk(n, speech = vad, hint = decoded)
+                tap?.onChunk(buf, n, vad, decoded, endpoint.armed, reason?.name, postRoll = false)
                 c.capturedMs = endpoint.capturedMs
                 c.vadHeard = endpoint.heardSpeech
                 if (endpoint.heardSpeech && !wasHeard) {
@@ -664,7 +675,8 @@ class Asr4allVoiceInputController internal constructor(
                     // The mic closes now; the consumer still decodes what was captured.
                     if (endpoint.armed) emitSpeechEndedOnce(c)
                     endCapture(c, reason.toCaptureEnd())
-                    c.buffer.close()
+                    val postRoll = tap?.postRollSamples ?: 0
+                    if (postRoll > 0) postRollLeft = postRoll else c.buffer.close()
                 }
             }
         } catch (e: Exception) {
@@ -677,6 +689,7 @@ class Asr4allVoiceInputController internal constructor(
             stopRecorder(c.recorder)
             releaseAudioFocus(c.focus)
             _inputLevel.value = 0f
+            tap?.onEnd()
         }
     }
 

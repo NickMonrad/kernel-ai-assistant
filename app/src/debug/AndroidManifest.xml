@@ -46,6 +46,11 @@
         <receiver
             android:name="com.kernel.ai.debug.sample.SampleClipReceiver"
             android:exported="true" />
+        <!-- #2167: raw mic tap for the asr4all endpoint. Explicit component only, DUMP restricts senders to adb shell. -->
+        <receiver
+            android:name="com.kernel.ai.debug.capture.VoiceCaptureTapReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <receiver
             android:name="com.kernel.ai.debug.inflect.InflectSpikeReceiver"
             android:exported="true">
