@@ -4881,9 +4881,15 @@ class ChatViewModel @Inject constructor(
                                 null
                             }
                             val rawStreamed = if (streamedAfterTool != null) {
-                                looksLikeToolCallShape(streamedAfterTool)
+                                if (isToolQueryForTurn) {
+                                    looksLikeToolCallShape(streamedAfterTool)
+                                } else {
+                                    looksLikeUnambiguousToolCall(streamedAfterTool)
+                                }
+                            } else if (isToolQueryForTurn) {
+                                looksLikeRawToolCall(streamed)
                             } else {
-                                looksLikeToolCallShape(streamed) || (isToolQueryForTurn && looksLikeRawToolCall(streamed))
+                                looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
                             }
                             val showStreamed = if (rawStreamed) "" else streamed
                             _messages.update { msgs ->
@@ -5239,9 +5245,12 @@ class ChatViewModel @Inject constructor(
                                 // tight history budget, causing context amnesia (#446).
                             } else {
                                 val isHallucination = looksLikeToolConfirmation(fullContent)
-                                // #2609: the shape-only check runs on every turn; the full check only on tool turns.
-                                val isRawToolCall = looksLikeToolCallShape(fullContent) ||
-                                    (isToolQueryForTurn && looksLikeRawToolCall(fullContent))
+                                // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
+                                val isRawToolCall = if (isToolQueryForTurn) {
+                                    looksLikeRawToolCall(fullContent)
+                                } else {
+                                    looksLikeUnambiguousToolCall(fullContent)
+                                }
                                 if (isHallucination || isRawToolCall) {
                                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 }
@@ -5258,7 +5267,12 @@ class ChatViewModel @Inject constructor(
                                     } else {
                                         rawToolCallRetryAttempted = true
                                     }
-                                    val retryCorrection = if (isHallucination) HALLUCINATION_RETRY_CORRECTION else RAW_TOOL_CALL_RETRY_CORRECTION
+                                    // #2609: a non-tool turn is not asked to call a tool; it is asked for plain text.
+                                    val retryCorrection = when {
+                                        isHallucination -> HALLUCINATION_RETRY_CORRECTION
+                                        isToolQueryForTurn -> RAW_TOOL_CALL_RETRY_CORRECTION
+                                        else -> RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION
+                                    }
                                     val budgetOk = retryFitsWindow(retryCorrection + "\n\n" + prompt)
                                     if (budgetOk) {
                                         Log.w(
@@ -6611,6 +6625,11 @@ private const val RAW_TOOL_CALL_RETRY_CORRECTION =
         "call:name{...}, or bare name(...) function text. Silently call the appropriate native tool " +
         "function and then answer with " +
         "the final user-facing result only.]"
+
+/** #2609: retry correction for a non-tool turn, which asks for a plain-text answer rather than a tool call. */
+private const val RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION =
+    "[System: Your previous response was blocked. It contained tool-call syntax. Do not print tool-call " +
+        "syntax. Answer in plain text, and put code identifiers in backticks.]"
 
 private const val SYSTEM_ONLY_TOOL_RETRY_CORRECTION =
     "[System: You already loaded internal tool instructions. Do NOT quote, summarise, or paste " +

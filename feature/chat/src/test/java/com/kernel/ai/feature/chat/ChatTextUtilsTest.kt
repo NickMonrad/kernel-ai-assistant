@@ -1346,6 +1346,38 @@ class ChatTextUtilsTest {
             )
             negatives.forEach { assertFalse(looksLikeToolCallShape(it), it) }
         }
+
+        // #2609 M1: a non-tool turn takes only the unambiguous shapes, so call-like prose and code are not caught.
+        @Test
+        fun `unambiguous check is false for mid-sentence calls and name colon lines`() {
+            val prose = listOf(
+                "You can call getWeather(city) from your component.",
+                "The method saveMemory() stores the note.",
+                "In Kotlin: fun navigateTo(place: String) {\n    println(place)\n}",
+                "search_memory: nothing found.",
+            )
+            prose.forEach { assertFalse(looksLikeUnambiguousToolCall(it), it) }
+        }
+
+        @Test
+        fun `unambiguous check is true for a bare call line, JSON, call prefix and wrapper`() {
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("Here you go.\nquery_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {}}"))
+            assertTrue(looksLikeUnambiguousToolCall("call:query_wikipedia{query:<|\"|>Wellington<|\"|>}"))
+            assertTrue(looksLikeUnambiguousToolCall("<|tool_call>query_wikipedia(query=\"x\")"))
+        }
+
+        // #2609: a streamed call whose line is still open, before its argument has arrived.
+        @Test
+        fun `unfinished call line is caught while streaming, and finished prose is not`() {
+            assertTrue(looksLikeUnfinishedCallLine("query_wikipedia("))
+            assertTrue(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"Wel"))
+            assertTrue(looksLikeUnfinishedCallLine("call:query_wikipedia{query:"))
+            assertFalse(looksLikeUnfinishedCallLine("You can call getWeather("))
+            assertFalse(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"x\")\nDone."))
+            assertFalse(looksLikeUnfinishedCallLine(""))
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════════

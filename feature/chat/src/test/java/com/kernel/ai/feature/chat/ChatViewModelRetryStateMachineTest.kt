@@ -567,29 +567,85 @@ class ChatViewModelRetryStateMachineTest {
     fun `#2609 streamed bare call on a non-tool-query turn never reaches the bubble`() = runTest(dispatcher) {
         every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
         coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        lateinit var viewModel: ChatViewModel
+        val bubbleContents = mutableListOf<String>()
+        // The assistant bubble is read from the message list while streaming (uiState is not Ready in this fixture).
+        fun recordBubble() {
+            val text = viewModel.getConversationAsText()
+            if (text.contains("Jandal: ")) bubbleContents += text.substringAfterLast("Jandal: ")
+        }
         coEvery { inferenceEngine.generate(any()) } returns flow {
             emit(GenerationResult.Token("query_wikipedia("))
             delay(10)
+            recordBubble()
             emit(GenerationResult.Token("query_wikipedia(query=\"Wellington\")"))
             delay(10)
+            recordBubble()
             emit(GenerationResult.Complete(durationMs = 0))
         }
 
-        val viewModel = createViewModel()
+        viewModel = createViewModel()
         advanceUntilIdle()
-        val bubbleContents = mutableListOf<String>()
-        viewModel.uiState.onEach { state ->
-            (state as? ChatUiState.Ready)?.messages
-                ?.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
-                ?.let { bubbleContents += it.content }
-        }.launchIn(backgroundScope)
 
         viewModel.onInputChanged("Wellington")
         viewModel.sendMessage()
         advanceUntilIdle()
 
-        assertTrue(bubbleContents.none { it.contains("query_wikipedia") })
+        assertTrue(bubbleContents.isNotEmpty(), "no assistant bubble state was observed while streaming")
+        assertTrue(bubbleContents.none { it.contains("query_wikipedia") }, "raw call reached the bubble: $bubbleContents")
         assertFalse(savedContents.last().contains("query_wikipedia"))
+    }
+
+    @Test
+    fun `#2609 coding and prose answers with call-like text on a non-tool-query turn are shown unchanged`() =
+        runTest(dispatcher) {
+            val answers = listOf(
+                "You can call getWeather(city) from your component.",
+                "The method saveMemory() stores the note.",
+                "In Kotlin: fun navigateTo(place: String) {\n    println(place)\n}",
+                "search_memory: nothing found.",
+            )
+            every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            for (answer in answers) {
+                var generations = 0
+                coEvery { inferenceEngine.generate(any()) } answers {
+                    generations++
+                    flowOf(GenerationResult.Token(answer), GenerationResult.Complete(durationMs = 0))
+                }
+                val viewModel = createViewModel()
+                advanceUntilIdle()
+
+                viewModel.onInputChanged("Wellington")
+                viewModel.sendMessage()
+                advanceUntilIdle()
+
+                assertEquals(1, generations, "a prose answer must not retry: $answer")
+                assertEquals(answer, savedContents.last())
+            }
+        }
+
+    @Test
+    fun `#2609 non-tool-query retry asks for plain text, not a tool call`() = runTest(dispatcher) {
+        val prompts = mutableListOf<String>()
+        val rawCall = "query_wikipedia(query=\"Wellington\")"
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } answers {
+            prompts += firstArg<String>()
+            flowOf(GenerationResult.Token(rawCall), GenerationResult.Complete(durationMs = 0))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Wellington")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(2, prompts.size)
+        assertTrue(prompts[1].contains("Answer in plain text"), "retry prompt: ${prompts[1]}")
+        assertFalse(prompts[1].contains("Silently call the appropriate native tool"), "retry prompt: ${prompts[1]}")
     }
 
     // -----------------------------------------------------------------------
