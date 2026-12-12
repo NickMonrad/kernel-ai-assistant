@@ -1355,6 +1355,9 @@ class ChatTextUtilsTest {
                 "The method saveMemory() stores the note.",
                 "In Kotlin: fun navigateTo(place: String) {\n    println(place)\n}",
                 "search_memory: nothing found.",
+                "search_memory(query) is a function that looks up notes.",
+                "getWeather(city) returns the forecast for a city.",
+                "```kotlin\nfun main() {\n    navigateTo(\"home\")\n}\n```",
             )
             prose.forEach { assertFalse(looksLikeUnambiguousToolCall(it), it) }
         }
@@ -1366,6 +1369,9 @@ class ChatTextUtilsTest {
             assertTrue(looksLikeUnambiguousToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {}}"))
             assertTrue(looksLikeUnambiguousToolCall("call:query_wikipedia{query:<|\"|>Wellington<|\"|>}"))
             assertTrue(looksLikeUnambiguousToolCall("<|tool_call>query_wikipedia(query=\"x\")"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia{\"query\": \"x\"}"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia..."))
+            assertTrue(looksLikeUnambiguousToolCall("Sure. <tool_call>query_wikipedia(query=\"x\")"))
         }
 
         // #2609: a streamed call whose line is still open, before its argument has arrived.
@@ -1377,6 +1383,8 @@ class ChatTextUtilsTest {
             assertFalse(looksLikeUnfinishedCallLine("You can call getWeather("))
             assertFalse(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"x\")\nDone."))
             assertFalse(looksLikeUnfinishedCallLine(""))
+            assertFalse(looksLikeUnfinishedCallLine("navigateTo is the router helper"))
+            assertTrue(looksLikeUnfinishedCallLine("    query_wikipedia("))
         }
     }
 
