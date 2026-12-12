@@ -3238,7 +3238,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
-            if (!safeRunIntentTest && slotFillerManager.hasPendingFor(convId)) {
+            // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
+            if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
                 if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
             }
 
@@ -5307,8 +5308,11 @@ class ChatViewModel @Inject constructor(
                         kernelAIToolSet.loadSkillResultAbortedInCurrentAttempt() ||
                         incompleteChainContinuationPending ||
                         kernelAIToolSet.loadSkillSucceededInCurrentAttempt()) &&
-                    // An unknown-intent hint executed nothing, so it counts as no terminal call (#2424).
-                    (kernelAIToolSet.terminalToolName() == null || kernelAIToolSet.terminalToolIsIntentHint())
+                    // A no-action terminal result (an unknown-intent hint, #2424, or a refused open_app Settings, #2463)
+                    // executed nothing, so it counts as no terminal call. The persisted reply below is the generic
+                    // persistHonestActionFailure text, not the model's own words, so the user never hears
+                    // "the action ran" for a turn where nothing ran.
+                    (kernelAIToolSet.terminalToolName() == null || kernelAIToolSet.terminalToolIsNoAction())
                 ) {
                     localToolDiagnosticCapture.recordGenerationAttempt(
                         accumulatedContent.toString(),
