@@ -58,7 +58,7 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("reminder to call mum next week", "add_reminder"),
         # cancel_alarm
         TestCase("cancel my 11pm alarm", "cancel_alarm",
-                 tags=["safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
+                 tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
         TestCase("turn off all my alarms", "cancel_alarm"),
         TestCase("delete my alarm", "cancel_alarm"),
         TestCase("get rid of all alarms", "cancel_alarm"),
@@ -71,7 +71,7 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("countdown 2 hours", "set_timer"),
         # cancel_timer
         TestCase("cancel the timer", "cancel_timer",
-                 tags=["safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
+                 tags=["deterministic_core", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"]),
         TestCase("stop the timer", "cancel_timer"),
         TestCase("turn off the timer", "cancel_timer"),
         TestCase("dismiss the timer", "cancel_timer"),
@@ -401,13 +401,14 @@ PHASES: list[tuple[str, list[TestCase]]] = [
             slot_reply="7am",
             expect_params={"time": "7am"},
             expect_initial_log_contains="NeedsSlot",
-            tags=["slot_fill", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"],
+            # Not safe_smoke: a 7am reply creates a real alarm that cancel cases cannot clear.
+            tags=["slot_fill"],
         ),
         TestCase(
             "set a timer",
             "set_timer",
-            slot_reply="5 minutes",
-            expect_params={"duration_seconds": "300"},
+            slot_reply="10 seconds",
+            expect_params={"duration_seconds": "10"},
             expect_initial_log_contains="NeedsSlot",
             tags=["slot_fill", "safe_smoke", "s21_usb_safe", "s23u_tcp_safe"],
         ),
@@ -620,7 +621,9 @@ PHASES: list[tuple[str, list[TestCase]]] = [
         TestCase("Set a 5 minute egg timer",
                  forbidden_intents=["set_alarm"],
                  allowed_intents=["set_timer"],
-                 expect_llm_fallthrough=True),
+                 expect_llm_fallthrough=True,
+                 # Explicit tags: a 5-minute timer is not safe_smoke (phase default would add it).
+                 tags=["false_positive"]),
         # ── §5E: List false-positives ──────────────────────────────────────
         TestCase("List all the capitals of Europe",
                  forbidden_intents=["create_list", "get_list_items"],

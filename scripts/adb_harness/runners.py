@@ -88,7 +88,7 @@ from adb_harness.models import (
     LLMToolsResult, LLMToolsTestCase, ProfileTestCase, TestCase, TestResult,
     derive_failure_bucket, derive_status, is_clean_pass,
 )
-from adb_harness.selectors import _select_tests
+from adb_harness.selectors import _select_tests, places_real_call
 from adb_harness.reporting import (
     analyse_results,
     check_oom_sanity,
@@ -845,7 +845,64 @@ def _resolve_phases(phases: list[str] | None) -> list[str] | None:
 
     return [phase_names[i] for i in sorted(selected_indices)]
 
-def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | None = None,
+# ── Clock-item safety: teardown and misroute guard ─────────────────────────
+_CLOCK_SET_INTENTS = frozenset({"set_alarm", "set_timer", "add_minute_timer",
+                                "start_timer", "start_alarm"})
+_clock_selection_seen = False
+
+
+def _is_clock_setting(tc: TestCase) -> bool:
+    return tc.expect_intent in _CLOCK_SET_INTENTS or any(
+        a in _CLOCK_SET_INTENTS for a in (tc.allowed_intents or []))
+
+
+def _note_clock_selection(selected: list[tuple[int, int, TestCase]]) -> None:
+    """Record that this run selected at least one clock-setting case."""
+    global _clock_selection_seen
+    if any(_is_clock_setting(tc) for _, _, tc in selected):
+        _clock_selection_seen = True
+
+
+def _clock_teardown() -> None:
+    """Clear alarms and timers a run may have set. Runs in a ``finally``, so aborted runs clean up too."""
+    print()
+    print("  [teardown] clock-setting cases were selected — clearing alarms and timers ...")
+    for msg in ("turn off all my alarms", "cancel all timers"):
+        try:
+            capture_fresh_logcat(lambda m=msg: send_text(m), timeout=WAIT_SECONDS,
+                                 expected=None, keep_foreground=False)
+            print(f"  [teardown]   sent \"{msg}\"")
+        except Exception as exc:  # teardown must never mask the run's own result
+            print(f"  [teardown] WARNING: \"{msg}\" failed: {exc}")
+
+
+def _misroute_call_detected(tc: TestCase, logcat: str, allow_real_calls: bool) -> bool:
+    """True if a non-call case dialled a real call. Hangs up and warns loudly.
+
+    Allowed call cases (``--allow-real-calls`` plus a places_call case) are exempt.
+    """
+    if "NativeIntentHandler.handle: intent=make_call" not in logcat:
+        return False
+    if allow_real_calls and places_real_call(tc):
+        return False
+    print()
+    print(f"  !!! MISROUTE: \"{tc.message}\" dialled a real call (make_call) — hanging up, case FAILED !!!")
+    run_adb("shell", "input", "keyevent", "KEYCODE_ENDCALL")
+    return True
+
+
+def run_tests(dry_run: bool = False, **kwargs) -> int:
+    """Run the cumulative suite; always clears clock items afterwards when any were selected."""
+    global _clock_selection_seen
+    _clock_selection_seen = False
+    try:
+        return _run_tests_body(dry_run=dry_run, **kwargs)
+    finally:
+        if not dry_run and _clock_selection_seen:
+            _clock_teardown()
+
+
+def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: str | None = None,
               phases: list[str] | None = None, categories: list[str] | None = None,
               tags: list[str] | None = None, exclude_tags: list[str] | None = None,
               case_ids: list[str] | None = None, model_readiness: bool = False,
@@ -1185,6 +1242,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
     )
+    _note_clock_selection(selected_tests)
 
     # Print filter summary if any non-phase filter is active
     filter_parts: list[str] = []
@@ -1332,7 +1390,9 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
                 actual_intent, actual_params = extract_intent(logcat)
                 intent_passed = (actual_intent or "") == tc.expect_intent
                 params_ok, param_failures = check_params(tc.expect_params, actual_params)
-
+            misrouted = _misroute_call_detected(tc, logcat, allow_real_calls)
+            if misrouted:
+                intent_passed = False
 
             # DirectReply verification — best-effort, warn but don't fail the test
             reply_warn: str | None = None
@@ -1387,7 +1447,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
                 expect_llm_fallthrough=tc.expect_llm_fallthrough,
             )
             _mark_missing_fixture_xfail(result, known_missing_fixtures)
-            result.status = derive_status(result)
+            result.status = "fail" if misrouted else derive_status(result)
             result.failure_bucket = derive_failure_bucket(result, known_missing_fixtures)
             phase_results.append(result)
             results.append(result)
@@ -1914,7 +1974,7 @@ def _isolated_teardown() -> None:
 
 
 def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
-                           total_tests: int) -> tuple[TestResult, bool]:
+                           total_tests: int, allow_real_calls: bool = False) -> tuple[TestResult, bool]:
     """Execute a single test case and return (TestResult, case_cleanup_failed).
 
     This is a self-contained version of the per-case execution loop from
@@ -2017,6 +2077,9 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
         actual_intent, actual_params = extract_intent(logcat)
         intent_passed = (actual_intent or "") == tc.expect_intent
         params_ok, param_failures = check_params(tc.expect_params, actual_params)
+    misrouted = _misroute_call_detected(tc, logcat, allow_real_calls)
+    if misrouted:
+        intent_passed = False
 
     # Reply verification
     reply_warn: str | None = None
@@ -2070,7 +2133,7 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
         expect_llm_fallthrough=tc.expect_llm_fallthrough,
     )
     _mark_missing_fixture_xfail(result, _isolated_known_missing)
-    result.status = derive_status(result)
+    result.status = "fail" if misrouted else derive_status(result)
     result.failure_bucket = derive_failure_bucket(result, _isolated_known_missing)
 
     # Display result
@@ -2128,7 +2191,18 @@ def _execute_isolated_test(tc: TestCase, phase_name: str, index: int,
     return result, case_cleanup_failed
 
 
-def run_isolated_phases(dry_run: bool = False,
+def run_isolated_phases(dry_run: bool = False, **kwargs) -> int:
+    """Run the phase-isolated suite; always clears clock items afterwards when any were selected."""
+    global _clock_selection_seen
+    _clock_selection_seen = False
+    try:
+        return _run_isolated_body(dry_run=dry_run, **kwargs)
+    finally:
+        if not dry_run and _clock_selection_seen:
+            _clock_teardown()
+
+
+def _run_isolated_body(dry_run: bool = False,
                          phases: list[str] | None = None,
                          categories: list[str] | None = None,
                          tags: list[str] | None = None,
@@ -2165,6 +2239,7 @@ def run_isolated_phases(dry_run: bool = False,
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
     )
+    _note_clock_selection(selected_tests)
 
     if not selected_tests:
         print("No tests selected.")
@@ -2237,7 +2312,8 @@ def run_isolated_phases(dry_run: bool = False,
         total_in_phase = len(p_tests)
 
         for i, (_phase_idx, _case_idx, tc) in enumerate(p_tests, 1):
-            result, ccf = _execute_isolated_test(tc, phase_name, i, total_in_phase)
+            result, ccf = _execute_isolated_test(tc, phase_name, i, total_in_phase,
+                                                 allow_real_calls=allow_real_calls)
             phase_results.append(result)
             all_results.append(result)
             if ccf:
