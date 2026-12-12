@@ -4785,9 +4785,19 @@ class ChatViewModel @Inject constructor(
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = kernelAIToolSet.wasToolCalled(),
                             )
-                            // #2583: on a tool turn, a streamed raw call keeps the bubble in its working state.
+                            // #2583: on a tool turn, a streamed raw call keeps the bubble in its working state. After a
+                            // terminal tool call only the shape is checked, so a source line does not blank the reply (#2589).
                             val streamed = accumulatedContent.toString()
-                            val showStreamed = if (isToolQueryForTurn && looksLikeRawToolCall(streamed)) "" else streamed
+                            val streamedAfterTool = if (terminalToolStartOffset in 0..streamed.length) {
+                                streamed.substring(terminalToolStartOffset)
+                            } else {
+                                null
+                            }
+                            val rawStreamed = isToolQueryForTurn && (
+                                if (streamedAfterTool != null) looksLikeToolCallShape(streamedAfterTool)
+                                else looksLikeRawToolCall(streamed)
+                            )
+                            val showStreamed = if (rawStreamed) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
@@ -5037,6 +5047,13 @@ class ChatViewModel @Inject constructor(
                                 if (systemOnlyToolRetryAttempted && !leakedSystemToolContent) {
                                     Log.d("KernelAI", "system_only_tool_retry_succeeded")
                                 }
+                                // #2589: a native reply is checked for a call shape only after the terminal tool ran.
+                                // Source lines and prose that mention Wikipedia are not raw calls.
+                                val postToolRaw = if (terminalToolStartOffset in 0..fullContent.length) {
+                                    fullContent.substring(terminalToolStartOffset)
+                                } else {
+                                    fullContent
+                                }
                                 val resultContent = when {
                                     leakedSystemToolContent ->
                                         fallbackSystemOnlyToolReply(text)
@@ -5050,9 +5067,9 @@ class ChatViewModel @Inject constructor(
                                     kernelAIToolSet.terminalToolFailed() &&
                                         kernelAIToolSet.terminalToolName() != null ->
                                         kernelAIToolSet.terminalToolResult()?.takeIf { it.isNotBlank() } ?: HONEST_ACTION_FAILURE
-                                    // #2583: a raw call after a native tool is never shown; the tool's own result stands in.
-                                    nativeToolCall != null && looksLikeRawToolCall(fullContent) ->
-                                        rawToolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
+                                    // #2583: a raw call after a native tool is never shown; the visible tool result stands in.
+                                    nativeToolCall != null && looksLikeToolCallShape(postToolRaw) ->
+                                        toolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
                                             ?: HONEST_ACTION_FAILURE
                                     nativeToolCall != null -> fullContent
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
@@ -5088,7 +5105,10 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     toolSpokenOverrideFor(resultContent, toolCall.resultText, toolCall.spokenSummary) ?: resultContent
                                 }
-                                finalizeVoicePlaybackForResponse(withModelCalendarReply(spokenToolReply))
+                                finalizeVoicePlaybackForResponse(
+                                    withModelCalendarReply(spokenToolReply, shapeOnly = nativeToolCall != null),
+                                    shapeOnly = nativeToolCall != null,
+                                )
                                 // Persist only normal turns; safe model probes retain an ephemeral UI chip.
                                 val savedId = if (safeRunIntentTest) {
                                     null
@@ -5799,15 +5819,15 @@ class ChatViewModel @Inject constructor(
      * speaking the reply's first sentences: [speakAssistantReplyIfNeeded] takes that hold, or speaks the whole reply from
      * the start when the streamed text does not match.
      */
-    private fun finalizeVoicePlaybackForResponse(spokenText: String) {
+    private fun finalizeVoicePlaybackForResponse(spokenText: String, shapeOnly: Boolean = false) {
         if (!autoSpeakEnabled || suppressVoiceOutputForCurrentResponse) {
             stopVoicePlayback(leaveHandoffAck = true)
             return
         }
         if (!pendingVoiceReply) return
         // Raw tool-call text is never spoken. An empty reply takes the blank path, which resets voice state
-        // and lets back-and-forth end cleanly.
-        speakAssistantReplyIfNeeded(if (looksLikeRawToolCall(spokenText)) "" else spokenText)
+        // and lets back-and-forth end cleanly. A native reply is checked for call shapes only (#2589).
+        speakAssistantReplyIfNeeded(if (rawForSpeech(spokenText, shapeOnly)) "" else spokenText)
     }
 
     private fun handleVoiceOutputResult(result: VoiceOutputResult) {
@@ -6098,11 +6118,11 @@ class ChatViewModel @Inject constructor(
      * Adds the calendar permission line to a voice model turn's spoken reply, so the turn is one speech.
      * Uses the request's captured voice flag: [pendingVoiceReply] is consumed by the speech that follows.
      */
-    private fun withModelCalendarReply(spoken: String): String {
+    private fun withModelCalendarReply(spoken: String, shapeOnly: Boolean = false): String {
         val request = modelTurnCalendarRequest
             ?.takeIf { it.voice && (it.capability == CapabilityKey.CalendarLookup || it.capability == CapabilityKey.CalendarWrite) }
             ?: return spoken
-        val turnText = if (looksLikeRawToolCall(spoken)) "" else spoken
+        val turnText = if (rawForSpeech(spoken, shapeOnly)) "" else spoken
         return listOf(turnText, calendarPermissionReply(request.capability, retryOnGrant = false))
             .filter { it.isNotBlank() }
             .joinToString(" ")
@@ -6156,6 +6176,10 @@ class ChatViewModel @Inject constructor(
 
     private fun looksLikeRawToolCall(response: String): Boolean =
         com.kernel.ai.feature.chat.looksLikeRawToolCall(response)
+
+    /** Speech gate: the shape-only check on a native reply (#2589), otherwise the full raw-call check. */
+    private fun rawForSpeech(text: String, shapeOnly: Boolean): Boolean =
+        if (shapeOnly) looksLikeToolCallShape(text) else looksLikeRawToolCall(text)
     /** Current active model, exposed for in-chat settings controls. */
     val currentModel: StateFlow<KernelModel?> =
         activeModelState.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

@@ -779,6 +779,9 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
 private val TOOL_NAME_ALTERNATION: String =
     RawToolCallNames.all.sortedByDescending { it.length }.joinToString("|")
 
+/** A tool name not preceded by a name character, so `myquery_wikipedia(` does not match. ICU-safe lookbehind. */
+private val BOUNDED_TOOL_NAME ="(?<![A-Za-z0-9_])(?:$TOOL_NAME_ALTERNATION)"
+
 /**
  * Non-standard call shapes the model emits in place of a tool call (#2583). Checked on prose with code removed:
  *  - an open `<tool_call>` or `<function_call>` tag directly followed by a tool name and its bracket;
@@ -788,17 +791,40 @@ private val TOOL_NAME_ALTERNATION: String =
  * Prose such as "get_weather (notes)" or "I tried get_weather… but" does not match.
  */
 private val BARE_TOOL_CALL_SHAPE_REGEX = Regex(
-    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?(?:$TOOL_NAME_ALTERNATION)[({]" +
+    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?$BOUNDED_TOOL_NAME[({]" +
         "|\\bcall:[a-z][a-z_]*\\{" +
-        "|(?:$TOOL_NAME_ALTERNATION)[({]" +
-        "|^[ \\t]*(?:call:)?(?:$TOOL_NAME_ALTERNATION)" +
+        "|$BOUNDED_TOOL_NAME[({]" +
+        "|^[ \\t]*(?:call:)?$BOUNDED_TOOL_NAME" +
         "(?:[ \\t]*(?:\\.{3}|…|:[ \\t]*\\S.*|[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=.*))?[ \\t]*$",
     RegexOption.MULTILINE,
 )
 
-/** [text] with every code span and fenced block blanked to spaces (newlines kept), so code samples do not match. */
+/** Info strings of fences that hold a model tool call, not a code sample. */
+private val TOOL_CALL_FENCE_INFO = setOf("tool_code", "tool_call", "function_call")
+
+/** A fence body that is one tool call, optionally wrapped as `print(name(...))`. */
+private val SINGLE_TOOL_CALL_BODY_REGEX = Regex(
+    "^(?:print\\(\\s*)?$BOUNDED_TOOL_NAME\\(.*\\)\\)?$",
+    RegexOption.DOT_MATCHES_ALL,
+)
+
+/** True when [range] of [text] is a fence that holds a model tool call (see [TOOL_CALL_FENCE_INFO]). */
+private fun isToolCallFence(text: String, range: IntRange): Boolean {
+    val code = text.substring(range.first, range.last + 1).trimStart()
+    if (!code.startsWith("```")) return false
+    val afterTicks = code.removePrefix("```")
+    if (afterTicks.substringBefore('\n').trim().lowercase() in TOOL_CALL_FENCE_INFO) return true
+    val body = afterTicks.substringAfter('\n', "").trimEnd().removeSuffix("```").trim()
+    return SINGLE_TOOL_CALL_BODY_REGEX.matches(body)
+}
+
+/**
+ * [text] with code spans and code fences blanked to spaces (newlines kept), so code samples do not match.
+ * A fence whose info string is tool_code, tool_call or function_call, or whose body is one tool call, is kept:
+ * Gemma writes its calls that way, so it is not a sample.
+ */
 internal fun proseWithoutCode(text: String): String {
-    val ranges = codeRanges(text)
+    val ranges = codeRanges(text).filterNot { isToolCallFence(text, it) }
     if (ranges.isEmpty()) return text
     val chars = text.toCharArray()
     for (range in ranges) {
@@ -808,11 +834,20 @@ internal fun proseWithoutCode(text: String): String {
 }
 
 /**
+ * Returns true when [response] holds a tool call in a shape the parser does not execute: the wrapper tokens, or a
+ * bare name / call shape outside code. This is the shape-only check, with no prose rules, so a legitimate answer that
+ * mentions a source is not caught (#2589 review).
+ */
+internal fun looksLikeToolCallShape(response: String): Boolean {
+    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    return BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))
+}
+
+/**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.
  */
 internal fun looksLikeRawToolCall(response: String): Boolean {
-    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
-    if (BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))) return true
+    if (looksLikeToolCallShape(response)) return true
 
     val lower = response.lowercase()
     if (

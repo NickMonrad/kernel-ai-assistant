@@ -32,7 +32,9 @@ class LooksLikeRawToolCallDeviceTest {
 
     @Test
     fun code_samples_and_prose_with_tool_names_are_not_detected_on_android_regex() {
-        assertFalse(looksLikeRawToolCall("Example:\n```\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it."))
+        assertFalse(looksLikeRawToolCall("Example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it."))
+        assertFalse(looksLikeToolCallShape("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"))
+        assertFalse(looksLikeRawToolCall("myquery_wikipedia(query=\"x\") is a variable in my notes."))
         assertFalse(looksLikeRawToolCall("Type `query_wikipedia(query=\"x\")` to look it up."))
         assertFalse(looksLikeRawToolCall("The <function_call> tag is only used in developer docs."))
         assertFalse(looksLikeRawToolCall("Search_memory (notes) is where I keep your notes."))

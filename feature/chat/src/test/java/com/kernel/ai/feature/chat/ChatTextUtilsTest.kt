@@ -1123,14 +1123,46 @@ class ChatTextUtilsTest {
         }
 
         @Test
-        fun `returns false for a code fence containing a call`() {
+        fun `returns false for a code sample fence that is not a single call`() {
             assertFalse(
                 looksLikeRawToolCall(
-                    "Here is an example:\n```\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+                    "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
                 ),
             )
         }
 
+        @Test
+        fun `returns true for a tool_code fence with a call`() {
+            assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for a print-wrapped call in a tool_code fence`() {
+            assertTrue(
+                looksLikeRawToolCall("```tool_code\nprint(query_wikipedia(query=\"Wellington weather\"))\n```"),
+            )
+        }
+
+        @Test
+        fun `returns true for a plain fence holding a single call`() {
+            assertTrue(looksLikeRawToolCall("```\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for an unclosed tool_code fence`() {
+            assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns false for a name glued to a longer identifier`() {
+            assertFalse(looksLikeRawToolCall("myquery_wikipedia(query=\"x\") is a variable in my notes."))
+        }
+
+        @Test
+        fun `shape check ignores a source line after a native lookup`() {
+            assertFalse(looksLikeToolCallShape("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"))
+            assertFalse(looksLikeToolCallShape("Wellington: capital city, per Wikipedia"))
+        }
         @Test
         fun `returns false for a backticked call with brackets`() {
             assertFalse(looksLikeRawToolCall("Type `query_wikipedia(query=\"x\")` to look it up."))
