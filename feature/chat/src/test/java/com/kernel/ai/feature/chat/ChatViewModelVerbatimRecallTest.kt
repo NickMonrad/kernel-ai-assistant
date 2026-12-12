@@ -46,6 +46,7 @@ import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputEvent
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -181,6 +182,8 @@ class ChatViewModelVerbatimRecallTest {
         every { voiceInputController.events } returns voiceInputEvents
         every { voiceOutputController.events } returns voiceOutputEvents
         every { suggester.suggest(any()) } returns null
+        coEvery { userProfileRepository.getName() } returns "Nick"
+        coEvery { ragRepository.getAllUserCoreMemories(any()) } returns emptyList()
     }
 
     @AfterEach
@@ -235,7 +238,7 @@ class ChatViewModelVerbatimRecallTest {
         runCurrent()
     }
 
-    /** The skill runs on Dispatchers.Default, so the reply lands in real time; poll for it, as the forget test does. */
+    /** The reply lands in real time (the route is a launched coroutine), so poll for it. */
     private fun TestScope.awaitConversation(vm: ChatViewModel, expected: String, timeoutMs: Long = 5_000) {
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         while (System.nanoTime() < deadline) {
@@ -246,14 +249,21 @@ class ChatViewModelVerbatimRecallTest {
         fail<Unit>("no reply containing '$expected'; conversation: ${vm.getConversationAsText()}")
     }
 
-    private fun TestScope.memories(vararg contents: String) {
-        coEvery { ragRepository.getAllUserCoreMemories(any()) } returns contents.map {
+    private fun memories(vararg contents: String) {
+        coEvery { ragRepository.getAllUserCoreMemories(limit = 200) } returns contents.map {
             MemorySearchResult(id = it.hashCode().toString(), content = it, source = "core", score = 1f)
         }
     }
 
+    private fun savedReply(stored: String) = "You saved: \u201C$stored\u201D"
+
+    private fun modelNeverCalled() {
+        coVerify(exactly = 0) { inferenceEngine.generate(any()) }
+        coVerify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+    }
+
     @Test
-    fun `a locker question is answered from the one matching memory, verbatim (#968)`() = runTest(dispatcher) {
+    fun `a locker question is answered from the one matching memory, verbatim, with no model call (#968)`() = runTest(dispatcher) {
         memories(
             "The test code for locker 6 is 2007.",
             "The test code for locker 7 is 1475.",
@@ -264,7 +274,55 @@ class ChatViewModelVerbatimRecallTest {
 
         say(vm, "What is the test code for locker 7?")
 
-        awaitConversation(vm, "You saved: \u201CThe test code for locker 7 is 1475.\u201D")
+        awaitConversation(vm, savedReply("The test code for locker 7 is 1475."))
+        modelNeverCalled()
+    }
+
+    @Test
+    fun `the Jandal lead is stripped before the lookup (#968)`() = runTest(dispatcher) {
+        memories("Nick's locker code is 2280.")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "Jandal, what's my locker code?")
+
+        awaitConversation(vm, savedReply("Nick's locker code is 2280."))
+    }
+
+    @Test
+    fun `the saved reply is not indexed as a message (#968)`() = runTest(dispatcher) {
+        memories("Nick's locker code is 2280.")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "what's my locker code")
+
+        awaitConversation(vm, savedReply("Nick's locker code is 2280."))
+        coVerify(exactly = 0) { ragRepository.indexMessage(any(), any(), match { it.startsWith("You saved:") }) }
+    }
+
+    @Test
+    fun `a regex-matched intent phrase does not route here even when a memory shares its words (#968)`() = runTest(dispatcher) {
+        memories("Nick's stopwatch status is 42 seconds.")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "what's my stopwatch status")
+        runCurrent()
+
+        assertFalse(vm.getConversationAsText().contains("You saved:"), vm.getConversationAsText())
+    }
+
+    @Test
+    fun `a tool-query phrase does not route here even when a memory shares its words (#968)`() = runTest(dispatcher) {
+        memories("Nick's note: locker code is 2280.")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "tell me to note that my locker code is 2280")
+        runCurrent()
+
+        assertFalse(vm.getConversationAsText().contains("You saved:"), vm.getConversationAsText())
     }
 
     @Test
@@ -274,6 +332,18 @@ class ChatViewModelVerbatimRecallTest {
         advanceUntilIdle()
 
         say(vm, "what should I get my mum for her birthday")
+        runCurrent()
+
+        assertFalse(vm.getConversationAsText().contains("You saved:"), vm.getConversationAsText())
+    }
+
+    @Test
+    fun `ordinary chat with a loose memory does not get a saved reply (#968)`() = runTest(dispatcher) {
+        memories("Nick wants to exercise more.")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "tell me more")
         runCurrent()
 
         assertFalse(vm.getConversationAsText().contains("You saved:"), vm.getConversationAsText())

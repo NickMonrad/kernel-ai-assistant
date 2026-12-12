@@ -3607,7 +3607,11 @@ class ChatViewModel @Inject constructor(
                 !looksLikeToolQuery(text) && !containsExplicitToolActionVerb(text)
             ) {
                 val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
-                StoredValueRecall.answer(stripPronounceLeads(text), coreMemories.map { it.content })
+                StoredValueRecall.answer(
+                    stripPronounceLeads(text),
+                    coreMemories.map { it.content },
+                    userName = runCatching { userProfileRepository.getName() }.getOrNull(),
+                )
             } else {
                 null
             }
