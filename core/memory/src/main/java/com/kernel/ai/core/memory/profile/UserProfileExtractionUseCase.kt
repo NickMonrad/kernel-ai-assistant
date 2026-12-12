@@ -28,7 +28,7 @@ You are a structured data extractor. Extract user profile information from the i
 Return ONLY a JSON object using these fields (omit any field that is absent or unknown):
   "name"        – the person's given name or full name (string)
   "role"        – their job title or occupation (string, e.g. "software developer")
-  "location"    – their city and/or country (string, e.g. "Brisbane, Australia")
+  "location"    – the place as the user wrote it (string, e.g. "I live in Hamilton" gives "Hamilton")
   "environment" – tools, devices, OS, apps, or infrastructure they use (array of strings, one item per tool/system)
   "context"     – hobbies, interests, family, or background facts (array of strings, one item per fact)
   "rules"       – preferences, tone instructions, or directives for the AI assistant (array of strings, one item per rule)
@@ -37,6 +37,7 @@ Return ONLY a JSON object using these fields (omit any field that is absent or u
 Rules for extraction:
 - Each "facts" item must be a short, standalone fact (one sentence or phrase maximum)
 - Do not invent information not present in the input
+- Copy names, places and facts exactly as written; never add a country, region, surname or other detail the user didn't say
 - Do not include markdown, explanation, or code fences — return only the JSON object
 - If no information is available for a field, omit it entirely
 - Preserve valuable non-name context: project relationships ("for this application", "developer of this application"), app references ("building an Android app called Jandal AI"), employer context, and any other useful facts
@@ -68,7 +69,9 @@ Rules for extraction:
                 return null
             }
             val json = CODE_FENCE.replace(raw.trim(), "").trim()
-            val result = UserProfileYaml.fromJson(json)
+            val result = UserProfileYaml.fromJson(json)?.let {
+                it.copy(location = keepLocationFromInput(it.location, freeText))
+            }
             if (result != null) {
                 Log.d(TAG, "Profile LLM extraction succeeded:\n${result.toYaml()}")
             } else {
@@ -79,5 +82,18 @@ Rules for extraction:
             Log.w(TAG, "Profile LLM extraction failed: ${e.message}")
             null
         }
+    }
+
+    /**
+     * Post-check (#2540): the model must not add words to a location. If the extracted
+     * location appears verbatim in [freeText], keep it. Otherwise keep only its first
+     * comma-separated part (e.g. "Hamilton, Canada" -> "Hamilton") when that part is in the
+     * input. If even that is not in the input, drop the location.
+     */
+    private fun keepLocationFromInput(location: String?, freeText: String): String? {
+        if (location == null) return null
+        if (freeText.contains(location, ignoreCase = true)) return location
+        val head = location.substringBefore(',').trim()
+        return head.takeIf { it.isNotEmpty() && freeText.contains(it, ignoreCase = true) }
     }
 }

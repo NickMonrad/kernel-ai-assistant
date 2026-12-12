@@ -4,6 +4,7 @@ import com.kernel.ai.core.inference.InferenceEngine
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -107,5 +108,47 @@ class UserProfileExtractionUseCaseTest {
         assertTrue(json.contains("\"name\":\"Nick\""))
         // facts should NOT appear in JSON when empty
         assertTrue(!json.contains("facts"), "empty facts should not appear in JSON, got: $json")
+    }
+
+    @Test
+    fun `system prompt tells the model to copy names and places exactly`() = runTest {
+        val systemSlot = slot<String>()
+        coEvery {
+            inferenceEngine.generateOnce(any(), capture(systemSlot), any(), any())
+        } returns "{}"
+        useCase.extract("I live in Hamilton")
+        assertTrue(
+            systemSlot.captured.contains("Copy names, places and facts exactly as written"),
+            "prompt should contain the copy-exactly rule",
+        )
+        assertTrue(
+            systemSlot.captured.contains("never add a country, region, surname"),
+            "prompt should forbid adding a country, region or surname",
+        )
+    }
+
+    @Test
+    fun `extracted location with invented country is trimmed to the user's word`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Hamilton, Canada"}"""
+        val result = useCase.extract("Hamilton")
+        assertEquals("Hamilton", result?.location)
+    }
+
+    @Test
+    fun `extracted location is kept when the user wrote it in full`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Brisbane, Australia"}"""
+        val result = useCase.extract("I live in Brisbane, Australia")
+        assertEquals("Brisbane, Australia", result?.location)
+    }
+
+    @Test
+    fun `extracted location is dropped when no part of it appears in the input`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Canada","name":"Nick"}"""
+        val result = useCase.extract("I'm Nick")
+        assertEquals(null, result?.location)
+        assertEquals("Nick", result?.name)
     }
 }
