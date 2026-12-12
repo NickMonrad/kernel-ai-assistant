@@ -174,6 +174,18 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * #2551 — the app-name lead ("Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "jandal "), stripped once before every
+     * pattern. A bare "list" right after the name ("Jandal list ...") is not a lead: it reads as a list name.
+     */
+    private val WAKE_LEAD_RE = Regex(
+        """^(?:hey[,\s]++)?jandal(?:,\s*+|\s++(?!list\b))""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2551 — [input] without its leading app-name lead. Internal so the JVM tests can pin the rule directly. */
+    internal fun stripWakeLead(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
+
     private val IMPORTANT_DATE_ALIAS_RE = Regex(
         """(?:favourite|favorite|special)\s+(?:date|day)(?=\s+for\b|\s+\d|\s+[A-Za-z]{3,}\s+\d|\s*$)""",
         RegexOption.IGNORE_CASE,
@@ -5762,7 +5774,8 @@ class QuickIntentRouter(
     }
 
     private fun routeUnguarded(input: String): RouteResult {
-        val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
+        // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
+        val trimmed = INTENT_PREFIX_RE.replace(stripWakeLead(input), "")
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
