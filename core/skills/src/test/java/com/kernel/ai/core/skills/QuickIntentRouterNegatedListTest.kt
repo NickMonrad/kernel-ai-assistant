@@ -222,6 +222,11 @@ class QuickIntentRouterNegatedListTest {
             val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, regexOnlyRouter.route(input), "route for '$input'")
             assertEquals("save_memory", match.intent.intentName, "intent for '$input'")
         }
+
+        @Test
+        fun `don't forget to remind me to cancel the alarm for 7 stays add_reminder`() {
+            assertEquals("add_reminder", intentNameOf(regexOnlyRouter.route("don't forget to remind me to cancel the alarm for 7")))
+        }
     }
 
     private fun intentNameOf(result: QuickIntentRouter.RouteResult): String? = when (result) {
