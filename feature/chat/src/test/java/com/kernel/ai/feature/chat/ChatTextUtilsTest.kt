@@ -1951,6 +1951,167 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `wake lead, greeting and please in front of a pronunciation question route like the bare question`() {
+            val leads = listOf(
+                "Jandal, ",
+                "jandal ",
+                "Hey Jandal, ",
+                "Hey, Jandal, ",
+                "Kia ora Jandal, ",
+                "e hoa, ",
+                "please ",
+                "Jandal, please ",
+                "Kia ora, Jandal, ",
+            )
+            val questions = listOf(
+                "can you pronounce whanau",
+                "how do you pronounce whānau?",
+                "how do you say tena koe",
+                "how is whanau pronounced",
+            )
+            for (question in questions) {
+                val bare = pronunciationReply(question, teReoEntries)
+                assertNotNull(bare, question)
+                for (lead in leads) {
+                    assertEquals(bare, pronunciationReply(lead + question, teReoEntries), lead + question)
+                    assertEquals(bare, deterministicNzReply(lead + question, teReoEntries), lead + question)
+                }
+            }
+        }
+
+        @Test
+        fun `wake lead before a say question keeps the existing answer`() {
+            assertEquals(
+                pronunciationReply("how do you say hi", teReoEntries),
+                pronunciationReply("Jandal, how do you say hi", teReoEntries),
+            )
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, how do you say hi", teReoEntries))
+            assertNull(pronunciationReply("Jandal, how do you say hello", teReoEntries))
+            assertNull(pronunciationReply("Hey Jandal, say hi", teReoEntries))
+            assertNull(pronunciationReply("Jandal, can you pronounce hello", teReoEntries))
+            assertNull(pronunciationReply("Kia ora Jandal, can you pronounce Sydney", teReoEntries))
+        }
+
+        @Test
+        fun `wake lead before an NZ term question gets the same definition as the bare question`() {
+            assertEquals(
+                "Whānau: Extended family or family group.",
+                deterministicNzReply("Jandal, what does whanau mean", teReoEntries),
+            )
+            assertEquals(
+                "Whānau: Extended family or family group.",
+                deterministicNzReply("Hey Jandal, what does whanau mean", teReoEntries),
+            )
+        }
+
+        @Test
+        fun `te reo words in te ao Maori, fauna and food categories get the curated reply`() {
+            val categoryEntries = listOf(
+                entry("nz_a", "Matariki", "The Māori New Year.", category = "te_ao_maori"),
+                entry("nz_b", "Kererū", "New Zealand wood pigeon.", category = "fauna"),
+                entry("nz_c", "Tūī", "A bird.", category = "fauna"),
+                entry("nz_d", "Kumara", "Sweet potato.", category = "food"),
+                entry("nz_e", "Ruru (Morepork)", "A native owl.", category = "fauna"),
+            )
+            assertEquals(
+                "Here's how I say it: Matariki. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce Matariki", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce kererū", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Tūī. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how is tui pronounced", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Kumara. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("Jandal, how do you pronounce kumara", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Ruru. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce ruru", categoryEntries),
+            )
+        }
+
+        @Test
+        fun `English entries outside the maori category never get the curated reply`() {
+            val englishEntries = listOf(
+                entry("nz_f", "Mint", "Excellent.", category = "slang"),
+                entry("nz_g", "Primo", "Excellent, from the Italian primo.", category = "slang"),
+                entry("nz_h", "Feijoa", "A fruit.", category = "food"),
+                entry("nz_i", "Taika Waititi", "A film director.", category = "pop_culture"),
+            )
+            assertNull(pronunciationReply("how do you pronounce mint", englishEntries))
+            assertNull(pronunciationReply("how do you say mint", englishEntries))
+            assertNull(pronunciationReply("how do you pronounce feijoa", englishEntries))
+            assertNull(pronunciationReply("how do you say primo", englishEntries))
+            // The spelling gate alone admits this one; it gets the pointer, never the curated reply.
+            assertEquals(
+                TE_AKA_PRONUNCIATION_POINTER,
+                pronunciationReply("how do you pronounce Taika Waititi", englishEntries),
+            )
+            assertNull(pronunciationReply("how do you say Taika Waititi", englishEntries))
+        }
+
+        @Test
+        fun `a leading the is stripped before the gate, so The Haka gets the curated reply`() {
+            val haka = listOf(entry("nz_h", "The Haka", "A ceremonial dance.", category = "te_ao_maori"))
+            assertEquals(
+                "Here's how I say it: Haka. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce the haka", haka),
+            )
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList()))
+            assertNull(pronunciationReply("how do you pronounce the", emptyList()))
+            assertNull(pronunciationReply("how do you pronounce the hello", emptyList()))
+        }
+
+        @Test
+        fun `NZ definition lookup keeps the base keys, so covid 19 and haka without The go to the model`() {
+            val truths = listOf(
+                entry("nz_c", "COVID-19 (The Team of 5 Million)", "A pandemic.", category = "history"),
+                entry("nz_h", "The Haka", "A ceremonial dance.", category = "te_ao_maori"),
+            )
+            assertNull(deterministicNzReply("what is covid 19", truths))
+            assertNull(deterministicNzReply("what is COVID-19", truths))
+            assertNull(deterministicNzReply("what is haka", truths))
+            assertEquals(
+                "The Haka: A ceremonial dance.",
+                deterministicNzReply("what is the haka", truths),
+            )
+        }
+
+        @Test
+        fun `te reo place names in the TTS lexicon answer with the lexicon spelling`() {
+            val lexiconWords = listOf("Tauranga", "Whakatāne", "Aotearoa", "Jandal")
+            val lexicon: (String) -> String? = { term -> lexiconWords.firstOrNull { nzLookupKey(it) == nzLookupKey(term) } }
+            assertEquals(
+                "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce Tauranga", emptyList(), lexicon),
+            )
+            assertEquals(
+                "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce whakatane", emptyList(), lexicon),
+            )
+            assertEquals(
+                "Here's how I say it: Aotearoa. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how is Aotearoa pronounced", emptyList(), lexicon),
+            )
+            assertEquals(
+                "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+                deterministicNzReply("Jandal, how do you pronounce tauranga", emptyList(), lexicon),
+            )
+        }
+
+        @Test
+        fun `lexicon words that are not te reo spellings and unlisted names never get the curated reply`() {
+            val lexicon: (String) -> String? = { term -> listOf("Jandal").firstOrNull { nzLookupKey(it) == nzLookupKey(term) } }
+            assertNull(pronunciationReply("how do you pronounce Jandal", emptyList(), lexicon))
+            assertNull(pronunciationReply("how do you pronounce Hamilton", emptyList(), lexicon))
+        }
+
+        @Test
         fun `uncurated te reo word gets only the Te Aka pointer, never a respelling`() {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))
