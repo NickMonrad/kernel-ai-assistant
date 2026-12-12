@@ -15,8 +15,8 @@ import android.util.Log
  * - [MISHEARD_SET_TIMER_CONNECTED], [MISHEARD_SET_TIMER_DANGLING], [MISHEARD_TIME_IT_DURATION] — connector mishears
  *   "set a time of/at for <duration>", "set a time of", "time it <duration>" (#2167)
  *   The timer rules run only when [normalise] is called with `timerRules = true`, which the voice controllers
- *   do for [VoiceCaptureMode.allowsTimerMishearRules] turns (Command and AlertCommand). A slot reply is free text
- *   and is never rewritten by them.
+ *   do for turns where [VoiceCaptureMode.allowsTimerMishearRules] is true (every mode except SlotReply). A slot reply
+ *   is free text and is never rewritten by them.
  * - [MISHEARD_LIGHT_COMMAND] — "turn on the line" heard for "turn on the light" (#2386)
  * - [MISHEARD_ADD_LIST_COMMAND] — "add" misheard as "I've"/"I'd"/"ad" in list commands (#1820)
  * - [US_TO_NZ_SPELLING] — US→NZ spelling of words the recogniser writes (#2177)
@@ -153,11 +153,11 @@ object TranscriptNormaliser {
 
     /**
      * Connector mishear (#2167): "set a time of a five seconds", "set a time at for five seconds" become
-     * "set a timer for five seconds". Groups: 1 set/see, 2 article, 3 head, 4 first connector, 5 duration. The
+     * "set a timer for five seconds". Groups: 1 set/see, 2 article, 3 head, 4 first connector with its space, 5 duration. The
      * article before the duration is dropped, since the router reads "for five seconds". The connector keeps its heard case.
      */
     private val MISHEARD_SET_TIMER_CONNECTED: Regex = Regex(
-        """^(set|see) (a) (time|tim) ((?:for|of|at)) (?:(?:for|of|at) )*(?:(?:a|an) )?($TIMER_DURATION)$""",
+        """^(set|see) (a) (time|tim) ((?:for|of|at) )(?:(?:for|of|at) )*(?:(?:a|an) )?($TIMER_DURATION)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -189,7 +189,7 @@ object TranscriptNormaliser {
             }
         }
         MISHEARD_SET_TIMER_CONNECTED.matchEntire(out)?.let { m ->
-            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")} ${matchCase(m.groupValues[4], "for")} ${m.groupValues[5]}"
+            out = "${matchCase(m.groupValues[1], "set")} ${matchCase(m.groupValues[2], "a")} ${matchCase(m.groupValues[3], "timer")} ${matchCase(m.groupValues[4].trim(), "for")} ${m.groupValues[5]}"
             Log.w(TAG, "MISHEARD_SET_TIMER connected applied duration=yes")
         }
         MISHEARD_SET_TIMER_DANGLING.matchEntire(out)?.let { m ->

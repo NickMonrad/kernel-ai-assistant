@@ -2,6 +2,7 @@ package com.kernel.ai.voice
 
 import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.voice.TranscriptNormaliser
+import com.kernel.ai.core.voice.VoiceCaptureMode
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
@@ -72,16 +73,24 @@ class TimerMishearPipelineTest {
     }
 
     @Test
-    fun `free-text slot reply with the timer rules off is not rewritten`() {
-        // A message body such as a text: "set a time of five seconds" must reach the slot as typed, not as a timer.
-        assertEquals(
-            "set a time of five seconds",
-            TranscriptNormaliser.normalise("set a time of five seconds", timerRules = false),
+    fun `chat mic dictation set a time for 5 minutes routes to set timer`() {
+        val heard = "set a time for 5 minutes"
+        val normalised = TranscriptNormaliser.normalise(heard, timerRules = VoiceCaptureMode.Dictation.allowsTimerMishearRules)
+        val match = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route(normalised),
         )
+        assertEquals("set_timer", match.intent.intentName)
+        assertEquals("300", match.intent.params["duration_seconds"])
+    }
+
+    @Test
+    fun `free-text slot reply time it for ten minutes is not rewritten`() {
+        // A chat message body: the reply must reach the slot as spoken, not become a timer.
+        val heard = "time it for ten minutes"
         assertEquals(
-            null,
-            (routeHeard("set a time of five seconds", timerRules = false) as? QuickIntentRouter.RouteResult.RegexMatch)
-                ?.intent?.intentName,
+            heard,
+            TranscriptNormaliser.normalise(heard, timerRules = VoiceCaptureMode.SlotReply.allowsTimerMishearRules),
         )
     }
 }
