@@ -174,6 +174,18 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    /**
+     * #2551 — the app-name lead ("Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "jandal "), stripped once before every
+     * pattern. A bare "list" right after the name ("Jandal list ...") is not a lead: it reads as a list name.
+     */
+    private val WAKE_LEAD_RE = Regex(
+        """^(?:hey[,\s]++)?jandal(?:,\s*+|\s++(?!list\b))""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2551 — [input] without its leading app-name lead. Internal so the JVM tests can pin the rule directly. */
+    internal fun stripWakeLead(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
+
     private val IMPORTANT_DATE_ALIAS_RE = Regex(
         """(?:favourite|favorite|special)\s+(?:date|day)(?=\s+for\b|\s+\d|\s+[A-Za-z]{3,}\s+\d|\s*$)""",
         RegexOption.IGNORE_CASE,
@@ -4806,6 +4818,8 @@ class QuickIntentRouter(
             paramExtractor = { match, _ -> mapOf("list_name" to match.groupValues[1].trim()) },
             requiredSlots = slotContract("create_list"),
         ),
+        // #2536: "add eggs to the list tonight at 3" is an add with no list name, not a list called "eggs to the". The
+        // guard looks only at the text before the first "list", so "packing list for the trip to the beach" still matches.
         // "create a groceries list" / "make a new shopping list" / "add a shopping list"
         // "make a new list called holiday packing" / "create a list called groceries"
         IntentPattern(
@@ -4820,7 +4834,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_list",
             regex = Regex(
-                """(?:create|make|start|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:my\s+)?(?!(?:it|that|this|them|to)\b)(?!.*\s+to\s+my\b)(?!list\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:create|make|start|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:my\s+)?(?!(?:it|that|this|them|to)\b)(?!(?:(?!\blist\b).)*\s+to\s+(?:my|the)\b)(?!list\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -4832,7 +4846,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_list",
             regex = Regex(
-                """(?:create|make|start|add)\s+(?:a\s+|an\s+|my\s+)?(?!(?:it|that|this|them|to)\b)(?!.*\s+to\s+my\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:create|make|start|add)\s+(?:a\s+|an\s+|my\s+)?(?!(?:it|that|this|them|to)\b)(?!(?:(?!\blist\b).)*\s+to\s+(?:my|the)\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -5762,7 +5776,8 @@ class QuickIntentRouter(
     }
 
     private fun routeUnguarded(input: String): RouteResult {
-        val trimmed = INTENT_PREFIX_RE.replace(input.trim(), "")
+        // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
+        val trimmed = INTENT_PREFIX_RE.replace(stripWakeLead(input), "")
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
