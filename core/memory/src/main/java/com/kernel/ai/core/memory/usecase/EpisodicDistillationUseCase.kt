@@ -55,24 +55,28 @@ private val INPUT_TOO_LONG_MARKERS = listOf(
     "Not enough space left in the context window",
     "Prefill input length exceeds available state entries",
 )
-private val INPUT_TOO_LONG_STATUSES = setOf("3", "8", "9")
 private const val STATUS_MARKER = "Status Code:"
+private const val INPUT_TOO_LONG_TEXT = "Input token ids are too long"
 
 /**
  * True when [error] or a cause in its chain reports that the input exceeded the context window (#2555). The engine passes
  * the native error through unmapped, so this matches the message text and the LiteRT status code, not only
- * ContextOverflowException.
+ * ContextOverflowException. Status 8 and 9 are overflow on their own. Status 3 counts only with the input-too-long text,
+ * as the engine's liteRtGenerationFailure does.
  */
-internal fun isInputTooLong(error: Throwable): Boolean =
-    generateSequence(error) { it.cause }.take(8).any { cause ->
-        if (cause is ContextOverflowException) return@any true
-        val message = cause.message ?: return@any false
-        if (INPUT_TOO_LONG_MARKERS.any { message.contains(it) }) return@any true
+internal fun isInputTooLong(error: Throwable): Boolean {
+    val chain = generateSequence(error) { it.cause }.take(8).toList()
+    if (chain.any { it is ContextOverflowException }) return true
+    val messages = chain.mapNotNull { it.message }
+    if (messages.any { message -> INPUT_TOO_LONG_MARKERS.any { message.contains(it) } }) return true
+    val statuses = messages.mapNotNull { message ->
         val start = message.indexOf(STATUS_MARKER)
-        if (start < 0) return@any false
-        val digits = message.substring(start + STATUS_MARKER.length).trimStart().takeWhile { it in '0'..'9' }
-        digits in INPUT_TOO_LONG_STATUSES
+        if (start < 0) null
+        else message.substring(start + STATUS_MARKER.length).trimStart().takeWhile { it in '0'..'9' }.takeIf { it.isNotEmpty() }
     }
+    if (statuses.any { it == "8" || it == "9" }) return true
+    return statuses.any { it == "3" } && messages.any { it.contains(INPUT_TOO_LONG_TEXT) }
+}
 
 /**
  * Distils a conversation into standalone episodic memory sentences on conversation close.
@@ -487,7 +491,7 @@ $notes
             recordFailure(conversationId)
             return Reply.Halted(Step.Failed)
         }
-        return fitTranscript(conversationId, notes, sentenceRange, depth + 1)
+        return fitTranscript(conversationId, notes, sentenceRange, depth + 1, halved)
     }
 
     /**

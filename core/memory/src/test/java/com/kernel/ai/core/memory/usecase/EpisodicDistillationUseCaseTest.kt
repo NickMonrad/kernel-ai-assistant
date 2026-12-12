@@ -633,6 +633,13 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
+    fun `status 3 counts as input-too-long only with the input-too-long text, while status 8 always does`() {
+        assertFalse(isInputTooLong(RuntimeException("native", RuntimeException("LiteRT failed. Status Code: 3"))))
+        assertTrue(isInputTooLong(RuntimeException("native", RuntimeException("Input token ids are too long. Status Code: 3"))))
+        assertTrue(isInputTooLong(RuntimeException("native", RuntimeException("Status Code: 8"))))
+    }
+
+    @Test
     fun `tokenCost pins the digit-heavy chat from #2555 and counts prose, hex, CJK and emoji conservatively`() {
         val digits = "1".repeat(8286)
         assertEquals(10358, tokenCost(digits), "8,286 digits must cost at least the 9,746 engine tokens seen on device")
