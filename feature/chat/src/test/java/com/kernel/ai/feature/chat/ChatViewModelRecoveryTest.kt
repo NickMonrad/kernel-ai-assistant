@@ -1,8 +1,13 @@
 package com.kernel.ai.feature.chat
 
+import android.os.PowerManager
 import android.util.Log
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalStatusSource
 import androidx.lifecycle.SavedStateHandle
 import com.kernel.ai.core.inference.BackendType
+import com.kernel.ai.feature.chat.model.ChatUiState
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.JandalPersona
@@ -46,6 +51,7 @@ import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
 import com.google.ai.edge.litertlm.ToolProvider
 import io.mockk.coEvery
+import io.mockk.verify
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
@@ -58,6 +64,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -167,7 +175,9 @@ class ChatViewModelRecoveryTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): ChatViewModel = ChatViewModel(
+    private fun createViewModel(
+        thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
+    ): ChatViewModel = ChatViewModel(
         savedStateHandle = SavedStateHandle(),
         speechStopCoordinator = com.kernel.ai.core.voice.SpeechStopCoordinator(io.mockk.mockk(relaxed = true)),
         inferenceEngine = inferenceEngine,
@@ -202,7 +212,146 @@ class ChatViewModelRecoveryTest {
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
         kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
+        thermalGovernor = thermalGovernor,
     )
+
+    private fun heatGovernor(status: Int): ThermalGovernor = ThermalGovernor(
+        source = object : ThermalStatusSource {
+            override val status: StateFlow<Int> = MutableStateFlow(status)
+        },
+        clockMs = { 0L },
+        log = {},
+    ).also { it.onStatus(status) }
+
+    private fun criticalGovernor(generating: Boolean = false): ThermalGovernor {
+        val governor = heatGovernor(PowerManager.THERMAL_STATUS_CRITICAL)
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(generating)
+        return governor
+    }
+
+    @Test
+    fun `at CRITICAL heat a fall-through turn is refused at the model commit point, with no inference`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        verify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
+        verify(atLeast = 1) { Log.w(any<String>(), "Thermal CRITICAL: refusing a model turn") }
+    }
+
+    @Test
+    fun `at CRITICAL heat a classifier confirmation that needs the model is refused`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "create_calendar_event", params = emptyMap(), source = "classifier"),
+            confidence = 0.8f,
+            needsConfirmation = true,
+        )
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("add a meeting tomorrow")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        verify(atLeast = 1) { Log.w(any<String>(), "Thermal CRITICAL: refusing a model turn") }
+    }
+
+    @Test
+    fun `at CRITICAL heat a fall-through turn is refused before RAG when the model is already loaded`() = runTest(dispatcher) {
+        // isReady is true (setUp), so the refusal must come before the RAG context and history rebuild.
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        verify(atLeast = 1) { Log.w(any<String>(), "Thermal CRITICAL: refusing a model turn") }
+    }
+
+    @Test
+    fun `CRITICAL heat that starts while a generation runs ends it at the engine`() = runTest(dispatcher) {
+        // The generation is already running when the ViewModel starts at CRITICAL: the collector must still end it.
+        createViewModel(thermalGovernor = criticalGovernor(generating = true))
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { inferenceEngine.cancelGeneration() }
+    }
+
+    @Test
+    fun `CRITICAL heat that begins during a generation ends it at the engine`() = runTest(dispatcher) {
+        val generating = MutableStateFlow(false)
+        every { inferenceEngine.isGenerating } returns generating
+        createViewModel(thermalGovernor = heatGovernor(PowerManager.THERMAL_STATUS_CRITICAL))
+        advanceUntilIdle()
+        verify(exactly = 0) { inferenceEngine.cancelGeneration() }
+
+        generating.value = true
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { inferenceEngine.cancelGeneration() }
+    }
+
+    @Test
+    fun `a non-chat generation at CRITICAL is cancelled at the engine only, with no error and no reset`() = runTest(dispatcher) {
+        // No chat turn is streaming, so the chat side (reset, notice) must stay untouched.
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor(generating = true))
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { inferenceEngine.cancelGeneration() }
+        coVerify(exactly = 0) { inferenceEngine.resetConversation() }
+        assertEquals(null, (viewModel.uiState.value as? ChatUiState.Ready)?.error)
+    }
+
+    @Test
+    fun `a slot fill reply at CRITICAL still reaches the slot filler`() = runTest(dispatcher) {
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("milk")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { slotFillerManager.consumesReplyOrDropsQuestion(any(), "milk") }
+    }
+
+    @Test
+    fun `closing a chat at SEVERE heat skips episodic distillation`() = runTest(dispatcher) {
+        val viewModel = createViewModel(thermalGovernor = heatGovernor(PowerManager.THERMAL_STATUS_SEVERE))
+        advanceUntilIdle()
+        viewModel.onInputChanged("hello")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        closeChat(viewModel)
+        // Distillation runs on Dispatchers.IO, so the negative check waits briefly for it to start.
+        Thread.sleep(300)
+
+        coVerify(exactly = 0) { episodicDistillationUseCase.distil(any(), any()) }
+    }
+
+    @Test
+    fun `closing a chat at normal heat runs episodic distillation`() = runTest(dispatcher) {
+        // Positive control for the SEVERE test: the close path does reach distillation when heat allows it.
+        val viewModel = createViewModel(thermalGovernor = heatGovernor(PowerManager.THERMAL_STATUS_NONE))
+        advanceUntilIdle()
+        viewModel.onInputChanged("hello")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        closeChat(viewModel)
+
+        coVerify(timeout = 5_000) { episodicDistillationUseCase.distil(any(), any()) }
+    }
+
+    private fun closeChat(viewModel: ChatViewModel) {
+        ChatViewModel::class.java.getDeclaredMethod("onCleared").apply { isAccessible = true }.invoke(viewModel)
+    }
 
     @Test
     fun `chatViewModelAcceptsRecoveryDependency`() = runTest(dispatcher) {

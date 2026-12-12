@@ -127,5 +127,8 @@ class EpisodicSweepTriggerTest {
         assertTrue(episodicSweepAllowed(true, false, appInBackground = true, chatOpen = false, batteryTempC = 41.9, batterySaver = false))
         // Battery Saver on skips.
         assertFalse(episodicSweepAllowed(true, false, appInBackground = true, chatOpen = false, batteryTempC = 30.0, batterySaver = true))
+        // Thermal status SEVERE (#2324) skips until the phone cools.
+        assertFalse(episodicSweepAllowed(true, false, appInBackground = true, chatOpen = false, batteryTempC = 30.0, batterySaver = false, thermalSevere = true))
+        assertTrue(episodicSweepAllowed(true, false, appInBackground = true, chatOpen = false, batteryTempC = 30.0, batterySaver = false, thermalSevere = false))
     }
 }
