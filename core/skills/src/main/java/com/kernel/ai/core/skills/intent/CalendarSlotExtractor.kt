@@ -112,32 +112,42 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         }
 
         // ── Date: relative terms and day names ────────────────────────────────
+        val nowYear = LocalDate.now(clock).year
         REGEX_DATE_RELATIVE.find(lower)?.value?.trim()?.let { params["date"] = it }
+
+        // A day and month may replace a relative "tonight" / "this evening" date only when the bare hour after it carries
+        // that day part ("June 5 3 tonight", #2536). A day and month anywhere else ("tonight at 7 may be", "tonight at 8"
+        // with "June 5" in the title) leaves the date as it was.
+        fun monthDayReplacesDate(trailingToken: String): Boolean {
+            val current = params["date"] ?: return true
+            if (current.replace(REGEX_SPACES, " ") !in setOf("tonight", "this evening")) return false
+            val hour = trailingBareHourToken(trailingToken, readTrailingNumber(trailingToken, nowYear)) ?: return false
+            return dayPartNearTime(lower, hour) in setOf("tonight", "evening")
+        }
 
         // A number after a day and month is a year or a bare hour (#2478), read by trailingYear and trailingHour.
         // The bare hour only applies when no "at/for <time>" phrase is also present.
         var trailingTime: String? = null
         var trailingHour: String? = null
-        val nowYear = LocalDate.now(clock).year
-        if (!params.containsKey("date")) {
-            REGEX_DATE_ORDINAL.find(input)?.let { match ->
+        REGEX_DATE_ORDINAL.find(input)?.let { match ->
+            if (monthDayReplacesDate(match.groupValues[3])) {
                 val day = match.groupValues[1]
                 val month = match.groupValues[2].lowercase()
                     .replaceFirstChar { c -> c.uppercase() }
                 val trailing = readTrailingNumber(match.groupValues[3], nowYear)
                 params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
-                trailingTime = trailing.time
+                trailingTime = trailing.time ?: meridiemAfter(input, match.range.last + 1)
                 trailingHour = trailingBareHourToken(match.groupValues[3], trailing)
             }
         }
-        if (!params.containsKey("date")) {
-            REGEX_DATE_MONTH_FIRST.find(input)?.let { match ->
+        REGEX_DATE_MONTH_FIRST.find(input)?.let { match ->
+            if (monthDayReplacesDate(match.groupValues[3])) {
                 val month = match.groupValues[1].lowercase()
                     .replaceFirstChar { c -> c.uppercase() }
                 val day = match.groupValues[2]
                 val trailing = readTrailingNumber(match.groupValues[3], nowYear)
                 params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
-                trailingTime = trailing.time
+                trailingTime = trailing.time ?: meridiemAfter(input, match.range.last + 1)
                 trailingHour = trailingBareHourToken(match.groupValues[3], trailing)
             }
         }
@@ -245,13 +255,28 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // The bare-digit alternative guards against ordinals ("for 9th" → time=09:00)
         // by rejecting numbers followed by st/nd/rd/th or additional digits.
         private const val TIME_CLOCK_GROUP =
-            """(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))"""
-        private val REGEX_TIME = Regex("""(?:at|@|for)\s+$TIME_CLOCK_GROUP""")
+            """(noon|midnight|\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)|\d{1,2}(?:[:.]\d{2})?(?!\s*(?:(?:st|nd|rd|th)\b|\d))(?!(?:[.,]\d+)?\s*(?:hours?|hrs?|h|mins?|minutes?|days?|nights?|weeks?|people|guests?|persons?)\b))(?!\s*(?:am|pm|a\.m\.?|p\.m\.?))"""
+        // A bare number before a duration or head count is not a time ("for 2 hours", "for 2h", "for 3 nights", #2536).
+        // A decimal before a duration unit is not a time ("for 1.5 hours"); "7.30" and "9.15" are clock times (#2536).
+        // The "at"/"for" must start a word: "great 8" is not "at 8" (#2536).
+        private val REGEX_TIME = Regex("""(?<![a-z])(?:at|@|for)\s+$TIME_CLOCK_GROUP""")
         /** The "at <time>" form alone, which [extract] reads before a "for <time>" (#2521 review). */
-        private val REGEX_TIME_AT = Regex("""(?:at|@)\s+$TIME_CLOCK_GROUP""")
+        private val REGEX_TIME_AT = Regex("""(?<![a-z])(?:at|@)\s+$TIME_CLOCK_GROUP""")
+        private val REGEX_SPACES = Regex("""\s+""")
+        /** A dotted clock time ("7.30") with its minutes, read as "7:30" (#2536). */
+        private val REGEX_DOTTED_CLOCK = Regex("""^(\d{1,2})\.(\d{2})(?!\d)""")
+        /** An am or pm straight after a day and month ("June 5 3pm", "5 June 3 p.m."), read as written (#2536). */
+        private val REGEX_MERIDIEM_AFTER_DATE = Regex(
+            """^,?\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?))(?![a-z])""",
+            RegexOption.IGNORE_CASE,
+        )
+        /** The am or pm time that follows a day and month at [from] in [input], lowercase, or null (#2536). */
+        internal fun meridiemAfter(input: String, from: Int): String? =
+            REGEX_MERIDIEM_AFTER_DATE.find(input.substring(from))?.groupValues?.get(1)?.lowercase()
+
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
         /** A clock time with no am, pm or day part ("3", "30", "7:30"), which an "at <time>" may replace (#2521 review). */
-        private val BARE_CLOCK = Regex("""\d{1,2}(?::\d{2})?""")
+        private val BARE_CLOCK = Regex("""\d{1,2}(?:[:.]\d{2})?""")
         /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
         private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")
 
@@ -288,6 +313,8 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 if (i >= 2 && words[i - 1] in setOf("at", "by") && words[i - 2] in DAY_PART_WORDS) return words[i - 2]
                 // "at 3 afternoon" and "at 3 in the afternoon"
                 if (i + 1 < words.size && words[i + 1] in DAY_PART_WORDS) return words[i + 1]
+                // "at 7 this evening" and "June 5 3 this evening" (#2536)
+                if (i + 2 < words.size && words[i + 1] == "this" && words[i + 2] in DAY_PART_WORDS) return words[i + 2]
                 if (i + 3 < words.size && words[i + 1] == "in" && words[i + 2] == "the" && words[i + 3] in DAY_PART_WORDS) {
                     return words[i + 3]
                 }
@@ -365,7 +392,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          * is not a bare one (null). Words after the hour are allowed ("7 for the game"). Null when [raw] is not a bare hour.
          */
         internal fun calendarBareHour(raw: String, dayPart: String? = null): CalendarHour? {
-            val text = raw.trim()
+            val text = raw.trim().replace(REGEX_DOTTED_CLOCK, "\$1:\$2")
             // The hour token is read by hand, so no regex engine decides it: 1 to 12, no leading zero, then an optional
             // ":mm" with 00 to 59. A token that runs on into more digits or a colon is not a bare hour.
             val token = text.takeWhile { it.isDigit() || it == ':' }

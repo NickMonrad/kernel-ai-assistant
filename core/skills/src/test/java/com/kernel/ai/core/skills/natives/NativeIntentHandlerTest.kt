@@ -338,6 +338,40 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `resolveTime reads p m with no final dot, any case, as pm (#2536)`() {
+        assertEquals(LocalTime.of(15, 0), resolveTime("3 p.m"))
+        assertEquals(LocalTime.of(15, 0), resolveTime("3 P.M"))
+        assertEquals(LocalTime.of(15, 0), resolveTime("3 p.m."))
+        assertEquals(LocalTime.of(3, 0), resolveTime("3 a.m"))
+    }
+
+    @Test
+    fun `dotted clock times with a meridiem resolve end to end from the calendar router (#2536)`() {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter(
+            clock = { java.time.LocalDateTime.of(2026, 12, 11, 14, 0) },
+        )
+        for (phrase in listOf("7.30 p.m.", "7.30 p.m", "7.30pm", "7.30 PM")) {
+            val intent = (router.route("add dentist at $phrase tomorrow to my calendar") as
+                com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch).intent
+            val time = intent.params["time"]
+            assertNotNull(time, "time for '$phrase'")
+            assertEquals(LocalTime.of(19, 30), resolveTime(time!!), "resolve '$phrase'")
+        }
+    }
+
+    @Test
+    fun `a p m time from the calendar extractor resolves end to end (#2536)`() {
+        val router = com.kernel.ai.core.skills.QuickIntentRouter(
+            clock = { java.time.LocalDateTime.of(2026, 12, 11, 14, 0) },
+        )
+        val intent = (router.route("add dentist on June 5 at 3 p.m to my calendar") as
+            com.kernel.ai.core.skills.QuickIntentRouter.RouteResult.RegexMatch).intent
+        val time = intent.params["time"]
+        assertNotNull(time)
+        assertEquals(LocalTime.of(15, 0), resolveTime(time!!))
+    }
+
+    @Test
     fun `resolveTime recovers split minute voice transcript format`() {
         val resolved = resolveTime("8:6:30 p.m.")
 
