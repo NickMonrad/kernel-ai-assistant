@@ -93,7 +93,12 @@ python3 scripts/adb_skill_test.py --profile
 
 # Post a summary comment back to the open PR for the current branch
 python3 scripts/adb_skill_test.py --post-pr
+
+# Include cases that set a timer over 10 s, an alarm or a reminder (the run may not cancel them)
+python3 scripts/adb_skill_test.py --allow-long-clock
 ```
+
+Without `--allow-long-clock`, the harness skips every case tagged `sets_clock` except a timer of 10 s or less. The teardown then clears timers, reminders and this run's alarms; reminder removal deletes the first exact text match in the to-do list.
 
 Supported harness phases today:
 

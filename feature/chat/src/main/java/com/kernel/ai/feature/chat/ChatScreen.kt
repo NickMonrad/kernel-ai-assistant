@@ -1545,6 +1545,14 @@ internal fun MessageBubble(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            if (message.interruptedNotice) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Reply cut short: the model stopped responding. Send your message again to retry.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (message.profileAction) {
                                 TextButton(
                                     onClick = onOpenUserProfile,

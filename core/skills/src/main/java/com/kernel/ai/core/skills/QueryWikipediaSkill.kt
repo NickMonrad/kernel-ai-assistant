@@ -303,6 +303,32 @@ fun wikipediaModelFallback(content: String): String? {
     return if (content.endsWith(suffix)) content.removeSuffix(suffix) else null
 }
 
+/** What the user sees for a Wikipedia result, and what voice speaks for it. The speech never includes a URL (#2595). */
+data class WikipediaVisibleResult(val text: String, val spokenText: String)
+
+/** Opening line of the evidence block [formatWikipediaEvidence] builds for the model. */
+private const val WIKIPEDIA_EVIDENCE_OPENING = "Wikipedia evidence for the user's question:"
+
+/**
+ * The user-facing form of a query-wikipedia result when its pass was cut after the tool ran (#2595, review H1). Reuses
+ * [wikipediaModelFallback] for the article and no-result shapes. The evidence block maps to "Article — Summary" with its
+ * source line. Null for anything else, so model-only instructions (the disambiguation and no-evidence guidance) are never shown.
+ */
+fun wikipediaVisibleResult(content: String): WikipediaVisibleResult? {
+    wikipediaModelFallback(content)?.let { fallback ->
+        val spoken = fallback.substringBefore("\n\nSource: ").trim()
+        return WikipediaVisibleResult(text = fallback, spokenText = spoken).takeIf { spoken.isNotBlank() }
+    }
+    if (!content.startsWith(WIKIPEDIA_EVIDENCE_OPENING)) return null
+    val title = Regex("(?m)^Article: (.+)$").find(content)?.groupValues?.get(1)?.trim()
+    val summary = Regex("(?m)^Summary: (.+)$").find(content)?.groupValues?.get(1)?.trim()
+    val source = Regex("(?m)^Source: (.+)$").find(content)?.groupValues?.get(1)?.trim()
+    if (title.isNullOrBlank() || summary.isNullOrBlank()) return null
+    val spoken = "$title — $summary"
+    val text = if (source.isNullOrBlank()) spoken else "$spoken\n\nSource: $source"
+    return WikipediaVisibleResult(text = text, spokenText = spoken)
+}
+
 /** First line of a plain-text result for a disambiguation page; set by the query-wikipedia JS skill (#2437). */
 internal const val WIKIPEDIA_DISAMBIGUATION_PREFIX = "Wikipedia disambiguation page for:"
 
