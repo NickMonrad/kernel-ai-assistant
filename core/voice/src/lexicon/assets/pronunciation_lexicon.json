@@ -177,6 +177,9 @@
     {"word": "kōrero", "say": "kor-reh-roh", "verify": false, "phonemes": "kˈoɾɛɾoː", "accent": "gb", "source": "#2274 round-3 owner pick (Emma cand1)"},
     {"word": "tautoko", "say": "toe-tor-kor", "verify": false, "phonemes": "tˈɑːʊtɔːkoː", "accent": "gb", "source": "#2274 round-4 owner pick (Emma cand3)"},
     {"word": "kaupapa", "say": "koh-pah-puh", "verify": false, "phonemes": "kˈoːpɑːpɐ", "accent": "gb", "source": "#2274 round-3 owner pick (Emma cand3, from recording)"},
-    {"word": "kia kaha", "say": "kee-uh kaha", "verify": false, "phonemes": "kˈiːə _", "accent": "gb", "source": "#2274 round-3 owner pick (Emma cand1, on the kia of Kia kaha); #2498 phrase entry, _ keeps kaha as phonemis says it"}
+    {"word": "kia kaha", "say": "kee-uh kaha", "verify": false, "phonemes": "kˈiːə _", "accent": "gb", "source": "#2274 round-3 owner pick (Emma cand1, on the kia of Kia kaha); #2498 phrase entry, _ keeps kaha as phonemis says it"},
+    {"word": "te anau", "say": "tee ar-no", "verify": false, "engine": "piper", "source": "#2558: owner pick, 14 Dec listening round (candidate 2, Cori)"},
+    {"word": "te anau", "say": "tee ar-no", "verify": false, "phonemes": "tˈiː ˈɑːnO", "accent": "us", "source": "#2558: owner pick, 14 Dec listening round (candidate 2, Heart)"},
+    {"word": "te anau", "say": "tee ar-no", "verify": false, "phonemes": "tˈiː ˈɑːnQ", "accent": "gb", "source": "#2558: owner pick, 14 Dec listening round (candidate 2, Emma)"}
   ]
 }
