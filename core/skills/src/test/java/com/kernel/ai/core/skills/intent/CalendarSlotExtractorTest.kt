@@ -226,10 +226,120 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
-    fun `an am or pm after the number is not a bare hour`() {
+    fun `an am or pm after the number is a time, not a bare hour (#2536)`() {
         val params = extractParams("add dentist on June 5 3pm")
         assertEquals("5 June", params["date"])
+        assertEquals("3pm", params["time"])
+        assertEquals("3:30 pm", extractParams("add dentist on 5 June 3:30 pm")["time"])
+        assertEquals("3pm", extractParams("add dentist on June 5 3pm to my calendar")["time"])
+    }
+
+    @Test
+    fun `a trailing number with no am or pm and no at time is still a bare hour (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 3")["date"])
+    }
+
+    @Test
+    fun `tonight after a day and month is a day part, not the date (#2536)`() {
+        val params = extractParams("add dentist on June 5 3 tonight")
+        assertEquals("5 June", params["date"])
+        assertEquals("true", params[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
         assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun `tonight with no day and month stays a relative date (#2536)`() {
+        assertEquals("tonight", extractParams("add dentist tonight at 7")["date"])
+        assertEquals("19:00", extractParams("add dentist tonight at 7")["time"])
+    }
+
+    @Test
+    fun `a for duration is not a time, so the trailing hour keeps its time (#2536)`() {
+        val params = extractParams("add dentist on June 5 3 for 2 hours")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:00", params["time"])
+        assertEquals("15:00", extractParams("add dentist tomorrow for 2 hours at 3")["time"])
+        assertEquals("15:00", extractParams("schedule a meeting tomorrow for 30 minutes at 3")["time"])
+    }
+
+    @Test
+    fun `dotted and colon clock times are times, not all day (#2536)`() {
+        assertEquals("19:30", extractParams("add dentist at 7.30 tomorrow to my calendar")["time"])
+        assertEquals("09:15", extractParams("add dentist tomorrow at 9.15")["time"])
+        assertEquals("19:30", extractParams("add dentist at 7:30 tomorrow")["time"])
+    }
+
+    @Test
+    fun `a decimal before a duration unit is still not a time, and June 5 3 keeps 15 00 (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 1.5 hours")["time"])
+        assertEquals("15:00", extractParams("add stay on June 5 3 for 1.5 nights")["time"])
+    }
+
+    @Test
+    fun `this evening after a day and month is a day part (#2536)`() {
+        val asked = extractParams("add dentist on June 5 3 this evening")
+        assertEquals("5 June", asked["date"])
+        assertEquals("true", asked[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
+        assertEquals("19:00", extractParams("add dentist on June 5 7 this evening")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 7 this evening")["date"])
+    }
+
+    @Test
+    fun `a day part word after a bare hour is not an ordinal suffix (#2536)`() {
+        assertEquals("19:00", extractParams("add dentist at 7 this evening to my calendar")["time"])
+        assertEquals("07:00", extractParams("add dentist at 7 this morning to my calendar")["time"])
+        assertEquals("15:00", extractParams("add dentist at 3 thursday to my calendar")["time"])
+    }
+
+    @Test
+    fun `ordinal suffixes still read as ordinals, not as times (#2536)`() {
+        val june = extractParams("add dentist on June 5th at 3 to my calendar")
+        assertEquals("5 June", june["date"])
+        assertEquals("15:00", june["time"])
+        assertEquals("15:00", extractParams("add dentist on the 7th at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun `a comma decimal before a duration unit is not a time (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 1,5 hours")["time"])
+        assertEquals("15:00", extractParams("add stay on June 5 3 for 1,5 nights")["time"])
+    }
+
+    @Test
+    fun `a day and month in the title does not replace tonight (#2536)`() {
+        assertEquals("tonight", extractParams("add football tonight at 7 may be cancelled to my calendar")["date"])
+        assertEquals("19:00", extractParams("add football tonight at 7 may be cancelled to my calendar")["time"])
+        assertEquals("tonight", extractParams("add 4th of July party tonight at 8")["date"])
+        assertEquals("tonight", extractParams("add June 5 reunion planning tonight at 8")["date"])
+    }
+
+    @Test
+    fun `decimal and short duration units are not times (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 1.5 hours")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 3 for 1.5 hours")["date"])
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 2h")["time"])
+        assertEquals("15:00", extractParams("add stay on June 5 3 for 3 nights")["time"])
+    }
+
+    @Test
+    fun `p m with no final dot is read as pm (#2536)`() {
+        assertEquals("3 p.m", extractParams("add dentist on June 5 at 3 p.m")["time"])
+        assertEquals("3 p.m", extractParams("add dentist on June 5 3 p.m")["time"])
+        assertEquals("3 p.m.", extractParams("add dentist on June 5 at 3 p.m.")["time"])
+    }
+
+    @Test
+    fun `a for head count is not a time (#2536)`() {
+        assertEquals("19:00", extractParams("book a table for 4 people at 7")["time"])
+        assertEquals(null, extractParams("book a table for 4 people")["time"])
+    }
+
+    @Test
+    fun `at inside a word is not a time (#2536)`() {
+        assertEquals("15:00", extractParams("create an event called great 8 at 3 tomorrow")["time"])
+        assertEquals("08:00", extractParams("meet at 8 tomorrow")["time"])
+        assertEquals("15:00", extractParams("add dentist at 3 tomorrow")["time"])
     }
 
     @Test
