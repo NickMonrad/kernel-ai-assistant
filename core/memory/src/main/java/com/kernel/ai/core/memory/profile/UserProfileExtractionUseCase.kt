@@ -2,6 +2,7 @@ package com.kernel.ai.core.memory.profile
 
 import android.util.Log
 import com.kernel.ai.core.inference.InferenceEngine
+import java.text.Normalizer
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -37,7 +38,7 @@ Return ONLY a JSON object using these fields (omit any field that is absent or u
 Rules for extraction:
 - Each "facts" item must be a short, standalone fact (one sentence or phrase maximum)
 - Do not invent information not present in the input
-- Copy names, places and facts exactly as written; never add a country, region, surname or other detail the user didn't say
+- Copy names and places exactly as written; never add a country, region, surname or other detail the user didn't say
 - Do not include markdown, explanation, or code fences — return only the JSON object
 - If no information is available for a field, omit it entirely
 - Preserve valuable non-name context: project relationships ("for this application", "developer of this application"), app references ("building an Android app called Jandal AI"), employer context, and any other useful facts
@@ -45,6 +46,11 @@ Rules for extraction:
 
         // Strip markdown code fences the model may produce despite instructions
         private val CODE_FENCE = Regex("""^```(?:json)?\s*|\s*```$""")
+
+        // A word is a run of letters, digits or combining marks (ICU-safe classes)
+        private val WORD = Regex("""[\p{L}\p{N}\p{M}]+""")
+        private val MARKS = Regex("""\p{M}+""")
+        private val WHITESPACE = Regex("""\s+""")
     }
 
     /**
@@ -85,15 +91,33 @@ Rules for extraction:
     }
 
     /**
-     * Post-check (#2540): the model must not add words to a location. If the extracted
-     * location appears verbatim in [freeText], keep it. Otherwise keep only its first
-     * comma-separated part (e.g. "Hamilton, Canada" -> "Hamilton") when that part is in the
-     * input. If even that is not in the input, drop the location.
+     * Post-check (#2540): the model must not add words to a location. If every word of the
+     * extracted location appears, in order, as whole words of [freeText] (ignoring case and
+     * diacritics), save the user's own spelling of those words. Otherwise fall back to the
+     * heuristic parser, which only reads the user's text. If that finds nothing, drop it.
      */
     private fun keepLocationFromInput(location: String?, freeText: String): String? {
-        if (location == null) return null
-        if (freeText.contains(location, ignoreCase = true)) return location
-        val head = location.substringBefore(',').trim()
-        return head.takeIf { it.isNotEmpty() && freeText.contains(it, ignoreCase = true) }
+        val fromModel = location?.let { matchInInput(it, freeText) }
+        return fromModel ?: UserProfileParser.parse(freeText).location
     }
+
+    /** The user's spelling of [location] if it matches whole words in [freeText], else null. */
+    private fun matchInInput(location: String, freeText: String): String? {
+        val wanted = WORD.findAll(location).map { foldWord(it.value) }.toList()
+        if (wanted.isEmpty()) return null
+        val words = WORD.findAll(freeText).toList()
+        for (start in 0..words.size - wanted.size) {
+            val matches = wanted.indices.all { foldWord(words[start + it].value) == wanted[it] }
+            if (matches) {
+                val first = words[start].range.first
+                val last = words[start + wanted.size - 1].range.last
+                return freeText.substring(first, last + 1).replace(WHITESPACE, " ")
+            }
+        }
+        return null
+    }
+
+    /** Lowercase, with diacritics removed ("Taupō" -> "taupo"). */
+    private fun foldWord(word: String): String =
+        Normalizer.normalize(word, Normalizer.Form.NFD).replace(MARKS, "").lowercase()
 }

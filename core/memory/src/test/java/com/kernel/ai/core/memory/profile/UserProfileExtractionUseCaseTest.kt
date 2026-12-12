@@ -118,7 +118,7 @@ class UserProfileExtractionUseCaseTest {
         } returns "{}"
         useCase.extract("I live in Hamilton")
         assertTrue(
-            systemSlot.captured.contains("Copy names, places and facts exactly as written"),
+            systemSlot.captured.contains("Copy names and places exactly as written"),
             "prompt should contain the copy-exactly rule",
         )
         assertTrue(
@@ -128,11 +128,57 @@ class UserProfileExtractionUseCaseTest {
     }
 
     @Test
-    fun `extracted location with invented country is trimmed to the user's word`() = runTest {
+    fun `invented country falls back to the parser's location from the user's text`() = runTest {
         coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
             """{"location":"Hamilton, Canada"}"""
-        val result = useCase.extract("Hamilton")
+        val result = useCase.extract("I live in Hamilton")
         assertEquals("Hamilton", result?.location)
+    }
+
+    @Test
+    fun `Hamilton New Zealand without a comma falls back to the user's words`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Hamilton, Canada"}"""
+        val result = useCase.extract("I live in Hamilton New Zealand")
+        assertEquals("Hamilton New Zealand", result?.location)
+    }
+
+    @Test
+    fun `expanded abbreviation falls back to the user's abbreviation`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Auckland"}"""
+        val result = useCase.extract("I live in Akl")
+        assertEquals("Akl", result?.location)
+    }
+
+    @Test
+    fun `Milton does not match Hamilton and Ham does not match Hamilton`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Hamilton, Canada"}"""
+        assertEquals("Milton, Ontario", useCase.extract("I live in Milton, Ontario")?.location)
+
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Ham"}"""
+        assertEquals("Hamilton", useCase.extract("I live in Hamilton")?.location)
+    }
+
+    @Test
+    fun `macron spelling is kept from the user's text in both directions`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Taupo"}"""
+        assertEquals("Taupō", useCase.extract("I live in Taupō")?.location)
+
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Taupō"}"""
+        assertEquals("Taupo", useCase.extract("I live in Taupo")?.location)
+    }
+
+    @Test
+    fun `double space in the user's place is collapsed to one space`() = runTest {
+        coEvery { inferenceEngine.generateOnce(any(), any(), any(), any()) } returns
+            """{"location":"Palmerston North"}"""
+        val result = useCase.extract("I live in Palmerston  North")
+        assertEquals("Palmerston North", result?.location)
     }
 
     @Test
