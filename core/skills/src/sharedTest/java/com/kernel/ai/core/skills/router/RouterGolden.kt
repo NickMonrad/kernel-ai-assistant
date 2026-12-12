@@ -143,12 +143,16 @@ object RouterGolden {
     fun check(row: GoldenRow, result: RouteResult, spyArgs: List<String>): String? {
         if (row.tags.any { it.startsWith("frame:") }) {
             val framed = framedText(row.phrase)
-            val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed }
+            val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed || it.trim().lowercase() == row.phrase.trim().lowercase() }
             if (hit != null) return "classify() received framed clause \"$hit\""
         }
         return checkExpect(row.expect, result)
     }
 
+    /**
+     * The text a spy argument must not equal: the phrase with its wake lead removed, and (approximating the router's
+     * payload reading, frame 7 / D7 / frame 5) with its frame head removed too.
+     */
     private fun framedText(phrase: String): String {
         var text = phrase.trim().lowercase()
         for (lead in listOf("kia ora jandal,", "hey jandal,", "jandal,", "kia ora jandal", "hey jandal", "jandal")) {
@@ -157,8 +161,19 @@ object RouterGolden {
                 break
             }
         }
+        for (head in FRAME_HEADS) {
+            if (text.startsWith(head)) {
+                text = text.removePrefix(head).trim()
+                break
+            }
+        }
         return text
     }
+
+    private val FRAME_HEADS = listOf(
+        "remember to ", "don't forget to ", "i need to ", "remember that ", "don't forget that ", "note that ",
+        "write down ", "text mum that ", "tell me ", "remind me to ",
+    )
 
     private fun checkExpect(expect: Expect, result: RouteResult): String? {
         val got = describe(result)
