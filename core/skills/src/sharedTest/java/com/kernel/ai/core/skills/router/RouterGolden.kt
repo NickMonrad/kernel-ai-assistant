@@ -18,7 +18,7 @@ object RouterGolden {
     const val DEFAULT_CLOCK = "2026-12-14T09:00:00"
 
     /** The router configuration of a row. `classifier` is "spy", "fake:<name>" or "real"; `clock` is pinned. */
-    data class Config(val classifier: String, val clock: LocalDateTime)
+    data class Config(val classifier: String, val clock: LocalDateTime, val input: String)
 
     /** One expectation. Only the fields the row's route kind uses are read. */
     data class Expect(
@@ -48,13 +48,12 @@ object RouterGolden {
         val config: Config,
     )
 
-    /** Spy classifier: never matches; records every [classify] call. */
+    /** Spy classifier: never matches; records the argument of every [classify] call. */
     class SpyClassifier : IntentClassifier {
-        var calls: Int = 0
-            private set
+        val arguments: MutableList<String> = mutableListOf()
 
         override fun classify(input: String): IntentClassifier.Classification? {
-            calls++
+            arguments += input
             return null
         }
     }
@@ -74,9 +73,10 @@ object RouterGolden {
         val tags = json.optJSONArray("tags").toStringList()
         require(status != "known_fail" || json.has("issue")) { "$id: known_fail needs an issue" }
         require(!("caller:actions" in tags) || status == "known_fail") { "$id: caller:actions rows must be known_fail" }
+        val config = parseConfig(json.optJSONObject("config"), id)
+        require(config.input == "typed" || "caller:actions" in tags) { "$id: voice rows must be tagged caller:actions" }
         val review = json.getString("review")
         require(review == "seeded" || review == "reviewed") { "$id: bad review '$review'" }
-        val config = parseConfig(json.optJSONObject("config"), id)
         return GoldenRow(
             id = id,
             phrase = json.getString("phrase"),
@@ -96,7 +96,9 @@ object RouterGolden {
             "$id: bad classifier '$classifier'"
         }
         val clock = LocalDateTime.parse(obj?.optString("clock", DEFAULT_CLOCK) ?: DEFAULT_CLOCK)
-        return Config(classifier, clock)
+        val input = obj?.optString("input", "typed") ?: "typed"
+        require(input == "typed" || input == "voice") { "$id: bad input '$input'" }
+        return Config(classifier, clock, input)
     }
 
     private fun parseExpect(obj: JSONObject, id: String): Expect {
@@ -132,13 +134,30 @@ object RouterGolden {
 
     /**
      * Returns null when [result] satisfies [expect] (and the spy rule holds), otherwise a one-line reason.
-     * [spyCalls] is how many times the spy classifier was called while routing the row.
+     * [spyArgs] are the arguments the spy classifier received while routing the row.
+     *
+     * Spy rule (per clause): a `frame:*` row fails only if a classify() argument equals a framed clause's text. The
+     * router does not expose its framed clauses yet (ADR PR 2a), so the framed text is approximated as the whole
+     * phrase with its wake lead removed. Multi-clause rows are not checked per clause until then.
      */
-    fun check(row: GoldenRow, result: RouteResult, spyCalls: Int): String? {
-        if (row.tags.any { it.startsWith("frame:") } && spyCalls > 0) {
-            return "classify() was called $spyCalls time(s) on a frame row"
+    fun check(row: GoldenRow, result: RouteResult, spyArgs: List<String>): String? {
+        if (row.tags.any { it.startsWith("frame:") }) {
+            val framed = framedText(row.phrase)
+            val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed }
+            if (hit != null) return "classify() received framed clause \"$hit\""
         }
         return checkExpect(row.expect, result)
+    }
+
+    private fun framedText(phrase: String): String {
+        var text = phrase.trim().lowercase()
+        for (lead in listOf("kia ora jandal,", "hey jandal,", "jandal,", "kia ora jandal", "hey jandal", "jandal")) {
+            if (text.startsWith(lead)) {
+                text = text.removePrefix(lead).trim()
+                break
+            }
+        }
+        return text
     }
 
     private fun checkExpect(expect: Expect, result: RouteResult): String? {
@@ -203,14 +222,15 @@ object RouterGolden {
 
     /**
      * Routes one row through `route()` with the row's configuration. "fake:" and "real" classifiers are not wired
-     * yet, so a row that needs one fails with that reason (the runners record it per row).
+     * yet, so a row that needs one fails with that reason (the runners record it per row). A "voice" row goes through
+     * `route()` unchanged: Actions' voice preparation is not in the router until ADR PR 1, so those rows stay known_fail.
      */
-    fun routeRow(row: GoldenRow): Pair<RouteResult, Int> {
+    fun routeRow(row: GoldenRow): Pair<RouteResult, List<String>> {
         require(row.config.classifier == "spy") { "classifier ${row.config.classifier} is not wired yet" }
         val spy = SpyClassifier()
         val clock = row.config.clock
         val router = QuickIntentRouter(classifier = spy, clock = { clock })
         val result = router.route(row.phrase)
-        return result to spy.calls
+        return result to spy.arguments.toList()
     }
 }

@@ -63,7 +63,7 @@ class RouterGoldenTableDeviceTest {
     private fun record(row: GoldenRow, failure: String?, problems: MutableList<String>) {
         when {
             row.status == "pass" && failure != null -> problems += "pass row regressed: ${row.id}: $failure"
-            row.status == "known_fail" && failure == null ->
+            row.status == "known_fail" && failure == null && "caller:actions" !in row.tags ->
                 problems += "known_fail row now passes, change its status to pass: ${row.id}"
         }
     }

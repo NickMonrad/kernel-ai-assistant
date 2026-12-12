@@ -50,7 +50,10 @@ class RouterGoldenTableTest {
             DynamicTest.dynamicTest("${o.row.status} ${o.row.id}") {
                 when (o.row.status) {
                     "pass" -> assertTrue(o.failure == null, "pass row regressed: \"${o.row.phrase}\": ${o.failure}")
-                    "known_fail" -> assertTrue(
+                    "known_fail" -> if ("caller:actions" in o.row.tags) {
+                        // Voice rows are known_fail until ADR PR 1 by spec; reported, not ratchet-gated.
+                        Assumptions.assumeTrue(false, "caller:actions row: reported, not ratchet-gated")
+                    } else assertTrue(
                         o.failure != null,
                         "known_fail row now passes: change its status to \"pass\" in golden.jsonl (issue ${o.row.issue})",
                     )
