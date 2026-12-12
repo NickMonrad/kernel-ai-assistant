@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import android.util.Log
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
@@ -5815,6 +5816,72 @@ class QuickIntentRouter(
         RouteResult.FallThrough(input = input.trim())
     }
 
+    // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
+    // forget_memory intent finds it and asks for a yes before anything is deleted. A lead of "don't", "I" or "it" never
+    // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Birthdays and
+    // important dates keep their removal rules.
+    private val EXPLICIT_MEMORY_ABOUT_RE = Regex("""\bthe\s+memory\s+about\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_MEMORY_RE = Regex(
+        """^(?:kia\s+ora[,]?\s+)?(?:jandal[,]?\s+)?(?:forget\s+(?:that|what\s+i\s+said\s+about|everything\s+i\s+(?:told|said)\s+(?:you\s+)?about)|(?:forget|remove|delete|erase)\s+the\s+memory\s+about)\s+(\S.*?)\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
+    // memory request: it falls through to the normal routing, as before. Verbs and connectors are checked at the start
+    // and after "and"/"then", so "I live in Auckland and set an alarm" is vetoed too.
+    private val FORGET_COMMAND_VERBS =
+        "set|setting|play|add|remind|call|text|send|open|turn|start|stop|cancel|create|book|schedule|navigate|take|show|tell|" +
+            "what|whats|how|when|where|why|who|remember|note|save|delete|remove|find|check|read|dial|message|launch|" +
+            "switch|enable|disable|toggle|convert|calculate|translate|search"
+    private val FORGET_CONNECTOR_START_RE = Regex("""^(?:and|or|then|but)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_COMMAND_START_RE = Regex("""^(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_AND_COMMAND_RE = Regex("""(?:\b(?:and|then|but)|[,;])\s+(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_CONVERSATIONAL_RE = Regex(
+        """^(?:one|ones|idea|question|answer|day|thing|that|this|it|last|never\s*mind|i\s+asked|i\s+said|i\s+told)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "forget that song / list / event …" names a thing, not a saved memory: it falls through as before.
+    private val FORGET_GENERIC_OBJECT_RE = Regex(
+        """^(?:(?:last|first)\s+)?(?:songs?|events?|lists?|things?|ones?|stuff|bits?|parts?|questions?|ideas?|appointments?|calendar\s+events?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORGET_RULE_OBJECT_RE = Regex(
+        """\b(?:birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "forget that alarm at 7", "forget that my timer", "forget that reminder about mum" name a clock or reminder, not a
+    // memory. A remainder that states a fact ("my reminder app is Todoist") is a memory and is not vetoed.
+    private val FORGET_RULE_START_RE = Regex(
+        """^(?:(?:my|the|that|this)\s+)?(?:alarms?|timers?|reminders?)\b(?!.*\b(?:is|are|was|were|called|named)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "I want a timer for 5 minutes" is a request that falls through to the timer command, not a memory.
+    private val FORGET_FIRST_PERSON_REQUEST_RE = Regex(
+        """^i\s+(?:want|need|would\s+like|'?d\s+like)\s+(?:(?:a|an|to\s+set\s+(?:a|an)|to)\s+)?(?:alarms?|timers?|reminders?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    // "I play tennis", "my dog is called Max": a first-person remainder is a statement about the user, even when a
+    // command pattern would match part of it, so the command check below does not apply.
+    private val FORGET_FIRST_PERSON_RE = Regex("""^(?:i|my|me|we|our)\b""", RegexOption.IGNORE_CASE)
+
+    /** True when [query] (the phrase after "forget that …") must not become a forget_memory request. */
+    private fun forgetMemoryQueryVetoed(query: String, explicitMemory: Boolean): Boolean {
+        if (ForgetMemoryMatcher.tokens(query).isEmpty()) return true
+        if (FORGET_CONNECTOR_START_RE.containsMatchIn(query)) return true
+        if (FORGET_COMMAND_START_RE.containsMatchIn(query)) return true
+        if (FORGET_AND_COMMAND_RE.containsMatchIn(query)) return true
+        if (FORGET_CONVERSATIONAL_RE.containsMatchIn(query)) return true
+        if (FORGET_RULE_OBJECT_RE.containsMatchIn(query)) return true
+        // "delete the memory about the alarm" names a memory outright, so the clock and reminder checks do not apply.
+        if (!explicitMemory && FORGET_RULE_START_RE.containsMatchIn(query.trim())) return true
+        if (!explicitMemory && FORGET_FIRST_PERSON_REQUEST_RE.containsMatchIn(query.trim())) return true
+        if (FORGET_GENERIC_OBJECT_RE.containsMatchIn(query.trim())) return true
+        // A remainder that is itself a regex command ("play some music", "what's the weather") is a command, not a memory.
+        if (FORGET_FIRST_PERSON_RE.containsMatchIn(query)) return false
+        val asCommand = routeUnguarded(query)
+        return asCommand is RouteResult.RegexMatch && asCommand.intent.intentName != "forget_memory"
+    }
+
     private fun routeUnguarded(input: String): RouteResult {
         // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
         val trimmed = INTENT_PREFIX_RE.replace(stripWakeLead(input), "")
@@ -5830,6 +5897,14 @@ class QuickIntentRouter(
         // Checked before INTENT_PREFIX_RE, which strips "can you" and "could you": "could you not set an alarm" is exempt.
         if (NEGATED_COMMAND_HEAD_RE.containsMatchIn(stripWakeLead(input))) {
             return RouteResult.FallThrough(input = trimmed)
+        }
+        // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
+        FORGET_MEMORY_RE.matchEntire(trimmed)?.let { match ->
+            val query = match.groupValues[1].trim()
+            val explicitMemory = EXPLICIT_MEMORY_ABOUT_RE.containsMatchIn(trimmed)
+            if (!forgetMemoryQueryVetoed(query, explicitMemory)) {
+                return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+            }
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
@@ -6312,6 +6387,8 @@ class QuickIntentRouter(
          * See issue #620 for full rationale.
          */
         val FAST_PATH_INTENTS = setOf(
+            // Forget memory: the yes to a forget_memory question; the skill holds the memory it deletes (#2581)
+            "confirm_forget_memory",
             // Flashlight
             "toggle_flashlight_on", "toggle_flashlight_off",
             // Do Not Disturb
