@@ -14,7 +14,7 @@ import javax.inject.Singleton
 
 private const val TAG = "JandalPersona"
 private const val PREFS_NAME = "jandal_persona"
-private const val KEY_TRUTHS_SEEDED = "truths_seeded_v38"  // #1596/#1764: corrected NZ definitions and instructions; #2271: sourced te reo entries, removed unsourced slang entries (nz_014, nz_065, nz_118), jandal origin (nz_053)
+private const val KEY_TRUTHS_SEEDED = "truths_seeded_v39"  // #1596/#1764: corrected NZ definitions and instructions; #2271: sourced te reo entries, removed unsourced slang entries (nz_014, nz_065, nz_118), jandal origin (nz_053); #2587: Tangihanga and Pōwhiri sourced te reo entries
 private const val KEY_LAST_VOCAB_INDICES = "last_vocab_indices"
 private const val KEY_PERSONA_MODE = "persona_mode"
 private const val SESSION_VOCAB_COUNT_FULL = 2
