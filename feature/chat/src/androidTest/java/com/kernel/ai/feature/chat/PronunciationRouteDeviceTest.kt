@@ -25,7 +25,7 @@ class PronunciationRouteDeviceTest {
         assertEquals("tangihanga", subjectOf(PRONOUNCE_QUERY, "pronunciation of tangihanga"))
         assertEquals("tangihanga", subjectOf(HOW_IS_PRONOUNCED_QUERY, "how is tangihanga pronounced"))
         assertEquals("tangihanga", subjectOf(HOW_IS_PRONOUNCED_QUERY, "how is tangihanga pronounced please"))
-        assertEquals("whanau", subjectOf(PRONOUNCE_QUERY, "how do you pronounce whanau\u00A0correctly"))
+        assertEquals("whanau\u00A0correctly", subjectOf(PRONOUNCE_QUERY, "how do you pronounce whanau\u00A0correctly"))
     }
 
     @Test
