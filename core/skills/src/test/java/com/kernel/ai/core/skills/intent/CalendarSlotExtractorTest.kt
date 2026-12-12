@@ -286,6 +286,27 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
+    fun `a day part word after a bare hour is not an ordinal suffix (#2536)`() {
+        assertEquals("19:00", extractParams("add dentist at 7 this evening to my calendar")["time"])
+        assertEquals("07:00", extractParams("add dentist at 7 this morning to my calendar")["time"])
+        assertEquals("15:00", extractParams("add dentist at 3 thursday to my calendar")["time"])
+    }
+
+    @Test
+    fun `ordinal suffixes still read as ordinals, not as times (#2536)`() {
+        val june = extractParams("add dentist on June 5th at 3 to my calendar")
+        assertEquals("5 June", june["date"])
+        assertEquals("15:00", june["time"])
+        assertEquals("15:00", extractParams("add dentist on the 7th at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun `a comma decimal before a duration unit is not a time (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 1,5 hours")["time"])
+        assertEquals("15:00", extractParams("add stay on June 5 3 for 1,5 nights")["time"])
+    }
+
+    @Test
     fun `a day and month in the title does not replace tonight (#2536)`() {
         assertEquals("tonight", extractParams("add football tonight at 7 may be cancelled to my calendar")["date"])
         assertEquals("19:00", extractParams("add football tonight at 7 may be cancelled to my calendar")["time"])

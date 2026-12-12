@@ -277,6 +277,26 @@ class QuickIntentCalendarYearDeviceTest {
         assertEquals("true", asked["ambiguous_time"])
     }
 
+    @Test
+    fun bareHourBeforeAThisDayPartOrADayNameKeepsItsTime() {
+        assertEquals("19:00", calendarParams("add dentist at 7 this evening to my calendar")["time"])
+        assertEquals("07:00", calendarParams("add dentist at 7 this morning to my calendar")["time"])
+        assertEquals("15:00", calendarParams("add dentist at 3 thursday to my calendar")["time"])
+    }
+
+    @Test
+    fun ordinalSuffixesStillReadAsOrdinals() {
+        val params = calendarParams("add dentist on June 5th at 3 to my calendar")
+        assertEquals("5 June", params["date"])
+        assertEquals("15:00", params["time"])
+    }
+
+    @Test
+    fun dottedMeridiemAndCommaDecimalAreRead() {
+        assertEquals("7.30 p.m.", calendarParams("add dentist at 7.30 p.m. tomorrow to my calendar")["time"])
+        assertEquals("15:00", calendarParams("add dentist on June 5 3 for 1,5 hours to my calendar")["time"])
+    }
+
     private fun QuickIntentRouter.RouteResult.intentIs(name: String): Boolean = when (this) {
         is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == name
         is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName == name

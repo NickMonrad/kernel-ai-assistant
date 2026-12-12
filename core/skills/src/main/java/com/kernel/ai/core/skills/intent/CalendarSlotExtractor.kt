@@ -255,7 +255,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // The bare-digit alternative guards against ordinals ("for 9th" → time=09:00)
         // by rejecting numbers followed by st/nd/rd/th or additional digits.
         private const val TIME_CLOCK_GROUP =
-            """(noon|midnight|\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)|\d{1,2}(?:[:.]\d{2})?(?!\s*(?:st|nd|rd|th|\d))(?!(?:\.\d+)?\s*(?:hours?|hrs?|h|mins?|minutes?|days?|nights?|weeks?|people|guests?|persons?)\b))(?!\s*(?:am|pm|a\.m\.?|p\.m\.?))"""
+            """(noon|midnight|\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)|\d{1,2}(?:[:.]\d{2})?(?!\s*(?:(?:st|nd|rd|th)\b|\d))(?!(?:[.,]\d+)?\s*(?:hours?|hrs?|h|mins?|minutes?|days?|nights?|weeks?|people|guests?|persons?)\b))(?!\s*(?:am|pm|a\.m\.?|p\.m\.?))"""
         // A bare number before a duration or head count is not a time ("for 2 hours", "for 2h", "for 3 nights", #2536).
         // A decimal before a duration unit is not a time ("for 1.5 hours"); "7.30" and "9.15" are clock times (#2536).
         // The "at"/"for" must start a word: "great 8" is not "at 8" (#2536).
