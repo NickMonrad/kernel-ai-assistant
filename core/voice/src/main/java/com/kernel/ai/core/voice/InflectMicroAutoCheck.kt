@@ -124,6 +124,8 @@ class InflectMicroAutoCheck @Inject constructor(
         }
         when {
             measured == null -> Unit
+            // A memory refusal is no speed verdict (#2594): the stored pass is left as it is.
+            isInflectMemoryRefusal(measured) -> Unit
             inflectCheckPasses(measured) -> voiceOutputPreferences.setInflectSpeedPass(passKey)
             else -> voiceOutputPreferences.setInflectSpeedPass(null)
         }

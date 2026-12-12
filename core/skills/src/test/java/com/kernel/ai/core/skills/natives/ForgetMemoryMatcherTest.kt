@@ -168,11 +168,22 @@ class ForgetMemoryMatcherTest {
     }
 
     @Test
+    fun choiceIgnoresAYesLeadBeforeTheNumber() {
+        assertEquals("2", ForgetMemoryReplies.choice("yeah, two"))
+        assertEquals("1", ForgetMemoryReplies.choice("yep the first one"))
+        assertEquals("2", ForgetMemoryReplies.choice("sure, second one"))
+        assertEquals("all", ForgetMemoryReplies.choice("yeah all of them"))
+        assertEquals(null, ForgetMemoryReplies.choice("yeah"))
+    }
+
+    @Test
     fun negationsAreAnsweredHereWithoutTheModel() {
         assertTrue(ForgetMemoryReplies.isNegation("no"))
         assertTrue(ForgetMemoryReplies.isNegation("No thanks."))
         assertTrue(ForgetMemoryReplies.isNegation("keep it"))
         assertFalse(ForgetMemoryReplies.isNegation("yes"))
+        assertTrue(ForgetMemoryReplies.isNegation("yeah none"))
+        assertTrue(ForgetMemoryReplies.isNegation("yep keep it"))
     }
 
     @Test
