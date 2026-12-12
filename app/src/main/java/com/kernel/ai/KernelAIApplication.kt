@@ -188,6 +188,12 @@ class KernelAIApplication : Application(), Configuration.Provider {
             )
         }
 
+        // #2575: typed "how do you pronounce X" reads the TTS lexicon for te reo place names. The lexicon otherwise
+        // loads only when a voice engine loads, so load it here, off the main thread (idempotent).
+        GlobalScope.launch(Dispatchers.IO) {
+            com.kernel.ai.core.voice.PronunciationWords.ensureLoaded(applicationContext)
+        }
+
         // Debug builds only (#1736): let the showcase capture runner log what the voice engines
         // start speaking. It also needs `setprop log.tag.KernelAI_TTS DEBUG`, which only the
         // runner sets, so spoken text stays out of logcat and diagnostic exports otherwise.
