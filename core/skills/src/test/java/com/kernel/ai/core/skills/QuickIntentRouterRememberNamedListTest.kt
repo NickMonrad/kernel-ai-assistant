@@ -10,7 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
 /**
- * #2543 — "remember ..." is a save_memory, with or without a wake word or name in front ("Gemma, remember ..."). A list
+ * #2543 — "remember ..." is a save_memory, with or without a wake word or name in front ("Jandal, remember ..."). A list
  * sentence without "remember" is a dictated list: a named list gets the items directly, an unnamed one asks which list.
  */
 class QuickIntentRouterRememberNamedListTest {
@@ -32,13 +32,13 @@ class QuickIntentRouterRememberNamedListTest {
     @ValueSource(
         strings = [
             "remember my packing list is passport, charger, adapter",
-            "Gemma, remember my packing list is passport, charger, adapter",
+            "Jandal, remember my packing list is passport, charger, adapter",
             "Jandal, remember my packing list is passport, charger, adapter",
             "Hey Jandal, remember my packing list is passport, charger, adapter",
             "remember my shopping list is on the fridge",
-            "Gemma, remember my shopping list is on the fridge",
+            "Jandal, remember my shopping list is on the fridge",
             "remember my list is passport, charger, adapter",
-            "Gemma, remember my list is passport, charger, adapter",
+            "Jandal, remember my list is passport, charger, adapter",
         ],
     )
     fun `remember a list sentence is a save_memory whether or not a name is named`(input: String) {
@@ -52,7 +52,7 @@ class QuickIntentRouterRememberNamedListTest {
 
     @Test
     fun `remember my packing list keeps the whole sentence as the memory`() {
-        val result = router.route("Gemma, remember my packing list is passport, charger, adapter")
+        val result = router.route("Jandal, remember my packing list is passport, charger, adapter")
 
         val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result)
         assertEquals("my packing list is passport, charger, adapter", match.intent.params["content"])
@@ -62,9 +62,9 @@ class QuickIntentRouterRememberNamedListTest {
     @ValueSource(
         strings = [
             "my packing list is passport, charger, adapter",
-            "Gemma, my packing list is passport, charger, adapter",
             "Jandal, my packing list is passport, charger, adapter",
-            "Gemma, here is my packing list: passport, charger, adapter",
+            "Jandal, my packing list is passport, charger, adapter",
+            "Jandal, here is my packing list: passport, charger, adapter",
             "here is my packing list: passport, charger, adapter",
         ],
     )
@@ -82,9 +82,9 @@ class QuickIntentRouterRememberNamedListTest {
     @ValueSource(
         strings = [
             "here is my list: passport, charger, adapter",
-            "Gemma, here is my list: passport, charger, adapter",
+            "Jandal, here is my list: passport, charger, adapter",
             "my list is passport, charger, adapter",
-            "Gemma, my list is passport, charger, adapter",
+            "Jandal, my list is passport, charger, adapter",
         ],
     )
     fun `dictated items with no list named ask which list, and keep the items`(input: String) {
@@ -99,10 +99,10 @@ class QuickIntentRouterRememberNamedListTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "Gemma, my packing list is on the fridge",
-            "Gemma, what's on my packing list",
-            "Gemma, read my packing list",
-            "Gemma, remember that I parked on level 3",
+            "Jandal, my packing list is on the fridge",
+            "Jandal, what's on my packing list",
+            "Jandal, read my packing list",
+            "Jandal, remember that I parked on level 3",
         ],
     )
     fun `a wake word in front does not turn prose into a list add`(input: String) {
@@ -114,7 +114,7 @@ class QuickIntentRouterRememberNamedListTest {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            "Gemma, my list is on the fridge",
+            "Jandal, my list is on the fridge",
             "my list is on the fridge",
         ],
     )
@@ -137,7 +137,7 @@ class QuickIntentRouterRememberNamedListTest {
     @ValueSource(
         strings = [
             "remember my packing list is passport, charger, adapter",
-            "Gemma, remember my packing list is passport, charger, adapter",
+            "Jandal, remember my packing list is passport, charger, adapter",
             "remember that I parked on level 3",
         ],
     )
@@ -146,9 +146,9 @@ class QuickIntentRouterRememberNamedListTest {
     }
 
     @Test
-    fun `hey comma gemma comma remember is a save_memory and isRememberCommand (#2543)`() {
-        assertTrue(QuickIntentRouter.isRememberCommand("Hey, Gemma, remember my packing list is passport"))
-        val result = router.route("Hey, Gemma, remember my passport is in the drawer")
+    fun `hey comma jandal comma remember is a save_memory and isRememberCommand (#2543)`() {
+        assertTrue(QuickIntentRouter.isRememberCommand("Hey, Jandal, remember my packing list is passport"))
+        val result = router.route("Hey, Jandal, remember my passport is in the drawer")
         val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result)
         assertEquals("save_memory", match.intent.intentName)
         assertEquals("my passport is in the drawer", match.intent.params["content"])
@@ -158,9 +158,9 @@ class QuickIntentRouterRememberNamedListTest {
     @ValueSource(
         strings = [
             "remember my packing list is passport, charger, adapter",
-            "Gemma, remember my packing list is passport, charger",
+            "Jandal, remember my packing list is passport, charger",
             "remember that the gate code is 4417",
-            "Gemma, remember passport and charger and the adapter",
+            "Jandal, remember passport and charger and the adapter",
         ],
     )
     fun `isRememberSaveClause is true for a sentence with is or are, or more than three words`(input: String) {
@@ -171,7 +171,7 @@ class QuickIntentRouterRememberNamedListTest {
     @ValueSource(
         strings = [
             "remember the milk",
-            "Gemma, remember the milk",
+            "Jandal, remember the milk",
             "remember eggs",
             "milk",
         ],

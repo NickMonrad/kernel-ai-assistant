@@ -6113,8 +6113,8 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
-        /** #2543 — an optional wake word or assistant name before a command: "Gemma, ", "Jandal, ", "Hey Jandal, ", "Hey, Gemma, ". */
-        private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?(?:jandal|gemma)[,\s]++)?"""
+        /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
+        private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""
 
         private val REMEMBER_COMMAND_RE = Regex(
             """^$WAKE_NAME_LEAD(?:(?:can|could|would)\s+you\s+|please\s+)?remember\b""",

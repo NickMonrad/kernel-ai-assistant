@@ -161,9 +161,9 @@ class SlotFillerManagerTest {
             ),
         )
 
-        assertFalse(manager.consumesReplyOrDropsQuestion(conversationOne, "Gemma, remember my packing list is passport, charger"))
+        assertFalse(manager.consumesReplyOrDropsQuestion(conversationOne, "Jandal, remember my packing list is passport, charger"))
         assertFalse(manager.hasPendingFor(conversationOne))
-        assertFalse(manager.consumesReplyOrDropsQuestion(conversationOne, "Gemma, remember my packing list is passport, charger"))
+        assertFalse(manager.consumesReplyOrDropsQuestion(conversationOne, "Jandal, remember my packing list is passport, charger"))
 
         // A plain list answer is still the answer to the list question, and any other question keeps its reply.
         manager.startSlotFill(
