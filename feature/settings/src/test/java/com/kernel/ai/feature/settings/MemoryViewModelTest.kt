@@ -20,7 +20,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -33,23 +32,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-
-private const val SUBMIT_TIMEOUT_MS = 5_000L
-
-/** Holds an embedding call until the test releases it. Never blocks longer than [SUBMIT_TIMEOUT_MS]. */
-private class EmbeddingGate {
-    private val latch = CountDownLatch(1)
-
-    fun await() {
-        latch.await(SUBMIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    }
-
-    fun release() {
-        latch.countDown()
-    }
-}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(MockKExtension::class)
@@ -81,6 +63,7 @@ class MemoryViewModelTest {
         every { embeddingDao.observeCount() } returns MutableStateFlow(0)
         every { embeddingDao.observeDistinctConversationCount() } returns MutableStateFlow(0)
         viewModel = MemoryViewModel(memoryRepository, conversationRepository, embeddingDao, embeddingEngine)
+        viewModel.embeddingDispatcher = testDispatcher
     }
 
     @AfterEach
@@ -106,41 +89,16 @@ class MemoryViewModelTest {
             createdAt = System.currentTimeMillis(),
         )
 
-    /** Keeps uiState's upstream active so that uiState.value tracks the view model. */
-    private fun TestScope.subscribeToUiState() {
-        backgroundScope.launch { viewModel.uiState.collect {} }
-    }
-
-    /**
-     * Drives one addCoreMemory submit to completion. The embedding is held until the submit has
-     * visibly started, then released; the scheduler is driven until isSubmitting drops back to
-     * false. addCoreMemory's embedding runs on Dispatchers.Default (a real thread), so without
-     * this the continuation can be queued at any moment, including after the test has returned.
-     */
-    private fun TestScope.awaitSubmitFinished(gate: EmbeddingGate) {
-        testScheduler.advanceUntilIdle()
-        check(viewModel.uiState.value.isSubmitting) { "addCoreMemory did not start a submit" }
-        gate.release()
-        val deadline = System.nanoTime() + SUBMIT_TIMEOUT_MS * 1_000_000
-        while (viewModel.uiState.value.isSubmitting) {
-            check(System.nanoTime() < deadline) { "addCoreMemory did not finish within ${SUBMIT_TIMEOUT_MS}ms" }
-            testScheduler.advanceUntilIdle()
-            Thread.sleep(1)
-        }
-    }
-
     @Test
     fun `addCoreMemory calls repository with trimmed text`() = runTest {
-        val gate = EmbeddingGate()
-        subscribeToUiState()
-        coEvery { embeddingEngine.embedDocument(any()) } coAnswers { gate.await(); floatArrayOf(0.1f, 0.2f) }
+        coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
         coEvery { memoryRepository.addCoreMemory(any(), any(), any()) } returns "id-1"
 
         viewModel.openAddDialog()
         viewModel.onAddDialogTextChange("  remember this  ")
         viewModel.addCoreMemory()
 
-        awaitSubmitFinished(gate)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) {
             embeddingEngine.embedDocument("remember this")
@@ -174,15 +132,13 @@ class MemoryViewModelTest {
 
     @Test
     fun `addCoreMemory does not call repository when embedding engine returns empty`() = runTest {
-        val gate = EmbeddingGate()
-        subscribeToUiState()
-        coEvery { embeddingEngine.embedDocument(any()) } coAnswers { gate.await(); floatArrayOf() }
+        coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf()
 
         viewModel.openAddDialog()
         viewModel.onAddDialogTextChange("some text")
         viewModel.addCoreMemory()
 
-        awaitSubmitFinished(gate)
+        testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) {
             embeddingEngine.embedDocument("some text")
