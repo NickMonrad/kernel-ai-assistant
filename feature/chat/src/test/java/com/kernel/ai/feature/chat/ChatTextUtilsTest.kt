@@ -1813,6 +1813,60 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `wake lead, greeting and please in front of a pronunciation question route like the bare question`() {
+            val leads = listOf(
+                "Jandal, ",
+                "jandal ",
+                "Hey Jandal, ",
+                "Hey, Jandal, ",
+                "Kia ora Jandal, ",
+                "e hoa, ",
+                "please ",
+                "Jandal, please ",
+                "Kia ora, Jandal, ",
+            )
+            val questions = listOf(
+                "can you pronounce whanau",
+                "how do you pronounce whānau?",
+                "how do you say tena koe",
+                "how is whanau pronounced",
+            )
+            for (question in questions) {
+                val bare = pronunciationReply(question, teReoEntries)
+                assertNotNull(bare, question)
+                for (lead in leads) {
+                    assertEquals(bare, pronunciationReply(lead + question, teReoEntries), lead + question)
+                    assertEquals(bare, deterministicNzReply(lead + question, teReoEntries), lead + question)
+                }
+            }
+        }
+
+        @Test
+        fun `wake lead before a say question keeps the existing answer`() {
+            assertEquals(
+                pronunciationReply("how do you say hi", teReoEntries),
+                pronunciationReply("Jandal, how do you say hi", teReoEntries),
+            )
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, how do you say hi", teReoEntries))
+            assertNull(pronunciationReply("Jandal, how do you say hello", teReoEntries))
+            assertNull(pronunciationReply("Hey Jandal, say hi", teReoEntries))
+            assertNull(pronunciationReply("Jandal, can you pronounce hello", teReoEntries))
+            assertNull(pronunciationReply("Kia ora Jandal, can you pronounce Sydney", teReoEntries))
+        }
+
+        @Test
+        fun `wake lead before an NZ term question gets the same definition as the bare question`() {
+            assertEquals(
+                "Whānau: Extended family or family group.",
+                deterministicNzReply("Jandal, what does whanau mean", teReoEntries),
+            )
+            assertEquals(
+                "Whānau: Extended family or family group.",
+                deterministicNzReply("Hey Jandal, what does whanau mean", teReoEntries),
+            )
+        }
+
+        @Test
         fun `uncurated te reo word gets only the Te Aka pointer, never a respelling`() {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))

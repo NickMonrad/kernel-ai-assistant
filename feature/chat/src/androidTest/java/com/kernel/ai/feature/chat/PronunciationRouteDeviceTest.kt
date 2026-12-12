@@ -54,4 +54,14 @@ class PronunciationRouteDeviceTest {
         assertNull(pronunciationReply("how do you say hello", emptyList()))
         assertNull(pronunciationReply("say hi", emptyList()))
     }
+
+    @Test
+    fun wake_and_greeting_leads_are_stripped_on_android_regex() {
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, can you pronounce tangihanga", emptyList()))
+        assertEquals(
+            TE_AKA_PRONUNCIATION_POINTER,
+            pronunciationReply("Kia ora Jandal, please how do you pronounce tangihanga", emptyList()),
+        )
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("e hoa, how is tangihanga pronounced", emptyList()))
+    }
 }

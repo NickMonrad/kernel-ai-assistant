@@ -2,6 +2,7 @@ package com.kernel.ai.feature.chat
 
 import com.kernel.ai.feature.chat.model.ChatMessage
 import com.kernel.ai.core.inference.JandalPersona
+import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.voice.SpeechLinkText
 import com.kernel.ai.core.voice.SpeechCardText
@@ -939,6 +940,23 @@ private val OTHER_LANGUAGE_PHRASE = Regex("""$NZ_SPACE+in$NZ_SPACE+""", RegexOpt
 
 private const val MAORI_CATEGORY = "maori"
 
+// #2574: a greeting or "please" in front of the question or the wake lead ("Kia ora Jandal, ", "e hoa, ", "please ").
+private val PRONOUNCE_GREETING_LEAD =
+    Regex("""^(?:kia$NZ_SPACE+ora|e$NZ_SPACE+hoa|please)(?:,$NZ_SPACE*|$NZ_SPACE+)""", RegexOption.IGNORE_CASE)
+
+/**
+ * #2574 — [text] without its leading greeting and app-name lead, in any order ("Kia ora Jandal, please ...").
+ * The app-name lead is the router's [QuickIntentRouter.stripAppNameLead], so the rule is not copied here.
+ */
+internal fun stripPronounceLeads(text: String): String {
+    var current = text.trim()
+    while (true) {
+        val next = QuickIntentRouter.stripAppNameLead(PRONOUNCE_GREETING_LEAD.replace(current, "")).trim()
+        if (next == current) return current
+        current = next
+    }
+}
+
 internal const val TE_AKA_PRONUNCIATION_POINTER =
     "For the te reo Māori pronunciation, the Te Aka Māori Dictionary has recordings."
 
@@ -1081,7 +1099,7 @@ internal fun pronunciationReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
 ): String? {
-    val query = text.trim()
+    val query = stripPronounceLeads(text)
     val pronounceSubject = listOf(PRONOUNCE_QUERY, HOW_IS_PRONOUNCED_QUERY)
         .firstNotNullOfOrNull { it.matchEntire(query)?.groupValues?.get(1) }
     val howDoSubject = HOW_DO_YOU_SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
@@ -1100,9 +1118,10 @@ internal fun deterministicNzReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
 ): String? {
-    pronunciationReply(text, nzTruths)?.let { return it }
-    val entry = detectKnownNzTerm(text, nzTruths) ?: return null
-    return buildKnownNzContextReply(entry, text)
+    val leadless = stripPronounceLeads(text)
+    pronunciationReply(leadless, nzTruths)?.let { return it }
+    val entry = detectKnownNzTerm(leadless, nzTruths) ?: return null
+    return buildKnownNzContextReply(entry, leadless)
 }
 
 /**
