@@ -988,8 +988,25 @@ internal fun nzLookupKey(text: String): String =
     NON_LOOKUP_CHARS.replace(stripMacrons(text).lowercase(), "")
 
 private fun JandalPersona.NzTruthEntry.lookupKeys(): Set<String> =
-    (listOf(term, PARENTHETICAL_NOTE.replace(term, ""), stripLeadingThe(PARENTHETICAL_NOTE.replace(term, ""))) + aliases)
-        .map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+    (listOf(term) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+
+/**
+ * Keys for the te reo pronunciation lookup only: the term without a parenthetical ("Ruru (Morepork)") and without a
+ * leading "The" ("The Haka"). The NZ definition lookup keeps [lookupKeys], so "what is COVID-19" still goes to the model.
+ */
+private fun JandalPersona.NzTruthEntry.pronunciationKeys(): Set<String> {
+    val unnoted = PARENTHETICAL_NOTE.replace(term, "")
+    return (listOf(term, unnoted, stripLeadingThe(unnoted)) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+}
+
+private fun lookupNzTermForPronunciation(
+    term: String,
+    nzTruths: List<JandalPersona.NzTruthEntry>,
+): JandalPersona.NzTruthEntry? {
+    val key = nzLookupKey(term)
+    if (key.isEmpty()) return null
+    return nzTruths.singleOrNull { entry -> isNzLookupTerm(entry.term) && key in entry.pronunciationKeys() }
+}
 
 private fun isNzLookupTerm(term: String): Boolean =
     term.trim().length >= 3 || term.equals("Eh", ignoreCase = true)
@@ -1125,9 +1142,10 @@ internal fun pronunciationReply(
     if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
     val bare = stripLeadingThe(subject)
     if (bare.isEmpty()) return null
-    val curated = lookupNzTerm(bare, nzTruths)?.takeIf(::isCuratedTeReoEntry)
+    val curated = lookupNzTermForPronunciation(bare, nzTruths)?.takeIf(::isCuratedTeReoEntry)
     if (curated != null) {
-        return "Here's how I say it: ${PARENTHETICAL_NOTE.replace(curated.term, "").trim()}. $TE_AKA_PRONUNCIATION_POINTER"
+        val spoken = stripLeadingThe(PARENTHETICAL_NOTE.replace(curated.term, ""))
+        return "Here's how I say it: $spoken. $TE_AKA_PRONUNCIATION_POINTER"
     }
     // #2575: a te reo place name from the TTS lexicon ("Tauranga", "Whakatāne") answers with the lexicon's spelling.
     // The gate runs on the lexicon's own word, so an English lexicon entry ("Jandal") never gets the curated reply.

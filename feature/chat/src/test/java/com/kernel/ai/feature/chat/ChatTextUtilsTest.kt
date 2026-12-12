@@ -1921,12 +1921,27 @@ class ChatTextUtilsTest {
         fun `a leading the is stripped before the gate, so The Haka gets the curated reply`() {
             val haka = listOf(entry("nz_h", "The Haka", "A ceremonial dance.", category = "te_ao_maori"))
             assertEquals(
-                "Here's how I say it: The Haka. $TE_AKA_PRONUNCIATION_POINTER",
+                "Here's how I say it: Haka. $TE_AKA_PRONUNCIATION_POINTER",
                 pronunciationReply("how do you pronounce the haka", haka),
             )
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList()))
             assertNull(pronunciationReply("how do you pronounce the", emptyList()))
             assertNull(pronunciationReply("how do you pronounce the hello", emptyList()))
+        }
+
+        @Test
+        fun `NZ definition lookup keeps the base keys, so covid 19 and haka without The go to the model`() {
+            val truths = listOf(
+                entry("nz_c", "COVID-19 (The Team of 5 Million)", "A pandemic.", category = "history"),
+                entry("nz_h", "The Haka", "A ceremonial dance.", category = "te_ao_maori"),
+            )
+            assertNull(deterministicNzReply("what is covid 19", truths))
+            assertNull(deterministicNzReply("what is COVID-19", truths))
+            assertNull(deterministicNzReply("what is haka", truths))
+            assertEquals(
+                "The Haka: A ceremonial dance.",
+                deterministicNzReply("what is the haka", truths),
+            )
         }
 
         @Test
