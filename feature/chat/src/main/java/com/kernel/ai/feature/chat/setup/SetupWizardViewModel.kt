@@ -426,7 +426,11 @@ class SetupWizardViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 kokoroSamplePlaying = false,
                 kokoroSampleError = if (result is VoiceOutputResult.Unavailable) {
-                    VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE
+                    // A memory refusal names its cause (#2586); any other failure keeps the generic line.
+                    VoiceOutputCopy.kokoroSampleFailure(
+                        result.message,
+                        aiModelLoaded = kokoroVoiceOutputController.isAiModelLoaded(),
+                    )
                 } else {
                     null
                 },

@@ -155,6 +155,9 @@ class KokoroVoiceOutputController internal constructor(
     /** True when the engine for [voice] is already loaded, so a warm-up has nothing to do (#2522). */
     fun isLoadedFor(voice: KokoroVoice): Boolean = engine != null && engineVoice == voice
 
+    /** True when the chat model is ready, so a memory refusal can name it as the cause (#2586). */
+    fun isAiModelLoaded(): Boolean = inferenceEngine.isReady.value
+
     /** Settings "Test voice speed" (#2117): times a fixed passage without playing it. Waits behind a reply being made. */
     suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
         if (!inferenceEngine.isReady.value) {
