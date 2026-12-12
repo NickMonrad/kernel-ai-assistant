@@ -266,4 +266,47 @@ class QuickIntentRouterResidualsDeviceTest {
     fun addAppleAndEggsToListKeepsTheItemText() {
         assertRegexParam("add apples and eggs to the shopping list", "add_to_list", "item", "apples and eggs")
     }
+
+    // #2543 on device: "remember" is a save_memory with or without "Jandal," in front; a named dictated list adds without
+    // asking which list; an unnamed one asks.
+    @Test
+    fun rememberListSentenceIsSaveMemoryWithOrWithoutWakeWord() {
+        assertRegexParam(
+            "remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+        assertRegexParam(
+            "Jandal, remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+    }
+
+    @Test
+    fun namedDictatedListWithWakeWordAddsWithoutAsking() {
+        assertRegexParam("Jandal, my packing list is passport, charger, adapter", "add_to_list", "list_name", "packing list")
+        assertRegexParam("my packing list is passport, charger, adapter", "add_to_list", "list_name", "packing list")
+    }
+
+    @Test
+    fun unnamedDictatedListWithWakeWordStillAsksWhichList() {
+        val result = router.route("Jandal, here is my list: passport, charger, adapter")
+        assertTrue("unnamed dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        assertEquals("list_name", (result as QuickIntentRouter.RouteResult.NeedsSlot).missingSlot.name)
+    }
+
+    // #2543 on device: "Hey, Jandal," is a wake lead too, and the possessive lead does not backtrack on the ICU engine.
+    @Test
+    fun heyCommaJandalCommaRememberIsSaveMemory() {
+        assertRegexParam(
+            "Hey, Jandal, remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+        assertTrue(QuickIntentRouter.isRememberCommand("Hey, Jandal, remember x"))
+    }
 }
