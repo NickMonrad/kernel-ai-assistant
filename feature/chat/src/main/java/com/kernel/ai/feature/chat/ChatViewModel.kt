@@ -332,9 +332,15 @@ class ChatViewModel @Inject constructor(
             }.distinctUntilChanged().filter { it }.collect {
                 Log.w(TAG, "Thermal CRITICAL: ending generation")
                 inferenceEngine.cancelGeneration()
+                val convId = conversationId
                 if (activeStreamingMsgId != null) {
                     cancelGeneration()
-                    _error.value = THERMAL_CRITICAL_NOTICE
+                    // The notice goes into the chat as an assistant message, not the error slot (which shows the quip).
+                    if (convId != null) {
+                        viewModelScope.launch {
+                            appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false, speak = false)
+                        }
+                    }
                 }
             }
         }
@@ -1397,6 +1403,34 @@ class ChatViewModel @Inject constructor(
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
         }
+    }
+
+    /**
+     * Loads Gemma-4 for a model turn if it is not ready. Returns false when the turn has already ended with a message:
+     * the heat notice at CRITICAL (#2324), or a still-loading message when the model is absent.
+     */
+    private suspend fun ensureModelForTurn(convId: String, safeRunIntentTest: Boolean, wikipediaFallbackText: String?): Boolean {
+        if (inferenceEngine.isReady.value) return true
+        if (refuseModelTurnForHeat(convId)) return false
+        initGemma4(safeModelTest = safeRunIntentTest)
+        if (inferenceEngine.isReady.value) return true
+        // Model still not ready (e.g. file absent) — tell the user and bail.
+        appendAssistantMessage(
+            convId,
+            wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
+            shouldIndex = false,
+            speak = !safeRunIntentTest,
+            persist = !safeRunIntentTest,
+        )
+        return false
+    }
+
+    /** #2324: at CRITICAL heat, ends a model turn with the notice before any load. Returns true when refused. */
+    private suspend fun refuseModelTurnForHeat(convId: String): Boolean {
+        if (!thermalRefusesModelTurn()) return false
+        pendingVoiceReply = false
+        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
+        return true
     }
 
     /** True at CRITICAL heat, where a turn must not load or run the model (#2324). Logs each refusal. */
@@ -3170,13 +3204,9 @@ class ChatViewModel @Inject constructor(
                 !isLoadSkillAbortProbeFollowUp &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
+                // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
+                if (refuseModelTurnForHeat(convId)) return@launch
                 if (!inferenceEngine.isReady.value) {
-                    // #2324: no model load at CRITICAL heat.
-                    if (thermalRefusesModelTurn()) {
-                        pendingVoiceReply = false
-                        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
-                        return@launch
-                    }
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
                         appendAssistantMessage(convId, "Still loading the AI model, please try again in a moment.", shouldIndex = false)
@@ -4046,21 +4076,8 @@ class ChatViewModel @Inject constructor(
                     return@launch
                 }
             }
-            // Lazy-init Gemma-4 if not yet loaded.
-            if (!inferenceEngine.isReady.value) {
-                initGemma4(safeModelTest = safeRunIntentTest)
-                if (!inferenceEngine.isReady.value) {
-                    // Model still not ready (e.g. file absent) — tell the user and bail.
-                    appendAssistantMessage(
-                        convId,
-                        wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
-                        shouldIndex = false,
-                        speak = !safeRunIntentTest,
-                        persist = !safeRunIntentTest,
-                    )
-                    return@launch
-                }
-            }
+            // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
+            if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) return@launch
             // _isLoadingModel is always cleared by the outer finally block below.
 
             Log.d("KernelAI", "ADB_MODEL_STATE commandId=$commandId status=generating route=llm_fallthrough")

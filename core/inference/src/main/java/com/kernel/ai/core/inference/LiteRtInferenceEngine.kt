@@ -2133,10 +2133,10 @@ class LiteRtInferenceEngine @Inject constructor(
                                 }
                                 stream.finish {
                                     if (throwable is CancellationException) {
-                                        Log.i(TAG, "Generation cancelled by user")
+                                        Log.i(TAG, "Generation cancelled by user ${thermalLogFields(context)}")
                                         close()
                                     } else {
-                                        Log.e(TAG, "Generation error", throwable)
+                                        Log.e(TAG, "Generation error ${thermalLogFields(context)}", throwable)
                                         close(liteRtGenerationFailure("Generation failed: ${throwable.message}", throwable))
                                     }
                                 }
