@@ -1979,6 +1979,78 @@ class ChatTextUtilsTest {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))
         }
 
+        private val soundAlikeEntries = listOf(
+            entry("nz_175", "Tangihanga", "Māori funeral rites and the mourning period."),
+            entry("nz_176", "Pōwhiri", "Māori welcome ceremony on a marae."),
+            entry("nz_130", "Whānau", "Extended family or family group."),
+            entry("nz_161", "Kererū", "New Zealand wood pigeon.", category = "fauna"),
+            entry("nz_162", "Mahi", "Work."),
+        )
+        private val soundAlikeLexicon = listOf(
+            "Whakatāne", "Tauranga", "Aotearoa", "Kōrero", "hāngī", "Taupō", "Jandal", "tangi", "haka",
+        )
+        private val soundAlikeSpelling: (String) -> String? = { term ->
+            soundAlikeLexicon.firstOrNull { nzLookupKey(it) == nzLookupKey(term) }
+        }
+
+        private fun soundAlikeReply(text: String): String? =
+            pronunciationReply(text, soundAlikeEntries, soundAlikeSpelling, lexiconWords = { soundAlikeLexicon })
+
+        @Test
+        fun `how do you say and pronounce route a recogniser mangle of a te reo word to its spelling`() {
+            val tangihanga = "Here's how I say it: Tangihanga. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(tangihanga, soundAlikeReply("how do you say Tangy Hanger"))
+            assertEquals(tangihanga, soundAlikeReply("how do you pronounce Tangy Hanger?"))
+            assertEquals(tangihanga, soundAlikeReply("Kia ora Jandal, how do you say Tangy Hanger"))
+            assertEquals("Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Fanau"))
+            assertEquals(
+                "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+                soundAlikeReply("how do you say Wakatane"),
+            )
+            assertEquals(
+                "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+                soundAlikeReply("how do you say Taurange"),
+            )
+            assertEquals(
+                "Here's how I say it: Aotearoa. $TE_AKA_PRONUNCIATION_POINTER",
+                soundAlikeReply("how do you say Aotearowa"),
+            )
+            assertEquals("Here's how I say it: Pōwhiri. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Powiri"))
+            assertEquals("Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Kerreru"))
+        }
+
+        @Test
+        fun `sound-alike matching stays in the how do you say and pronounce frame`() {
+            assertNull(soundAlikeReply("how is Tangy Hanger pronounced"))
+            assertNull(soundAlikeReply("say Tangy Hanger"))
+            assertNull(soundAlikeReply("can you say Tangy Hanger"))
+        }
+
+        @Test
+        fun `an ambiguous sound-alike match falls through to the model`() {
+            assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū", "Kōrero")))
+            assertEquals("Kererū", teReoSoundAlikeMatch("Kerero", listOf("Kererū")))
+        }
+
+        @Test
+        fun `ordinary English words in the how do you say frame get no sound-alike te reo reply`() {
+            // Te-reo-shaped English ("tea", "pie", "tomato") already gets the Te Aka pointer from the spelling gate;
+            // that existing behaviour is not a sound-alike match, so only a sound-alike reply counts as a false match.
+            val words = listOf(
+                "tea", "pie", "hello", "thank you", "tomato", "Wellington", "hangar", "tango", "monkey", "fakataney",
+                "tangy", "tanga", "mango", "honey", "taco", "Sydney", "Melbourne", "Auckland", "Christchurch", "Canada",
+                "Mexico", "Hamilton", "pineapple", "banana", "computer", "kitchen", "sandwich", "elephant", "giraffe",
+                "chocolate", "spaghetti", "biscuit", "hamburger", "kangaroo", "karate", "coffee", "sunshine", "pajamas",
+                "tangerine", "hanger", "tanker", "Tango Hanger", "whale", "Jandal", "Monday", "Fiji", "Samoa", "Venice",
+                "Tiger",
+            )
+            assertTrue(words.size >= 30)
+            val falsePositives = words.filter { word ->
+                soundAlikeReply("how do you say $word")?.startsWith("Here's how I say it") == true
+            }
+            assertEquals(emptyList<String>(), falsePositives)
+        }
+
         @Test
         fun `non-te-reo curated entry is not routed to the Te Aka pointer or the curated template`() {
             assertNull(pronunciationReply("how do you pronounce jandal", teReoEntries))

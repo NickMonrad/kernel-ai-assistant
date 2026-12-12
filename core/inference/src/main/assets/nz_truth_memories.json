@@ -2730,5 +2730,29 @@
     "metadata": {
       "tags": ["slang", "expression", "colloquial", "kiwi-english"]
     }
+  },
+  {
+    "id": "nz_175",
+    "term": "Tangihanga",
+    "category": "te_ao_maori",
+    "definition": "Māori funeral rites and the mourning period that follows a death. Tangihanga gatherings at the marae include the farewell of the deceased and are central to tikanga Māori.",
+    "trigger_context": "When the user mentions tangihanga, funerals, mourning, or Māori death customs.",
+    "vibe_level": 2,
+    "vector_text": "Tangihanga. Funeral. Mourning. Tangi. Marae. Farewell. Death. Tikanga Māori. Grieving.",
+    "metadata": {
+      "tags": ["te-reo", "funeral", "marae", "tikanga"]
+    }
+  },
+  {
+    "id": "nz_176",
+    "term": "Pōwhiri",
+    "category": "te_ao_maori",
+    "definition": "Māori welcome ceremony held on a marae to greet visitors. A pōwhiri includes speeches, a call and response with the tangata whenua, and often a hongi and a shared meal.",
+    "trigger_context": "When the user mentions pōwhiri, powhiri, welcomes, marae protocol, or Māori ceremonies.",
+    "vibe_level": 2,
+    "vector_text": "Pōwhiri. Powhiri. Welcome ceremony. Marae. Visitors. Hongi. Tangata whenua. Tikanga Māori.",
+    "metadata": {
+      "tags": ["te-reo", "welcome", "marae", "tikanga"]
+    }
   }
 ]

@@ -61,6 +61,19 @@ class PronunciationRouteDeviceTest {
     }
 
     @Test
+    fun sound_alike_mangles_route_on_android_regex() {
+        // #2587: the sound-alike matcher runs on the loaded lexicon; ordinary English words must stay out.
+        PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
+        assertEquals(
+            "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+            pronunciationReply("how do you say Wakatane", emptyList()),
+        )
+        assertNull(pronunciationReply("how do you say hangar", emptyList()))
+        assertNull(pronunciationReply("how do you say tangy", emptyList()))
+        assertNull(pronunciationReply("how do you say fakataney", emptyList()))
+    }
+
+    @Test
     fun wake_and_greeting_leads_are_stripped_on_android_regex() {
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, can you pronounce tangihanga", emptyList()))
         assertEquals(

@@ -1113,6 +1113,66 @@ internal fun isTeReoSpelling(text: String): Boolean {
     return tokens.isNotEmpty() && tokens.sumOf { it.length } >= 2 && tokens.all { TE_REO_WORD.matches(it) }
 }
 
+// #2587: a recogniser mangle ("Tangy Hanger" for tangihanga) only matches when it is at least this long as a sound key.
+private const val SOUND_MATCH_MIN_KEY_LENGTH = 5
+private const val SOUND_MATCH_MAX_TOKENS = 3
+private val SOUND_SPELLINGS = listOf("wh" to "f", "ph" to "f", "ng" to "N", "ck" to "k", "y" to "i", "c" to "k", "q" to "k")
+
+/**
+ * Sound key for [text]: case, macrons and spacing ignored, English spellings of te reo sounds folded together
+ * ("wh" to f, "ng" to N, "y" to i) and doubled letters collapsed. "Tangy Hanger" and "tangihanga" give
+ * "taNihaNer" and "taNihaNa".
+ */
+internal fun soundKey(text: String): String {
+    var key = nzLookupKey(text)
+    for ((from, to) in SOUND_SPELLINGS) key = key.replace(from, to)
+    val out = StringBuilder()
+    for (ch in key) if (out.isEmpty() || out.last() != ch) out.append(ch)
+    return out.toString()
+}
+
+private fun soundVowelCount(key: String): Int = key.count { it in "aeiou" }
+
+/** Edit distance allowed between sound keys; short keys must match exactly, so "hangar" never reaches "hanga". */
+private fun soundDistanceBound(keyLength: Int): Int = when {
+    keyLength >= 9 -> 2
+    keyLength >= 6 -> 1
+    else -> 0
+}
+
+private fun editDistance(a: String, b: String): Int {
+    var previous = IntArray(b.length + 1) { it }
+    for (i in 1..a.length) {
+        val current = IntArray(b.length + 1)
+        current[0] = i
+        for (j in 1..b.length) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+        }
+        previous = current
+    }
+    return previous[b.length]
+}
+
+/**
+ * #2587: the te reo word that a recogniser mangled into [subject], or null. A match needs the same number of vowel
+ * sounds as the word, a sound-key edit distance within [soundDistanceBound], and one best word: a tie between two
+ * different spellings returns null, so the turn falls through to the model.
+ */
+internal fun teReoSoundAlikeMatch(subject: String, teReoWords: List<String>): String? {
+    val wanted = soundKey(subject)
+    if (wanted.length < SOUND_MATCH_MIN_KEY_LENGTH) return null
+    val vowels = soundVowelCount(wanted)
+    val bound = soundDistanceBound(wanted.length)
+    val hits = teReoWords
+        .map { word -> Triple(word, nzLookupKey(word), soundKey(word)) }
+        .filter { (_, _, key) -> soundVowelCount(key) == vowels }
+        .map { (word, lookup, key) -> Triple(word, lookup, editDistance(wanted, key)) }
+        .filter { (_, _, distance) -> distance <= bound }
+    val best = hits.minOfOrNull { it.third } ?: return null
+    return hits.filter { it.third == best }.distinctBy { it.second }.singleOrNull()?.first
+}
+
 /** Removes trailing polite or adverb words ("please", "for me", "correctly", "properly", "again"). */
 private fun stripPoliteWords(subject: String): String =
     POLITE_WORDS_TAIL.replace(subject.trim(), "").trim()
@@ -1131,11 +1191,13 @@ internal fun pronunciationReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
     spokenWordFor: (String) -> String? = { term -> PronunciationWords.spokenWordFor(term) },
+    lexiconWords: () -> List<String> = { PronunciationWords.words() },
 ): String? {
     val query = stripPronounceLeads(text)
     val pronounceSubject = listOf(PRONOUNCE_QUERY, HOW_IS_PRONOUNCED_QUERY)
         .firstNotNullOfOrNull { it.matchEntire(query)?.groupValues?.get(1) }
     val howDoSubject = HOW_DO_YOU_SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
+    val pronounceFrame = PRONOUNCE_QUERY.matchEntire(query) != null
     val sayOnlySubject = SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
     val rawSubject = pronounceSubject ?: howDoSubject ?: sayOnlySubject ?: return null
     val subject = stripPoliteWords(rawSubject)
@@ -1151,6 +1213,15 @@ internal fun pronunciationReply(
     // The gate runs on the lexicon's own word, so an English lexicon entry ("Jandal") never gets the curated reply.
     spokenWordFor(bare)?.takeIf(::isTeReoSpelling)?.let { word ->
         return "Here's how I say it: $word. $TE_AKA_PRONUNCIATION_POINTER"
+    }
+    // #2587: only the "how do you say / pronounce X" frame, and only for a recogniser mangle of a known te reo word
+    // ("Tangy Hanger" for tangihanga, "Wakatane" for Whakatāne). The sound-alike rules keep ordinary words out.
+    if ((pronounceFrame || howDoSubject != null) && spellingTokens(bare).size <= SOUND_MATCH_MAX_TOKENS) {
+        val teReoWords = nzTruths.filter(::isCuratedTeReoEntry)
+            .map { stripLeadingThe(PARENTHETICAL_NOTE.replace(it.term, "")) } + lexiconWords().filter(::isTeReoSpelling)
+        teReoSoundAlikeMatch(bare, teReoWords)?.let { word ->
+            return "Here's how I say it: $word. $TE_AKA_PRONUNCIATION_POINTER"
+        }
     }
     val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(bare).size == 1)
     return if (gateApplies && isTeReoSpelling(bare)) TE_AKA_PRONUNCIATION_POINTER else null
