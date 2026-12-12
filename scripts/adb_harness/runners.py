@@ -852,9 +852,13 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
               serial: str | None = None, unlock_pin: str | None = None,
               timeout_download: float | None = None,
               timeout_engine: float | None = None,
-              cumulative_reset_interval: int | None = None) -> int:
+              cumulative_reset_interval: int | None = None,
+              allow_real_calls: bool = False) -> int:
 
-    """Execute all test cases. Returns non-zero on failures."""
+    """Execute all test cases. Returns non-zero on failures.
+
+    Cases that would place a real call are skipped unless allow_real_calls is True.
+    """
 
     if dry_run:
         print("=" * 80)
@@ -878,6 +882,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
             tags=tags,
             exclude_tags=exclude_tags,
             case_ids=case_ids,
+            allow_real_calls=allow_real_calls,
         )
 
         # Print filter summary
@@ -1178,6 +1183,7 @@ def run_tests(dry_run: bool = False, post_pr: bool = False, start_phase: str | N
         tags=tags,
         exclude_tags=exclude_tags,
         case_ids=case_ids,
+        allow_real_calls=allow_real_calls,
     )
 
     # Print filter summary if any non-phase filter is active
@@ -2132,7 +2138,8 @@ def run_isolated_phases(dry_run: bool = False,
                          serial: str | None = None,
                          unlock_pin: str | None = None,
                          timeout_download: float | None = None,
-                         timeout_engine: float | None = None) -> int:
+                         timeout_engine: float | None = None,
+                         allow_real_calls: bool = False) -> int:
     """Run each selected phase as an isolated unit with app restart between phases.
 
     Each phase gets its own warmup, test execution, and cleanup cycle.
@@ -2156,6 +2163,7 @@ def run_isolated_phases(dry_run: bool = False,
         tags=tags,
         exclude_tags=exclude_tags,
         case_ids=case_ids,
+        allow_real_calls=allow_real_calls,
     )
 
     if not selected_tests:
