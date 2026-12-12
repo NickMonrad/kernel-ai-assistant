@@ -255,6 +255,13 @@ class QuickIntentRouter(
         """^(?:(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+)?remind\s+(?:me|us)\b.*\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // #2607 — the same guard for the "set a reminder to", "remember to" and "remember that" leads: "set a reminder to
+    // cancel the alarm for 7" and "remember to stop the timer" never run an alarm or timer command. "remember …" still
+    // reaches its save_memory pattern, the same as any other "remember to X".
+    private val REMEMBER_CANCEL_TASK_RE = Regex(
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:set\s+(?:a|an)\s+reminder\s+to|remember\s+(?:to|that))\s+.*\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val REMIND_CANCEL_BLOCKED_INTENTS =
         setOf("set_alarm", "cancel_alarm", "cancel_timer", "cancel_timer_named", "set_timer")
 
@@ -5998,7 +6005,8 @@ class QuickIntentRouter(
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
         // #2582 — a remind-me about stopping an alarm or timer keeps only its reminder patterns: no cancel or set claims it.
         // Checked on the normalised text so a curly apostrophe ("Don’t forget to …") matches the same as a straight one.
-        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
+        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized) ||
+            REMEMBER_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
         if (!longInput && !remindCancel) alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
         val alarmCancelWord = alarmCancelClause(alarmText) != null
