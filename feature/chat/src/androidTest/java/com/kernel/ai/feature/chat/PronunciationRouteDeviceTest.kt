@@ -1,0 +1,53 @@
+package com.kernel.ai.feature.chat
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * #2299 on a device: the pronunciation patterns run on Android's ICU-backed `java.util.regex`, while the JVM
+ * unit tests use the JDK engine. These cases pin the captured subject for each form and the spelling gate,
+ * so an ICU-only construct fails here rather than in a user's chat. CI compiles this file; it runs on a phone.
+ */
+class PronunciationRouteDeviceTest {
+
+    private fun subjectOf(regex: Regex, text: String): String? =
+        regex.matchEntire(text)?.groupValues?.get(1)
+
+    @Test
+    fun pronounce_forms_capture_the_subject_on_android_regex() {
+        assertEquals("whanau", subjectOf(PRONOUNCE_QUERY, "Can you pronounce whanau"))
+        assertEquals("whānau", subjectOf(PRONOUNCE_QUERY, "could you pronounce whānau?"))
+        assertEquals("whanau", subjectOf(PRONOUNCE_QUERY, "can you please pronounce whanau"))
+        assertEquals("whanau correctly", subjectOf(PRONOUNCE_QUERY, "how do you pronounce whanau correctly"))
+        assertEquals("tangihanga", subjectOf(PRONOUNCE_QUERY, "pronunciation of tangihanga"))
+        assertEquals("tangihanga", subjectOf(PRONOUNCE_QUERY, "how is tangihanga pronounced"))
+    }
+
+    @Test
+    fun say_forms_capture_the_subject_on_android_regex() {
+        assertEquals("tangihanga", subjectOf(HOW_DO_YOU_SAY_QUERY, "how do you say tangihanga"))
+        assertEquals("whanau", subjectOf(SAY_QUERY, "can you say whanau"))
+        assertEquals("whanau", subjectOf(SAY_QUERY, "say whanau"))
+        assertEquals("hi to my mum", subjectOf(SAY_QUERY, "say hi to my mum"))
+    }
+
+    @Test
+    fun spelling_gate_runs_on_android_regex() {
+        assertTrue(isTeReoSpelling("tangihanga"))
+        assertTrue(isTeReoSpelling("“pōwhiri”"))
+        assertFalse(isTeReoSpelling("hello"))
+        assertFalse(isTeReoSpelling("chur"))
+        assertFalse(isTeReoSpelling("Fano"))
+    }
+
+    @Test
+    fun pronunciation_reply_routes_on_android_regex() {
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList()))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList()))
+        assertNull(pronunciationReply("how do you say hello", emptyList()))
+        assertNull(pronunciationReply("say hi", emptyList()))
+    }
+}

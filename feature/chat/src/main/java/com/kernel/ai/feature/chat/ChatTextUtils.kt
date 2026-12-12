@@ -902,24 +902,37 @@ private val DIRECT_NZ_MEANING_QUERY = Regex(
 private const val NZ_SPACE = "[\\s\u00A0]"
 
 // Explicit pronunciation asks: any word that passes the te reo spelling gate may get the Te Aka pointer.
-private val PRONOUNCE_QUERY = Regex(
-    """^$NZ_SPACE*(?:how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+pronounce|(?:can|could)$NZ_SPACE+you$NZ_SPACE+pronounce|pronunciation$NZ_SPACE+of|pronounce)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+// "please" may sit before the verb in the can/could forms.
+internal val PRONOUNCE_QUERY = Regex(
+    """^$NZ_SPACE*(?:how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+pronounce|(?:can|could)$NZ_SPACE+you$NZ_SPACE+(?:please$NZ_SPACE+)?pronounce|pronunciation$NZ_SPACE+of|pronounce)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
 
-private val HOW_IS_PRONOUNCED_QUERY = Regex(
+internal val HOW_IS_PRONOUNCED_QUERY = Regex(
     """^$NZ_SPACE*how$NZ_SPACE+is$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE+pronounced$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
 
+// "how do you say X": a single-token X may get the Te Aka pointer through the spelling gate.
+internal val HOW_DO_YOU_SAY_QUERY = Regex(
+    """^$NZ_SPACE*how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+say$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
 // "say X" is ambiguous ("say hi", "say hello to Mum"), so these forms answer only curated te reo terms.
-private val SAY_QUERY = Regex(
-    """^$NZ_SPACE*(?:how$NZ_SPACE+(?:do|would)$NZ_SPACE+(?:you|i)$NZ_SPACE+say|(?:can|could)$NZ_SPACE+you$NZ_SPACE+say|say)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+internal val SAY_QUERY = Regex(
+    """^$NZ_SPACE*(?:(?:can|could)$NZ_SPACE+you$NZ_SPACE+(?:please$NZ_SPACE+)?say|say)$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+// Polite and adverb words after the subject: "whanau please", "whanau for me", "whanau correctly".
+private val POLITE_WORDS_TAIL = Regex(
+    """(?:$NZ_SPACE+(?:please|for$NZ_SPACE+me|correctly|properly|again))+$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
 
 // Te reo syllables: optional onset (ng, wh, or h k m n p r t w) then one vowel; macrons are stripped first.
-private val TE_REO_WORD = Regex("""(?:(?:ng|wh|[hkmnprtw])?[aeiou])+""")
+internal val TE_REO_WORD = Regex("""(?:(?:ng|wh|[hkmnprtw])?[aeiou])+""")
 
 // "how do you say goodbye in Japanese" is not a te reo question; the model answers it.
 private val OTHER_LANGUAGE_PHRASE = Regex("""$NZ_SPACE+in$NZ_SPACE+""", RegexOption.IGNORE_CASE)
@@ -1035,18 +1048,33 @@ internal fun detectKnownNzTerm(
     return lookupNzTerm(fallbackTerm, nzTruths)
 }
 
-/** True when every space-separated token is plausible te reo orthography, e.g. "whanau", "pōwhiri", "tangihanga". */
+/** Splits [text] on spaces and trims quotes and punctuation from each token; empty tokens are dropped. */
+private fun spellingTokens(text: String): List<String> =
+    text.split(Regex("$NZ_SPACE+"))
+        .map { it.trim { c -> !c.isLetter() } }
+        .filter { it.isNotEmpty() }
+
+/**
+ * True when every space-separated token is plausible te reo orthography, e.g. "whanau", "pōwhiri",
+ * "tangihanga". Quotes and punctuation around a token are ignored, so "'tangihanga'" passes.
+ */
 internal fun isTeReoSpelling(text: String): Boolean {
-    val tokens = stripMacrons(text.trim()).lowercase().split(Regex("$NZ_SPACE+")).filter { it.isNotEmpty() }
+    val tokens = spellingTokens(stripMacrons(text.trim()).lowercase())
     return tokens.isNotEmpty() && tokens.sumOf { it.length } >= 2 && tokens.all { TE_REO_WORD.matches(it) }
 }
 
+/** Removes trailing polite or adverb words ("please", "for me", "correctly", "properly", "again"). */
+private fun stripPoliteWords(subject: String): String =
+    POLITE_WORDS_TAIL.replace(subject.trim(), "").trim()
+
 /**
  * Deterministic reply for pronunciation questions ("can you pronounce X", "how do you pronounce X",
- * "pronunciation of X", "how is X pronounced") and curated "how do you say X" / "say X" forms.
+ * "pronunciation of X", "how is X pronounced") and "how do you say X" / "can you say X" / "say X".
  * It never prints a respelling. A curated te reo word gets "Here's how I say it: <word>." and the TTS
  * lexicon (PronunciationLexicon) supplies the sound. An uncurated word gets the Te Aka pointer only when
- * it is plausible te reo spelling; anything else returns null so normal chat answers.
+ * it passes the te reo spelling gate: any word for the pronounce forms, and a single-token word for
+ * "how do you say X". Bare "say X" and "can you say X" answer curated terms only. Everything else
+ * returns null so normal chat answers.
  * Returns null when the text is not a pronunciation question or names another language.
  */
 internal fun pronunciationReply(
@@ -1056,14 +1084,15 @@ internal fun pronunciationReply(
     val query = text.trim()
     val pronounceSubject = listOf(PRONOUNCE_QUERY, HOW_IS_PRONOUNCED_QUERY)
         .firstNotNullOfOrNull { it.matchEntire(query)?.groupValues?.get(1) }
-    val subject = (pronounceSubject ?: SAY_QUERY.matchEntire(query)?.groupValues?.get(1))?.trim()
-    if (subject.isNullOrEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
+    val howDoSubject = HOW_DO_YOU_SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
+    val sayOnlySubject = SAY_QUERY.matchEntire(query)?.groupValues?.get(1)
+    val rawSubject = pronounceSubject ?: howDoSubject ?: sayOnlySubject ?: return null
+    val subject = stripPoliteWords(rawSubject)
+    if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
     val curated = lookupNzTerm(subject, nzTruths)?.takeIf { it.category == MAORI_CATEGORY }
-    return when {
-        curated != null -> "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
-        pronounceSubject != null && isTeReoSpelling(subject) -> TE_AKA_PRONUNCIATION_POINTER
-        else -> null
-    }
+    if (curated != null) return "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
+    val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(subject).size == 1)
+    return if (gateApplies && isTeReoSpelling(subject)) TE_AKA_PRONUNCIATION_POINTER else null
 }
 
 /** Local answer for a typed turn: a pronunciation reply first, then a known NZ term definition. */
