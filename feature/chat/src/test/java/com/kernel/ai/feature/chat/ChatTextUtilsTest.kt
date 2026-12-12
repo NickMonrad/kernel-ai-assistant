@@ -1867,6 +1867,57 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `te reo words in te ao Maori, fauna and food categories get the curated reply`() {
+            val categoryEntries = listOf(
+                entry("nz_a", "Matariki", "The Māori New Year.", category = "te_ao_maori"),
+                entry("nz_b", "Kererū", "New Zealand wood pigeon.", category = "fauna"),
+                entry("nz_c", "Tūī", "A bird.", category = "fauna"),
+                entry("nz_d", "Kumara", "Sweet potato.", category = "food"),
+                entry("nz_e", "Ruru (Morepork)", "A native owl.", category = "fauna"),
+            )
+            assertEquals(
+                "Here's how I say it: Matariki. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce Matariki", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce kererū", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Tūī. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how is tui pronounced", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Kumara. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("Jandal, how do you pronounce kumara", categoryEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Ruru. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce ruru", categoryEntries),
+            )
+        }
+
+        @Test
+        fun `English entries outside the maori category never get the curated reply`() {
+            val englishEntries = listOf(
+                entry("nz_f", "Mint", "Excellent.", category = "slang"),
+                entry("nz_g", "Primo", "Excellent, from the Italian primo.", category = "slang"),
+                entry("nz_h", "Feijoa", "A fruit.", category = "food"),
+                entry("nz_i", "Taika Waititi", "A film director.", category = "pop_culture"),
+            )
+            assertNull(pronunciationReply("how do you pronounce mint", englishEntries))
+            assertNull(pronunciationReply("how do you say mint", englishEntries))
+            assertNull(pronunciationReply("how do you pronounce feijoa", englishEntries))
+            assertNull(pronunciationReply("how do you say primo", englishEntries))
+            // The spelling gate alone admits this one; it gets the pointer, never the curated reply.
+            assertEquals(
+                TE_AKA_PRONUNCIATION_POINTER,
+                pronunciationReply("how do you pronounce Taika Waititi", englishEntries),
+            )
+            assertNull(pronunciationReply("how do you say Taika Waititi", englishEntries))
+        }
+
+        @Test
         fun `uncurated te reo word gets only the Te Aka pointer, never a respelling`() {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))

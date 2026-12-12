@@ -940,6 +940,15 @@ private val OTHER_LANGUAGE_PHRASE = Regex("""$NZ_SPACE+in$NZ_SPACE+""", RegexOpt
 
 private const val MAORI_CATEGORY = "maori"
 
+// #2575: te reo words also sit in these categories (Matariki, Aroha, Kererū, Tūī, Kumara). They get a curated reply
+// only when the term passes the te reo spelling gate, so English entries in the same categories never do.
+private val TE_REO_ENTRY_CATEGORIES = setOf("te_ao_maori", "fauna", "food")
+private val PARENTHETICAL_NOTE = Regex("""\s*\([^)]*\)""")
+
+private fun isCuratedTeReoEntry(entry: JandalPersona.NzTruthEntry): Boolean =
+    entry.category == MAORI_CATEGORY ||
+        (entry.category in TE_REO_ENTRY_CATEGORIES && isTeReoSpelling(PARENTHETICAL_NOTE.replace(entry.term, "")))
+
 // #2574: a greeting or "please" in front of the question or the wake lead ("Kia ora Jandal, ", "e hoa, ", "please ").
 private val PRONOUNCE_GREETING_LEAD =
     Regex("""^(?:kia$NZ_SPACE+ora|e$NZ_SPACE+hoa|please)(?:,$NZ_SPACE*|$NZ_SPACE+)""", RegexOption.IGNORE_CASE)
@@ -974,7 +983,7 @@ internal fun nzLookupKey(text: String): String =
     NON_LOOKUP_CHARS.replace(stripMacrons(text).lowercase(), "")
 
 private fun JandalPersona.NzTruthEntry.lookupKeys(): Set<String> =
-    (listOf(term) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
+    (listOf(term, PARENTHETICAL_NOTE.replace(term, "")) + aliases).map(::nzLookupKey).filter { it.isNotEmpty() }.toSet()
 
 private fun isNzLookupTerm(term: String): Boolean =
     term.trim().length >= 3 || term.equals("Eh", ignoreCase = true)
@@ -1107,8 +1116,10 @@ internal fun pronunciationReply(
     val rawSubject = pronounceSubject ?: howDoSubject ?: sayOnlySubject ?: return null
     val subject = stripPoliteWords(rawSubject)
     if (subject.isEmpty() || OTHER_LANGUAGE_PHRASE.containsMatchIn(subject)) return null
-    val curated = lookupNzTerm(subject, nzTruths)?.takeIf { it.category == MAORI_CATEGORY }
-    if (curated != null) return "Here's how I say it: ${curated.term.trim()}. $TE_AKA_PRONUNCIATION_POINTER"
+    val curated = lookupNzTerm(subject, nzTruths)?.takeIf(::isCuratedTeReoEntry)
+    if (curated != null) {
+        return "Here's how I say it: ${PARENTHETICAL_NOTE.replace(curated.term, "").trim()}. $TE_AKA_PRONUNCIATION_POINTER"
+    }
     val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(subject).size == 1)
     return if (gateApplies && isTeReoSpelling(subject)) TE_AKA_PRONUNCIATION_POINTER else null
 }
