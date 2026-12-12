@@ -163,6 +163,8 @@ class ChatViewModelVoiceTest {
     private val voiceInputNotices = MutableSharedFlow<VoiceNotice>(replay = 1)
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
     private val spokenResponsesEnabled = MutableStateFlow(true)
+    private val chatVoiceRepliesEnabled = MutableStateFlow(true)
+    private val selectedVoiceEngine = MutableStateFlow(com.kernel.ai.core.voice.VoiceOutputEngine.AndroidTts)
     private val streamedChunks = mutableListOf<Pair<String, Boolean>>()
     private val turnHandoffSeq = 42
 
@@ -264,7 +266,8 @@ class ChatViewModelVoiceTest {
         }
         every { voiceOutputController.stop() } just runs
         every { voiceOutputPreferences.spokenResponsesEnabled } returns spokenResponsesEnabled
-        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.autoSpeak } returns chatVoiceRepliesEnabled
+        every { voiceOutputPreferences.selectedEngine } returns selectedVoiceEngine
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { nzTruthSeedingService.isSeeding } returns MutableStateFlow(false)
         every { nzTruthSeedingService.seedIfNeeded() } just runs
@@ -2967,13 +2970,16 @@ class ChatViewModelVoiceTest {
     // ── #2526: the re-ask echo guard is cleared on prime and reply, and message bodies are exempt ─────────
 
     /** A pending slot question on the chat mic. Its silent re-asks come back as [question]. */
-    private fun stubPendingSlotForEcho(question: PendingSlotRequest) {
+    private fun stubPendingSlotForEcho(
+        question: PendingSlotRequest,
+        startMode: VoiceCaptureMode = VoiceCaptureMode.Command,
+    ) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
         every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
         every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question)
         every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.NeedsMore(question)
-        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+        coEvery { voiceInputController.startListening(startMode) } returns
             VoiceInputStartResult.Started(1L)
         coEvery { voiceOutputController.speak(any()) } coAnswers {
             voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
@@ -3005,7 +3011,7 @@ class ChatViewModelVoiceTest {
             existingParams = mapOf("recipient" to "Sarah"),
             missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to Sarah?"),
         )
-        stubPendingSlotForEcho(messageQuestion)
+        stubPendingSlotForEcho(messageQuestion, VoiceCaptureMode.SlotReply)
 
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -3014,7 +3020,7 @@ class ChatViewModelVoiceTest {
         silenceOncePendingSlot()
         // This transcript echoes the re-ask (four words in a row of its prompt), but a message body is dictated text.
         voiceInputEvents.emit(
-            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+            VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "would you like to come over", captureSessionId = 1L),
         )
         advanceUntilIdle()
 
@@ -3032,7 +3038,7 @@ class ChatViewModelVoiceTest {
             existingParams = mapOf("recipient" to "Sarah"),
             missingSlot = SlotSpec(name = "body", promptTemplate = "What would you like to say about the email?"),
         )
-        stubPendingSlotForEcho(bodyQuestion)
+        stubPendingSlotForEcho(bodyQuestion, VoiceCaptureMode.SlotReply)
 
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -3040,7 +3046,7 @@ class ChatViewModelVoiceTest {
         advanceUntilIdle()
         silenceOncePendingSlot()
         voiceInputEvents.emit(
-            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+            VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "would you like to come over", captureSessionId = 1L),
         )
         advanceUntilIdle()
 
@@ -3973,6 +3979,79 @@ class ChatViewModelVoiceTest {
         assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
     }
+    @Test
+    fun `warm-up runs when only chat voice replies are on and Inflect is selected (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = true
+        selectedVoiceEngine.value = com.kernel.ai.core.voice.VoiceOutputEngine.InflectMicroExperimental
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `warm-up runs when only Quick Actions spoken responses are on (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        chatVoiceRepliesEnabled.value = false
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `chat voice replies alone do not warm Kokoro, which follows the Quick Actions toggle (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = true
+        selectedVoiceEngine.value = com.kernel.ai.core.voice.VoiceOutputEngine.KokoroExperimental
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `no warm-up when neither spoken toggle is on (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = false
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `warm-up runs when a spoken toggle turns on later (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = false
+        selectedVoiceEngine.value = com.kernel.ai.core.voice.VoiceOutputEngine.InflectMicroExperimental
+        createViewModel()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { voiceOutputController.warmUp() }
+
+        chatVoiceRepliesEnabled.value = true
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+
+        // Both on, then Quick Actions on too: still one warm-up per off-to-on change, not one per emission.
+        spokenResponsesEnabled.value = true
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `a spoken toggle still on does not re-warm when the other toggle changes`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        chatVoiceRepliesEnabled.value = true
+        createViewModel()
+        advanceUntilIdle()
+
+        chatVoiceRepliesEnabled.value = false
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
     private fun createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator: SpeechStopCoordinator = SpeechStopCoordinator(voiceOutputController),

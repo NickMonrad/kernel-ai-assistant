@@ -551,36 +551,37 @@ class ActionsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             voiceInputController.events.collect { event ->
+                val screenMode = screenCaptureMode(event.mode)
                 when (event) {
                     // #2027: the pre-start event only moves the wake mic; readiness state stays with ListeningStarted.
                     is VoiceInputEvent.ListeningRequested -> Unit
                     is VoiceInputEvent.ListeningStarted -> {
-                        if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
+                        if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         // The slot mic is open: the never-started fallback no longer applies.
-                        if (event.mode == VoiceCaptureMode.SlotReply) cancelSlotPromptWatchdog()
+                        if (screenMode == VoiceCaptureMode.SlotReply) cancelSlotPromptWatchdog()
                         armCaptureDeadline(event.captureSessionId)
                         val currentTranscript = (voiceCaptureState.value as? VoiceCaptureState.Listening)
-                            ?.takeIf { it.mode == event.mode }
+                            ?.takeIf { it.mode == screenMode }
                             ?.transcript
                             .orEmpty()
-                        _voiceCaptureState.value = VoiceCaptureState.Listening(event.mode, currentTranscript)
+                        _voiceCaptureState.value = VoiceCaptureState.Listening(screenMode, currentTranscript)
                         startListeningCuePlayer.playCue(StartListeningCueContext.FOREGROUND)
                         _listeningHaptics.trySend(Unit)
                     }
                     is VoiceInputEvent.SpeechDetected -> Unit
                     is VoiceInputEvent.SpeechEnded -> {
-                        if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
+                        if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         actionsVoiceAwaitingFinal = true
                         (_voiceCaptureState.value as? VoiceCaptureState.Listening)?.let { listening ->
-                            _voiceCaptureState.value = VoiceCaptureState.Processing(event.mode, listening.transcript)
+                            _voiceCaptureState.value = VoiceCaptureState.Processing(screenMode, listening.transcript)
                         }
                     }
                     is VoiceInputEvent.PartialTranscript -> {
-                        if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
-                        _voiceCaptureState.value = VoiceCaptureState.Listening(event.mode, event.text)
+                        if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
+                        _voiceCaptureState.value = VoiceCaptureState.Listening(screenMode, event.text)
                     }
                     is VoiceInputEvent.Transcript -> {
-                        if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
+                        if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         actionsVoiceAwaitingFinal = false
                         val echoedPrompt = reaskEchoPrompt
                         reaskEchoPrompt = null
@@ -590,7 +591,7 @@ class ActionsViewModel @Inject constructor(
                             _voiceCaptureState.value = VoiceCaptureState.Idle
                             cancelCaptureDeadline()
                             onVoiceCaptureSilence(
-                                mode = event.mode,
+                                mode = screenMode,
                                 message = ECHO_CAPTURE_MESSAGE,
                                 handedOff = false,
                                 retryable = true,
@@ -599,8 +600,8 @@ class ActionsViewModel @Inject constructor(
                             return@collect
                         }
                         val normalizedTranscript = normalizeVoiceCommand(event.text)
-                        _voiceCaptureState.value = VoiceCaptureState.Processing(event.mode, normalizedTranscript)
-                        when (event.mode) {
+                        _voiceCaptureState.value = VoiceCaptureState.Processing(screenMode, normalizedTranscript)
+                        when (screenMode) {
                             VoiceCaptureMode.Command -> executeAction(normalizedTranscript, InputMode.Voice)
                             VoiceCaptureMode.SlotReply -> {
                                 // A spoken cancel word ends the question through onSlotReply, as a typed one does (M1).
@@ -611,7 +612,7 @@ class ActionsViewModel @Inject constructor(
                         }
                     }
                     is VoiceInputEvent.Error -> {
-                        if (!ownsVoiceCapture(event.mode, event.captureSessionId)) {
+                        if (!ownsVoiceCapture(screenMode, event.captureSessionId)) {
                             // Other surfaces' captures (wake, chat, widget) are not ours. Show only the
                             // session this screen started; stopping clears the binding.
                             if (event.captureSessionId != 0L && event.captureSessionId == actionsVoiceSessionId) {
@@ -629,7 +630,7 @@ class ActionsViewModel @Inject constructor(
                         // A deadline-ended capture is not re-prompted: a timeout is not silence (#2078).
                         val retryable = !handedOff && event.category != CAPTURE_DEADLINE_CATEGORY
                         onVoiceCaptureSilence(
-                            mode = event.mode,
+                            mode = screenMode,
                             message = event.message,
                             handedOff = handedOff,
                             retryable = retryable,
@@ -637,7 +638,7 @@ class ActionsViewModel @Inject constructor(
                         )
                     }
                     is VoiceInputEvent.ListeningStopped -> {
-                        if (!ownsVoiceCapture(event.mode, event.captureSessionId)) return@collect
+                        if (!ownsVoiceCapture(screenMode, event.captureSessionId)) return@collect
                         cancelCaptureDeadline()
                         // #2508: a Processing capture still waits for its Transcript, which consumes the re-ask prompt.
                         if (_voiceCaptureState.value !is VoiceCaptureState.Processing) reaskEchoPrompt = null
@@ -2851,6 +2852,31 @@ class ActionsViewModel @Inject constructor(
     }
 
     /**
+     * The controller mode for a slot-reply capture (#2585). A pending time or duration slot is captured as Command, so
+     * the timer mishear rules run as they do in chat ([chatCaptureModeFor]). Any other slot, or a place question, is
+     * SlotReply.
+     */
+    private fun slotReplyControllerMode(): VoiceCaptureMode =
+        _pendingSlot.value?.request?.missingSlot?.name
+            ?.let { chatCaptureModeFor(pendingSlot = it, placeDidYouMeanPending = false) }
+            ?: VoiceCaptureMode.SlotReply
+
+    /**
+     * The screen's mode for a controller event (#2585). A Command event while a slot reply is open is that reply, so it
+     * goes to the slot and not to a new command. Every other event keeps its mode.
+     */
+    private fun screenCaptureMode(eventMode: VoiceCaptureMode): VoiceCaptureMode {
+        if (eventMode != VoiceCaptureMode.Command) return eventMode
+        val screenMode = when (val state = _voiceCaptureState.value) {
+            is VoiceCaptureState.Preparing -> state.mode
+            is VoiceCaptureState.Listening -> state.mode
+            is VoiceCaptureState.Processing -> state.mode
+            VoiceCaptureState.Idle -> return eventMode
+        }
+        return if (screenMode == VoiceCaptureMode.SlotReply) VoiceCaptureMode.SlotReply else eventMode
+    }
+
+    /**
      * Opens the mic for [mode]. [userInitiated] = false marks an automatic start (command retry,
      * slot-reply re-arm, slot sheet safety net), which is refused while [backgroundPaused] (#1918).
      */
@@ -2890,9 +2916,10 @@ class ActionsViewModel @Inject constructor(
         unbindActionsVoiceSession()
         actionsVoiceAwaitingFinal = false
         _voiceCaptureState.value = VoiceCaptureState.Preparing(mode)
+        val controllerMode = if (mode == VoiceCaptureMode.SlotReply) slotReplyControllerMode() else mode
         actionsVoiceStartJob = viewModelScope.launch {
             when (
-                val result = voiceInputController.startListening(mode) { sessionId ->
+                val result = voiceInputController.startListening(controllerMode) { sessionId ->
                     bindActionsVoiceSession(sessionId, mode, attemptId)
                 }
             ) {

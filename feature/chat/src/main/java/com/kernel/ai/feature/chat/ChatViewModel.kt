@@ -19,6 +19,9 @@ import com.kernel.ai.core.inference.BackgroundStartRefusedException
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.BORING_MINIMAL_SYSTEM_PROMPT
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
 import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
@@ -111,6 +114,7 @@ import com.kernel.ai.core.permissions.repairsInAppPermissions
 import com.kernel.ai.core.permissions.requiredReply
 import com.kernel.ai.core.permissions.PermissionDenialClassifier
 import com.kernel.ai.core.voice.VoiceOutputController
+import com.kernel.ai.core.voice.VoiceOutputEngine
 import com.kernel.ai.core.voice.VoiceSpeakRequest
 import com.kernel.ai.core.voice.speakRetryPrompt
 import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
@@ -168,7 +172,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -193,6 +199,9 @@ import javax.inject.Inject
 private const val TAG = "KernelAI"
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
+
+/** Shown when heat ends a reply (#2324). */
+internal const val THERMAL_CRITICAL_NOTICE = "Your phone is too hot, so Jandal has paused. Try again when it cools down."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
@@ -310,6 +319,7 @@ class ChatViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
+    private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
 ) : ViewModel() {
     private enum class SubmitMode { Text, Voice }
 
@@ -317,6 +327,27 @@ class ChatViewModel @Inject constructor(
         // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
         greetingMatchGate.register(this) {
             conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
+        }
+        // #2324: at CRITICAL heat any generation ends at once. The engine is cancelled for every generation (title, profile and
+        // sweep included). The chat side (reset, notice) runs only for this chat's live turn. combine also catches a generation
+        // that starts while the tier is already CRITICAL.
+        viewModelScope.launch {
+            combine(thermalGovernor.tier, inferenceEngine.isGenerating) { tier, generating ->
+                tier == ThermalTier.CRITICAL && generating
+            }.distinctUntilChanged().filter { it }.collect {
+                Log.w(TAG, "Thermal CRITICAL: ending generation")
+                inferenceEngine.cancelGeneration()
+                val convId = conversationId
+                if (activeStreamingMsgId != null) {
+                    cancelGeneration()
+                    // The notice goes into the chat as an assistant message, not the error slot (which shows the quip).
+                    if (convId != null) {
+                        viewModelScope.launch {
+                            appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false, speak = false)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -700,7 +731,9 @@ class ChatViewModel @Inject constructor(
     private var activeStreamingThinking = StringBuilder()
     private var assistantSpeechJob: Job? = null
     private var suppressVoiceOutputForCurrentResponse = false
-    private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope)
+    private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope) {
+        thermalGovernor.tier.value >= ThermalTier.SEVERE
+    }
     private var spokenResponsesEnabled = true
     private var autoSpeakEnabled = true
     /** The auto-speak preference once it has loaded; null until then (#2530 opening). */
@@ -1152,9 +1185,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputPreferences.spokenResponsesEnabled.collect { enabled ->
                 spokenResponsesEnabled = enabled
-                if (enabled) {
-                    voiceOutputController.warmUp()
-                } else {
+                if (!enabled) {
                     awaitingVoicePlaybackCompletion = false
                     pendingVoiceReply = false
                     _voiceMode.value = null
@@ -1163,6 +1194,20 @@ class ChatViewModel @Inject constructor(
                     stopVoicePlayback()
                 }
             }
+        }
+        viewModelScope.launch {
+            // #2501: the Quick Actions toggle warms every engine, as before. Chat voice replies warm Inflect only,
+            // because Kokoro's warm-up follows the Quick Actions toggle (KokoroBackgroundWarmUp). Re-runs on each
+            // off-to-on change.
+            combine(
+                voiceOutputPreferences.spokenResponsesEnabled,
+                voiceOutputPreferences.autoSpeak,
+                voiceOutputPreferences.selectedEngine,
+            ) { quickActionsSpoken, chatVoiceReplies, engine ->
+                quickActionsSpoken || (chatVoiceReplies && engine == VoiceOutputEngine.InflectMicroExperimental)
+            }
+                .distinctUntilChanged()
+                .collect { warmNeeded -> if (warmNeeded) voiceOutputController.warmUp() }
         }
         viewModelScope.launch {
             voiceOutputPreferences.autoSpeak.collect { enabled ->
@@ -1539,16 +1584,55 @@ class ChatViewModel @Inject constructor(
         continuationProbe: Boolean,
         thinkingOff: Boolean,
         finalRetry: Boolean,
-    ): Flow<GenerationResult> = when {
-        abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
-        continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
-        thinkingOff -> inferenceEngine.generateWithoutThinking(
-            prompt,
-            debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
-            finalRetry = finalRetry,
+    ): Flow<GenerationResult> {
+        // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
+        if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
+        return when {
+            abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
+            continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
+            thinkingOff -> inferenceEngine.generateWithoutThinking(
+                prompt,
+                debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
+                finalRetry = finalRetry,
+            )
+            BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
+            else -> inferenceEngine.generate(prompt)
+        }
+    }
+
+    /**
+     * Loads Gemma-4 for a model turn if it is not ready. Returns false when the turn has already ended with a message:
+     * the heat notice at CRITICAL (#2324), or a still-loading message when the model is absent.
+     */
+    private suspend fun ensureModelForTurn(convId: String, safeRunIntentTest: Boolean, wikipediaFallbackText: String?): Boolean {
+        if (refuseModelTurnForHeat(convId)) return false
+        if (inferenceEngine.isReady.value) return true
+        initGemma4(safeModelTest = safeRunIntentTest)
+        if (inferenceEngine.isReady.value) return true
+        // Model still not ready (e.g. file absent) — tell the user and bail.
+        appendAssistantMessage(
+            convId,
+            wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
+            shouldIndex = false,
+            speak = !safeRunIntentTest,
+            persist = !safeRunIntentTest,
         )
-        BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
-        else -> inferenceEngine.generate(prompt)
+        return false
+    }
+
+    /** #2324: at CRITICAL heat, ends a model turn with the notice before any load. Returns true when refused. */
+    private suspend fun refuseModelTurnForHeat(convId: String): Boolean {
+        if (!thermalRefusesModelTurn()) return false
+        pendingVoiceReply = false
+        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
+        return true
+    }
+
+    /** True at CRITICAL heat, where a turn must not load or run the model (#2324). Logs each refusal. */
+    private fun thermalRefusesModelTurn(): Boolean {
+        if (thermalGovernor.tier.value != ThermalTier.CRITICAL) return false
+        Log.w(TAG, "Thermal CRITICAL: refusing a model turn")
+        return true
     }
 
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
@@ -2394,17 +2478,15 @@ class ChatViewModel @Inject constructor(
                 _voiceCaptureState.value is VoiceCaptureState.Listening ||
                 _voiceCaptureState.value is VoiceCaptureState.Processing)
 
-    /** Modes the chat mic can capture: a dictation, or a command while a slot question is pending. */
+    /** Modes the chat mic can capture: a dictation, a command, or a free-text slot reply while a slot question is pending. */
     private fun isChatMicEvent(mode: VoiceCaptureMode): Boolean =
-        mode == VoiceCaptureMode.Command || mode == VoiceCaptureMode.Dictation
+        mode == VoiceCaptureMode.Command || mode == VoiceCaptureMode.Dictation || mode == VoiceCaptureMode.SlotReply
 
-    /** Slot replies stay Command; any other chat mic press is a dictation (60 s cap, 1.5 s end silence). */
-    private fun chatCaptureMode(): VoiceCaptureMode =
-        if (conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null) {
-            VoiceCaptureMode.Command
-        } else {
-            VoiceCaptureMode.Dictation
-        }
+    /** The mode for a chat mic press; see [chatCaptureModeFor]. */
+    private fun chatCaptureMode(): VoiceCaptureMode = chatCaptureModeFor(
+        pendingSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name,
+        placeDidYouMeanPending = pendingPlaceDidYouMean != null,
+    )
 
     /**
      * #2079: the "Did you mean" question for a navigation or weather place that is a near miss of an NZ
@@ -3317,6 +3399,8 @@ class ChatViewModel @Inject constructor(
                 !isLoadSkillAbortProbeFollowUp &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
+                // #2324: the planner is a model turn, so CRITICAL heat refuses it even when the model is loaded.
+                if (refuseModelTurnForHeat(convId)) return@launch
                 if (!inferenceEngine.isReady.value) {
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
@@ -4075,21 +4159,8 @@ class ChatViewModel @Inject constructor(
                     return@launch
                 }
             }
-            // Lazy-init Gemma-4 if not yet loaded.
-            if (!inferenceEngine.isReady.value) {
-                initGemma4(safeModelTest = safeRunIntentTest)
-                if (!inferenceEngine.isReady.value) {
-                    // Model still not ready (e.g. file absent) — tell the user and bail.
-                    appendAssistantMessage(
-                        convId,
-                        wikipediaFallbackText ?: "Still loading the AI model, please try again in a moment.",
-                        shouldIndex = false,
-                        speak = !safeRunIntentTest,
-                        persist = !safeRunIntentTest,
-                    )
-                    return@launch
-                }
-            }
+            // Lazy-init Gemma-4 if not yet loaded (refused at CRITICAL heat, #2324).
+            if (!ensureModelForTurn(convId, safeRunIntentTest, wikipediaFallbackText)) return@launch
             // _isLoadingModel is always cleared by the outer finally block below.
 
             Log.d("KernelAI", "ADB_MODEL_STATE commandId=$commandId status=generating route=llm_fallthrough")
@@ -5308,14 +5379,19 @@ class ChatViewModel @Inject constructor(
                             pendingVoiceReply = false
                             _voiceCaptureState.value = VoiceCaptureState.Idle
                             stopVoicePlayback()
+                            // #2324: a heat refusal shows the notice in the bubble, not the generic error.
+                            val heatRefusal = result.message == THERMAL_CRITICAL_NOTICE
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
-                                        msg.copy(content = "Sorry, I ran into an error.", isStreaming = false)
+                                        msg.copy(
+                                            content = if (heatRefusal) THERMAL_CRITICAL_NOTICE else "Sorry, I ran into an error.",
+                                            isStreaming = false,
+                                        )
                                     } else msg
                                 }
                             }
-                            _error.value = result.message
+                            _error.value = if (heatRefusal) null else result.message
                             activeStreamingMsgId = null
                             activeStreamingPersistenceDisabled = false
                             activeStreamingContent = StringBuilder()
@@ -5893,7 +5969,8 @@ class ChatViewModel @Inject constructor(
         }
         liveTurns.clear()
         // Fire-and-forget episodic distillation on conversation close.
-        if (convId != null && !suppressCloseDistillationForSafeProbe) {
+        // #2324: not at SEVERE heat or above. The idle sweep catches up later.
+        if (convId != null && !suppressCloseDistillationForSafeProbe && thermalGovernor.tier.value < ThermalTier.SEVERE) {
             val lastDistilled = lastDistilledAt
             val hasMealPlannerHistory = runBlocking {
                 mealPlanSessionRepository.hasAnySessionForConversation(convId)
@@ -6609,3 +6686,20 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+/**
+ * Slots whose reply a timer mishear can change: a time or a duration (#2167). Their replies stay Command so the
+ * timer rules run. Any other pending slot is free text (a message body, a note, a list item), so it is SlotReply and
+ * the timer rules never rewrite it.
+ */
+internal val TIMER_REPLY_SLOTS: Set<String> = setOf("time", "time_of_day", "duration", "duration_seconds")
+
+/**
+ * The capture mode for a chat mic press (#2167). A pending timer or duration slot is Command, a free-text slot is
+ * SlotReply, a pending "did you mean" yes/no is Command, and any other press is a Dictation.
+ */
+internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Boolean): VoiceCaptureMode = when {
+    pendingSlot != null && pendingSlot in TIMER_REPLY_SLOTS -> VoiceCaptureMode.Command
+    pendingSlot != null -> VoiceCaptureMode.SlotReply
+    placeDidYouMeanPending -> VoiceCaptureMode.Command
+    else -> VoiceCaptureMode.Dictation
+}

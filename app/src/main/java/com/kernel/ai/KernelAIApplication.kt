@@ -45,6 +45,8 @@ import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
 import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
 import com.kernel.ai.core.memory.usecase.launchIdleSweep
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
@@ -99,6 +101,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
+    @Inject lateinit var thermalGovernor: ThermalGovernor
 
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)
@@ -142,6 +145,9 @@ class KernelAIApplication : Application(), Configuration.Provider {
             Log.e("KernelAI", "Kokoro background warm-up failed", error)
         },
     )
+
+    /** Process-lifetime scope that follows the thermal status (#2324). */
+    private val thermalScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Process-lifetime scope for the episodic distillation sweep. A failure in it is logged; the app keeps running. */
     private val episodicSweepScope = CoroutineScope(
@@ -246,6 +252,8 @@ class KernelAIApplication : Application(), Configuration.Provider {
         asr4allSizeSwitcher.get().start()
         // Loads the Kokoro engine ahead of the first reply when Kokoro is the active voice, once the chat model is ready.
         kokoroBackgroundWarmUp.start(kokoroWarmUpScope, inferenceEngine.isReady)
+        // Follows the device thermal status for the whole process (#2324). Background work reads its tier.
+        thermalScope.launch { thermalGovernor.observe() }
         // Re-distils chats whose distillation never completed (#2499). It runs only when the engine is ready and idle for
         // 20 s, and either the app is in the background or no chat screen is open. Heat and Battery Saver skip it. A user
         // action cancels a running sweep. The sweep's own generation does not count as user activity, so it never re-arms.
@@ -253,13 +261,14 @@ class KernelAIApplication : Application(), Configuration.Provider {
             val userGenerating = combine(inferenceEngine.isGenerating, episodicSweepRunning) { generating, sweeping ->
                 generating && !sweeping
             }
+            val heatState = combine(batteryState(), thermalGovernor.tier) { battery, tier -> battery to tier }
             val sweepGate = combine(
                 inferenceEngine.isReady,
                 userGenerating,
                 JandalActivityVisibility.foreground.map { !it },
                 EpisodicSweepActivity.chatOpen,
-                batteryState(),
-            ) { ready, busy, background, chatOpen, battery ->
+                heatState,
+            ) { ready, busy, background, chatOpen, (battery, thermal) ->
                 episodicSweepAllowed(
                     engineReady = ready,
                     userGenerating = busy,
@@ -267,6 +276,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
                     chatOpen = chatOpen,
                     batteryTempC = battery.tempC,
                     batterySaver = battery.batterySaver,
+                    thermalSevere = thermal == ThermalTier.SEVERE || thermal == ThermalTier.CRITICAL,
                 )
             }
             launchIdleSweep(

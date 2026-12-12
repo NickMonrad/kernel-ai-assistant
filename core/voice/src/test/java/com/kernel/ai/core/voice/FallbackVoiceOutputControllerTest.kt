@@ -120,6 +120,7 @@ class FallbackVoiceOutputControllerTest {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             coEvery { kokoro.warmUpIfHeadroom() } returns VoiceOutputResult.Unavailable("low memory")
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
 
             val controller = buildController()
             val result = controller.warmUp()
@@ -486,7 +487,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             val testScope = this
             every { inflect.stop() } answers { inflectModel.stopLater(testScope) }
-            coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.speak(any()) } returns VoiceOutputResult.Spoken
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(any()) } returns VoiceOutputResult.Spoken
@@ -628,7 +629,7 @@ class FallbackVoiceOutputControllerTest {
         runTest(dispatcher) {
             selectedEngine.value = VoiceOutputEngine.KokoroExperimental
             coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Spoken
-            coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("not installed")
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Unavailable("not installed")
             // The real Kokoro controller emits SpeakingStopped when its playback ends, before it hands the remainder on.
             coEvery { kokoro.speakWithRemainder(any(), any()) } coAnswers {
                 kokoroEvents.emit(VoiceOutputEvent.SpeakingStarted("First part."))
@@ -730,14 +731,14 @@ class FallbackVoiceOutputControllerTest {
     fun `speak routes to Inflect when Inflect engine is selected and available`() = runTest(dispatcher) {
         selectedEngine.value = VoiceOutputEngine.InflectMicroExperimental
         val request = VoiceSpeakRequest("Inflect debug")
-        coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.speak(request) } returns VoiceOutputResult.Spoken
 
         val controller = buildController()
         val result = controller.speak(request)
 
         assertEquals(VoiceOutputResult.Spoken, result)
-        coVerify(exactly = 1) { inflect.warmUp() }
+        coVerify(exactly = 1) { inflect.prepareForReply() }
         coVerify(exactly = 1) { inflect.speak(request) }
         coVerify(exactly = 0) { androidTts.speak(any()) }
     }
@@ -747,6 +748,7 @@ class FallbackVoiceOutputControllerTest {
         val request = VoiceSpeakRequest("Inflect stream")
         val inflectSession = mockk<VoiceOutputStreamingSession>()
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.openStreamingSession(request) } returns inflectSession
         coEvery { inflectSession.append("Inflect stream", true) } returns VoiceOutputResult.Spoken
 
@@ -765,6 +767,7 @@ class FallbackVoiceOutputControllerTest {
         val request = VoiceSpeakRequest("Inflect cancel")
         val inflectSession = mockk<VoiceOutputStreamingSession>()
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.openStreamingSession(request) } returns inflectSession
         coEvery { inflectSession.append(any(), any()) } returns VoiceOutputResult.Spoken
         coEvery { inflectSession.cancel() } just runs
@@ -785,6 +788,7 @@ class FallbackVoiceOutputControllerTest {
         val inflectSession = mockk<VoiceOutputStreamingSession>()
         val fullText = "It's 22 degrees. Today's high is 28."
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.openStreamingSession(request) } returns inflectSession
         coEvery { inflectSession.append("It's 22 degrees.", false) } returns VoiceOutputResult.Spoken
         coEvery { inflectSession.append("Today's high is 28.", true) } returns
@@ -807,6 +811,7 @@ class FallbackVoiceOutputControllerTest {
             val inflectSession = mockk<VoiceOutputStreamingSession>()
             val fullText = "The sky appears blue due to Rayleigh scattering."
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.openStreamingSession(request) } returns inflectSession
             coEvery { inflectSession.append("The sky appears blue due to ", false) } returns
                 VoiceOutputResult.Spoken
@@ -841,6 +846,7 @@ class FallbackVoiceOutputControllerTest {
             coEvery { kokoroSession.append("Rayleigh scattering.", true) } returns
                 VoiceOutputResult.Unavailable("Kokoro synthesis failed")
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.speak(request.copy(text = fullText)) } returns VoiceOutputResult.Spoken
 
             val session = buildController().openStreamingSession(request)
@@ -862,6 +868,7 @@ class FallbackVoiceOutputControllerTest {
         val lines = ttsLinesAfterMark()
         coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.speak(request) } returns VoiceOutputResult.Spoken
 
         buildController().speak(request)
@@ -877,6 +884,7 @@ class FallbackVoiceOutputControllerTest {
             val lines = ttsLinesAfterMark()
             coEvery { kokoro.warmUpForReply() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.openStreamingSession(any()) } returns mockk<VoiceOutputStreamingSession>(relaxed = true)
 
             buildController().openStreamingSession(request)
@@ -894,6 +902,7 @@ class FallbackVoiceOutputControllerTest {
         coEvery { kokoro.openStreamingSessionWithRemainder(request, any()) } returns kokoroSession
         coEvery { kokoroSession.append("Kia ora.", true) } returns VoiceOutputResult.Unavailable("Kokoro synthesis failed")
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.speak(request.copy(text = "Kia ora.")) } returns VoiceOutputResult.Spoken
 
         val session = buildController().openStreamingSession(request)
@@ -919,6 +928,7 @@ class FallbackVoiceOutputControllerTest {
             VoiceOutputResult.Spoken
         }
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.speak(request.copy(text = "Rest of reply.")) } returns VoiceOutputResult.Spoken
 
         val session = buildController().openStreamingSession(request)
@@ -939,6 +949,7 @@ class FallbackVoiceOutputControllerTest {
                 arg<suspend (String) -> VoiceOutputResult>(1).invoke("Rest of reply.")
             }
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.speak(request.copy(text = "Rest of reply.")) } returns VoiceOutputResult.Spoken
 
             buildController().speak(request)
@@ -954,6 +965,7 @@ class FallbackVoiceOutputControllerTest {
             val request = VoiceSpeakRequest("Kia ora")
             val lines = ttsLinesAfterMark()
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("Inflect model missing")
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Unavailable("Inflect model missing")
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(request) } returns VoiceOutputResult.Spoken
 
@@ -975,6 +987,7 @@ class FallbackVoiceOutputControllerTest {
         val lines = ttsLinesAfterMark()
         coEvery { kokoro.warmUp() } returns VoiceOutputResult.Unavailable("Kokoro stopped responding")
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
 
         buildController().warmUp()
 
@@ -995,6 +1008,7 @@ class FallbackVoiceOutputControllerTest {
             coEvery { kokoroSession.append("Kia ora.", true) } returns
                 VoiceOutputResult.Unavailable("Kokoro synthesis failed")
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("Inflect model missing")
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Unavailable("Inflect model missing")
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(request.copy(text = "Kia ora.")) } returns VoiceOutputResult.Spoken
 
@@ -1013,6 +1027,7 @@ class FallbackVoiceOutputControllerTest {
             val inflectSession = mockk<VoiceOutputStreamingSession>()
             val bufferedText = "The sky appears blue due to"
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.openStreamingSession(request) } returns inflectSession
             coEvery { inflectSession.append("The sky appears blue due to ", false) } returns
                 VoiceOutputResult.Spoken
@@ -1037,6 +1052,7 @@ class FallbackVoiceOutputControllerTest {
         val request = VoiceSpeakRequest("Fallback stream")
         val androidSession = mockk<VoiceOutputStreamingSession>()
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("models missing")
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Unavailable("models missing")
         coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
         coEvery { androidTts.openStreamingSession(request) } returns androidSession
 
@@ -1058,6 +1074,7 @@ class FallbackVoiceOutputControllerTest {
             val inflectSession = mockk<VoiceOutputStreamingSession>()
             val androidUnavailable = VoiceOutputResult.Unavailable("Android TTS unavailable")
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.openStreamingSession(request) } returns inflectSession
             coEvery { inflectSession.append("Response text", true) } returns
                 VoiceOutputResult.Unavailable("phonemizer failed")
@@ -1079,6 +1096,7 @@ class FallbackVoiceOutputControllerTest {
             val firstInflectSession = mockk<VoiceOutputStreamingSession>()
             val secondInflectSession = mockk<VoiceOutputStreamingSession>()
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.openStreamingSession(request) } returnsMany
                 listOf(firstInflectSession, secondInflectSession)
             coEvery { firstInflectSession.append("First response", true) } returns
@@ -1100,7 +1118,7 @@ class FallbackVoiceOutputControllerTest {
 
             assertEquals(VoiceOutputResult.Spoken, secondResult)
             assertEquals(VoiceOutputEngine.InflectMicroExperimental, selectedEngine.value)
-            coVerify(exactly = 2) { inflect.warmUp() }
+            coVerify(exactly = 2) { inflect.prepareForReply() }
             coVerify(exactly = 2) { inflect.openStreamingSession(request) }
             coVerify(exactly = 1) { androidTts.speak(any()) }
         }
@@ -1172,6 +1190,7 @@ class FallbackVoiceOutputControllerTest {
             VoiceOutputResult.Unavailable("This phone doesn't have enough free memory for Kokoro right now.")
         }
         coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+        coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
         coEvery { inflect.speak(any()) } returns VoiceOutputResult.Spoken
 
         val controller = buildController()
@@ -1425,6 +1444,7 @@ class FallbackVoiceOutputControllerTest {
                 arg<suspend (String) -> VoiceOutputResult>(1).invoke("Rest of reply.")
             }
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Spoken
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Spoken
             coEvery { inflect.speak(any()) } coAnswers {
                 delay(500)
                 inflectEvents.emit(VoiceOutputEvent.SpeakingStarted("Rest of reply."))
@@ -1467,6 +1487,7 @@ class FallbackVoiceOutputControllerTest {
                 remainder.captured("Rest of reply.")
             }
             coEvery { inflect.warmUp() } returns VoiceOutputResult.Unavailable("not installed")
+            coEvery { inflect.prepareForReply() } returns VoiceOutputResult.Unavailable("not installed")
             coEvery { androidTts.warmUp() } returns VoiceOutputResult.Spoken
             coEvery { androidTts.speak(request.copy(text = "Rest of reply.")) } coAnswers {
                 delay(550)
