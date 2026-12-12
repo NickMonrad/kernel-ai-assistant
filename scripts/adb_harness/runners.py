@@ -481,6 +481,7 @@ def run_llm_tools(dry_run: bool = False, case_ids: list[str] | None = None) -> i
         time.sleep(0.3)
         clear_logcat()
         time.sleep(0.5)
+        set_real_call_case_allowed(False)  # re-arm the per-case make_call hang-up
         case_boundary = f"__LLM_TOOLS_CASE_BOUNDARY_{tc.name}_{time.time_ns()}__"
         run_adb("shell", "log", "-t", LOGCAT_TAG, "-p", "i", case_boundary)
         # Synchronize the persistent stream before launching the case. Draining the

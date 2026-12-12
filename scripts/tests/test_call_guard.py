@@ -267,5 +267,50 @@ class CallGuardDeviceTests(unittest.TestCase):
         self.assertEqual(len([c for c in adb.call_args_list if c.args[-1:] == ("KEYCODE_ENDCALL",)]), 1)
 
 
+class LlmToolsArmingTest(unittest.TestCase):
+    def test_two_misrouted_cases_in_one_llm_tools_run_each_send_endcall(self) -> None:
+        import itertools
+        from adb_harness.cases import LLM_TOOLS_CASES
+
+        names = [tc.name for tc in LLM_TOOLS_CASES[:2]]
+        self.assertEqual(len(names), 2)
+        device.set_real_call_case_allowed(False)
+        adb_calls: list[tuple] = []
+        clock = itertools.count(10.0, 1.0)
+
+        def fake_device_run_adb(*args, **_kw):
+            adb_calls.append(args)
+            return ""
+
+        def misrouting_send_text(*_a, **_kw):
+            # Each case's dispatch shows make_call in the log; the device guard must act.
+            device.hang_up_if_call_dialled(MAKE_CALL)
+
+        with (
+            patch("adb_harness.runners.os.path.isfile", return_value=True),
+            patch("adb_harness.runners.logcat_start"),
+            patch("adb_harness.runners.run_adb"),
+            patch("adb_harness.runners.dismiss_notifications"),
+            patch("adb_harness.runners.clear_logcat"),
+            patch("adb_harness.runners.send_text", side_effect=misrouting_send_text),
+            patch("adb_harness.runners._keep_foreground_until_inference_starts"),
+            patch("adb_harness.runners.cleanup_clock_alerts", return_value=True),
+            patch("adb_harness.runners._clear_conversation"),
+            patch("adb_harness.runners.logcat_wait", return_value=""),
+            patch("adb_harness.runners.begin_local_llm_tools_capture", return_value=False),
+            patch("adb_harness.runners._poll_for_all_markers", return_value=(dict.fromkeys(
+                ("route", "native_tool", "legacy_tool", "skill_result", "message_saved",
+                 "tool_chip", "tool_sequence")), "")),
+            patch("adb_harness.runners.save_llm_tools_report", return_value=Path("report.json")),
+            patch("adb_harness.runners.time.sleep"),
+            patch("adb_harness.runners.time.monotonic", side_effect=lambda: next(clock)),
+            patch.object(device, "run_adb", side_effect=fake_device_run_adb),
+        ):
+            runners.run_llm_tools(case_ids=names)
+
+        endcalls = [a for a in adb_calls if a[-1:] == ("KEYCODE_ENDCALL",)]
+        self.assertEqual(len(endcalls), 2, f"expected one ENDCALL per case, got {len(endcalls)}")
+
+
 if __name__ == "__main__":
     unittest.main()
