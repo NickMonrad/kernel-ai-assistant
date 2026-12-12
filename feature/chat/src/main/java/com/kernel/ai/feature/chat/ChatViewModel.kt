@@ -3238,7 +3238,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
-            if (!safeRunIntentTest && slotFillerManager.hasPendingFor(convId)) {
+            // #2543 — a "remember ..." message is a new command, not the list name for an open "Which list?" question.
+            if (!safeRunIntentTest && slotFillerManager.takesReplyFor(convId, text)) {
                 if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
             }
 

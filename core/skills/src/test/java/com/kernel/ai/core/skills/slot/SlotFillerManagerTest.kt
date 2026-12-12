@@ -143,6 +143,43 @@ class SlotFillerManagerTest {
     }
 
     @Test
+    fun `a remember command drops an open list question, and only a list question (#2543)`() {
+        manager.startSlotFill(
+            conversationOne,
+            PendingSlotRequest(
+                intentName = "add_to_list",
+                existingParams = mapOf("item" to "apples, bread"),
+                missingSlot = SlotSpec("list_name", "Which list should I add them to?"),
+            ),
+        )
+        manager.startSlotFill(
+            conversationTwo,
+            PendingSlotRequest(
+                intentName = "save_memory",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec("content", "What would you like me to remember?"),
+            ),
+        )
+
+        assertFalse(manager.takesReplyFor(conversationOne, "Gemma, remember my packing list is passport, charger"))
+        assertFalse(manager.hasPendingFor(conversationOne))
+        assertFalse(manager.takesReplyFor(conversationOne, "Gemma, remember my packing list is passport, charger"))
+
+        // A plain list answer is still the answer to the list question, and any other question keeps its reply.
+        manager.startSlotFill(
+            conversationOne,
+            PendingSlotRequest(
+                intentName = "add_to_list",
+                existingParams = mapOf("item" to "apples"),
+                missingSlot = SlotSpec("list_name", "Which list should I add it to?"),
+            ),
+        )
+        assertTrue(manager.takesReplyFor(conversationOne, "shopping"))
+        assertTrue(manager.takesReplyFor(conversationTwo, "remember that the code is 4417"))
+        assertTrue(manager.hasPendingFor(conversationTwo))
+    }
+
+    @Test
     fun `create list preserves leading words in legitimate list names`() {
         manager.startSlotFill(
             conversationOne,

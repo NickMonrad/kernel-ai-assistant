@@ -266,4 +266,35 @@ class QuickIntentRouterResidualsDeviceTest {
     fun addAppleAndEggsToListKeepsTheItemText() {
         assertRegexParam("add apples and eggs to the shopping list", "add_to_list", "item", "apples and eggs")
     }
+
+    // #2543 on device: "remember" is a save_memory with or without "Gemma," in front; a named dictated list adds without
+    // asking which list; an unnamed one asks.
+    @Test
+    fun rememberListSentenceIsSaveMemoryWithOrWithoutWakeWord() {
+        assertRegexParam(
+            "remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+        assertRegexParam(
+            "Gemma, remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+    }
+
+    @Test
+    fun namedDictatedListWithWakeWordAddsWithoutAsking() {
+        assertRegexParam("Gemma, my packing list is passport, charger, adapter", "add_to_list", "list_name", "packing list")
+        assertRegexParam("my packing list is passport, charger, adapter", "add_to_list", "list_name", "packing list")
+    }
+
+    @Test
+    fun unnamedDictatedListWithWakeWordStillAsksWhichList() {
+        val result = router.route("Gemma, here is my list: passport, charger, adapter")
+        assertTrue("unnamed dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        assertEquals("list_name", (result as QuickIntentRouter.RouteResult.NeedsSlot).missingSlot.name)
+    }
 }

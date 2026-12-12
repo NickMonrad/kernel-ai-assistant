@@ -274,7 +274,7 @@ class QuickIntentRouter(
     private val MUTATING_LIST_INTENTS = setOf("add_to_list", "create_list", "remove_from_list")
     // #2488 — dictated-list shapes. The lead-in is optional ("ok, so here is my ..."); modifiers are dropped from a list name.
     private val DICTATED_LEAD =
-        """(?:(?:ok|okay|so|right|alright)[,\s]++){0,3}(?:(?:here(?:'s|\s++is)|this\s++is|these\s++are)\s++)?my\s++"""
+        """$WAKE_NAME_LEAD(?:(?:ok|okay|so|right|alright)[,\s]++){0,3}(?:(?:here(?:'s|\s++is)|this\s++is|these\s++are)\s++)?my\s++"""
     private val DICTATED_ITEM_MAX_WORDS = 4
     private val DICTATED_CLAUSE_WORDS = setOf(
         "i", "i'm", "i've", "i'd", "i'll", "im", "ive", "but", "so", "because", "want", "need", "am", "is", "are",
@@ -5093,7 +5093,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "save_memory",
             regex = Regex(
-                """^(?:(?:can|could|would)\s+you\s+|please\s+)?remember\s+(?:that\s+)?[:\-–]?\s*(?!(?:this|that|it)\b)(\S.+)""",
+                """^$WAKE_NAME_LEAD(?:(?:can|could|would)\s+you\s+|please\s+)?remember\s+(?:that\s+)?[:\-–]?\s*(?!(?:this|that|it)\b)(\S.+)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> mapOf("content" to match.groupValues[1].trim()) },
@@ -6113,6 +6113,20 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+        /** #2543 — an optional wake word or assistant name before a command: "Gemma, ", "Jandal, ", "Hey Jandal, ". */
+        private const val WAKE_NAME_LEAD = """(?:(?:hey\s+)?(?:jandal|gemma)[,\s]+)?"""
+
+        private val REMEMBER_COMMAND_RE = Regex(
+            """^$WAKE_NAME_LEAD(?:(?:can|could|would)\s+you\s+|please\s+)?remember\b""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * #2543 — true when [input] is a "remember ..." command, with or without a wake word or name in front. Such a message
+         * is a new save_memory command, never the answer to an open "Which list?" question.
+         */
+        fun isRememberCommand(input: String): Boolean = REMEMBER_COMMAND_RE.containsMatchIn(input.trim())
+
         private val TRAILING_ALARM_LABEL_REGEX = Regex(
             """\bfor\s+(.+?)(?=\s+(?:at|on|by|from|for|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|$)""",
             RegexOption.IGNORE_CASE,

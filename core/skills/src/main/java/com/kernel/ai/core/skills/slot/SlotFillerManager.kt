@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.slot
 
+import com.kernel.ai.core.skills.QuickIntentRouter
 import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.intent.IntentContractRegistry
 import com.kernel.ai.core.skills.natives.isAmbiguousCalendarTime
@@ -47,6 +48,23 @@ class SlotFillerManager @Inject constructor(
     val hasPending: Boolean get() = pendingRequests.isNotEmpty()
 
     fun hasPendingFor(conversationId: String): Boolean = pendingRequests.containsKey(conversationId)
+
+    /**
+     * True when [message] answers the open question for [conversationId]. #2543 — a "remember ..." message is a new command,
+     * not the list name for an open "Which list?" question: that question is dropped, and the message is not an answer.
+     */
+    fun takesReplyFor(conversationId: String, message: String): Boolean {
+        if (!hasPendingFor(conversationId)) return false
+        if (QuickIntentRouter.isRememberCommand(message) && dropListQuestionFor(conversationId)) return false
+        return true
+    }
+
+    private fun dropListQuestionFor(conversationId: String): Boolean {
+        val pending = pendingRequests[conversationId] ?: return false
+        if (pending.missingSlot.name != "list_name") return false
+        dropPending(conversationId)
+        return true
+    }
 
     val pendingRequest: PendingSlotRequest? get() = pendingRequests.values.firstOrNull()
 
