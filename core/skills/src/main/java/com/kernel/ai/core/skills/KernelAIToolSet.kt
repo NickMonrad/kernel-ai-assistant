@@ -220,6 +220,23 @@ class KernelAIToolSet @Inject constructor(
         private const val UNKNOWN_INTENT_SUGGESTION_COUNT = 3
         private const val MIN_SUGGESTION_DISTANCE = 3
 
+        // #2463 — after an unknown-intent hint, open_app Settings is refused: it opens Settings without doing the request.
+        internal const val SETTINGS_AFTER_HINT_REPLY =
+            "I can't change that setting directly. You can do it in Settings."
+        private val SETTINGS_APP_TARGETS = setOf(
+            "settings",
+            "system settings",
+            "android settings",
+            "com.android.settings",
+        )
+
+        /** True when an open_app target names the system Settings app ("Settings", "settings app", the settings package). */
+        internal fun isSettingsAppTarget(appName: String?): Boolean {
+            val key = appName?.trim()?.trim('"', '\'', '`', '.', '!', '?')?.lowercase(Locale.ROOT)
+                ?.removePrefix("the ")?.removeSuffix(" app")?.trim() ?: return false
+            return key in SETTINGS_APP_TARGETS
+        }
+
         // Handler aliases (e.g. get_list) and separator variants still dispatch, so they are not unknown.
         internal fun isUnknownRunIntentName(
             intentName: String,
@@ -912,6 +929,33 @@ class KernelAIToolSet @Inject constructor(
             lastToolResult = UnknownIntentReplies.replyFor(resolvedIntentName)
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
+            terminalToolIsIntentHint = true
+            return toolResult
+        }
+
+        // #2463 — the model reaches for open_app Settings after an unknown-intent hint when the real request is unsupported.
+        // Launching Settings does not do the request, so this turn gets an honest failure instead. Per-turn state only:
+        // unknownIntentHintsThisTurn is reset by resetTurnState(). A direct "open settings" with no hint still runs.
+        if (resolvedIntentName == "open_app" &&
+            unknownIntentHintsThisTurn > 0 &&
+            isSettingsAppTarget(args["app_name"])
+        ) {
+            Log.i(TAG, "ToolSet: open_app Settings refused after an unknown run_intent hint")
+            val toolResult = mapOf("status" to "error", "error" to SETTINGS_AFTER_HINT_REPLY)
+            recordLocalToolResult(
+                diagnosticOrder,
+                "SettingsAfterHint",
+                SETTINGS_AFTER_HINT_REPLY,
+                toolResult,
+                succeeded = false,
+                directReply = false,
+                deliveredToModel = true,
+            )
+            recordRunIntentRejected(IntentOutcome.FAILURE)
+            lastToolResult = SETTINGS_AFTER_HINT_REPLY
+            recordToolOutcome("run_intent", succeeded = false)
+            captureTerminalResult("run_intent")
+            // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
             terminalToolIsIntentHint = true
             return toolResult
         }
