@@ -339,12 +339,12 @@ class ChatViewModel @Inject constructor(
                 inferenceEngine.cancelGeneration()
                 val convId = conversationId
                 if (activeStreamingMsgId != null) {
+                    // cancelGeneration() clears the voice turn, so note it first: the notice is spoken only for a voice turn (#2579).
+                    val voiceTurn = pendingVoiceReply
                     cancelGeneration()
                     // The notice goes into the chat as an assistant message, not the error slot (which shows the quip).
                     if (convId != null) {
-                        viewModelScope.launch {
-                            appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false, speak = false)
-                        }
+                        viewModelScope.launch { appendThermalNotice(convId, voiceTurn) }
                     }
                 }
             }
@@ -1624,9 +1624,18 @@ class ChatViewModel @Inject constructor(
     /** #2324: at CRITICAL heat, ends a model turn with the notice before any load. Returns true when refused. */
     private suspend fun refuseModelTurnForHeat(convId: String): Boolean {
         if (!thermalRefusesModelTurn()) return false
-        pendingVoiceReply = false
-        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
+        appendThermalNotice(convId)
         return true
+    }
+
+    /**
+     * Adds the CRITICAL heat notice to the chat (#2324). It is spoken only when a reply of this turn would be spoken:
+     * speech on and the turn came from voice (#2579). [voiceTurn] is read before any reset of the turn state.
+     */
+    private suspend fun appendThermalNotice(convId: String, voiceTurn: Boolean = pendingVoiceReply) {
+        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false, speak = false)
+        pendingVoiceReply = voiceTurn
+        speakAssistantReplyIfNeeded(THERMAL_CRITICAL_NOTICE)
     }
 
     /** True at CRITICAL heat, where a turn must not load or run the model (#2324). Logs each refusal. */
@@ -5406,6 +5415,7 @@ class ChatViewModel @Inject constructor(
                         is GenerationResult.Error -> {
                             generationResultReceived = true
                             generationErrored = true
+                            val voiceTurn = pendingVoiceReply
                             _voiceMode.value = null
                             pendingVoiceReply = false
                             _voiceCaptureState.value = VoiceCaptureState.Idle
@@ -5423,6 +5433,11 @@ class ChatViewModel @Inject constructor(
                                 }
                             }
                             _error.value = if (heatRefusal) null else result.message
+                            // #2579: the notice is spoken on the same terms as any reply.
+                            if (heatRefusal) {
+                                pendingVoiceReply = voiceTurn
+                                speakAssistantReplyIfNeeded(THERMAL_CRITICAL_NOTICE)
+                            }
                             activeStreamingMsgId = null
                             activeStreamingPersistenceDisabled = false
                             activeStreamingContent = StringBuilder()

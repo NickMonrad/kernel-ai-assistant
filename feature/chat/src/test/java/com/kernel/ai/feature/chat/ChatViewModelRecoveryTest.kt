@@ -45,7 +45,12 @@ import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.SlotValidationResult
 import com.kernel.ai.core.voice.StartListeningCuePlayer
+import com.kernel.ai.core.voice.VoiceCaptureMode
 import com.kernel.ai.core.voice.VoiceInputController
+import com.kernel.ai.core.voice.VoiceInputEvent
+import com.kernel.ai.core.voice.VoiceInputStartResult
+import com.kernel.ai.core.voice.VoiceSpeakRequest
+import kotlinx.coroutines.flow.MutableSharedFlow
 import com.kernel.ai.core.voice.VoiceOutputController
 import com.kernel.ai.core.voice.VoiceOutputPreferences
 import com.kernel.ai.core.inference.auth.HuggingFaceAuthRepository
@@ -318,6 +323,66 @@ class ChatViewModelRecoveryTest {
         advanceUntilIdle()
 
         verify(atLeast = 1) { slotFillerManager.consumesReplyOrDropsQuestion(any(), "milk") }
+    }
+
+    /** Speech on or off for the reply, with the thermal notice's speech recorded (#2579). */
+    private fun speechSettings(on: Boolean) {
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(on)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(on)
+    }
+
+    private fun noticeSpoken(): Boolean = try {
+        coVerify(atLeast = 1) {
+            voiceOutputController.openStreamingSession(match<VoiceSpeakRequest> { it.text.contains("too hot") })
+        }
+        true
+    } catch (_: Throwable) {
+        // MockK reports "no matching call" as an error: the notice was not spoken.
+        false
+    }
+
+    @Test
+    fun `the CRITICAL notice is spoken on a voice turn with speech on`() = runTest(dispatcher) {
+        speechSettings(on = true)
+        val voiceEvents = MutableSharedFlow<VoiceInputEvent>()
+        every { voiceInputController.events } returns voiceEvents
+        coEvery { voiceInputController.startListening(any()) } returns VoiceInputStartResult.Started(1L)
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "tell me a joke", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        assertEquals(true, noticeSpoken())
+    }
+
+    @Test
+    fun `the CRITICAL notice is silent on a typed turn with speech off`() = runTest(dispatcher) {
+        speechSettings(on = false)
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        assertEquals(false, noticeSpoken())
+    }
+
+    @Test
+    fun `the CRITICAL notice is silent on a typed turn even with speech on, as any typed reply is`() = runTest(dispatcher) {
+        speechSettings(on = true)
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(false, noticeSpoken())
     }
 
     @Test
