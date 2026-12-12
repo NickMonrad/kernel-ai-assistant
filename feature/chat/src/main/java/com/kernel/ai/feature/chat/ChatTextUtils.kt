@@ -1238,6 +1238,9 @@ internal fun teReoSoundAlikeMatch(subject: String, teReoWords: List<String>): St
     val wanted = soundKey(subject)
     if (wanted.length < SOUND_MATCH_MIN_KEY_LENGTH) return null
     val vowels = soundVowelCount(wanted)
+    // Two edits only for a multi-word subject (#2587 review M1): a single English word ("tamarillo", "maturity")
+    // must not reach a te reo word two edits away.
+    val multiWord = spellingTokens(subject).size >= 2
     // (word, lookup key, distance) for each candidate that passes the first-sound, vowel and bound checks. The bound
     // comes from the shorter key, so a short English word ("Mallory") cannot reach a shorter te reo word ("Maori")
     // by one edit. The first sound must match too, so "Lorena" does not reach "Mōrena" (#2587 review L1).
@@ -1246,7 +1249,8 @@ internal fun teReoSoundAlikeMatch(subject: String, teReoWords: List<String>): St
         val key = soundKey(word)
         if (soundVowelCount(key) != vowels || key.first() != wanted.first()) continue
         val distance = editDistance(wanted, key)
-        if (distance <= soundDistanceBound(minOf(wanted.length, key.length))) {
+        val bound = soundDistanceBound(minOf(wanted.length, key.length)).let { if (multiWord) it else minOf(it, 1) }
+        if (distance <= bound) {
             hits += Triple(word, nzLookupKey(word), distance)
         }
     }
@@ -1254,9 +1258,12 @@ internal fun teReoSoundAlikeMatch(subject: String, teReoWords: List<String>): St
     return hits.filter { it.third == best }.distinctBy { it.second }.singleOrNull()?.first
 }
 
-/** Folds te reo spelling for an exact comparison: case, macrons and spacing gone, "wh" as "w", "ng" as "n". */
+/**
+ * Folds te reo spelling for an exact comparison: case, macrons and spacing gone, "wh" as "w". "ng" is kept, so
+ * "manga" does not fold to "mana" (#2587 review M2).
+ */
 private fun foldTeReoSpelling(text: String): String =
-    nzLookupKey(text).replace("wh", "w").replace("ng", "n")
+    nzLookupKey(text).replace("wh", "w")
 
 /**
  * #2587 (review H1): a subject that already passes the te reo spelling gate may match only a word that is equal to it

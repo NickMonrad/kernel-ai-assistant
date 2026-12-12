@@ -43,6 +43,14 @@ class SoundAlikeRealAssetsTest {
     }
 
     @Test
+    fun `single english words one edit or two from a te reo word get no curated reply on the real assets`() {
+        listOf("tamarillo", "maturity", "metadata", "makarrata", "talarico", "annemarie", "manga").forEach { word ->
+            val answer = reply("how do you say $word")
+            assertFalse(answer?.startsWith("Here's how I say it") == true, "$word -> $answer")
+        }
+    }
+
+    @Test
     fun `the issue's mangles route to their te reo words on the real assets`() {
         assertEquals("Here's how I say it: Tangihanga. $TE_AKA_PRONUNCIATION_POINTER", reply("how do you say Tangy Hanger"))
         assertEquals("Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER", reply("how do you say Wakatane"))

@@ -2206,6 +2206,35 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `the first-sound guard blocks a two-word subject one edit from a te reo word`() {
+            // "dangi hanga" is one edit from tangihanga with the same vowels and length, so only the first-sound guard stops it.
+            assertNull(teReoSoundAlikeMatch("Dangy Hanga", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `a seven-letter key allows one edit, not two, even for a two-word subject`() {
+            // "tamarie" (two words: "tama rie") is two edits from tamariki; both keys are 7 to 8 letters with no doubles.
+            assertNull(teReoSoundAlikeMatch("Tama rie", listOf("Tamariki")))
+        }
+
+        @Test
+        fun `a single english word gets only one edit even at eight letters`() {
+            // "tamarire" is two edits from tamariki at eight letters; a single word is capped at one edit.
+            assertNull(teReoSoundAlikeMatch("Tamarire", listOf("Tamariki")))
+        }
+
+        @Test
+        fun `a tie between two eight-letter candidates falls through to the model`() {
+            // "tamariku" is one edit from both tamariki and tamarike; the tie must return null, not the first word.
+            assertNull(teReoSoundAlikeMatch("Tamariku", listOf("Tamariki", "Tamarike")))
+        }
+
+        @Test
+        fun `the exact spelling fold keeps ng, so manga is not mana`() {
+            assertNull(teReoExactSpellingMatch("manga", listOf("Mana")))
+        }
+
+        @Test
         fun `ordinary English words in the how do you say frame get no sound-alike te reo reply`() {
             // Te-reo-shaped English ("tea", "pie", "tomato") already gets the Te Aka pointer from the spelling gate;
             // that existing behaviour is not a sound-alike match, so only a sound-alike reply counts as a false match.
