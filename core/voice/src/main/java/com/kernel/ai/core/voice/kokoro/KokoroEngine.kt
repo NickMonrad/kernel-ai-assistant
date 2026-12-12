@@ -53,6 +53,9 @@ internal open class KokoroEngine(
             phonemeOverride = {
                 PronunciationLexicon.phonemesFor(it, PronunciationLexicon.Engine.KOKORO, phonemizer.accent)
             },
+            phraseRuns = {
+                PronunciationLexicon.phonemeRuns(it, PronunciationLexicon.Engine.KOKORO, phonemizer.accent)
+            },
         )
         val chunks = KokoroTts.partition(phonemes, KokoroTts.MAX_TOKENS - 2)
         require(chunks.isNotEmpty()) { "Kokoro phonemization produced no chunks" }
