@@ -1,5 +1,7 @@
 package com.kernel.ai.core.voice.kokoro
 
+import com.kernel.ai.core.voice.INFLECT_SELECT_MAX_MEDIAN_RTF
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -313,7 +315,7 @@ class KokoroSpeedTestTest {
             memoryDetails = "MemAvailable=1290 MiB availMem=2000 MiB threshold=1280 MiB lowMemory=false",
         )
 
-        val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF)
+        val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF, thermalField)
 
         assertTrue(line.contains("passes=[0.800,0.850,0.840]"), line)
         assertTrue(line.contains("median=0.840"), line)
@@ -322,6 +324,7 @@ class KokoroSpeedTestTest {
         assertTrue(line.contains("verdict=too_slow"), line)
         assertTrue(line.contains("warmUp=none"), line)
         assertTrue(line.contains("MemAvailable=1290 MiB"), line)
+        assertTrue(line.contains("thermal="), line)
     }
 
     @Test
@@ -329,16 +332,44 @@ class KokoroSpeedTestTest {
         val passed = kokoroSpeedCheckLogLine(
             KokoroSpeedResult.Measured(1.0, 0.5, 0.5, null, runs = listOf(run(0.5)), medianRealTimeFactor = 0.5, memoryDetails = "MemAvailable=3000 MiB"),
             KOKORO_SELECT_MAX_MEDIAN_RTF,
+            thermalField,
         )
         assertTrue(passed.contains("verdict=pass"), passed)
+        assertTrue(passed.contains("thermal=2"), passed)
 
         val refused = kokoroSpeedCheckLogLine(
             KokoroSpeedResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE, details = "MemAvailable=1216 MiB", memoryShort = true),
             KOKORO_SELECT_MAX_MEDIAN_RTF,
+            thermalField,
         )
         assertTrue(refused.contains("memoryShort=true"), refused)
+        assertTrue(refused.contains("thermal=2"), refused)
         assertTrue(refused.contains("MemAvailable=1216 MiB"), refused)
     }
+
+    @Test
+    fun the_inflect_log_line_carries_the_label_the_threshold_and_thermal() {
+        val inflect = kokoroSpeedCheckLogLine(
+            KokoroSpeedResult.Measured(1.0, 0.5, 0.5, null, runs = listOf(run(0.5)), medianRealTimeFactor = 0.5),
+            INFLECT_SELECT_MAX_MEDIAN_RTF,
+            thermalField,
+            label = "Inflect check:",
+        )
+        assertTrue(inflect.startsWith("Inflect check: "), inflect)
+        assertTrue(inflect.contains("threshold=" + String.format(Locale.ROOT, "%.2f", INFLECT_SELECT_MAX_MEDIAN_RTF)), inflect)
+        assertTrue(inflect.contains("thermal=2"), inflect)
+
+        val refused = kokoroSpeedCheckLogLine(
+            KokoroSpeedResult.Unavailable("Inflect runner is not initialized."),
+            INFLECT_SELECT_MAX_MEDIAN_RTF,
+            thermalField,
+            label = "Inflect check:",
+        )
+        assertTrue(refused.startsWith("Inflect check: unavailable"), refused)
+        assertTrue(refused.contains("thermal=2"), refused)
+    }
+
+    private val thermalField = "thermal=2 tier=2 headroom=0.40"
 
     private fun run(rtf: Double) = KokoroSpeedResult.Measured.Run(
         audioSeconds = 1.0,
