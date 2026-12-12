@@ -61,4 +61,21 @@ class QuickIntentRouterForgetMemoryTest {
     fun neverMindUsesFallThroughInsteadOfForgetting(input: String) {
         isNotForgetMemory(input)
     }
+
+    @Test
+    fun forgottenReminderStillRoutesToAddReminder() {
+        val result = router.route("don't forget to remind me to call mum at 5")
+        val name = when (result) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.intentName
+            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
+            else -> null
+        }
+        assertEquals("add_reminder", name, "was $result")
+    }
+
+    @Test
+    fun letMeForgetNeverRoutesToForgetMemory() {
+        isNotForgetMemory("don't let me forget to call mum at 5")
+        isNotForgetMemory("don't let me forget that I'm allergic to nuts")
+    }
 }
