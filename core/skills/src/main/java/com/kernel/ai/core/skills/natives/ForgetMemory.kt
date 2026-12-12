@@ -176,6 +176,8 @@ object ForgetMemoryMatcher {
      */
     fun selection(matches: List<ForgetMemoryCandidate>, choice: String?): List<ForgetMemoryCandidate>? = when {
         choice == "all" -> matches
+        choice == "both" -> matches.takeIf { matches.size == 2 }
+        choice == "last" -> matches.lastOrNull()?.let { listOf(it) }
         choice != null -> choice.toIntOrNull()?.takeIf { it in 1..matches.size }?.let { listOf(matches[it - 1]) }
         nearDuplicates(matches) -> matches
         else -> null
@@ -217,10 +219,16 @@ object ForgetMemoryReplies {
         return n in QuickIntentRouter.NEGATIONS.map { normalised(it) }.toSet() || n in KEEP_PHRASES
     }
 
-    /** "all" for "all of them" and similar; "1".."5" for "the first one" and similar; null otherwise. */
+    /**
+     * "all" for "all of them" and similar; "both" for two items; "last" for "the last one"; "1".."5" for "the first one",
+     * "two" and similar; null otherwise. A leading "yes" and a trailing "please" are ignored.
+     */
     fun choice(text: String): String? {
-        val n = normalised(text)
+        var n = normalised(text)
+        n = n.removePrefix("yes ").removeSuffix(" please").trim()
         if (n in ALL_PHRASES) return "all"
+        if (n in BOTH_PHRASES) return "both"
+        if (n in LAST_PHRASES) return "last"
         return ORDINALS.entries.firstOrNull { (_, words) -> n in words }?.key?.toString()
     }
 
@@ -228,20 +236,26 @@ object ForgetMemoryReplies {
         text.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim().replace(Regex("\\s+"), " ")
 
     private val ORDINALS: Map<Int, Set<String>> = mapOf(
-        1 to setOf("1", "first", "the first", "the first one", "first one", "number 1", "number one", "the 1st", "1st"),
-        2 to setOf("2", "second", "the second", "the second one", "second one", "number 2", "number two", "the 2nd", "2nd"),
-        3 to setOf("3", "third", "the third", "the third one", "third one", "number 3", "number three", "the 3rd", "3rd"),
-        4 to setOf("4", "fourth", "the fourth", "the fourth one", "fourth one", "number 4", "number four", "the 4th", "4th"),
-        5 to setOf("5", "fifth", "the fifth", "the fifth one", "fifth one", "number 5", "number five", "the 5th", "5th"),
+        1 to setOf("1", "one", "first", "the first", "the first one", "first one", "number 1", "number one", "the 1st", "1st"),
+        2 to setOf("2", "two", "second", "the second", "the second one", "second one", "number 2", "number two", "the 2nd", "2nd"),
+        3 to setOf("3", "three", "third", "the third", "the third one", "third one", "number 3", "number three", "the 3rd", "3rd"),
+        4 to setOf("4", "four", "fourth", "the fourth", "the fourth one", "fourth one", "number 4", "number four", "the 4th", "4th"),
+        5 to setOf("5", "five", "fifth", "the fifth", "the fifth one", "fifth one", "number 5", "number five", "the 5th", "5th"),
     )
 
     private val ALL_PHRASES = setOf(
-        "all", "all of them", "all of those", "both", "both of them", "yes all", "yes all of them", "yes both",
-        "yes all of them please", "yes delete all", "delete all", "delete them all", "yes delete them all",
-        "all of them please", "yes all please",
+        "all", "all of them", "all of those", "yes all", "yes all of them", "yes delete all", "delete all",
+        "delete them all", "yes delete them all", "all of them please", "yes all please",
     )
 
-    private val KEEP_PHRASES = setOf("keep it", "keep them", "keep that", "keep those", "leave it", "leave them")
+    private val BOTH_PHRASES = setOf("both", "both of them", "both of those", "yes both", "yes both of them")
+
+    private val LAST_PHRASES = setOf("last", "the last", "last one", "the last one", "last of them", "the last of them")
+
+    private val KEEP_PHRASES = setOf(
+        "keep it", "keep them", "keep that", "keep those", "leave it", "leave them",
+        "none", "neither", "none of them", "don t", "dont",
+    )
 
     private val YES_PHRASES: Set<String> = setOf(
         "yes", "yeah", "yep", "yup", "sure", "ok", "okay",

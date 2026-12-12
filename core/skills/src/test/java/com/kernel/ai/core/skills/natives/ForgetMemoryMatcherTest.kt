@@ -174,4 +174,34 @@ class ForgetMemoryMatcherTest {
         assertTrue(ForgetMemoryReplies.isNegation("keep it"))
         assertFalse(ForgetMemoryReplies.isNegation("yes"))
     }
+
+    @Test
+    fun numberWordsAndLastAreChoices() {
+        assertEquals("2", ForgetMemoryReplies.choice("two"))
+        assertEquals("2", ForgetMemoryReplies.choice("Two"))
+        assertEquals("1", ForgetMemoryReplies.choice("one"))
+        assertEquals("1", ForgetMemoryReplies.choice("yes, the first one"))
+        assertEquals("1", ForgetMemoryReplies.choice("the first one please"))
+        assertEquals("last", ForgetMemoryReplies.choice("the last one"))
+        assertEquals("all", ForgetMemoryReplies.choice("yes, all"))
+    }
+
+    @Test
+    fun bothMeansTwoItemsOnly() {
+        val a = ForgetMemoryCandidate("a", "Nick likes tea", isCore = true)
+        val b = ForgetMemoryCandidate("b", "Nick likes coffee", isCore = true)
+        val c = ForgetMemoryCandidate("c", "Nick likes chess", isCore = true)
+        assertEquals("both", ForgetMemoryReplies.choice("both"))
+        assertEquals(listOf(a, b), ForgetMemoryMatcher.selection(listOf(a, b), "both"))
+        assertEquals(null, ForgetMemoryMatcher.selection(listOf(a, b, c), "both"))
+        assertEquals(listOf(c), ForgetMemoryMatcher.selection(listOf(a, b, c), "last"))
+    }
+
+    @Test
+    fun noneNeitherAndDontAreKeeps() {
+        assertTrue(ForgetMemoryReplies.isNegation("none"))
+        assertTrue(ForgetMemoryReplies.isNegation("neither"))
+        assertTrue(ForgetMemoryReplies.isNegation("none of them"))
+        assertTrue(ForgetMemoryReplies.isNegation("don't"))
+    }
 }

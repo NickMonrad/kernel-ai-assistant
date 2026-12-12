@@ -517,4 +517,20 @@ class ChatViewModelForgetMemoryTest {
         assertEquals(emptyList<String>(), deletedIds)
         assertTrue(vm.getConversationAsText().contains("That's expired."))
     }
+
+    @Test
+    fun aPlainYesReAskThenTwoDeletesItemTwo() = runTest(dispatcher) {
+        memories = listOf(
+            ForgetMemoryCandidate("core-3", "Nick likes tea", isCore = true),
+            ForgetMemoryCandidate("core-4", "Nick likes coffee", isCore = true),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that Nick likes")
+        say(vm, "yes")
+        say(vm, "two")
+
+        assertEquals(listOf("core-4"), deletedIds)
+    }
 }

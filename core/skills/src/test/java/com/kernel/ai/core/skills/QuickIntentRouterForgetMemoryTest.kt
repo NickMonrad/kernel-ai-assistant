@@ -55,6 +55,32 @@ class QuickIntentRouterForgetMemoryTest {
     }
 
     @Test
+    fun clockAndReminderCancelRequestsFallThroughToTheCommand() {
+        isNotForgetMemory("forget that alarm")
+        isNotForgetMemory("forget that timer")
+        isNotForgetMemory("forget that reminder")
+        isNotForgetMemory("forget that alarm at 7")
+        isNotForgetMemory("forget that my timer")
+        isNotForgetMemory("forget that reminder about mum")
+        isNotForgetMemory("forget that I want a timer for 5 minutes")
+    }
+
+    @Test
+    fun explicitMemoryAboutAClockStillRoutesToMemory() {
+        assertEquals("the alarm", forgetQuery("delete the memory about the alarm"))
+        assertEquals("the timer", forgetQuery("delete the memory about the timer"))
+    }
+
+    @Test
+    fun factsAboutThePhoneAndTheUserStayMemories() {
+        assertEquals("I play tennis", forgetQuery("forget that I play tennis"))
+        assertEquals("my dog is called Max", forgetQuery("forget that my dog is called Max"))
+        assertEquals("my reminder app is Todoist", forgetQuery("forget that my reminder app is Todoist"))
+        assertEquals("I hate setting alarms", forgetQuery("forget that I hate setting alarms"))
+        assertEquals("my car is blue", forgetQuery("forget that my car is blue"))
+    }
+
+    @Test
     fun aRemainderThatIsItselfACommandFallsThrough() {
         isNotForgetMemory("forget that weather in Auckland")
         isNotForgetMemory("forget that timer for 5 minutes")
