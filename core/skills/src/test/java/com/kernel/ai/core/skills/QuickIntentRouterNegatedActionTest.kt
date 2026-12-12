@@ -80,6 +80,8 @@ class QuickIntentRouterNegatedActionTest {
         fun negatedCommands(): Stream<Arguments> = Stream.of(
             Arguments.of("can't set a timer for 5 minutes"),
             Arguments.of("cannot set a timer for 5 minutes"),
+            Arguments.of("I don't want you to set a timer"),
+            Arguments.of("I don't need you to set an alarm for 7am"),
             Arguments.of("Jandal won't set a timer for 5 minutes"),
             Arguments.of("wont set a timer for 5 minutes"),
             Arguments.of("Jandal didn't set my alarm for 7am"),

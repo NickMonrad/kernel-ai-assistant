@@ -406,7 +406,7 @@ class QuickIntentRouter(
     // "remind me not to eat late" (the infinitive "to" is not in the list) and "set an alarm, don't be late" (no verb
     // after "be") still route. "can you set a timer" has no negation and routes.
     private val NEGATED_ACTION_CLAUSE_RE = Regex(
-        """\b(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|wasn['’]?t|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|never|not)\s+(?:(?:you|me|i|we|just|also|even|really|actually|ever|yet|be|have|been)\s+)*(?:set|setting|create|add|make|start|schedule|book|remind|cancel|delete|remove|clear|dismiss|stop|turn|switch|enable|disable|text|send|call|ring|dial|play|open|save|note|log|remember)\b.*?(?=[.!?,;:](?:\s|$)|$)""",
+        """\b(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|wasn['’]?t|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|never|not)\s+(?:(?:you|me|i|we|just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*(?:set|setting|create|add|make|start|schedule|book|remind|cancel|delete|remove|clear|dismiss|stop|turn|switch|enable|disable|text|send|call|ring|dial|play|open|save|note|log|remember)\b.*?(?=[.!?,;:](?:\s|$)|$)""",
         RegexOption.IGNORE_CASE,
     )
     private val NEGATED_CLAUSE_EDGE_RE = Regex(
