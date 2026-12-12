@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills
 
+import com.kernel.ai.core.skills.natives.ForgetMemoryMatcher
 import android.util.Log
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
@@ -5829,9 +5830,41 @@ class QuickIntentRouter(
     // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Birthdays and
     // important dates keep their removal rules.
     private val FORGET_MEMORY_RE = Regex(
-        """^(?:forget\s+(?:that|what\s+i\s+said\s+about)|delete\s+the\s+memory\s+about)\s+(?!.*\b(?:birthdays?|anniversary|important\s+(?:dates?|days?))\b)(\S.*?)\s*[.!?]*$""",
+        """^(?:kia\s+ora[,]?\s+)?(?:jandal[,]?\s+)?(?:forget\s+(?:that|what\s+i\s+said\s+about|everything\s+i\s+(?:told|said)\s+(?:you\s+)?about)|(?:forget|remove|delete|erase)\s+the\s+memory\s+about)\s+(\S.*?)\s*[.!?]*$""",
         RegexOption.IGNORE_CASE,
     )
+
+    // #2581 — a forget phrase whose remainder is a command, a conversational object or a date/timer/birthday rule is not a
+    // memory request: it falls through to the normal routing, as before. Verbs and connectors are checked at the start
+    // and after "and"/"then", so "I live in Auckland and set an alarm" is vetoed too.
+    private val FORGET_COMMAND_VERBS =
+        "set|setting|play|add|remind|call|text|send|open|turn|start|stop|cancel|create|book|schedule|navigate|take|show|tell|" +
+            "what|whats|how|when|where|why|who|remember|note|save|delete|remove|find|check|read|dial|message|launch|" +
+            "switch|enable|disable|toggle|convert|calculate|translate|search"
+    private val FORGET_CONNECTOR_START_RE = Regex("""^(?:and|or|then|but)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_COMMAND_START_RE = Regex("""^(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_AND_COMMAND_RE = Regex("""(?:\b(?:and|then|but)|[,;])\s+(?:$FORGET_COMMAND_VERBS)\b""", RegexOption.IGNORE_CASE)
+    private val FORGET_CONVERSATIONAL_RE = Regex(
+        """^(?:one|ones|idea|question|answer|day|thing|that|this|it|last|never\s*mind|i\s+asked|i\s+said|i\s+told)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FORGET_RULE_OBJECT_RE = Regex(
+        """\b(?:alarms?|timers?|reminders?|birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [query] (the phrase after "forget that …") must not become a forget_memory request. */
+    private fun forgetMemoryQueryVetoed(query: String): Boolean {
+        if (ForgetMemoryMatcher.tokens(query).isEmpty()) return true
+        if (FORGET_CONNECTOR_START_RE.containsMatchIn(query)) return true
+        if (FORGET_COMMAND_START_RE.containsMatchIn(query)) return true
+        if (FORGET_AND_COMMAND_RE.containsMatchIn(query)) return true
+        if (FORGET_CONVERSATIONAL_RE.containsMatchIn(query)) return true
+        if (FORGET_RULE_OBJECT_RE.containsMatchIn(query)) return true
+        // A remainder that is itself a regex command ("play some music", "what's the weather") is a command, not a memory.
+        val asCommand = routeUnguarded(query)
+        return asCommand is RouteResult.RegexMatch && asCommand.intent.intentName != "forget_memory"
+    }
 
     private fun routeUnguarded(input: String): RouteResult {
         // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
@@ -5851,9 +5884,10 @@ class QuickIntentRouter(
         }
         // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
         FORGET_MEMORY_RE.matchEntire(trimmed)?.let { match ->
-            return RouteResult.RegexMatch(
-                MatchedIntent(intentName = "forget_memory", params = mapOf("query" to match.groupValues[1].trim()), source = "regex"),
-            )
+            val query = match.groupValues[1].trim()
+            if (!forgetMemoryQueryVetoed(query)) {
+                return RouteResult.RegexMatch(MatchedIntent(intentName = "forget_memory", params = mapOf("query" to query), source = "regex"))
+            }
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||

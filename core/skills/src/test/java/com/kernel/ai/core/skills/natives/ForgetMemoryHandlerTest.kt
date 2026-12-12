@@ -71,7 +71,45 @@ class ForgetMemoryHandlerTest {
         handler.handle("forget_memory", mapOf("query" to query))
     }
 
-    private fun confirm(): SkillResult = runBlocking { handler.handle("confirm_forget_memory", emptyMap()) }
+    private fun confirm(): SkillResult = runBlocking {
+        handler.handle("confirm_forget_memory", pending.pendingParams() ?: emptyMap())
+    }
+
+    @Test
+    fun aHoldExpiresAfterTheTimeoutAndDeletesNothing() {
+        var now = 1_000L
+        pending.nowMs = { now }
+        forget("I'm allergic to nuts")
+        now += ForgetMemoryPending.TIMEOUT_MS + 1
+
+        assertFalse(pending.isAwaitingConfirmation())
+        val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun aNoMatchReplacesAnEarlierHold() {
+        forget("I'm allergic to nuts")
+        forget("my bank account number")
+
+        assertFalse(pending.isAwaitingConfirmation())
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, confirm().let { (it as SkillResult.DirectReply).content })
+    }
+
+    @Test
+    fun confirmWithIdsThatAreNotTheHeldOnesDeletesNothingAndReleasesTheHold() {
+        forget("I'm allergic to nuts")
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", mapOf(ForgetMemoryPending.PARAM_IDS to "core-2")) },
+        )
+
+        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+        assertFalse(pending.isAwaitingConfirmation())
+    }
 
     @Test
     fun forgetAsksAboutTheMatchedMemoryAndDeletesNothing() {

@@ -31,6 +31,16 @@ class QuickIntentRouterForgetMemoryTest {
     }
 
     @Test
+    fun commaJoinedCommandAfterForgetIsNotAMemoryRequest() {
+        isNotForgetMemory("forget that I wanted pizza, add sushi to the list")
+    }
+
+    @Test
+    fun trailingPoliteWordsStillRouteToForgetMemory() {
+        assertEquals("I like cats please", forgetQuery("forget that I like cats please"))
+    }
+
+    @Test
     fun forgetWhatISaidAboutNamesTheMemory() {
         assertEquals("my dentist", forgetQuery("forget what I said about my dentist"))
     }

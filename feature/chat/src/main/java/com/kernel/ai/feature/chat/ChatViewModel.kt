@@ -66,6 +66,7 @@ import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
+import com.kernel.ai.core.skills.natives.ForgetMemoryReplies
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
@@ -1488,6 +1489,7 @@ class ChatViewModel @Inject constructor(
         turnsSinceReset = 0
         historyReplayReason = null
         pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
         return try {
             if (deferPromptInstallToFirstTurn) {
                 installFullSystemPrompt()
@@ -2991,6 +2993,7 @@ class ChatViewModel @Inject constructor(
                     savedStateHandle["minimalContext"] = false
                     slotFillerManager.cancel()
                     pendingConfirmationIntent = null
+                    forgetMemoryPending?.clear()
                 }
                 // A safe-run intent test replays history, and that rebuild is its reset (#1920).
                 if (safeRunIntentTest) {
@@ -3250,7 +3253,8 @@ class ChatViewModel @Inject constructor(
             // needed confirmation, dispatch zero-param intents directly. Parameterized
             // intents (no extracted params) inject systemContext for E4B extraction.
             val pendingConfirmation = if (safeRunIntentTest) null else pendingConfirmationIntent
-            if (pendingConfirmation != null && QuickIntentRouter.isAffirmation(text)) {
+            if (pendingConfirmation != null && (QuickIntentRouter.isAffirmation(text) ||
+                    (pendingConfirmation.intentName == "confirm_forget_memory" && ForgetMemoryReplies.isYes(text)))) {
                 pendingConfirmationIntent = null
                 isDeviceActionExchange = true
 
@@ -3368,6 +3372,7 @@ class ChatViewModel @Inject constructor(
             } else if (pendingConfirmation != null) {
                 // Non-affirmation — user moved on; clear the pending confirmation
                 pendingConfirmationIntent = null
+                forgetMemoryPending?.clear()
             }
             val weatherFollowUpLocation = if (safeRunIntentTest) {
                 null
@@ -3426,6 +3431,7 @@ class ChatViewModel @Inject constructor(
                         null
                     } else {
                         pendingConfirmationIntent = null
+                        forgetMemoryPending?.clear()
                         routeResult.intent
                     }
                 }
@@ -3470,6 +3476,7 @@ class ChatViewModel @Inject constructor(
                     )
             if (isPersonalMemoryRecall) {
                 pendingConfirmationIntent = null
+                forgetMemoryPending?.clear()
                 val searchMemory = skillRegistry.get("search_memory")
                 if (searchMemory == null) {
                     appendAssistantMessage(
@@ -3747,12 +3754,14 @@ class ChatViewModel @Inject constructor(
                     placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
                     // #2581 — a forget_memory question that found a memory waits for a yes. The yes is routed to
                     // confirm_forget_memory, which deletes that memory; the skill deletes nothing on its own.
-                    if (matchedIntent.intentName == "forget_memory" && forgetMemoryPending?.isAwaitingConfirmation() == true) {
-                        pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
-                            intentName = "confirm_forget_memory",
-                            params = emptyMap(),
-                            source = "conversation",
-                        )
+                    if (matchedIntent.intentName == "forget_memory") {
+                        forgetMemoryPending?.pendingParams()?.let { ids ->
+                            pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
+                                intentName = "confirm_forget_memory",
+                                params = ids,
+                                source = "conversation",
+                            )
+                        }
                     }
                     when (skillResult) {
                         is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
@@ -6210,6 +6219,7 @@ class ChatViewModel @Inject constructor(
                 turnsSinceReset = 0
                 historyReplayReason = null
                 pendingConfirmationIntent = null
+                forgetMemoryPending?.clear()
 
                 // 9. Rebuild system prompt now that backend + settings are resolved
                 inferenceEngine.updateSystemPrompt(buildSystemPrompt())
