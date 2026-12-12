@@ -196,6 +196,20 @@ class KokoroReplyMemoryGateTest {
     }
 
     @Test
+    fun `a refused reply with nothing queued hands the whole reply back, so the fallback speaks it`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        var remainderCalls = 0
+
+        val result = controller().speakWithRemainder(
+            VoiceSpeakRequest(text = "Hello there."),
+            speakRemainder = { remainderCalls++; VoiceOutputResult.Spoken },
+        )
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message == KOKORO_LOW_MEMORY_MESSAGE, "got $result")
+        assertEquals(0, remainderCalls, "nothing was spoken, so the remainder hook must not run")
+    }
+
+    @Test
     fun `a low-memory speed check sends no notice`() = runBlocking {
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
         val kokoro = controller()

@@ -22,6 +22,8 @@ import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
 import com.kernel.ai.core.voice.kokoro.KokoroSetup
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedCheckCache
 import com.kernel.ai.core.voice.kokoro.KokoroVoiceOutputController
+import com.kernel.ai.core.voice.kokoro.KOKORO_LOW_MEMORY_MESSAGE
+import com.kernel.ai.core.voice.VoiceOutputCopy
 import com.kernel.ai.core.memory.usecase.ChatModelLoadResult
 import com.kernel.ai.core.memory.usecase.ChatModelLoader
 import com.kernel.ai.core.voice.PiperVoiceSetup
@@ -843,6 +845,48 @@ class VoiceViewModelTest {
             ),
             viewModel.uiState.value.kokoroSpeed,
         )
+    }
+
+    @Test
+    fun `a memory-short check records no speed verdict, so the cached pass is left alone`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = KOKORO_LOW_MEMORY_MESSAGE,
+            details = "MemAvailable=1266 MiB threshold=1280 MiB",
+            memoryShort = true,
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { kokoroSpeedCheckCache.recordNotPassed() }
+        coVerify(exactly = 0) { kokoroSpeedCheckCache.recordPass() }
+    }
+
+    @Test
+    fun `a Kokoro sample refused for memory says why instead of the generic failure`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a Kokoro sample after a passing check refused for memory says why`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE, viewModel.uiState.value.kokoroSampleError)
     }
 
     @Test

@@ -912,12 +912,17 @@ class VoiceViewModel @Inject constructor(
         return states.isNotEmpty() && states.all { it is DownloadState.Downloaded }
     }
 
+    /** Why a Kokoro sample did not play: the memory refusal names the cause (#2586), anything else keeps the generic line. */
+    private fun kokoroSampleFailure(message: String): String =
+        if (VoiceOutputCopy.isKokoroMemoryRefusal(message)) VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE else VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE
+
     private suspend fun applyKokoroCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so it is cached either way (#2174).
-        if (result is KokoroSpeedResult.Measured && result.allowsKokoro) {
-            kokoroSpeedCheckCache.recordPass()
-        } else {
-            kokoroSpeedCheckCache.recordNotPassed()
+        // A memory refusal is no speed verdict (#2586): it leaves the cached pass as it was.
+        when {
+            result is KokoroSpeedResult.Measured && result.allowsKokoro -> kokoroSpeedCheckCache.recordPass()
+            result is KokoroSpeedResult.Unavailable && result.memoryShort -> Unit
+            else -> kokoroSpeedCheckCache.recordNotPassed()
         }
         val current = _uiState.value.selectedOutputEngine
         when {
@@ -933,7 +938,7 @@ class VoiceViewModel @Inject constructor(
                 selectKokoroEngine()
                 val sample = kokoroVoiceOutputController.speak(VoiceSpeakRequest(text = VoiceOutputCopy.SAMPLE_TEXT))
                 _uiState.update {
-                    it.copy(kokoroSampleError = if (sample is VoiceOutputResult.Unavailable) VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE else null)
+                    it.copy(kokoroSampleError = (sample as? VoiceOutputResult.Unavailable)?.let { kokoroSampleFailure(it.message) })
                 }
             }
             else -> _uiState.update {
@@ -1115,7 +1120,13 @@ class VoiceViewModel @Inject constructor(
                     it.copy(
                         activeVoiceSample = null,
                         activeSampleVoice = null,
-                        voiceSampleError = if (result is VoiceOutputResult.Unavailable) SAMPLE_FAILED_MESSAGE else null,
+                        voiceSampleError = (result as? VoiceOutputResult.Unavailable)?.let {
+                            if (card == VoiceSampleCard.KOKORO && VoiceOutputCopy.isKokoroMemoryRefusal(it.message)) {
+                                VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE
+                            } else {
+                                SAMPLE_FAILED_MESSAGE
+                            }
+                        },
                     )
                 }
             }
