@@ -9,6 +9,7 @@ import com.kernel.ai.core.voice.VoiceCaptureTapHolder
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.OutputStreamWriter
 
 /**
@@ -18,6 +19,8 @@ import java.io.OutputStreamWriter
  *
  *     adb shell am broadcast -n ai.jandal.assistant.debug/com.kernel.ai.debug.capture.VoiceCaptureTapReceiver \
  *       --ez on true --ei postroll_ms 1000
+ *
+ * `postroll_ms` is clamped to 0..2000.
  *
  * Disable with `--ez on false`. Per capture: `s<session>.pcm` (16 kHz mono int16 LE, the raw mic audio) and
  * `s<session>.csv` (one row per chunk: sample offset in ms, speech, hint, armed, endpoint reason, post-roll flag).
@@ -36,7 +39,7 @@ class VoiceCaptureTapReceiver : BroadcastReceiver() {
             Log.i(TAG, "capture tap off")
             return
         }
-        val postRoll = intent.getIntExtra(EXTRA_POSTROLL_MS, 0).coerceIn(0, 3_000) * 16
+        val postRoll = intent.getIntExtra(EXTRA_POSTROLL_MS, 0).coerceIn(0, MAX_POSTROLL_MS) * 16
         val dir = File(context.applicationContext.filesDir, DIR).apply { mkdirs() }
         VoiceCaptureTapHolder.tap = FileTap(dir, postRoll)
         Log.i(TAG, "capture tap on postroll_samples=$postRoll")
@@ -49,10 +52,16 @@ class VoiceCaptureTapReceiver : BroadcastReceiver() {
 
         override fun onStart(sessionId: Long) {
             onEnd()
-            pcm = FileOutputStream(File(dir, "s$sessionId.pcm"))
-            csv = BufferedWriter(OutputStreamWriter(FileOutputStream(File(dir, "s$sessionId.csv"))))
-            csv?.write("offset_ms,n,speech,hint,armed,reason,postroll\n")
             offsetSamples = 0L
+            // A full disk or a read-only dir must not crash the voice read loop: the capture just goes unrecorded.
+            try {
+                pcm = FileOutputStream(File(dir, "s$sessionId.pcm"))
+                csv = BufferedWriter(OutputStreamWriter(FileOutputStream(File(dir, "s$sessionId.csv"))))
+                csv?.write("offset_ms,n,speech,hint,armed,reason,postroll\n")
+            } catch (e: IOException) {
+                Log.w(TAG, "capture tap could not open session $sessionId: ${e.javaClass.simpleName}")
+                onEnd()
+            }
         }
 
         override fun onChunk(
@@ -88,5 +97,7 @@ class VoiceCaptureTapReceiver : BroadcastReceiver() {
         private const val DIR = "capture-2167"
         private const val EXTRA_ON = "on"
         private const val EXTRA_POSTROLL_MS = "postroll_ms"
+        /** Post-roll delays the final decode by its length, so the debug tap caps it at 2 s. */
+        private const val MAX_POSTROLL_MS = 2_000
     }
 }

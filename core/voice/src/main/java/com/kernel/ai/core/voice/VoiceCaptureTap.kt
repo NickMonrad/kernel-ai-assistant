@@ -9,7 +9,11 @@ package com.kernel.ai.core.voice
  * audio just after the cut can be inspected.
  */
 interface VoiceCaptureTap {
-    /** Samples to keep reading after the endpoint, tapped but not decoded. 0 ends the capture at the endpoint. */
+    /**
+     * Samples to keep reading after the endpoint, tapped but not decoded. 0 ends the capture at the endpoint.
+     * Post-roll delays the final decode by its length, because the decode runs only after the post-roll chunks are read.
+     * The debug receiver caps it at 2000 ms.
+     */
     val postRollSamples: Int get() = 0
 
     /** A capture started (before the first chunk). */
