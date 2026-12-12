@@ -74,21 +74,32 @@ class VoiceCaptureTapReceiver : BroadcastReceiver() {
             postRoll: Boolean,
         ) {
             val out = pcm ?: return
-            val bytes = ByteArray(n * 2)
-            for (i in 0 until n) {
-                bytes[2 * i] = (samples[i].toInt() and 0xff).toByte()
-                bytes[2 * i + 1] = (samples[i].toInt() shr 8).toByte()
+            try {
+                val bytes = ByteArray(n * 2)
+                for (i in 0 until n) {
+                    bytes[2 * i] = (samples[i].toInt() and 0xff).toByte()
+                    bytes[2 * i + 1] = (samples[i].toInt() shr 8).toByte()
+                }
+                out.write(bytes)
+                csv?.write("${offsetSamples * 1000 / 16_000},$n,$speech,$hint,$armed,${reason ?: "-"},$postRoll\n")
+                offsetSamples += n
+            } catch (e: IOException) {
+                // A failed write must not reach the voice read loop: stop recording this capture and keep it running.
+                Log.w(TAG, "capture tap write failed: ${e.javaClass.simpleName}")
+                onEnd()
             }
-            out.write(bytes)
-            csv?.write("${offsetSamples * 1000 / 16_000},$n,$speech,$hint,$armed,${reason ?: "-"},$postRoll\n")
-            offsetSamples += n
         }
 
         override fun onEnd() {
-            pcm?.close()
-            csv?.close()
-            pcm = null
-            csv = null
+            try {
+                pcm?.close()
+                csv?.close()
+            } catch (e: IOException) {
+                Log.w(TAG, "capture tap close failed: ${e.javaClass.simpleName}")
+            } finally {
+                pcm = null
+                csv = null
+            }
         }
     }
 
