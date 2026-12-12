@@ -857,6 +857,12 @@ _MAX_TEARDOWN_ALARM_CANCELS = 5
 _ALARM_CANCELLED_RESULTS = frozenset({"success", "success_no_llm", "direct_reply"})
 _clock_set_sent = False      # a clock-setting case was actually sent this run
 _alarm_routes_run = 0        # set_alarm routes that actually ran this run
+_reminder_tasks_run: list[str] = []  # reminder tasks sent this run, cleared by the teardown
+_REMINDER_TASK_RE = re.compile(r"\bto\s+(.+)$", re.IGNORECASE)
+# Trailing day/time words are not part of the reminder's task text.
+_REMINDER_TIME_SUFFIX_RE = re.compile(
+    r"\s+(?:at|on|tomorrow|tonight|next|this|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|evening)\b.*$",
+    re.IGNORECASE)
 
 
 def _is_clock_setting(tc: TestCase) -> bool:
@@ -864,11 +870,24 @@ def _is_clock_setting(tc: TestCase) -> bool:
         a in _CLOCK_SET_INTENTS for a in (tc.allowed_intents or []))
 
 
+def _reminder_task(message: str) -> str | None:
+    """The task text of a reminder prompt: "remind me at 9am to call the dentist" -> "call the dentist"."""
+    m = _REMINDER_TASK_RE.search(message)
+    if m is None:
+        return None
+    task = _REMINDER_TIME_SUFFIX_RE.sub("", m.group(1)).strip()
+    return task or None
+
+
 def _begin_case(tc: TestCase, allow_real_calls: bool) -> None:
     """Called just before a case is sent: arms the teardown and the call guard."""
     global _clock_set_sent
     if _is_clock_setting(tc):
         _clock_set_sent = True
+    if tc.expect_intent == "add_reminder":
+        task = _reminder_task(tc.message)
+        if task is not None:
+            _reminder_tasks_run.append(task)
     set_real_call_case_allowed(allow_real_calls and places_real_call(tc))
 
 
@@ -894,12 +913,13 @@ def _last_result(logcat: str, intent: str) -> str | None:
 
 
 def _clock_teardown() -> None:
-    """Clear timers and the alarms this run set. Runs in a ``finally``, so aborted runs clean up too.
+    """Clear the timers, reminders and alarms this run set. Runs in a ``finally``, so aborted runs clean up too.
 
-    Timers: "cancel all timers" (all=true). Alarms: the bare cancel removes only the NEXT
-    alarm, so it is sent at most once per set_alarm route that actually ran, and stops at
-    "No app alarms to cancel". With no alarm route run, no alarm cancel is sent. This can
-    still remove an alarm that existed before the run.
+    Timers: "cancel all timers" (all=true). Reminders: there is no debug clear, so each reminder
+    the run set is removed by a typed "remove <task> from my reminders" (to-do list, exact text).
+    Alarms: the bare cancel removes only the NEXT alarm, so it is sent at most once per set_alarm
+    route that actually ran, and stops at "No app alarms to cancel". With no alarm route run, no
+    alarm cancel is sent. This can still remove an alarm that existed before the run.
     """
     print()
     print("  [teardown] clearing clock items the run set ...")
@@ -911,6 +931,18 @@ def _clock_teardown() -> None:
             print(f"  [teardown]   cancel all timers -> {result}")
     except Exception as exc:
         print(f"  [teardown] WARNING: timer cancel failed: {exc}")
+
+    for task in dict.fromkeys(_reminder_tasks_run):  # each distinct task once, in run order
+        msg = f"remove {task} from my reminders"
+        try:
+            result = _last_result(_teardown_send(msg, "remove_from_list"), "remove_from_list")
+        except Exception as exc:
+            print(f"  [teardown] WARNING: reminder removal failed: {exc}")
+            continue
+        if result is None:
+            print(f"  [teardown] WARNING: \"{msg}\" returned no remove_from_list result — reminder may remain")
+        else:
+            print(f"  [teardown]   {msg} -> {result}")
 
     if _alarm_routes_run == 0:
         print("  [teardown]   no set_alarm route ran — no alarm cancel sent")
@@ -955,6 +987,7 @@ def _run_with_teardown(dry_run: bool, body, kwargs: dict) -> int:
     global _clock_set_sent, _alarm_routes_run
     _clock_set_sent = False
     _alarm_routes_run = 0
+    _reminder_tasks_run.clear()
     try:
         return body(dry_run=dry_run, **kwargs)
     finally:
@@ -976,7 +1009,8 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
               timeout_download: float | None = None,
               timeout_engine: float | None = None,
               cumulative_reset_interval: int | None = None,
-              allow_real_calls: bool = False) -> int:
+              allow_real_calls: bool = False,
+              allow_long_clock: bool = False) -> int:
 
     """Execute all test cases. Returns non-zero on failures.
 
@@ -1006,6 +1040,7 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
             exclude_tags=exclude_tags,
             case_ids=case_ids,
             allow_real_calls=allow_real_calls,
+            allow_long_clock=allow_long_clock,
         )
 
         # Print filter summary
@@ -1307,6 +1342,7 @@ def _run_tests_body(dry_run: bool = False, post_pr: bool = False, start_phase: s
         exclude_tags=exclude_tags,
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
+        allow_long_clock=allow_long_clock,
     )
 
     # Print filter summary if any non-phase filter is active
@@ -2267,7 +2303,8 @@ def _run_isolated_body(dry_run: bool = False,
                          unlock_pin: str | None = None,
                          timeout_download: float | None = None,
                          timeout_engine: float | None = None,
-                         allow_real_calls: bool = False) -> int:
+                         allow_real_calls: bool = False,
+                         allow_long_clock: bool = False) -> int:
     """Run each selected phase as an isolated unit with app restart between phases.
 
     Each phase gets its own warmup, test execution, and cleanup cycle.
@@ -2292,6 +2329,7 @@ def _run_isolated_body(dry_run: bool = False,
         exclude_tags=exclude_tags,
         case_ids=case_ids,
         allow_real_calls=allow_real_calls,
+        allow_long_clock=allow_long_clock,
     )
 
     if not selected_tests:
