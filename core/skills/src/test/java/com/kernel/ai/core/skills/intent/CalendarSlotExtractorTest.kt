@@ -264,6 +264,28 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
+    fun `dotted and colon clock times are times, not all day (#2536)`() {
+        assertEquals("19:30", extractParams("add dentist at 7.30 tomorrow to my calendar")["time"])
+        assertEquals("09:15", extractParams("add dentist tomorrow at 9.15")["time"])
+        assertEquals("19:30", extractParams("add dentist at 7:30 tomorrow")["time"])
+    }
+
+    @Test
+    fun `a decimal before a duration unit is still not a time, and June 5 3 keeps 15 00 (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 1.5 hours")["time"])
+        assertEquals("15:00", extractParams("add stay on June 5 3 for 1.5 nights")["time"])
+    }
+
+    @Test
+    fun `this evening after a day and month is a day part (#2536)`() {
+        val asked = extractParams("add dentist on June 5 3 this evening")
+        assertEquals("5 June", asked["date"])
+        assertEquals("true", asked[CalendarSlotExtractor.AMBIGUOUS_TIME_KEY])
+        assertEquals("19:00", extractParams("add dentist on June 5 7 this evening")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 7 this evening")["date"])
+    }
+
+    @Test
     fun `a day and month in the title does not replace tonight (#2536)`() {
         assertEquals("tonight", extractParams("add football tonight at 7 may be cancelled to my calendar")["date"])
         assertEquals("19:00", extractParams("add football tonight at 7 may be cancelled to my calendar")["time"])

@@ -255,14 +255,16 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // The bare-digit alternative guards against ordinals ("for 9th" → time=09:00)
         // by rejecting numbers followed by st/nd/rd/th or additional digits.
         private const val TIME_CLOCK_GROUP =
-            """(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)|\d{1,2}(?::\d{2})?(?![.,]\d)(?!\s*(?:st|nd|rd|th|\d))(?!\s*(?:hours?|hrs?|h|mins?|minutes?|days?|nights?|weeks?|people|guests?|persons?)\b))(?!\s*(?:am|pm|a\.m\.?|p\.m\.?))"""
+            """(noon|midnight|\d{1,2}(?:[:.]\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?)|\d{1,2}(?:[:.]\d{2})?(?!\s*(?:st|nd|rd|th|\d))(?!(?:\.\d+)?\s*(?:hours?|hrs?|h|mins?|minutes?|days?|nights?|weeks?|people|guests?|persons?)\b))(?!\s*(?:am|pm|a\.m\.?|p\.m\.?))"""
         // A bare number before a duration or head count is not a time ("for 2 hours", "for 2h", "for 3 nights", #2536).
-        // A decimal is not one either ("for 1.5 hours").
+        // A decimal before a duration unit is not a time ("for 1.5 hours"); "7.30" and "9.15" are clock times (#2536).
         // The "at"/"for" must start a word: "great 8" is not "at 8" (#2536).
         private val REGEX_TIME = Regex("""(?<![a-z])(?:at|@|for)\s+$TIME_CLOCK_GROUP""")
         /** The "at <time>" form alone, which [extract] reads before a "for <time>" (#2521 review). */
         private val REGEX_TIME_AT = Regex("""(?<![a-z])(?:at|@)\s+$TIME_CLOCK_GROUP""")
         private val REGEX_SPACES = Regex("""\s+""")
+        /** A dotted clock time ("7.30") with its minutes, read as "7:30" (#2536). */
+        private val REGEX_DOTTED_CLOCK = Regex("""^(\d{1,2})\.(\d{2})(?!\d)""")
         /** An am or pm straight after a day and month ("June 5 3pm", "5 June 3 p.m."), read as written (#2536). */
         private val REGEX_MERIDIEM_AFTER_DATE = Regex(
             """^,?\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.?|p\.m\.?))(?![a-z])""",
@@ -274,7 +276,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
 
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
         /** A clock time with no am, pm or day part ("3", "30", "7:30"), which an "at <time>" may replace (#2521 review). */
-        private val BARE_CLOCK = Regex("""\d{1,2}(?::\d{2})?""")
+        private val BARE_CLOCK = Regex("""\d{1,2}(?:[:.]\d{2})?""")
         /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
         private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")
 
@@ -311,6 +313,8 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 if (i >= 2 && words[i - 1] in setOf("at", "by") && words[i - 2] in DAY_PART_WORDS) return words[i - 2]
                 // "at 3 afternoon" and "at 3 in the afternoon"
                 if (i + 1 < words.size && words[i + 1] in DAY_PART_WORDS) return words[i + 1]
+                // "at 7 this evening" and "June 5 3 this evening" (#2536)
+                if (i + 2 < words.size && words[i + 1] == "this" && words[i + 2] in DAY_PART_WORDS) return words[i + 2]
                 if (i + 3 < words.size && words[i + 1] == "in" && words[i + 2] == "the" && words[i + 3] in DAY_PART_WORDS) {
                     return words[i + 3]
                 }
@@ -388,7 +392,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
          * is not a bare one (null). Words after the hour are allowed ("7 for the game"). Null when [raw] is not a bare hour.
          */
         internal fun calendarBareHour(raw: String, dayPart: String? = null): CalendarHour? {
-            val text = raw.trim()
+            val text = raw.trim().replace(REGEX_DOTTED_CLOCK, "\$1:\$2")
             // The hour token is read by hand, so no regex engine decides it: 1 to 12, no leading zero, then an optional
             // ":mm" with 00 to 59. A token that runs on into more digits or a colon is not a bare hour.
             val token = text.takeWhile { it.isDigit() || it == ':' }

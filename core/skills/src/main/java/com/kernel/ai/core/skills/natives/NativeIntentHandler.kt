@@ -3573,7 +3573,7 @@ internal fun resolveTime(timeStr: String): LocalTime? {
     // 3. Normalize dotted meridiem and insert ":00" for bare hour+meridiem — only for valid 12h range (1-12).
     //    Reject "13pm" / "0am" here so we don't produce a string that silently fails later.
     val input = padded
-        .replace(Regex("""a\.m\.|p\.m\.""", RegexOption.IGNORE_CASE)) {
+        .replace(Regex("""a\.m\.?|p\.m\.?""", RegexOption.IGNORE_CASE)) {
             it.value.replace(".", "")
         }
         .let { normalized ->

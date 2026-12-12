@@ -259,6 +259,22 @@ class QuickIntentCalendarYearDeviceTest {
     @Test
     fun pmWithoutAFinalDotIsPm() {
         assertEquals("3 p.m", calendarParams("add dentist on June 5 at 3 p.m to my calendar")["time"])
+        assertEquals("3 p.m", calendarParams("add dentist on June 5 at 3 P.M to my calendar")["time"])
+    }
+
+    @Test
+    fun dottedClockTimesAreTimes() {
+        assertEquals("19:30", calendarParams("add dentist at 7.30 tomorrow to my calendar")["time"])
+        assertEquals("09:15", calendarParams("add dentist tomorrow at 9.15 to my calendar")["time"])
+        assertEquals("19:30", calendarParams("add dentist at 7:30 tomorrow to my calendar")["time"])
+    }
+
+    @Test
+    fun thisEveningAfterMonthDay() {
+        assertEquals("19:00", calendarParams("add dentist on June 5 7 this evening to my calendar")["time"])
+        val asked = calendarParams("add dentist on June 5 3 this evening to my calendar")
+        assertEquals("5 June", asked["date"])
+        assertEquals("true", asked["ambiguous_time"])
     }
 
     private fun QuickIntentRouter.RouteResult.intentIs(name: String): Boolean = when (this) {
