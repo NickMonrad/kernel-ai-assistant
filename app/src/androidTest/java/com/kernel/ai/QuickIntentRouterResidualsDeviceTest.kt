@@ -309,4 +309,37 @@ class QuickIntentRouterResidualsDeviceTest {
         )
         assertTrue(QuickIntentRouter.isRememberCommand("Hey, Jandal, remember x"))
     }
+
+    // #2551 on device: the app-name lead is stripped once before every pattern, on the ICU engine. Each leaded command
+    // must route to the same regex intent as the bare command, and a Jandal inside a list name must not be stripped.
+    private fun regexIntentOrNull(input: String): String? =
+        (router.route(input) as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+
+    @Test
+    fun leadedCommandsRouteAsTheBareCommandDoes() {
+        val commands = listOf(
+            "remind me to call mum at 5pm",
+            "add milk to my shopping list",
+            "set a timer for 10 minutes",
+            "remember my passport is in the drawer",
+        )
+        val leads = listOf("Jandal, ", "jandal ", "Hey Jandal, ", "Hey, Jandal, ")
+        for (command in commands) {
+            val bare = regexIntentOrNull(command)
+            assertTrue("\"$command\" did not match a regex on device", bare != null)
+            for (lead in leads) {
+                assertEquals("$lead$command", bare, regexIntentOrNull("$lead$command"))
+            }
+        }
+    }
+
+    @Test
+    fun jandalInsideAListNameIsNotStripped() {
+        val result = router.route("add milk to my Jandal list")
+        assertTrue("list add with Jandal in the name did not route: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        assertTrue(
+            "Jandal was stripped from the list name: ${(result as QuickIntentRouter.RouteResult.RegexMatch).intent.params}",
+            result.intent.params.values.any { it.contains("Jandal") },
+        )
+    }
 }
