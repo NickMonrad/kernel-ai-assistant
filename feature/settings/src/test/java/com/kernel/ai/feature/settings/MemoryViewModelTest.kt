@@ -63,6 +63,7 @@ class MemoryViewModelTest {
         every { embeddingDao.observeCount() } returns MutableStateFlow(0)
         every { embeddingDao.observeDistinctConversationCount() } returns MutableStateFlow(0)
         viewModel = MemoryViewModel(memoryRepository, conversationRepository, embeddingDao, embeddingEngine)
+        viewModel.embeddingDispatcher = testDispatcher
     }
 
     @AfterEach
@@ -99,11 +100,9 @@ class MemoryViewModelTest {
 
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(timeout = 2_000, exactly = 1) {
+        coVerify(exactly = 1) {
             embeddingEngine.embedDocument("remember this")
         }
-
-        testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) {
             memoryRepository.addCoreMemory(
@@ -141,11 +140,9 @@ class MemoryViewModelTest {
 
         testDispatcher.scheduler.advanceUntilIdle()
 
-        coVerify(timeout = 2_000, exactly = 1) {
+        coVerify(exactly = 1) {
             embeddingEngine.embedDocument("some text")
         }
-
-        testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 0) { memoryRepository.addCoreMemory(any(), any(), any()) }
     }
