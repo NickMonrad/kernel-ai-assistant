@@ -2117,6 +2117,142 @@ class ChatTextUtilsTest {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce pōwhiri?", teReoEntries))
         }
 
+        private val soundAlikeEntries = listOf(
+            entry("nz_175", "Tangihanga", "Māori funeral rites and the mourning period."),
+            entry("nz_176", "Pōwhiri", "Māori welcome ceremony on a marae."),
+            entry("nz_130", "Whānau", "Extended family or family group."),
+            entry("nz_161", "Kererū", "New Zealand wood pigeon.", category = "fauna"),
+            entry("nz_162", "Mahi", "Work."),
+        )
+        private val soundAlikeLexicon = listOf(
+            "Whakatāne", "Tauranga", "Aotearoa", "Kōrero", "hāngī", "Taupō", "Jandal", "tangi", "haka",
+        )
+        private val soundAlikeSpelling: (String) -> String? = { term ->
+            soundAlikeLexicon.firstOrNull { nzLookupKey(it) == nzLookupKey(term) }
+        }
+
+        private fun soundAlikeReply(text: String): String? =
+            pronunciationReply(text, soundAlikeEntries, soundAlikeSpelling, lexiconWords = { soundAlikeLexicon })
+
+        @Test
+        fun `how do you say and pronounce route a recogniser mangle of a te reo word to its spelling`() {
+            val tangihanga = "Here's how I say it: Tangihanga. $TE_AKA_PRONUNCIATION_POINTER"
+            assertEquals(tangihanga, soundAlikeReply("how do you say Tangy Hanger"))
+            assertEquals(tangihanga, soundAlikeReply("how do you pronounce Tangy Hanger?"))
+            assertEquals(tangihanga, soundAlikeReply("Kia ora Jandal, how do you say Tangy Hanger"))
+            assertEquals("Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Fanau"))
+            assertEquals(
+                "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+                soundAlikeReply("how do you say Wakatane"),
+            )
+            // "Taurange" passes the spelling gate ("nge"), so only an exact spelling match counts (#2587 H1).
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Taurange"))
+            assertEquals("Here's how I say it: Pōwhiri. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Powiri"))
+            assertEquals("Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Kerreru"))
+            // "Aotearowa" and "Pohiri" are spelled te reo, so only an exact spelling match counts (#2587 H1).
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Aotearowa"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Pohiri"))
+        }
+
+        @Test
+        fun `spelled te reo words outside the pool keep the pointer and are never corrected to another word`() {
+            listOf("Waitangi", "wairua", "taurapa").forEach { word ->
+                assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say $word"), word)
+            }
+            // Two-token "say" questions get no pointer under the existing gate, so this stays null.
+            assertNull(soundAlikeReply("how do you say Te Rangi"))
+        }
+
+        @Test
+        fun `sound keys collapse doubled letters and fold te reo sounds`() {
+            assertEquals("kereru", soundKey("kerreru"))
+            assertEquals("taNihaNer", soundKey("Tangy Hanger"))
+            assertEquals("fanau", soundKey("Whānau"))
+        }
+
+        @Test
+        fun `the distance bound uses the shorter key so Mallory cannot reach Maori`() {
+            assertNull(teReoSoundAlikeMatch("Mallory", listOf("Maori")))
+            // Seven letters against a six-letter te reo key: the shorter key sets the bound, so no edit is allowed.
+            assertNull(teReoSoundAlikeMatch("Kakumar", listOf("Kakuma")))
+        }
+
+        @Test
+        fun `keys under seven letters allow no edit, seven to eight allow one, longer allow two`() {
+            assertNull(teReoSoundAlikeMatch("Kakuri", listOf("Kakuma")))
+            assertNull(teReoSoundAlikeMatch("Cavity", listOf("Kapiti")))
+            assertEquals("Tauranga", teReoSoundAlikeMatch("Taurange", listOf("Tauranga")))
+            assertNull(teReoSoundAlikeMatch("Kakurii", listOf("Kakumaa")))
+            assertEquals("Tangihanga", teReoSoundAlikeMatch("Tangy Hanger", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `a subject of more than three tokens never takes a sound-alike match`() {
+            assertNull(soundAlikeReply("how do you say Tan gy Han ger"))
+            assertEquals("Tangihanga", teReoSoundAlikeMatch("Tangy Hanger", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `sound-alike matching stays in the how do you say and pronounce frame`() {
+            assertNull(soundAlikeReply("how is Tangy Hanger pronounced"))
+            assertNull(soundAlikeReply("say Tangy Hanger"))
+            assertNull(soundAlikeReply("can you say Tangy Hanger"))
+        }
+
+        @Test
+        fun `an ambiguous sound-alike match falls through to the model`() {
+            assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū", "Kōrero")))
+            assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū")))  // six letters: exact sound only
+        }
+
+        @Test
+        fun `the first-sound guard blocks a two-word subject one edit from a te reo word`() {
+            // "dangi hanga" is one edit from tangihanga with the same vowels and length, so only the first-sound guard stops it.
+            assertNull(teReoSoundAlikeMatch("Dangy Hanga", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `a seven-letter key allows one edit, not two, even for a two-word subject`() {
+            // "tamarie" (two words: "tama rie") is two edits from tamariki; both keys are 7 to 8 letters with no doubles.
+            assertNull(teReoSoundAlikeMatch("Tama rie", listOf("Tamariki")))
+        }
+
+        @Test
+        fun `a single english word gets only one edit even at eight letters`() {
+            // "tamarire" is two edits from tamariki at eight letters; a single word is capped at one edit.
+            assertNull(teReoSoundAlikeMatch("Tamarire", listOf("Tamariki")))
+        }
+
+        @Test
+        fun `a tie between two eight-letter candidates falls through to the model`() {
+            // "tamariku" is one edit from both tamariki and tamarike; the tie must return null, not the first word.
+            assertNull(teReoSoundAlikeMatch("Tamariku", listOf("Tamariki", "Tamarike")))
+        }
+
+        @Test
+        fun `the exact spelling fold keeps ng, so manga is not mana`() {
+            assertNull(teReoExactSpellingMatch("manga", listOf("Mana")))
+        }
+
+        @Test
+        fun `ordinary English words in the how do you say frame get no sound-alike te reo reply`() {
+            // Te-reo-shaped English ("tea", "pie", "tomato") already gets the Te Aka pointer from the spelling gate;
+            // that existing behaviour is not a sound-alike match, so only a sound-alike reply counts as a false match.
+            val words = listOf(
+                "tea", "pie", "hello", "thank you", "tomato", "Wellington", "hangar", "tango", "monkey", "fakataney",
+                "tangy", "tanga", "mango", "honey", "taco", "Sydney", "Melbourne", "Auckland", "Christchurch", "Canada",
+                "Mexico", "Hamilton", "pineapple", "banana", "computer", "kitchen", "sandwich", "elephant", "giraffe",
+                "chocolate", "spaghetti", "biscuit", "hamburger", "kangaroo", "karate", "coffee", "sunshine", "pajamas",
+                "tangerine", "hanger", "tanker", "Tango Hanger", "whale", "Jandal", "Monday", "Fiji", "Samoa", "Venice",
+                "Tiger",
+            )
+            assertTrue(words.size >= 30)
+            val falsePositives = words.filter { word ->
+                soundAlikeReply("how do you say $word")?.startsWith("Here's how I say it") == true
+            }
+            assertEquals(emptyList<String>(), falsePositives)
+        }
+
         @Test
         fun `non-te-reo curated entry is not routed to the Te Aka pointer or the curated template`() {
             assertNull(pronunciationReply("how do you pronounce jandal", teReoEntries))

@@ -13,4 +13,7 @@ object PronunciationWords {
 
     /** The lexicon's spelling of [term] (case, macrons and spacing ignored), or null when no entry names it. */
     fun spokenWordFor(term: String): String? = PronunciationLexicon.spokenWordFor(term)
+
+    /** Every spelling in the loaded lexicon, for sound-alike matching of recogniser mangles (#2587). */
+    fun words(): List<String> = PronunciationLexicon.installed().map { it.word }
 }
