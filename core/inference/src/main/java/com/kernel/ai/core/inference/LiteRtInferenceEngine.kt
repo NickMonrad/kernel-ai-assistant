@@ -2262,10 +2262,7 @@ class LiteRtInferenceEngine @Inject constructor(
             val chat = chatConfig ?: return@withContext OneShotOutcome.NotReady
             val requestedSystemPrompt = systemPrompt?.takeIf { it.isNotBlank() }
             val requestedThinkingEnabled = thinkingEnabled ?: chat.thinkingEnabled
-            val requestedConfig = chat.copy(
-                systemPrompt = requestedSystemPrompt ?: chat.systemPrompt,
-                thinkingEnabled = requestedThinkingEnabled,
-            )
+            val requestedConfig = oneShotConfigFor(chat, requestedSystemPrompt, requestedThinkingEnabled)
             val shouldSwapConfig = requestedConfig != chat
             val timeoutMs = generateOnceTimeoutOverrideMs ?: if (requestedSystemPrompt != null) 60_000L else 30_000L
 
@@ -3196,4 +3193,19 @@ class LiteRtInferenceEngine @Inject constructor(
             Log.w(TAG, "LiteRT context token count unavailable: ${e.message}")
             null
         }
+}
+
+/**
+ * The config for a one-shot (`generateOnce`) call: the chat config with [systemPrompt] (when non-blank) and
+ * [thinkingEnabled] applied. A one-shot with its own system prompt (the JSON extractors) drops the chat's tool
+ * provider (#2550): with tools, E-2B runs under tool-constrained decoding and returned blank JSON (#2487).
+ * A one-shot without a system prompt (the chat title call, and the tool-execution contract) keeps the chat config.
+ */
+internal fun oneShotConfigFor(chat: ModelConfig, systemPrompt: String?, thinkingEnabled: Boolean): ModelConfig {
+    val prompt = systemPrompt?.takeIf { it.isNotBlank() }
+    return chat.copy(
+        systemPrompt = prompt ?: chat.systemPrompt,
+        thinkingEnabled = thinkingEnabled,
+        toolProvider = if (prompt != null) null else chat.toolProvider,
+    )
 }
