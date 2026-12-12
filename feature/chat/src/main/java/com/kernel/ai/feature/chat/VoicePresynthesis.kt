@@ -25,6 +25,8 @@ import kotlinx.coroutines.withContext
 internal class VoicePresynthesis(
     private val controller: VoiceOutputController,
     private val scope: CoroutineScope,
+    /** True at thermal status SEVERE or above (#2324). No chunk is queued while it holds; the rest is spoken on confirmation. */
+    private val isSevere: () -> Boolean = { false },
 ) {
     private class Hold {
         /** Chunks in order, read by the worker that queues them in [session]. Closed when the hold ends. */
@@ -69,7 +71,7 @@ internal class VoicePresynthesis(
      * final reply would reject as a raw tool call or a fabricated confirmation ends holding for the turn.
      */
     fun onStreamedText(text: String, eligible: Boolean, toolCalled: Boolean) {
-        if (disabled) return
+        if (disabled || isSevere()) return
         if (toolCalled || text.contains("<|") || text.contains("<think") || text.contains("<thought") ||
             SPECIAL_MARKUP.containsMatchIn(text)) {
             disableForTurn()

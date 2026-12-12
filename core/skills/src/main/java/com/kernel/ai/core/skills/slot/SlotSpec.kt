@@ -346,8 +346,21 @@ private fun normalizeReminderDay(raw: String): String {
 }
 
 private fun normalizeTimeSlotReply(trimmed: String): String {
-    return trimmed.replace(Regex("^(?:for|at|by)\\s+", RegexOption.IGNORE_CASE), "").trim()
+    val withoutCommand = trimmed.replace(TIME_RESTATED_COMMAND, "")
+    return withoutCommand.replace(Regex("^(?:for|at|by)\\s+", RegexOption.IGNORE_CASE), "").trim()
 }
+
+/** A time reply that restates the alarm command: "set an alarm for 6", "set a timer for 6" (#2585). */
+private val TIME_RESTATED_COMMAND = Regex(
+    """^(?:set\s+(?:an?|the)?\s*(?:alarm|timer|time)\s+(?:for|at)|timer\s+for)\s+""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** A duration reply that restates the timer command: "set a timer for 10 minutes", "set a time for five minutes" (#2585). */
+private val DURATION_RESTATED_COMMAND = Regex(
+    """^(?:set\s+(?:an?|the)?\s*(?:timer|time)\s+for|timer\s+for)\s+""",
+    RegexOption.IGNORE_CASE,
+)
 
 /**
  * Convert a natural-language duration string to total seconds.
@@ -357,7 +370,8 @@ private fun normalizeTimeSlotReply(trimmed: String): String {
  * Returns the raw input if parsing fails, letting downstream code produce a clear error.
  */
 private fun normalizeDurationSlotReply(trimmed: String): String {
-    val input = trimmed.trim().lowercase()
+    // A restated command ("set a time for five minutes") is stripped first; anything else still has to parse on its own.
+    val input = trimmed.trim().replace(DURATION_RESTATED_COMMAND, "").lowercase()
 
     // Word-to-number mapping for simple English number words
     val wordNumbers = mapOf(

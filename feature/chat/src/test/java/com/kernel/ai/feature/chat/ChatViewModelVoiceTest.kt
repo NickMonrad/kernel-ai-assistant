@@ -2970,13 +2970,16 @@ class ChatViewModelVoiceTest {
     // ── #2526: the re-ask echo guard is cleared on prime and reply, and message bodies are exempt ─────────
 
     /** A pending slot question on the chat mic. Its silent re-asks come back as [question]. */
-    private fun stubPendingSlotForEcho(question: PendingSlotRequest) {
+    private fun stubPendingSlotForEcho(
+        question: PendingSlotRequest,
+        startMode: VoiceCaptureMode = VoiceCaptureMode.Command,
+    ) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
         every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
         every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question)
         every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.NeedsMore(question)
-        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+        coEvery { voiceInputController.startListening(startMode) } returns
             VoiceInputStartResult.Started(1L)
         coEvery { voiceOutputController.speak(any()) } coAnswers {
             voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
@@ -3008,7 +3011,7 @@ class ChatViewModelVoiceTest {
             existingParams = mapOf("recipient" to "Sarah"),
             missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to Sarah?"),
         )
-        stubPendingSlotForEcho(messageQuestion)
+        stubPendingSlotForEcho(messageQuestion, VoiceCaptureMode.SlotReply)
 
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -3017,7 +3020,7 @@ class ChatViewModelVoiceTest {
         silenceOncePendingSlot()
         // This transcript echoes the re-ask (four words in a row of its prompt), but a message body is dictated text.
         voiceInputEvents.emit(
-            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+            VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "would you like to come over", captureSessionId = 1L),
         )
         advanceUntilIdle()
 
@@ -3035,7 +3038,7 @@ class ChatViewModelVoiceTest {
             existingParams = mapOf("recipient" to "Sarah"),
             missingSlot = SlotSpec(name = "body", promptTemplate = "What would you like to say about the email?"),
         )
-        stubPendingSlotForEcho(bodyQuestion)
+        stubPendingSlotForEcho(bodyQuestion, VoiceCaptureMode.SlotReply)
 
         val viewModel = createViewModel()
         advanceUntilIdle()
@@ -3043,7 +3046,7 @@ class ChatViewModelVoiceTest {
         advanceUntilIdle()
         silenceOncePendingSlot()
         voiceInputEvents.emit(
-            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+            VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, "would you like to come over", captureSessionId = 1L),
         )
         advanceUntilIdle()
 

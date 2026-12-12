@@ -235,6 +235,42 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #2567 — "don't forget to remind me to X", "remember to remind me to X" and "don't let me forget to X" are reminders.
+    // The regex path reads them as "remind me to X" so the reminder patterns take the task and the time. "don't forget
+    // to buy milk" has no remind-me head, so it stays a memory. A forgotten wake-up or get-up reads as the plain form
+    // does, so it falls through like "remind me to wake up at 6".
+    private val FORGET_TO_REMIND_RE = Regex(
+        """^((?:please\s+)?)(?:(?:don't|do not)\s+(?:let\s+me\s+)?forget|remember)\s+to\s+(remind\s+me\b.*)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LET_ME_FORGET_RE = Regex(
+        """^((?:please\s+)?)(?:don't|do not)\s+let\s+me\s+forget\s+(?:to|about)\s+(.+)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_TASK_PREFIX_RE = Regex("""^remind\s+me\s+(?:to\s+|about\s+)?""", RegexOption.IGNORE_CASE)
+
+    // #2567 — a cancel, remove, delete, stop or turn-off of an alarm or timer is never rewritten into a reminder.
+    private val CANCEL_ALARM_OR_TIMER_TASK_RE = Regex(
+        """^(?:cancel|remove|delete|stop|turn\s+off|switch\s+off|clear|dismiss)\b.*\b(?:alarms?|timers?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2567 — the regex-path rewrite of a forgotten reminder; any other text is returned unchanged. */
+    private fun forgetToReminderRewrite(text: String): String {
+        FORGET_TO_REMIND_RE.matchEntire(text)?.let {
+            val reminder = it.groupValues[2]
+            return if (isAlarmOrTimerCancel(reminder)) text else it.groupValues[1] + reminder
+        }
+        LET_ME_FORGET_RE.matchEntire(text)?.let {
+            val task = it.groupValues[2]
+            return if (isAlarmOrTimerCancel(task)) text else it.groupValues[1] + "remind me to " + task
+        }
+        return text
+    }
+
+    private fun isAlarmOrTimerCancel(task: String): Boolean =
+        CANCEL_ALARM_OR_TIMER_TASK_RE.containsMatchIn(task.replace(REMIND_TASK_PREFIX_RE, ""))
+
     // #982 — "Add 111 over 70 to the blood pressure lost" -> "...list".
     // Scoped to the regex path only; classifier and LLM fall-through still see
     // the trimmed original, so chat copy ("I lost my keys") is untouched.
@@ -398,6 +434,19 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
+
+    // #2566 — a negated command at the head of the input ("can't set a timer", "didn't set my alarm", "it isn't playing
+    // music", "I don't want you to set a timer") is a complaint or a statement. The whole input falls through to the
+    // model: no payload is rebuilt from a remainder, and the classifier is skipped. Only the first clause counts: the
+    // negation must sit at the start, after an optional subject (I, you, it, we, he, she, they, Jandal). A negation
+    // after a content verb or connector ("text mum that I can't make it", "remember that Sarah can't play", "play I
+    // can't make you love me", "remind me to not call dad") is not a head. Questions and softeners ("why don't you",
+    // "can't you", "could you not", "why not", "never mind,", "no,") do not match because nothing but a subject may
+    // precede the negation. A negation after the verb ("play Don't Stop Me Now") is not a head either.
+    private val NEGATED_COMMAND_HEAD_RE = Regex(
+        """^(?:(?:so|but|oh|um|well|and|no|nah|ok|okay|hey|please)[,]?\s+)?(?:(?:why|how\s+come)\s+(?:you\s+)?(?:(?:didn|won|can|haven|hasn|wouldn|couldn)['’]?t|did\s+not|will\s+not|can\s+not|could\s+not|would\s+not|have\s+not|has\s+not)\s+(?:you\s+)?|(?:(?:i|you|it|we|he|she|they|jandal)\s+)?(?:(?:still|just)\s+)?(?:can['’]?t|can\s+not|cannot|won['’]?t|didn['’]?t|did\s+not|doesn['’]?t|does\s+not|don['’]?t|do\s+not|isn['’]?t|is\s+not|aren['’]?t|are\s+not|wasn['’]?t|was\s+not|shouldn['’]?t|wouldn['’]?t|couldn['’]?t|haven['’]?t|hasn['’]?t|have\s+not|has\s+not|never|not|(?:it|you|we|they)['’]?s\s+not|(?:you|we|they)['’]?re\s+not|i['’]?m\s+not|i['’]?ve\s+not|you['’]?ve\s+not)\s+(?:(?:just|also|even|really|actually|ever|yet|be|have|been)\s+|(?:want|wanted|need|needed)\s+(?:(?:you|me|us)\s+)?to\s+)*)(?:set|sets|setting|create|created|creating|add|added|adding|make|made|making|start|started|starting|schedule|scheduled|scheduling|book|booked|booking|remind|reminded|reminding|reminds|cancel|cancels|cancelled|canceled|cancelling|canceling|delete|deleted|deleting|remove|removed|removing|clear|cleared|clearing|dismiss|dismissed|dismissing|stop|stopped|stopping|turn|turned|turning|switch|switched|switching|enable|enabled|enabling|disable|disabled|disabling|text|texted|texting|send|sent|sending|call|called|calling|ring|ringing|dial|dialed|dialled|dialing|dialling|play|played|playing|open|opened|opening|save|saved|saving|note|noted|noting|log|logged|logging|remember|remembered|remembering)\b""",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val DOTTED_MERIDIEM_RE = Regex("""\b([ap])\.m\b\.?""", RegexOption.IGNORE_CASE)
 
@@ -5786,6 +5835,11 @@ class QuickIntentRouter(
         if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
         }
+        // #2566 — a negated command at the head of the input is never a command: the LLM answers the whole input.
+        // Checked before INTENT_PREFIX_RE, which strips "can you" and "could you": "could you not set an alarm" is exempt.
+        if (NEGATED_COMMAND_HEAD_RE.containsMatchIn(stripWakeLead(input))) {
+            return RouteResult.FallThrough(input = trimmed)
+        }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
             ANAPHORIC_REMINDER_REMOVAL_RE.containsMatchIn(trimmed) ||
@@ -5843,7 +5897,7 @@ class QuickIntentRouter(
         // Numeric slash fractions ("2/3 of a cup", "1 1/2 cups") are handled too, since STT often
         // transcribes spoken fractions as glyphs.
         val fractionNormalized = normalizeNumericCookingFractions(
-            normalizeWrittenCookingFractions(normalizeAndFractions(listTailFixed)),
+            normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(listTailFixed))),
         )
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
