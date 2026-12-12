@@ -7,6 +7,7 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.voice.SpeechLinkText
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.SpeechTerminalPunctuation
+import com.kernel.ai.core.skills.RawToolCallNames
 import com.kernel.ai.core.skills.isFactualWikipediaQuestion
 import com.kernel.ai.core.voice.PronunciationWords
 import com.kernel.ai.feature.chat.model.ToolCallInfo
@@ -776,11 +777,82 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     return actionPhrases.any { lower.contains(it) }
 }
 
+/** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */
+private val TOOL_NAME_ALTERNATION: String =
+    RawToolCallNames.all.sortedByDescending { it.length }.joinToString("|")
+
+/** A tool name not preceded by a name character, so `myquery_wikipedia(` does not match. ICU-safe lookbehind. */
+private val BOUNDED_TOOL_NAME ="(?<![A-Za-z0-9_])(?:$TOOL_NAME_ALTERNATION)"
+
+/**
+ * Non-standard call shapes the model emits in place of a tool call (#2583). Checked on prose with code removed:
+ *  - an open `<tool_call>` or `<function_call>` tag directly followed by a tool name and its bracket;
+ *  - `call:name{` with no `<|tool_call>` wrapper;
+ *  - a tool name with its bracket and no space between, as `name(` or `name{`;
+ *  - a whole line that is only a tool name, `name...`, `name: text`, or `name key="value"`.
+ * Prose such as "get_weather (notes)" or "I tried get_weather… but" does not match.
+ */
+private val BARE_TOOL_CALL_SHAPE_REGEX = Regex(
+    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?$BOUNDED_TOOL_NAME[({]" +
+        "|\\bcall:[a-z][a-z_]*\\{" +
+        "|$BOUNDED_TOOL_NAME[({]" +
+        "|^[ \\t]*(?:call:)?$BOUNDED_TOOL_NAME" +
+        "(?:[ \\t]*(?:\\.{3}|…|:[ \\t]*\\S.*|[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=.*))?[ \\t]*$",
+    RegexOption.MULTILINE,
+)
+
+/** Info strings of fences that hold a model tool call, not a code sample. */
+private val TOOL_CALL_FENCE_INFO = setOf("tool_code", "tool_call", "function_call")
+
+/** A fence body that is one tool call, optionally wrapped as `print(name(...))`. */
+private val SINGLE_TOOL_CALL_BODY_REGEX = Regex(
+    "^(?:print\\(\\s*)?$BOUNDED_TOOL_NAME\\(.*\\)\\)?$",
+    RegexOption.DOT_MATCHES_ALL,
+)
+
+/** True when [range] of [text] is a fence that holds a model tool call (see [TOOL_CALL_FENCE_INFO]). */
+private fun isToolCallFence(text: String, range: IntRange): Boolean {
+    val code = text.substring(range.first, range.last + 1).trimStart()
+    if (!code.startsWith("```")) return false
+    val afterTicks = code.removePrefix("```")
+    val info = afterTicks.substringBefore('\n').trim().lowercase()
+    if (info in TOOL_CALL_FENCE_INFO) return true
+    // A single call counts only in a fence with no language tag or a python tag, not in another language's sample.
+    if (info.isNotEmpty() && info != "python") return false
+    val body = afterTicks.substringAfter('\n', "").trimEnd().removeSuffix("```").trim()
+    return SINGLE_TOOL_CALL_BODY_REGEX.matches(body)
+}
+
+/**
+ * [text] with code spans and code fences blanked to spaces (newlines kept), so code samples do not match.
+ * A fence whose info string is tool_code, tool_call or function_call, or whose body is one tool call, is kept:
+ * Gemma writes its calls that way, so it is not a sample.
+ */
+internal fun proseWithoutCode(text: String): String {
+    val ranges = codeRanges(text).filterNot { isToolCallFence(text, it) }
+    if (ranges.isEmpty()) return text
+    val chars = text.toCharArray()
+    for (range in ranges) {
+        for (i in range) if (chars[i] != '\n') chars[i] = ' '
+    }
+    return String(chars)
+}
+
+/**
+ * Returns true when [response] holds a tool call in a shape the parser does not execute: the wrapper tokens, or a
+ * bare name / call shape outside code. This is the shape-only check, with no prose rules, so a legitimate answer that
+ * mentions a source is not caught (#2589 review).
+ */
+internal fun looksLikeToolCallShape(response: String): Boolean {
+    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    return BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))
+}
+
 /**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.
  */
 internal fun looksLikeRawToolCall(response: String): Boolean {
-    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (looksLikeToolCallShape(response)) return true
 
     val lower = response.lowercase()
     if (

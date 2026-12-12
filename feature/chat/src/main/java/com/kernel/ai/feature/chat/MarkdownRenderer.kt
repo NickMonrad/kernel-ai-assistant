@@ -178,7 +178,7 @@ private fun addInlineCodeRanges(text: String, from: Int, to: Int, ranges: Mutabl
 }
 
 /** Index ranges of all code in [text], ascending and disjoint: fenced blocks, then inline spans outside them. */
-private fun codeRanges(text: String): List<IntRange> {
+internal fun codeRanges(text: String): List<IntRange> {
     val ranges = mutableListOf<IntRange>()
     var segmentStart = 0
     for (fence in fencedCodeRanges(text)) {

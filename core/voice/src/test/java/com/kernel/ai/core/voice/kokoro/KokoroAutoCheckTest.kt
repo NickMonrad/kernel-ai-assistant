@@ -172,6 +172,28 @@ class KokoroAutoCheckTest {
     }
 
     @Test
+    fun `a memory-short auto run records no speed verdict in the cache`() = runBlocking {
+        val preferences = mockk<VoiceOutputPreferences>(relaxed = true)
+        val controller = mockk<KokoroVoiceOutputController>(relaxed = true)
+        val cache = mockk<KokoroSpeedCheckCache>(relaxed = true)
+        every { preferences.selectedEngine } returns flowOf(VoiceOutputEngine.AndroidTts)
+        every { preferences.pendingKokoroCheck } returns flowOf(true)
+        coEvery { controller.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = KOKORO_LOW_MEMORY_MESSAGE,
+            details = "MemAvailable=1266 MiB threshold=1280 MiB",
+            memoryShort = true,
+        )
+        val check = KokoroAutoCheck(preferences, controller, cache)
+
+        val result = check.runOnce({ KokoroChatModelState.READY }, idle)
+
+        assertInstanceOf(KokoroAutoCheckResult.MemoryShort::class.java, result)
+        coVerify(exactly = 0) { cache.recordNotPassed() }
+        coVerify(exactly = 0) { cache.recordPass() }
+        coVerify(exactly = 0) { preferences.setSelectedEngine(VoiceOutputEngine.KokoroExperimental) }
+    }
+
+    @Test
     fun `a measured fail clears the cached pass`() = runBlocking {
         val preferences = mockk<VoiceOutputPreferences>(relaxed = true)
         val controller = mockk<KokoroVoiceOutputController>(relaxed = true)
