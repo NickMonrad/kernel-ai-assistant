@@ -187,7 +187,8 @@ class KokoroVoiceOutputController internal constructor(
         val cancellation = currentCoroutineContext()
         synthesisLock.withLock {
             val result = measureSpeedLocked(voice, cancellation, onRun)
-            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context)))
+            val threads = engine?.threads ?: -1
+            Log.i(TAG, kokoroSpeedCheckLogLine(result, KOKORO_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context) + " tts_threads=$threads"))
             result
         }
     }
@@ -210,6 +211,15 @@ class KokoroVoiceOutputController internal constructor(
                 memoryShort = true,
             )
         }
+        // M3 (#2578): the check measures the base thread count. At SEVERE+ it refuses: the phone is too hot to measure, and a
+        // reload would load reduced. A reduced engine from the heat is released, so the load below is at the base count.
+        if (!kokoroSpeedCheckCanMeasure(thermalTier())) {
+            return KokoroSpeedResult.Unavailable(
+                message = "Check again when the phone has cooled down.",
+                details = details,
+            )
+        }
+        if (kokoroEngineNeedsBaseReload(engine?.threads)) releaseEngine("speed-check-base-threads")
         val preparation = prepare(voice)
         val loaded = engine.takeIf { preparation == VoiceOutputResult.Spoken && engineVoice == voice }
             ?: return KokoroSpeedResult.Unavailable(
@@ -354,6 +364,13 @@ class KokoroVoiceOutputController internal constructor(
      * false when no Kokoro reply is playing, so the caller falls back to [stop] (nothing is playing either way).
      */
     fun finishCurrentChunk(): Boolean = activeReply.get()?.finishCurrentChunk() ?: false
+
+    /** Heat path (#2579): finishes the chunk playing, or stops at once when no Kokoro audio has started (M2). */
+    override fun stopAfterCurrentChunk(): Boolean {
+        if (finishCurrentChunk()) return true
+        stop()
+        return false
+    }
 
     /**
      * Frees the engine (about 0.95 GB resident) under memory pressure, after a switch to another voice engine, or before
@@ -643,3 +660,10 @@ class KokoroVoiceOutputController internal constructor(
 
 /** Kokoro's XNNPACK thread count at a thermal tier: the engine default, halved at SEVERE and above (#2578). */
 internal fun kokoroTtsThreadsFor(tier: ThermalTier): Int = ttsThreadsFor(KokoroEngine.DEFAULT_THREADS, tier)
+
+/** A speed check runs only where the engine loads at the base thread count, so the tier must not reduce it (#2578, M3). */
+internal fun kokoroSpeedCheckCanMeasure(tier: ThermalTier): Boolean = kokoroTtsThreadsFor(tier) == KokoroEngine.DEFAULT_THREADS
+
+/** True when a loaded engine runs reduced threads and the speed check must reload it at the base count (#2578, M3). */
+internal fun kokoroEngineNeedsBaseReload(loadedThreads: Int?): Boolean =
+    loadedThreads != null && loadedThreads != KokoroEngine.DEFAULT_THREADS

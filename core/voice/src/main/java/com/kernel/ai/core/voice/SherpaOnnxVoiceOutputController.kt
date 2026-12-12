@@ -80,6 +80,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         val token: Long,
         val chunks: Channel<StreamingChunk>,
         val worker: Job,
+        /** Set once the first chunk is audible (#2579 M2): only then is there a chunk to finish. */
+        val playbackStarted: AtomicBoolean,
     )
 
     /** Text to synthesise, or (with [pauseMs] > 0 and blank text) silence between two parts of a reply. */
@@ -351,6 +353,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                 token = playbackToken,
                 chunks = chunks,
                 worker = worker,
+                playbackStarted = playbackStartedFlag,
             ),
         )
 
@@ -496,13 +499,19 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
 
     /**
      * Heat path (#2579): the streamed reply finishes the chunk it is playing. Queued chunks are dropped and nothing more is
-     * synthesised. Sherpa queues one chunk per sentence, so this is the chunk-queue shape. False when no reply is streaming.
+     * synthesised. Sherpa queues one chunk per sentence, so this is the chunk-queue shape. True only once a chunk is audible;
+     * otherwise the reply is stopped at once and this returns false (M2).
      */
-    override fun stopAfterCurrentChunk(): Boolean = synchronized(playbackLock) {
-        val active = activeStreamingPlayback ?: return@synchronized false
-        drainingToken = active.token
-        active.chunks.close()
-        true
+    override fun stopAfterCurrentChunk(): Boolean {
+        val draining = synchronized(playbackLock) {
+            val active = activeStreamingPlayback
+            if (active == null || !active.playbackStarted.get()) return@synchronized false
+            drainingToken = active.token
+            active.chunks.close()
+            true
+        }
+        if (!draining) stop()
+        return draining
     }
 
     private fun isDraining(playbackToken: Long): Boolean = drainingToken == playbackToken
@@ -642,11 +651,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     /** The speed gate's standalone engine: its own instance, never the reply path's (#2370). */
     private class StandaloneEngine(val tts: OwnedTts, val generate: java.lang.reflect.Method)
 
-    private fun newTtsInstance(ttsClass: Class<*>, modelDir: File): Any {
-        // Read at each load, never mid-session (#2578).
-        val tier = thermalGovernor.tier.value
-        val threads = sherpaTtsThreadsFor(tier)
-        Log.i(TAG, "Sherpa load: tts_threads=$threads thermal=$tier")
+    private fun newTtsInstance(ttsClass: Class<*>, modelDir: File, threads: Int): Any {
         val config = buildOfflineTtsConfig(modelDir, threads)
         val configClass = Class.forName(SHERPA_OFFLINE_TTS_CONFIG_CLASS)
         val ctor = ttsClass.getConstructor(
@@ -669,8 +674,12 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * budget so a hung load cannot block init.
      */
     private fun buildEngine(ttsClass: Class<*>, modelDir: File, onStuck: () -> Unit): SherpaEngine {
+        // Read at each load, never mid-session (#2578).
+        val tier = thermalGovernor.tier.value
+        val threads = sherpaTtsThreadsFor(tier)
+        Log.i(TAG, "Sherpa load: tts_threads=$threads thermal=$tier")
         val instance = withNativeSynthesisWatchdogBlocking("Sherpa", nativeSynthesisBudgetMs(0), onStuck = onStuck) {
-            newTtsInstance(ttsClass, modelDir)
+            newTtsInstance(ttsClass, modelDir, threads)
         }
         return SherpaEngine(instance, generateMethodOf(ttsClass))
     }
@@ -690,13 +699,16 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         val ttsClass = Class.forName(SHERPA_OFFLINE_TTS_CLASS)
         val modelDir = voice.voiceDir(context)
         val created = AtomicReference<OwnedTts?>(null)
+        // M3 (#2578): the speed check always loads at the base thread count, whatever the tier (own instance, not the reply's).
+        val threads = sherpaSpeedCheckTtsThreads()
+        Log.i(TAG, "Sherpa speed check load: tts_threads=$threads thermal=${thermalGovernor.tier.value}")
         val tts = try {
             withNativeSynthesisWatchdog(
                 "Sherpa",
                 nativeSynthesisBudgetMs(0),
                 onLateResult = { result -> result.getOrNull()?.free() },
             ) {
-                OwnedTts(newTtsInstance(ttsClass, modelDir)).also { created.set(it) }
+                OwnedTts(newTtsInstance(ttsClass, modelDir, threads)).also { created.set(it) }
             }
         } catch (e: CancellationException) {
             created.get()?.free()
@@ -1271,3 +1283,6 @@ internal const val PIPER_NUM_THREADS = 4
 
 /** Sherpa's numThreads at a thermal tier: [PIPER_NUM_THREADS], halved at SEVERE and above (#2578). */
 internal fun sherpaTtsThreadsFor(tier: ThermalTier): Int = ttsThreadsFor(PIPER_NUM_THREADS, tier)
+
+/** Sherpa's speed-check engine loads at [PIPER_NUM_THREADS] whatever the tier, so the check measures the base count (#2578, M3). */
+internal fun sherpaSpeedCheckTtsThreads(): Int = PIPER_NUM_THREADS

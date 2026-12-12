@@ -107,11 +107,13 @@ class VoiceReplyStream<T>(
 
     /**
      * Heat path (#2579): the chunk already written to the track finishes and plays out; queued and later chunks are
-     * dropped. Returns true when this reply was still playing or synthesising, false when it had already ended.
+     * dropped. Returns true only once playback has started and not yet ended. A reply that has not started playing
+     * returns false without changing anything, so the caller stops it instead.
      */
     fun finishCurrentChunk(): Boolean {
         if (aborted.get() || finishing.get()) return false
-        if (synchronized(lock) { playback }?.isCompleted == true) return false
+        val job = synchronized(lock) { playback } ?: return false
+        if (job.isCompleted) return false
         finishing.set(true)
         closeAudio()
         return true

@@ -4088,7 +4088,139 @@ class ChatViewModelVoiceTest {
     kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
+    thermalGovernor = heatGovernorForDrain,
 )
+
+    private val heatStatus = MutableStateFlow(0)
+    private val heatGovernorForDrain = com.kernel.ai.core.inference.thermal.ThermalGovernor(
+        source = object : com.kernel.ai.core.inference.thermal.ThermalStatusSource {
+            override val status: kotlinx.coroutines.flow.StateFlow<Int> = heatStatus
+        },
+        clockMs = { 0L },
+        log = {},
+    )
+
+    @Test
+    fun `CRITICAL mid-generation with a released Sherpa hold playing keeps the chunk and does not cancel the session`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns voiceHeldSession
+        every { voiceHeldSession.playbackStarted } returns true
+        every { voiceHeldSession.playbackEnded } returns false
+        every { voiceOutputController.stopAfterCurrentChunk() } returns true
+        val generating = MutableStateFlow(false)
+        every { inferenceEngine.isGenerating } returns generating
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            generating.value = true
+            emit(GenerationResult.Token("The first sentence here is long enough to stand alone. The "))
+            gate.await()
+            emit(GenerationResult.Token("second sentence follows."))
+            emit(GenerationResult.Complete(durationMs = 1L))
+            generating.value = false
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceHeldSession.release(any()) }
+        coVerify(exactly = 0) { voiceHeldSession.cancel() }
+
+        io.mockk.clearMocks(voiceOutputController, voiceHeldSession, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true, exclusionRules = false)
+        // Heat reaches CRITICAL while the released first sentence plays.
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { voiceOutputController.stopAfterCurrentChunk() }
+        verify(exactly = 0) { voiceOutputController.stop() }
+        // On Sherpa a held session's cancel() is clearStreamingPlayback(): worker.cancel(), an immediate cut.
+        coVerify(exactly = 0) { voiceHeldSession.cancel() }
+    }
+
+    @Test
+    fun `CRITICAL heat after generation finishes the speech chunk in progress and keeps the speaking state`() = runTest(dispatcher) {
+        every { voiceOutputController.stopAfterCurrentChunk() } returns true
+        createViewModel()
+        advanceUntilIdle()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("A reply that is still speaking."))
+        advanceUntilIdle()
+        io.mockk.clearMocks(voiceOutputController, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true, exclusionRules = false)
+
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { voiceOutputController.stopAfterCurrentChunk() }
+        verify(exactly = 0) { voiceOutputController.stop() }
+    }
+
+    @Test
+    fun `CRITICAL heat with no speech playing stops nothing extra`() = runTest(dispatcher) {
+        every { voiceOutputController.stopAfterCurrentChunk() } returns true
+        createViewModel()
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        advanceUntilIdle()
+
+        verify(exactly = 0) { voiceOutputController.stopAfterCurrentChunk() }
+    }
+
+    private suspend fun kotlinx.coroutines.test.TestScope.drainSetup(): ChatViewModel {
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        coEvery { voiceOutputController.openPreSynthesisedSession(any()) } returns null
+        every { voiceOutputController.stopAfterCurrentChunk() } returns true
+        val generating = MutableStateFlow(false)
+        every { inferenceEngine.isGenerating } returns generating
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            generating.value = true
+            emit(GenerationResult.Token("Partial words"))
+            gate.await()
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        streamedChunks.clear()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        advanceTimeBy(500); runCurrent()
+        return viewModel
+    }
+
+    @Test
+    fun `a user Stop during the drain cancels the pending notice`() = runTest(dispatcher) {
+        val viewModel = drainSetup()
+        assertEquals(emptyList<Pair<String, Boolean>>(), streamedChunks, "notice waits for the drain")
+        viewModel.stopVoicePlayback()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(500); runCurrent()
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "notice spoken after the user pressed Stop: $streamedChunks")
+    }
+
+    @Test
+    fun `a mic tap during the drain cancels the pending notice`() = runTest(dispatcher) {
+        val viewModel = drainSetup()
+        coEvery { voiceInputController.startListening(any()) } returns com.kernel.ai.core.voice.VoiceInputStartResult.Started(2L)
+        viewModel.startVoiceInput()
+        advanceTimeBy(500); runCurrent()
+        val before = viewModel.voiceCaptureState.value
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(500); runCurrent()
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "notice spoken over a new capture: $streamedChunks")
+    }
+
+    @Test
+    fun `no SpeakingStopped ever - the notice is spoken after the drain wait`() = runTest(dispatcher) {
+        val viewModel = drainSetup()
+        advanceTimeBy(13_000)
+        runCurrent()
+        assertEquals(emptyList<Pair<String, Boolean>>(), streamedChunks)
+        advanceTimeBy(2_000)
+        advanceUntilIdle()
+        assertTrue(streamedChunks.any { it.first.contains("too hot") }, "notice after timeout: $streamedChunks")
+    }
 
     /**
      * #2473 — a real KernelAIToolSet records the action, so the blank reply's confirmations come from the

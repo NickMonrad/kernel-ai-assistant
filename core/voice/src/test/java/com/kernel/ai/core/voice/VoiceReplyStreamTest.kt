@@ -155,11 +155,11 @@ class VoiceReplyStreamTest {
     }
 
     @Test
-    fun `finishing a reply that never played does nothing`() = runBlocking {
+    fun `finishing a reply that never played returns false and plays nothing (M2)`() = runBlocking {
         val sink = FakeSink()
         val h = harness(sink)
 
-        h.stream.finishCurrentChunk()
+        assertFalse(h.stream.finishCurrentChunk())
         h.stream.awaitPlayback()
 
         assertTrue(sink.tracks.isEmpty())
