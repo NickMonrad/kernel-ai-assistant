@@ -42,7 +42,8 @@ class PronunciationRouteDeviceTest {
 
     @Test
     fun english_vocabulary_and_te_reo_mention_run_on_android() {
-        // #2602: the bundled vocab.txt is read through the app's AssetManager, and the "te reo" mention regex runs here.
+        // #2602: vocab.txt (core:voice assets, merged into this test APK) is read through the test's AssetManager, and
+        // the "te reo" mention regex runs on ICU here.
         PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
         assertTrue(PronunciationWords.isEnglishWord("tomato"))
         assertTrue(PronunciationWords.isEnglishWord("karate"))

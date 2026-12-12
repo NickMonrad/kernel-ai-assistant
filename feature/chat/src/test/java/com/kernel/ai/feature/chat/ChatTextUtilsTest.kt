@@ -2393,6 +2393,10 @@ class ChatTextUtilsTest {
         private val commonEnglish = setOf(
             "tea", "pie", "tomato", "karate", "kiwi", "necessary", "nike", "hawaii", "mario", "tango", "mango",
             "hi", "hello", "sauce", "tomato", "hanger", "tangy", "hangar", "monkey", "kai", "mana",
+            // Te reo words the vocabulary also lists: hui, maui, wai, kia, ao are allow-listed; the rest go to the model.
+            "hui", "maui", "wai", "kia", "ao", "tuna", "pa", "papa", "mere", "aka", "ka", "ki", "ra", "tau", "hue",
+            // The mention branch needs these to be English-shaped, or the mention tests prove nothing.
+            "maori", "te",
         )
 
         private val isCommonEnglish: (String) -> Boolean = { word -> commonEnglish.contains(word.lowercase()) }
@@ -2414,7 +2418,26 @@ class ChatTextUtilsTest {
         }
 
         @Test
-        fun `te reo words with a macron, a wh or unlisted te reo spellings keep the pointer`() {
+        fun `allow-listed te reo words that the vocabulary also lists keep the pointer`() {
+            listOf("how do you say hui", "how do you say Maui", "how do you say wai", "how do you say kia", "how do you say ao")
+                .forEach { question ->
+                    assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply(question), question)
+                }
+        }
+
+        @Test
+        fun `ambiguous te reo words the vocabulary lists go to the model`() {
+            assertNull(englishGateReply("how do you say tuna"))
+            assertNull(englishGateReply("how do you pronounce papa"))
+        }
+
+        @Test
+        fun `a mixed english and te reo subject keeps the pointer`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce mana wairua"))
+        }
+
+        @Test
+        fun `te reo words with a macron or an unlisted te reo spelling keep the pointer`() {
             listOf(
                 "how do you say pōwhiri", "how do you pronounce Māori",
                 "how do you say wairua", "how do you pronounce taurapa", "how do you say Waitangi",

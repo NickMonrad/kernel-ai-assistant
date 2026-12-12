@@ -1341,16 +1341,23 @@ internal fun pronunciationReply(
     val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(bare).size == 1)
     if (!gateApplies || !isTeReoSpelling(bare)) return null
     // #2602: the gate's phonotactics alone also admit "tea", "tomato" and "karate". The pointer needs a te reo signal:
-    // a macron, a name the te reo lexicon or NZ truths know, a Māori or te reo mention in the question, or a token
-    // that is not a common English word. Plain English words fall through to the model.
+    // a macron, a name the te reo lexicon or NZ truths know, a Māori or te reo mention in the question, a token on the
+    // te reo allow-list, or a token that is not a common English word. Plain English words fall through to the model.
     val teReoSignal = bare.any { it in MACRON_VOWELS } ||
         TE_REO_MENTION.containsMatchIn(stripMacrons(query)) ||
+        // Backstop: a fold match against the lexicon or NZ truths. Those words are curated or spelled te reo, so this
+        // holds even when the vocabulary also lists the word.
         teReoWords.any { foldTeReoSpelling(it) == foldTeReoSpelling(bare) } ||
-        spellingTokens(bare).any { !isEnglishWord(it) }
+        spellingTokens(bare).any { token -> token.lowercase() in TE_REO_ALLOW_LIST || !isEnglishWord(token) }
     return if (teReoSignal) TE_AKA_PRONUNCIATION_POINTER else null
 }
 
 private const val MACRON_VOWELS = "āēīōūĀĒĪŌŪ"
+
+// #2602 (Opus review): clearly te reo words that the English vocabulary also lists. Checked before the vocabulary, so
+// these keep the pointer. Ambiguous words (tuna, papa, pa, mere, tau, hue, te, ka, ki, ra, aka) are not here: they go
+// to the model.
+private val TE_REO_ALLOW_LIST = setOf("hui", "maui", "wai", "kia", "ao")
 
 // #2602: "Māori" or "te reo" named in the question keeps the te reo pointer for any word that passes the gate.
 private val TE_REO_MENTION = Regex("""(?:^|$NZ_SPACE)(?:maori|te$NZ_SPACE+reo)(?=$NZ_SPACE|[?.!,]|$)""", RegexOption.IGNORE_CASE)
