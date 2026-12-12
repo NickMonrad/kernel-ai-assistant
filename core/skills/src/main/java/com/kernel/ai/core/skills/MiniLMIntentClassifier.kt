@@ -34,6 +34,7 @@ class MiniLMIntentClassifier @Inject constructor(
     companion object {
         private const val TAG = "MiniLMIntentClassifier"
         private const val MODEL_ASSET = "minilm-l6-v2-int8.tflite"
+        // vocab.txt lives in core:voice assets (#2602) and is shared with EnglishVocabulary; the name must not change.
         private const val VOCAB_ASSET = "vocab.txt"
         private const val PHRASES_ASSET = "intent_phrases.json"
 
