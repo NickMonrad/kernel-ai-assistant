@@ -100,4 +100,31 @@ class VerbatimStoredValueTest {
 
         assertEquals(SkillResult.DirectReply(stored), result)
     }
+
+    @Test
+    fun `two lockers saved never answers the wrong one`() {
+        val matches = listOf(
+            core("The code for locker 7 is 1475.", id = "a"),
+            core("The code for locker 17 is 4817.", id = "b"),
+        )
+        assertNull(verbatimStoredValueReply("what's the code for locker 7", matches))
+    }
+
+    @Test
+    fun `only a different locker saved is not used for the named one`() {
+        val stored = "The code for locker 8 is 2007."
+        assertNull(verbatimStoredValueReply("what's the code for locker 7", listOf(core(stored))))
+    }
+
+    @Test
+    fun `the named locker is returned when it is the only match`() {
+        val stored = "The code for locker 7 is 1475."
+        assertEquals(stored, verbatimStoredValueReply("what's the code for locker 7", listOf(core(stored))))
+    }
+
+    @Test
+    fun `when is a lookup word for a stored time`() {
+        val stored = "My flight is at 7:45 on Tuesday."
+        assertEquals(stored, verbatimStoredValueReply("when is my flight", listOf(core(stored))))
+    }
 }

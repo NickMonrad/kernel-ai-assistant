@@ -284,10 +284,11 @@ private const val MAX_RECALL_LINES = 10
 
 private fun nonBlank(items: List<String>): List<String> = items.filter { it.isNotBlank() }
 
-private val VALUE_LOOKUP_OPENERS = listOf("what ", "what'", "whats ", "which ", "tell me ", "remind me ")
+private val VALUE_LOOKUP_OPENERS =
+    listOf("what ", "what'", "whats ", "which ", "when ", "when'", "whens ", "tell me ", "remind me ")
 private val VALUE_LOOKUP_FILLER = setOf(
     "what", "whats", "which", "is", "are", "was", "the", "a", "an", "my", "your", "you", "me", "i",
-    "tell", "remind", "for", "of", "s", "it", "that",
+    "tell", "remind", "for", "of", "s", "it", "that", "when", "whens",
 )
 
 /** Lower-cased letter-or-digit words of [text]. Plain character checks, no regex, so nothing is ICU-sensitive. */
@@ -311,6 +312,9 @@ internal fun verbatimStoredValueReply(query: String, memoryResults: List<MemoryS
     if (stored.none { it.isDigit() }) return null
     val storedWords = wordsOf(stored)
     val queryWords = wordsOf(lookup) - VALUE_LOOKUP_FILLER
+    // A number the question names ("locker 7") must be in the memory too, or a memory for locker 8 would answer it.
+    val namedNumbers = queryWords.filter { word -> word.any { it.isDigit() } }
+    if (namedNumbers.any { it !in storedWords }) return null
     if (queryWords.none { it in storedWords }) return null
     return stored
 }
