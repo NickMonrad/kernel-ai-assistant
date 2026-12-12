@@ -161,7 +161,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import android.provider.Settings
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameMillis
@@ -699,8 +698,7 @@ fun ListItemsScreen(
                 maxPxPerSecond = maxAutoscrollPx,
                 frameMillis = elapsedMillis,
             )
-            var consumedPx = 0f
-            if (autoscrollPx != 0f) lazyListState.scroll { consumedPx = scrollBy(autoscrollPx) }
+            val consumedPx = if (autoscrollPx != 0f) lazyListState.autoscrollBy(autoscrollPx) else 0f
             // No suspension between this read and the write, so a finger move cannot be lost.
             val session = dragSession ?: break
             // A list still moving under the finger has no settled target: resolve once it stops.
@@ -1130,6 +1128,9 @@ fun ListItemsScreen(
                             .fillMaxSize()
                             .onGloballyPositioned { listRootTop = it.positionInRoot().y },
                         state = lazyListState,
+                        // No user scroll while a drag is accepted: a still finger at the edge would otherwise
+                        // start a user drag that refuses the autoscroll step (#2529). Autoscroll is programmatic.
+                        userScrollEnabled = dragSession == null,
                         // Mic FAB (40dp) + 12dp gap + add FAB (56dp), 16dp FAB margin, 16dp clearance = 140dp;
                         // 144dp keeps the padding on the 8dp grid, so the end zone scrolls fully clear of both FABs.
                         contentPadding = PaddingValues(bottom = 144.dp),
