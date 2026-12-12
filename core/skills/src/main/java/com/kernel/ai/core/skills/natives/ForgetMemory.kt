@@ -216,16 +216,19 @@ object ForgetMemoryReplies {
     /** A no to a forget question, including "no thanks" and "keep it". */
     fun isNegation(text: String): Boolean {
         val n = normalised(text)
-        return n in QuickIntentRouter.NEGATIONS.map { normalised(it) }.toSet() || n in KEEP_PHRASES
+        // #2582 review (L4): a yes-like lead before a keep word ("yeah none", "yep keep it") is still a keep.
+        return n in QuickIntentRouter.NEGATIONS.map { normalised(it) }.toSet() || n in KEEP_PHRASES ||
+            YES_LEAD_RE.replace(n, "") in KEEP_PHRASES
     }
 
     /**
      * "all" for "all of them" and similar; "both" for two items; "last" for "the last one"; "1".."5" for "the first one",
-     * "two" and similar; null otherwise. A leading "yes" and a trailing "please" are ignored.
+     * "two" and similar; null otherwise. A leading "yes", "yeah", "yep", "yup" or "sure" and a trailing "please" are
+     * ignored (#2582).
      */
     fun choice(text: String): String? {
         var n = normalised(text)
-        n = n.removePrefix("yes ").removeSuffix(" please").trim()
+        n = YES_LEAD_RE.replace(n, "").removeSuffix(" please").trim()
         if (n in ALL_PHRASES) return "all"
         if (n in BOTH_PHRASES) return "both"
         if (n in LAST_PHRASES) return "last"
@@ -234,6 +237,9 @@ object ForgetMemoryReplies {
 
     private fun normalised(text: String): String =
         text.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim().replace(Regex("\\s+"), " ")
+
+    /** #2582 — a yes-like lead on a which-one answer: "yeah two", "yep the first one". Applied to normalised text only. */
+    private val YES_LEAD_RE = Regex("""^(?:yes|yeah|yep|yup|sure)\s+""")
 
     private val ORDINALS: Map<Int, Set<String>> = mapOf(
         1 to setOf("1", "one", "first", "the first", "the first one", "first one", "number 1", "number one", "the 1st", "1st"),
