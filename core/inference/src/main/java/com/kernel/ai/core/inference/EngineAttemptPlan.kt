@@ -31,7 +31,7 @@ internal data class EngineAttempt(
  * default precision comes from the total-RAM gate ([FLOAT32_MIN_TOTAL_RAM_BYTES]), not from an SoC or tier choice.
  */
 internal fun EngineAttempt.initReason(ramGated: Boolean): EngineInitReason = when (reason) {
-    "requested", "float32" -> EngineInitReason.NORMAL
+    "requested", "float32", "debug_override" -> EngineInitReason.NORMAL
     "default precision" -> if (ramGated) EngineInitReason.RAM_GATE else EngineInitReason.NORMAL
     "float32 memory short" -> EngineInitReason.MEMORY_SHORT
     "default precision after float32 failure" -> EngineInitReason.RETRY_AFTER_FLOAT32_FAILURE
@@ -48,10 +48,11 @@ internal fun planEngineAttempts(
     requested: BackendType,
     availMem: Long,
     gpuPreferred: ActivationDataType?,
+    debugOverride: Boolean = false,
 ): List<EngineAttempt> {
     if (requested == BackendType.CPU) return listOf(EngineAttempt(BackendType.CPU, null, "requested"))
     val cpu = EngineAttempt(BackendType.CPU, null, "cpu fallback")
-    val gpu = planGpuAttempts(availMem, gpuPreferred)
+    val gpu = planGpuAttempts(availMem, gpuPreferred, debugOverride)
     // Below the absolute floor GPU is skipped, and NPU is skipped with it (unchanged behaviour).
     if (gpu.isEmpty()) return listOf(cpu)
     val npu = if (requested == BackendType.NPU) {
@@ -62,14 +63,20 @@ internal fun planEngineAttempts(
     return npu + gpu + cpu
 }
 
-internal fun planGpuAttempts(availMem: Long, gpuPreferred: ActivationDataType?): List<EngineAttempt> {
+internal fun planGpuAttempts(
+    availMem: Long,
+    gpuPreferred: ActivationDataType?,
+    debugOverride: Boolean = false,
+): List<EngineAttempt> {
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES) return emptyList()
-    if (gpuPreferred == null) return listOf(EngineAttempt(BackendType.GPU, null, "default precision"))
+    if (gpuPreferred == null) {
+        return listOf(EngineAttempt(BackendType.GPU, null, if (debugOverride) "debug_override" else "default precision"))
+    }
     if (availMem < MIN_AVAIL_MEM_FOR_GPU_BYTES + FLOAT32_EXTRA_AVAIL_MEM_BYTES) {
         return listOf(EngineAttempt(BackendType.GPU, null, "float32 memory short"))
     }
     return listOf(
-        EngineAttempt(BackendType.GPU, gpuPreferred, "float32"),
+        EngineAttempt(BackendType.GPU, gpuPreferred, if (debugOverride) "debug_override" else "float32"),
         EngineAttempt(BackendType.GPU, null, "default precision after float32 failure"),
     )
 }
