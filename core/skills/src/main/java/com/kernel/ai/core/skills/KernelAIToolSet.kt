@@ -222,19 +222,19 @@ class KernelAIToolSet @Inject constructor(
 
         // #2463 — after an unknown-intent hint, open_app Settings is refused: it opens Settings without doing the request.
         internal const val SETTINGS_AFTER_HINT_REPLY =
-            "I can't change that setting directly. You can do it in Settings."
-        private val SETTINGS_APP_TARGETS = setOf(
-            "settings",
-            "system settings",
-            "android settings",
-            "com.android.settings",
-        )
+            "I can't change that setting directly. Open Settings to change it."
+        // Package-style forms that the normalised name can take ("com.android.settings" -> "comandroidsettings").
+        private val SETTINGS_PACKAGE_KEYS = setOf("comandroidsettings", "androidsettings", "systemsettings")
 
-        /** True when an open_app target names the system Settings app ("Settings", "settings app", the settings package). */
+        /**
+         * True when an open_app target names the system Settings app. The name is normalised the way
+         * NativeIntentHandler.findLaunchIntent normalises it (letters and digits only, lowercased), so punctuation,
+         * case and a trailing "app" do not matter. Matches "Settings", "settings app", "Setting", "android.settings".
+         */
         internal fun isSettingsAppTarget(appName: String?): Boolean {
-            val key = appName?.trim()?.trim('"', '\'', '`', '.', '!', '?')?.lowercase(Locale.ROOT)
-                ?.removePrefix("the ")?.removeSuffix(" app")?.trim() ?: return false
-            return key in SETTINGS_APP_TARGETS
+            val key = appName?.filter { it.isLetterOrDigit() }?.lowercase(Locale.ROOT) ?: return false
+            if (key in SETTINGS_PACKAGE_KEYS) return true
+            return key.removeSuffix("app").startsWith("setting")
         }
 
         // Handler aliases (e.g. get_list) and separator variants still dispatch, so they are not unknown.
@@ -359,8 +359,9 @@ class KernelAIToolSet @Inject constructor(
     @Volatile private var turnUserMessage: String? = null
     // #2424 — unknown run_intent names answered with a model-facing hint in this turn (capped).
     @Volatile private var unknownIntentHintsThisTurn = 0
-    // #2424 — the terminal result is an unknown-intent hint, which executed nothing.
-    @Volatile private var terminalToolIsIntentHint = false
+    // #2424/#2463 — the terminal result executed nothing: an unknown-intent hint, or a refused open_app Settings.
+    // Set only by those two paths; cleared by captureTerminalResult() for any other terminal call.
+    @Volatile private var terminalToolIsNoAction = false
     // #2424 — a non-load_skill skill ran successfully earlier in this turn, even if a later call was a hint.
     @Volatile private var actionExecutedThisTurn = false
 
@@ -431,7 +432,7 @@ class KernelAIToolSet @Inject constructor(
     fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
         unknownIntentHintsThisTurn = 0
-        terminalToolIsIntentHint = false
+        terminalToolIsNoAction = false
         actionExecutedThisTurn = false
         toolCalledInThisTurn = false
         loadSkillResultBudget.set(null)
@@ -482,15 +483,18 @@ class KernelAIToolSet @Inject constructor(
 
     fun wasToolCalled(): Boolean = toolCalledInThisTurn
 
-    /** True when the last terminal result is an unknown-intent hint: no device action ran for it (#2424). */
-    fun terminalToolIsIntentHint(): Boolean = terminalToolIsIntentHint
+    /**
+     * True when the last terminal result executed nothing: an unknown-intent hint (#2424) or a refused open_app
+     * Settings after a hint (#2463). No device action ran for it, so the turn is not reported as an action that ran.
+     */
+    fun terminalToolIsNoAction(): Boolean = terminalToolIsNoAction
 
     /**
      * True when a device action ran in this turn. A successful skill execution earlier in the turn counts even
-     * if a later call was an unknown-intent hint (#2424). Otherwise: a tool was called and the terminal result is not a hint.
+     * if a later call was a no-action result (#2424, #2463). Otherwise: a tool was called and the terminal result executed something.
      */
     fun actionRanInTurn(): Boolean =
-        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsIntentHint)
+        actionExecutedThisTurn || (toolCalledInThisTurn && !terminalToolIsNoAction)
     fun lastToolName(): String? = lastToolName
     fun lastToolRequest(): String? = lastToolRequest
     fun lastToolResult(): String? = lastToolResult
@@ -669,7 +673,7 @@ class KernelAIToolSet @Inject constructor(
      * so the turn-level outcome survives resetAttemptState(). */
     private fun captureTerminalResult(name: String) {
         if (name != LOAD_SKILL_NAME) {
-            terminalToolIsIntentHint = false
+            terminalToolIsNoAction = false
             terminalToolName = lastToolName
             terminalToolRequest = lastToolRequest
             terminalToolResult = lastToolResult
@@ -929,7 +933,7 @@ class KernelAIToolSet @Inject constructor(
             lastToolResult = UnknownIntentReplies.replyFor(resolvedIntentName)
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
-            terminalToolIsIntentHint = true
+            terminalToolIsNoAction = true
             return toolResult
         }
 
@@ -956,7 +960,7 @@ class KernelAIToolSet @Inject constructor(
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")
             // No device action ran, so the turn is not reported as "the action ran" (same as the unknown-intent hint).
-            terminalToolIsIntentHint = true
+            terminalToolIsNoAction = true
             return toolResult
         }
 

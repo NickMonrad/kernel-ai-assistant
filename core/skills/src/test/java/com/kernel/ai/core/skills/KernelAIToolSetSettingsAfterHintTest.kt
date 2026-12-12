@@ -46,7 +46,7 @@ class KernelAIToolSetSettingsAfterHintTest {
         assertEquals("error", result["status"])
         assertEquals(KernelAIToolSet.SETTINGS_AFTER_HINT_REPLY, result["error"])
         assertFalse(toolSet.actionRanInTurn())
-        assertTrue(toolSet.terminalToolIsIntentHint())
+        assertTrue(toolSet.terminalToolIsNoAction())
         coVerify(exactly = 0) { runIntent.execute(match { it.arguments["intent_name"] == "open_app" }) }
     }
 
@@ -95,10 +95,48 @@ class KernelAIToolSetSettingsAfterHintTest {
     }
 
     @Test
-    fun `Settings targets match the app name, the settings app and the settings package only`() {
-        listOf("Settings", "settings", " Settings ", "settings app", "Settings app", "com.android.settings")
-            .forEach { assertTrue(KernelAIToolSet.isSettingsAppTarget(it), it) }
+    fun `Settings targets match the app name, the settings app and the settings package`() {
+        listOf(
+            "Settings", "settings", " Settings ", "settings app", "Settings app", "com.android.settings",
+            "Setting", "android.settings", "settings,", "Settings:", "settingsapp",
+        ).forEach { assertTrue(KernelAIToolSet.isSettingsAppTarget(it), it) }
         listOf("Spotify", "Wi-Fi settings", "Bluetooth settings", "", null)
             .forEach { assertFalse(KernelAIToolSet.isSettingsAppTarget(it), it.toString()) }
+    }
+
+    @Test
+    fun `the Settings guard survives resetAttemptState within the same turn`() = runTest {
+        toolSet.resetTurnState("turn my phone into a wifi spot")
+        toolSet.runIntent("toggle_wifi_hotspot_now", "{}")
+        toolSet.resetAttemptState()
+
+        val result = toolSet.runIntent("open_app", """{"app_name":"Settings"}""")
+
+        assertEquals(KernelAIToolSet.SETTINGS_AFTER_HINT_REPLY, result["error"])
+        coVerify(exactly = 0) { runIntent.execute(match { it.arguments["intent_name"] == "open_app" }) }
+    }
+
+    @Test
+    fun `a refused Settings open is a failed terminal result with the honest reply`() = runTest {
+        toolSet.resetTurnState("turn my phone into a wifi spot")
+        toolSet.runIntent("toggle_wifi_hotspot_now", "{}")
+
+        toolSet.runIntent("open_app", """{"app_name":"Settings"}""")
+
+        assertTrue(toolSet.terminalToolFailed())
+        assertTrue(toolSet.terminalToolIsNoAction())
+        assertEquals(KernelAIToolSet.SETTINGS_AFTER_HINT_REPLY, toolSet.terminalToolResult())
+    }
+
+    @Test
+    fun `an earlier successful action still counts as ran after a hint and a refused Settings open`() = runTest {
+        toolSet.resetTurnState("set an alarm for 7 then open settings")
+        toolSet.runIntent("set_alarm", "{}")
+        assertTrue(toolSet.actionRanInTurn())
+        toolSet.runIntent("stopwatch_stats", "{}")
+
+        toolSet.runIntent("open_app", """{"app_name":"Settings"}""")
+
+        assertTrue(toolSet.actionRanInTurn())
     }
 }
