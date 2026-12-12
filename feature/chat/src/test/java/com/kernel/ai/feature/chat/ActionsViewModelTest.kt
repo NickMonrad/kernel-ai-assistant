@@ -57,6 +57,59 @@ class ActionsViewModelTest {
     private val voiceOutputController: VoiceOutputController = mockk()
     private val voiceOutputPreferences: VoiceOutputPreferences = mockk()
     private val startListeningCuePlayer: StartListeningCuePlayer = mockk(relaxed = true)
+    @Test
+    fun `a typed remember sentence drops the open Which list question and runs as save_memory (#2551)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("add to my list")
+        advanceUntilIdle()
+        viewModel.onSlotReply("milk")
+        advanceUntilIdle()
+        assertEquals("list_name", viewModel.pendingSlot.value?.request?.missingSlot?.name)
+
+        viewModel.onSlotReply("Jandal, remember my passport is in the drawer")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals("save_memory", runIntentSkill.calls.last().arguments["intent_name"])
+        assertEquals("my passport is in the drawer", runIntentSkill.calls.last().arguments["content"])
+    }
+
+    @Test
+    fun `a short remember reply is still the list name in Actions, as in chat (#2551)`() = runTest(dispatcher) {
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            when (firstArg<String>()) {
+                "run_intent" -> runIntentSkill
+                else -> null
+            }
+        }
+
+        viewModel.executeAction("add to my list")
+        advanceUntilIdle()
+        viewModel.onSlotReply("milk")
+        advanceUntilIdle()
+
+        viewModel.onSlotReply("remember the milk")
+        advanceUntilIdle()
+
+        assertNull(viewModel.pendingSlot.value)
+        assertEquals(
+            mapOf(
+                "intent_name" to "add_to_list",
+                "item" to "milk",
+                "list_name" to "remember the milk",
+            ),
+            runIntentSkill.calls.single().arguments,
+        )
+    }
+
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences = mockk(relaxed = true)
     private val insertedActions = mutableListOf<QuickActionEntity>()
     private val spokenResponsesEnabled = MutableStateFlow(false)

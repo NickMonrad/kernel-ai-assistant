@@ -1933,6 +1933,14 @@ class ActionsViewModel @Inject constructor(
             return
         }
         val pending = _pendingSlot.value ?: return
+        // #2551 — a "remember ..." save_memory sentence drops an open "Which list?" question and runs as a new command,
+        // the same rule ChatViewModel applies through SlotFillerManager.consumesReplyOrDropsQuestion.
+        if (pending.request.missingSlot.name == "list_name" && QuickIntentRouter.isRememberSaveClause(text)) {
+            Log.d(TAG, "ADB_SLOT_STATE action=dropListQuestion intent=${pending.request.intentName} reason=rememberSaveClause")
+            _pendingSlot.value = null
+            executeActionInternal(text, replyMode, replayOfPlaceQuestion = false)
+            return
+        }
         val reminderReply = scheduleSlotReply(
             pending.request.intentName,
             pending.request.missingSlot.name,
