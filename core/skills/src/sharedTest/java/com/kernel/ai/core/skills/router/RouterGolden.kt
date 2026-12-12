@@ -1,110 +1,190 @@
 package com.kernel.ai.core.skills.router
 
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.QuickIntentRouter.IntentClassifier
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDateTime
 
 /**
- * Shared rules for the router golden phrase table (#2623). Used by both the JVM runner
- * (`RouterGoldenTableTest`, :core:skills) and the device runner (`RouterGoldenTableDeviceTest`, :app androidTest).
- * The table itself is `router/golden.jsonl` under `core/skills/src/sharedTest/resources`. See that folder's README.
+ * Shared rules for the router golden phrase table (#2623). Used by the JVM runner (`RouterGoldenTableTest`,
+ * :core:skills) and the device runner (`RouterGoldenTableDeviceTest`, :app androidTest). The table is
+ * `router/golden.jsonl` under `core/skills/src/sharedTest/resources`; see that folder's README.
  */
-data class GoldenRow(
-    val id: String,
-    val phrase: String,
-    val route: String,
-    val intent: String?,
-    val slots: Map<String, String>,
-    val missing: String?,
-    val forbidden: Set<String>,
-    val allowed: Set<String>,
-    val bestGuessMustBeNull: Boolean,
-    val status: String,
-    val issue: Int?,
-    val source: String,
-    val config: String,
-)
-
 object RouterGolden {
     const val RESOURCE = "router/golden.jsonl"
+    const val DEFAULT_CLASSIFIER = "spy"
+    const val DEFAULT_CLOCK = "2026-12-14T09:00:00"
+
+    /** The router configuration of a row. `classifier` is "spy", "fake:<name>" or "real"; `clock` is pinned. */
+    data class Config(val classifier: String, val clock: LocalDateTime)
+
+    /** One expectation. Only the fields the row's route kind uses are read. */
+    data class Expect(
+        val route: String,
+        val intent: String?,
+        val slots: Map<String, String>,
+        val missing: String?,
+        val forbidden: Set<String>,
+        val allowed: Set<String>,
+        /** True when the row asserts a frame verdict (`frame` key present). [frame] is null for `"frame": null`. */
+        val framePresent: Boolean,
+        val frame: String?,
+        /** True when the row asserts `bestGuess` (only `null` is allowed). */
+        val bestGuessNull: Boolean,
+        val clauses: List<Expect>,
+    )
+
+    data class GoldenRow(
+        val id: String,
+        val phrase: String,
+        val expect: Expect,
+        val status: String,
+        val issue: Int?,
+        val source: String,
+        val review: String,
+        val tags: List<String>,
+        val config: Config,
+    )
+
+    /** Spy classifier: never matches; records every [classify] call. */
+    class SpyClassifier : IntentClassifier {
+        var calls: Int = 0
+            private set
+
+        override fun classify(input: String): IntentClassifier.Classification? {
+            calls++
+            return null
+        }
+    }
 
     fun parse(text: String): List<GoldenRow> = text.lineSequence()
         .map { it.trim() }
         .filter { it.isNotEmpty() }
-        .map { parseLine(it) }
+        .map { parseRow(it) }
         .toList()
 
-    private fun parseLine(line: String): GoldenRow {
+    private fun parseRow(line: String): GoldenRow {
         val json = JSONObject(line)
-        val expect = json.getJSONObject("expect")
-        val slots = LinkedHashMap<String, String>()
-        expect.optJSONObject("slots")?.let { obj ->
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                slots[key] = obj.getString(key)
-            }
-        }
-        val row = GoldenRow(
-            id = json.getString("id"),
+        val id = json.getString("id")
+        require(!json.has("context")) { "$id: 'context' is reserved and not supported in v1" }
+        val status = json.getString("status")
+        require(status in setOf("pass", "known_fail", "decision")) { "$id: bad status '$status'" }
+        val tags = json.optJSONArray("tags").toStringList()
+        require(status != "known_fail" || json.has("issue")) { "$id: known_fail needs an issue" }
+        require(!("caller:actions" in tags) || status == "known_fail") { "$id: caller:actions rows must be known_fail" }
+        val review = json.getString("review")
+        require(review == "seeded" || review == "reviewed") { "$id: bad review '$review'" }
+        val config = parseConfig(json.optJSONObject("config"), id)
+        return GoldenRow(
+            id = id,
             phrase = json.getString("phrase"),
-            route = expect.getString("route"),
-            intent = expect.optString("intent", "").ifEmpty { null },
-            slots = slots,
-            missing = expect.optString("missing", "").ifEmpty { null },
-            forbidden = expect.optJSONArray("forbidden").toStringSet(),
-            allowed = expect.optJSONArray("allowed").toStringSet(),
-            bestGuessMustBeNull = expect.has("bestGuess") && expect.isNull("bestGuess"),
-            status = json.getString("status"),
+            expect = parseExpect(json.getJSONObject("expect"), id),
+            status = status,
             issue = if (json.has("issue")) json.getInt("issue") else null,
             source = json.getString("source"),
-            config = json.getString("config"),
+            review = review,
+            tags = tags,
+            config = config,
         )
-        require(row.config == "regex") { "${row.id}: config '${row.config}' is not supported by the runners yet" }
-        require(row.status in setOf("pass", "known_fail", "decision")) { "${row.id}: bad status '${row.status}'" }
-        require(row.status != "known_fail" || row.issue != null) { "${row.id}: known_fail needs an issue" }
-        return row
     }
 
-    private fun org.json.JSONArray?.toStringSet(): Set<String> =
-        if (this == null) emptySet() else (0 until length()).map { getString(it) }.toSet()
+    private fun parseConfig(obj: JSONObject?, id: String): Config {
+        val classifier = obj?.optString("classifier", DEFAULT_CLASSIFIER) ?: DEFAULT_CLASSIFIER
+        require(classifier == "spy" || classifier == "real" || classifier.startsWith("fake:")) {
+            "$id: bad classifier '$classifier'"
+        }
+        val clock = LocalDateTime.parse(obj?.optString("clock", DEFAULT_CLOCK) ?: DEFAULT_CLOCK)
+        return Config(classifier, clock)
+    }
 
-    /** Returns null when [result] satisfies [row]'s expectation, otherwise a one-line reason. */
-    fun check(row: GoldenRow, result: RouteResult): String? {
+    private fun parseExpect(obj: JSONObject, id: String): Expect {
+        val route = obj.getString("route")
+        val slots = LinkedHashMap<String, String>()
+        obj.optJSONObject("slots")?.let { s ->
+            val keys = s.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                slots[key] = s.getString(key)
+            }
+        }
+        val clauses = obj.optJSONArray("clauses")?.let { arr ->
+            (0 until arr.length()).map { parseExpect(arr.getJSONObject(it), id) }
+        } ?: emptyList()
+        require(route != "clauses" || clauses.isNotEmpty()) { "$id: clauses route needs clauses" }
+        return Expect(
+            route = route,
+            intent = obj.optString("intent", "").ifEmpty { null },
+            slots = slots,
+            missing = obj.optString("missing", "").ifEmpty { null },
+            forbidden = obj.optJSONArray("forbidden").toStringList().toSet(),
+            allowed = obj.optJSONArray("allowed").toStringList().toSet(),
+            framePresent = obj.has("frame"),
+            frame = if (obj.has("frame") && !obj.isNull("frame")) obj.getString("frame") else null,
+            bestGuessNull = obj.has("bestGuess") && obj.isNull("bestGuess"),
+            clauses = clauses,
+        )
+    }
+
+    private fun JSONArray?.toStringList(): List<String> =
+        if (this == null) emptyList() else (0 until length()).map { getString(it) }
+
+    /**
+     * Returns null when [result] satisfies [expect] (and the spy rule holds), otherwise a one-line reason.
+     * [spyCalls] is how many times the spy classifier was called while routing the row.
+     */
+    fun check(row: GoldenRow, result: RouteResult, spyCalls: Int): String? {
+        if (row.tags.any { it.startsWith("frame:") } && spyCalls > 0) {
+            return "classify() was called $spyCalls time(s) on a frame row"
+        }
+        return checkExpect(row.expect, result)
+    }
+
+    private fun checkExpect(expect: Expect, result: RouteResult): String? {
         val got = describe(result)
-        return when (row.route) {
+        val seen = intentOf(result)
+        if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"
+        if (expect.framePresent && expect.frame != null) {
+            return "FallThrough.frame is not available in this router (ADR PR 2a), expected ${expect.frame}"
+        }
+        return when (expect.route) {
             "intent" -> {
-                if (result !is RouteResult.RegexMatch || result.intent.intentName != row.intent) {
-                    return "expected intent ${row.intent}, got $got"
-                }
-                val mismatch = row.slots.entries.firstOrNull { (key, value) ->
-                    val actual = result.intent.params[key]
-                    actual == null || actual.trim().lowercase() != value.trim().lowercase()
-                }
-                mismatch?.let { "slot ${it.key}=${it.value} missing or different, got $got" }
+                if (result !is RouteResult.RegexMatch || result.intent.intentName != expect.intent) {
+                    "expected intent ${expect.intent}, got $got"
+                } else slotMismatch(expect.slots, result.intent.params, got)
             }
             "slot" -> {
-                if (result !is RouteResult.NeedsSlot || result.intent.intentName != row.intent) {
-                    return "expected NeedsSlot for ${row.intent}, got $got"
-                }
-                if (result.missingSlot.name != row.missing) "expected missing ${row.missing}, got $got" else null
+                if (result !is RouteResult.NeedsSlot || result.intent.intentName != expect.intent) {
+                    "expected NeedsSlot for ${expect.intent}, got $got"
+                } else if (result.missingSlot.name != expect.missing) {
+                    "expected missing ${expect.missing}, got $got"
+                } else slotMismatch(expect.slots, result.intent.params, got)
             }
             "classifier" -> {
-                if (result !is RouteResult.ClassifierMatch || result.intent.intentName != row.intent) {
-                    "expected ClassifierMatch ${row.intent}, got $got"
+                if (result !is RouteResult.ClassifierMatch || result.intent.intentName != expect.intent) {
+                    "expected ClassifierMatch ${expect.intent}, got $got"
                 } else null
             }
-            "fallthrough" -> when (result) {
-                is RouteResult.FallThrough ->
-                    if (row.bestGuessMustBeNull && result.bestGuess != null) "FallThrough with a bestGuess, got $got" else null
-                else -> if (intentOf(result) in row.allowed) null else "expected FallThrough, got $got"
+            "fallthrough" -> {
+                if (result is RouteResult.FallThrough) {
+                    if (expect.bestGuessNull && result.bestGuess != null) "FallThrough with a bestGuess, got $got" else null
+                } else if (seen != null && seen in expect.allowed) {
+                    null
+                } else "expected FallThrough, got $got"
             }
-            "not" -> {
-                val intent = intentOf(result)
-                if (intent != null && intent in row.forbidden) "forbidden intent $intent, got $got" else null
-            }
-            else -> "unknown route kind '${row.route}' in ${row.id}"
+            "not" -> null
+            "clauses" -> "clause results are not available in this router (ADR PR 6), expected ${expect.clauses.size} clauses"
+            else -> "unknown route kind '${expect.route}'"
         }
+    }
+
+    private fun slotMismatch(expected: Map<String, String>, actual: Map<String, String>, got: String): String? {
+        val bad = expected.entries.firstOrNull { (key, value) ->
+            val a = actual[key]
+            a == null || a.trim().lowercase() != value.trim().lowercase()
+        } ?: return null
+        return "slot ${bad.key}=${bad.value} missing or different, got $got"
     }
 
     private fun intentOf(result: RouteResult): String? = when (result) {
@@ -121,6 +201,16 @@ object RouterGolden {
         is RouteResult.FallThrough -> "FallThrough(bestGuess=${result.bestGuess?.intentName})"
     }
 
-    /** The production construction for config `regex`: no classifier, default clock. */
-    fun regexRouter(): QuickIntentRouter = QuickIntentRouter()
+    /**
+     * Routes one row through `route()` with the row's configuration. "fake:" and "real" classifiers are not wired
+     * yet, so a row that needs one fails with that reason (the runners record it per row).
+     */
+    fun routeRow(row: GoldenRow): Pair<RouteResult, Int> {
+        require(row.config.classifier == "spy") { "classifier ${row.config.classifier} is not wired yet" }
+        val spy = SpyClassifier()
+        val clock = row.config.clock
+        val router = QuickIntentRouter(classifier = spy, clock = { clock })
+        val result = router.route(row.phrase)
+        return result to spy.calls
+    }
 }
