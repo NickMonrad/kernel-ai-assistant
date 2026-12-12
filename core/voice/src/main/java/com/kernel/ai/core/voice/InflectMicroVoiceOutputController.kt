@@ -134,6 +134,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
             }
             // Only the reply's first text gets the short first chunk (#2505); later appends keep the ordinary size.
             val firstTextPending = AtomicBoolean(true)
+            // L2: logs the first chunk's length once per reply, to confirm the first-chunk cap on the Speak message path.
+            val firstChunkLogged = AtomicBoolean(false)
             val reply = VoiceReplyStream(
                 engine = "Inflect",
                 spokenText = request.text,
@@ -148,6 +150,9 @@ class InflectMicroVoiceOutputController @Inject constructor(
                         onSkip,
                         firstChunkMaxChars = firstChunkMaxChars,
                     ) { chunkText ->
+                        if (firstChunkLogged.compareAndSet(false, true)) {
+                            Log.d(TAG, "Inflect first chunk chars=${chunkText.length} cap=$firstChunkMaxChars")
+                        }
                         InflectMicroTextFrontend.applyPhonemeOverrides(
                             withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
                                 phonemizer(chunkText, checkNotNull(prepared).dataDirectory)
