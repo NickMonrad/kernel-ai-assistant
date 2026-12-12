@@ -4818,6 +4818,8 @@ class QuickIntentRouter(
             paramExtractor = { match, _ -> mapOf("list_name" to match.groupValues[1].trim()) },
             requiredSlots = slotContract("create_list"),
         ),
+        // #2536: "add eggs to the list tonight at 3" is an add with no list name, not a list called "eggs to the". The
+        // guard looks only at the text before the first "list", so "packing list for the trip to the beach" still matches.
         // "create a groceries list" / "make a new shopping list" / "add a shopping list"
         // "make a new list called holiday packing" / "create a list called groceries"
         IntentPattern(
@@ -4832,7 +4834,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_list",
             regex = Regex(
-                """(?:create|make|start|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:my\s+)?(?!(?:it|that|this|them|to)\b)(?!.*\s+to\s+my\b)(?!list\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:create|make|start|new|add)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:my\s+)?(?!(?:it|that|this|them|to)\b)(?!(?:(?!\blist\b).)*\s+to\s+(?:my|the)\b)(?!list\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
@@ -4844,7 +4846,7 @@ class QuickIntentRouter(
         IntentPattern(
             intentName = "create_list",
             regex = Regex(
-                """(?:create|make|start|add)\s+(?:a\s+|an\s+|my\s+)?(?!(?:it|that|this|them|to)\b)(?!.*\s+to\s+my\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
+                """(?:create|make|start|add)\s+(?:a\s+|an\s+|my\s+)?(?!(?:it|that|this|them|to)\b)(?!(?:(?!\blist\b).)*\s+to\s+(?:my|the)\b)((?:(?![.?!](?:\s|$)).)+?)\s+(list)""",
                 RegexOption.IGNORE_CASE,
             ),
             paramExtractor = { match, _ -> listNameWithDescriptor(match.groupValues[1], match.groupValues[2]) },
