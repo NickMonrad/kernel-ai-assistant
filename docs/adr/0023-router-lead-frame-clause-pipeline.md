@@ -14,8 +14,10 @@ slip for this work (#2623).
 This ADR proposes that `QuickIntentRouter` handles every input in fixed steps:
 
 1. **Lead.** Strip the greeting, the app name, fillers and polite words.
-2. **Clause split.** Split joined requests at strong separators.
-3. **Frame.** For each clause, decide whether the user gives a command now or talks about one.
+2. **Whole-input checks and clause split.** Check the paste and conditional heads on the whole input, then split
+   joined requests. Frames that own the rest of the input stop the split.
+3. **Frame.** Strip each clause's own lead, then decide whether the user gives a command now or talks about one.
+   Every clause is framed before any clause runs.
 4. **Intent.** Match the existing patterns on each direct clause.
 
 The frame decides the kind of result. A command inside a frame never runs directly. When a frame hands the turn to
@@ -123,6 +125,9 @@ One `RouterLeads` object in `core/skills` strips leads in a loop until nothing c
 
 The rules:
 
+- **Every clause gets the lead step again** after the split (step 2), `politeQuestion` included. In "set a timer for
+  5 minutes, and please don't cancel the alarm", the second clause's "please" is stripped before its frame check, so
+  it is a negation.
 - **"I need to", "I have to" and "I've got to" are not leads.** They go to frame 3, where only a `set_alarm` or `set_timer` payload runs (D7).
 - **A greeting on its own** is not stripped to nothing. It falls through to the model.
 - **The `politeQuestion` flag.** The lead step records `politeQuestion = true` for "can / could / would you" and
@@ -142,40 +147,77 @@ The rules:
 - **Shared with chat.** `feature/chat` calls the same object for the pronunciation route and for `StoredValueRecall`.
 - **The classifier** gets the lead-stripped text, as it does today.
 
-### Step 2: Clause split (owner decision D1: do both)
+### Step 2: Whole-input checks and clause split (owner decision D1: do both)
 
-Joined requests are split into clauses. Each clause then goes through step 3 and step 4 **on its own**, so a frame
-in one clause never protects or blocks another.
+Joined requests are split into clauses, and each clause is framed on its own (step 3). Some checks must see the
+whole input, and some frames own everything after their head, so the split works in this order.
 
-- **Strong separators** split anywhere:
-  - a sentence stop (". ", "? ", "! ");
-  - "; ";
-  - ", and", ", then", " and then", " then", ", also".
+**1. Whole-input checks, before any split.** These run on the whole lead-stripped input:
 
-  A full stop after a closed list of abbreviations never splits: St, Mt, Dr, No, Rd, Ave, and a single capital
-  letter. So "St. Heliers" stays whole.
-- **The weak separator " and "** splits only inside a **direct** clause (one with no frame), and only when a command
-  head follows.
-  - A command head is the closed list of verbs that start a router pattern (set, start, cancel, stop, turn, switch,
-    remind, add, put, remove, text, call, play, open, show and others). It is generated from the pattern table.
-  - These stay one clause, because a noun follows: "milk and eggs", "fish and chips", "salt and vinegar chips",
-    "add apples, bananas and pears".
-- **Open payloads are never split by " and ".** They are the remind, remember / don't forget, note-that and message
-  bodies, and a media title after "play".
+- **Paste.** Over 200 characters → frame 1 on the whole input, with no split. A pasted recipe with three sentences
+  never yields `set_timer` from one of them.
+- **Conditional head at the start** ("if / when / once / as soon as / after C …") → frame 11 on the whole input. The
+  conditional's own "then" or ", then" belongs to it and never splits: "if it rains tomorrow, then set an alarm for 6"
+  is one `Conditional`.
+
+**2. Scan left to right for clause heads.** A clause starts at the input start, or after a separator (below). Its
+first words after its own leads decide how far it reaches:
+
+- **Owning frames take the rest of the input.** These are frames 6 and 6b (remember-that, don't-forget + noun
+  phrase), 9 (message), 10a (open content: write down, save a note, note to self) and 11 (a conditional head inside
+  a later clause). Nothing after their head is split.
+  - "text mum that I'll pick up the kids then call the dentist" is one `send_sms` draft. It never dials.
+  - "note that the plumber comes at 9. Turn off the water main first" is one note.
+  - A dictated message with several sentences stays one body.
+- **Payload frames end only at a strong separator followed by a head.** These are frames 5 (remind) and 7 (remember
+  to / don't forget to). " and " alone never ends them.
   - "remind me to turn off the oven and call mum" is one reminder.
-  - "play Stop and Stare" is one title.
-- **Closed shapes end where their shape ends.** "add X to <list>" ends at the list name. A connector plus a command
-  head after it starts a new clause: "add milk to my list and set a timer for 5 minutes" gives a list add and a
-  timer.
-- **Running the clauses.**
-  - Clauses run in order.
-  - A clause that needs a slot asks for it. The clauses after it wait in the pending-slot state and run once the
-    slot is filled.
-  - A clause that falls through hands the rest of the input, from that clause on, to the model. It carries the
-    clause's frame verdict (see "Framed fall-through" below). The reply says what already ran.
-- **Unsafe splits fall through** as one input, with no best guess:
-  - more than three clauses;
-  - a clause that is still a fragment after the split.
+  - "remember to buy milk, and stop the timer" is a list add, then a timer cancel (D1).
+- **Direct clauses and closed shapes** split at any separator followed by a head. A closed shape is "add / put X to
+  / on <list>" (frame 10b), or a media title after "play". The title is open, so "play Stop and Stare" stays whole.
+  - "add milk to my list and set a timer for 5 minutes" is a list add, then a timer.
+
+**Separators:**
+
+- **Sentence stop** (". ", "? ", "! ") and "; ". These split without needing a head, except inside an owning frame.
+  - A full stop after an abbreviation never splits. The list is closed and case-insensitive: St, Mt, Dr, No, Rd,
+    Ave, Mr, Mrs, Ms, vs, a.m., p.m., e.g., i.e., etc., and a single capital letter.
+  - So "St. Heliers", "7:30 a.m. called rugby" and "the 6 p.m. alarm" stay whole.
+- **Connectors.** ", and", ", also", ", then", " and then", " then" and " and" split **only when a head follows**.
+  - The Oxford-comma lists "tortilla chips, beef mince, and kidney beans" and "milk, eggs, and bread" stay whole.
+
+**Heads:**
+
+- **A head** is a command head or a frame head, after any leads:
+  - **Command heads** are the closed list of verbs that start a router pattern: set, start, cancel, stop, turn,
+    switch, add, put, remove, text, call, play, open, show, what's and others. The list is generated from the pattern
+    table.
+  - **Frame heads** are remind, remember, don't, never, if, note, write and the others in step 3's detection list.
+- **The leads check comes first.** "…, and please don't cancel the alarm" and "…, then could you remind me to stop
+  the alarm" split, because "please" and "could you" are skipped before the head check.
+
+**3. Frame every clause before any clause runs** (step 3). Then:
+
+- **Fragments make the split unsafe.** A fragment is a clause with no command head and no frame head, a closed
+  check. If any clause is a fragment, the whole input falls through as one, with frame `UnsafeClauses` and no best
+  guess. "tell me a joke and then remind me to cancel the alarm" falls through as one input. It is a non-tool turn,
+  so the model cannot cancel the alarm.
+- **More than three clauses** also gives `UnsafeClauses`.
+- **Clauses with a deterministic result run in order.** A list add, a reminder, an alarm and a message draft all
+  have one.
+- **The model gets the rest as one hand-off.** The clauses that fall through go to the model together, after the
+  deterministic clauses, with the **strictest verdict** among them:
+  - any frame verdict makes it a non-tool turn;
+  - an unframed fall-through alone gets today's turn type.
+
+  A clause that a frame already answered is never part of the hand-off text. The reply says what already ran.
+- **A slot question holds the queue.**
+  - A clause that needs a slot asks for it. The clauses after it, and the hand-off, wait in the pending-slot state.
+    They run once the slot is filled.
+  - A re-ask (#2136 silence re-prompt, or the slot's own re-ask) keeps the queue.
+  - If the slot question is dropped (the user says something else, or the re-asks run out), the queued clauses are
+    dropped too, and the reply names them: "I didn't set the timer".
+  - Relative times in a queued clause ("in 10 minutes") resolve when that clause runs, not when it was said.
 
 ### Step 3: Frame
 
@@ -194,7 +236,7 @@ The frames are checked in this order. The first frame that matches owns the resu
 
 | # | Frame | Shapes (examples) | Result | Replaces |
 |---|---|---|---|---|
-| 1 | Paste | over 200 characters | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
+| 1 | Paste | over 200 characters, checked on the **whole** input before any split (step 2) | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
 | 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb. Not negations: "don't forget", "don't let me forget", and a `politeQuestion` "can't you…". | Framed fall-through: `Negation` | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
 | 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + a `set_alarm` or `set_timer` payload is a direct request, like D3 (owner D7): "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. Anything else → framed fall-through `Statement`, and nothing runs ("I need to cancel the alarm at some point"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
 | 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6) | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
@@ -204,8 +246,9 @@ The frames are checked in this order. The first frame that matches owns the resu
 | 7 | Remember-to / don't-forget-to (owner D2, D3) | "remember to X", "don't forget to X" | An action, not a memory. X never runs, with **one exception** (D3), and is routed by the rules under this table. | `forgetToAddRewrite` and its exclusion lists (#2613), the "remember to" / "don't forget to" halves of the save_memory patterns, #2619 |
 | 8 | Forget | "forget that Q", "forget what I said about Q" | `forget_memory`, with today's vetoes (#2581) | The `FORGET_*` vetoes. The recursive `routeUnguarded` call goes. |
 | 9 | Message (owner D5) | "text / message / tell / ask / email <contact> (that / to / saying) BODY" | A deterministic **draft** (owner D5, confirmed): `send_sms` / `send_email{contact, body = BODY}`, user-mediated through `ACTION_SENDTO` with an `smsto:` / `mailto:` URI (ADR-0010). The user still presses send. BODY is never routed. "Tell Sarah to set an alarm for 6" drafts a text to Sarah. If no contact parses → framed fall-through: `Message`. | New |
-| 10 | Content | "write down X", "save / make a note (to / that) X", "note to self X", "add / put X to / on my <list>" | `create_note` / `add_to_list` with X verbatim. X's command never runs. | New |
-| 11 | Conditional (owner D4) | Needs a clause structure: "if / when / once / as soon as / after C(,) X" or "X if / when C", where C has its own subject and verb, and X starts with a command head. STT often drops the comma, so "if it rains tomorrow set an alarm for 6" qualifies. Not conditionals: "when is my next alarm", "when's…", "once a day", "after lunch". | Framed fall-through: `Conditional(condition = C, action = X)`, with the two kept apart (see below) | New |
+| 10a | Open content | "write down X", "save / make a note (to / that) X", "note to self X" | `create_note` with X verbatim, to the end of the input. X's command never runs. | New |
+| 10b | List add (closed) | "add / put X to / on <list>" | `add_to_list` with X verbatim. The shape ends at the list name. X's command never runs. | New |
+| 11 | Conditional (owner D4) | Needs a clause structure: "if / when / once / as soon as / after C(,) X" or "X if / when C", where C has its own subject and verb, and X starts with a command head. STT often drops the comma, so "if it rains tomorrow set an alarm for 6" qualifies. Not conditionals: "when is my next alarm", "when's…", "once a day", "after lunch". The head scopes over the rest of the input, its "then" / ", then" included. At the input start it is checked before the split (step 2). | Framed fall-through: `Conditional(condition = C, action = X)`, with the two kept apart (see below) | New |
 | 12 | None (direct) | everything else | Step 4 | — |
 
 **Rules for frame 7** (owner D2 and D3, 13 Dec):
@@ -244,6 +287,7 @@ The frames are checked in this order. The first frame that matches owns the resu
   - Chat treats a framed fall-through as a **non-tool turn**: no tool rules in the prompt. `looksLikeToolQuery` is not
     consulted for that turn.
   - Any `run_intent` call to a **mutating** intent is refused for that turn.
+- **Several clauses.** The hand-off carries the strictest verdict among the clauses that fall through (step 2).
 - **Actions and the widget.** They hand the text to chat. With the shared lead step, chat's route of the same text
   gives the same verdict. If a caller ever hands over different text, the verdict travels in the hand-off.
 - **When it lands.** This lands with or before migration PR 2. Without it, a frame only moves the command from the
@@ -315,7 +359,7 @@ deleted only when** two things hold:
 | 3 | Frame 5: remind | #2615, #2582 rows, "tomorrow remind me to cancel the alarm" | `REMIND_CANCEL_TASK_RE`, `REMIND_CANCEL_BLOCKED_INTENTS`, `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE`, `REMEMBER_CANCEL_TASK_RE` |
 | 4 | Frames 6–8: remember, don't forget (to / that / noun phrase), forget | #2622 (first half), #2610, #2619 (with bulk add), the owner's D2 / D3 rows | `forgetToAddRewrite` + `ADD_ITEM_NOT_LIST_RE` + `NEGATION_IN_ITEM_RE` (#2613; exclusions reused by the grocery check), `FORGET_AND_COMMAND_RE`, `FORGET_COMMAND_START_RE`, the recursive veto |
 | 5 | Frames 9–11: message, content, conditional | "text mum that …", "tell Sarah to …", "save a note to …", "if it rains …" | — |
-| 6 | Step 2: clause split, with sequential execution (D1) | joined requests, "add milk to my list and set a timer for 5 minutes", #2622 (second half) | The "and set …" half of `TIMER_NAME_UNSAFE_RE`, the set/create lookahead in `ALARM_CANCEL_CLAUSE_RE`, the lookahead in `STT_COMMAND_PAUSE_COMMA_RE` |
+| 6 | Step 2: whole-input checks, owning frames, clause split, per-clause leads, all frames before running, the hand-off verdict, the slot queue (D1) | joined requests, "add milk to my list and set a timer for 5 minutes", the open-payload, per-clause-lead, paste, conditional-then and Oxford-comma rows, #2622 (second half) | The "and set …" half of `TIMER_NAME_UNSAFE_RE`, the set/create lookahead in `ALARM_CANCEL_CLAUSE_RE`, the lookahead in `STT_COMMAND_PAUSE_COMMA_RE` |
 | 7+ | Step 4 tightening, and new phrasings as ordinary pattern fixes | #2617 (cross / strike off), "switch off the timer", "add party pies" → calendar (#2619) | Per row |
 
 **The clause step lands last but runs second.** Until PR 6, the whole lead-stripped text is one clause. PRs 2–5 must
@@ -348,7 +392,10 @@ build after each PR, so a device regression can be compared with the old path.
   - Mutating `run_intent` calls are refused for that turn.
 - **Joined requests (D1).**
   - Doing both means a misjudged split can run two commands where the user meant one.
-  - Splits need a strong separator, or " and " + a command head in a direct clause. Open payloads are never split.
+  - A split needs a separator followed by a head. Owning frames (6, 6b, 9, 10a, 11) are never split, and payload
+    frames (5, 7) end only at a strong separator followed by a head.
+  - Putting a message or note first swallows a later command: "text mum that I'm late, and set a timer" is one
+    draft. This is the safe direction, because the user sees the draft.
   - STT punctuation is unreliable (`STT_COMMAND_PAUSE_COMMA_RE`), so rows cover comma and no-comma forms.
 - **Classifier.**
   - It sees clauses, not whole sentences. That is closer to the single-command phrases its vectors were built from
