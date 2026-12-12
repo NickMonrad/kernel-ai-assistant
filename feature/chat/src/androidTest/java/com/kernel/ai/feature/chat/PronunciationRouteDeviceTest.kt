@@ -52,12 +52,26 @@ class PronunciationRouteDeviceTest {
     @Test
     fun pronunciation_reply_routes_on_android_regex() {
         // No lexicon here: the lexicon test in this process loads it, and whanau/haka would then get its reply.
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList(), noLexicon))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList(), noLexicon))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList(), noLexicon))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList(), noLexicon))
-        assertNull(pronunciationReply("how do you say hello", emptyList(), noLexicon))
-        assertNull(pronunciationReply("say hi", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertNull(pronunciationReply("how do you say hello", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertNull(pronunciationReply("say hi", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+    }
+
+    @Test
+    fun sound_alike_mangles_route_on_android_regex() {
+        // #2587: explicit word lists, not the loaded lexicon: loading it here would change the answers of the
+        // other tests in this process (see pronunciation_reply_routes_on_android_regex).
+        val words = listOf("Whakatāne", "Tauranga", "Aotearoa")
+        assertEquals(
+            "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
+            pronunciationReply("how do you say Wakatane", emptyList(), noLexicon, lexiconWords = { words }),
+        )
+        assertNull(pronunciationReply("how do you say hangar", emptyList(), noLexicon, lexiconWords = { words }))
+        assertNull(pronunciationReply("how do you say tangy", emptyList(), noLexicon, lexiconWords = { words }))
+        assertNull(pronunciationReply("how do you say fakataney", emptyList(), noLexicon, lexiconWords = { words }))
     }
 
     @Test
@@ -78,6 +92,6 @@ class PronunciationRouteDeviceTest {
             "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
             pronunciationReply("how do you pronounce Tauranga", emptyList()),
         )
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList(), noLexicon, lexiconWords = { emptyList() }))
     }
 }
