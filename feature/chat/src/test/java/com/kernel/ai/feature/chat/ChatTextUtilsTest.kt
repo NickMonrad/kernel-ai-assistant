@@ -1086,6 +1086,144 @@ class ChatTextUtilsTest {
             )
         }
 
+        // #2583: a Wellington weather turn on E-2B showed "query_wikipedia..." as the reply.
+        @Test
+        fun `returns true for bare call-prefixed call without wrapper`() {
+            assertTrue(looksLikeRawToolCall("call:query_wikipedia{query:<|\"|>Wellington weather<|\"|>}"))
+        }
+
+        @Test
+        fun `returns true for bare function-style skill call`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for skill name trailed by ellipsis`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia..."))
+        }
+
+        @Test
+        fun `returns true for call after prose`() {
+            assertTrue(looksLikeRawToolCall("Let me check that for you. query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for unclosed tool_call open tag`() {
+            assertTrue(looksLikeRawToolCall("<tool_call>query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns false for skill name in quotes without a call bracket`() {
+            assertFalse(looksLikeRawToolCall("You can ask me to use the \"query_wikipedia\" skill for facts."))
+        }
+
+        @Test
+        fun `returns false for prose mentioning a skill name in backticks`() {
+            assertFalse(looksLikeRawToolCall("Jandal uses `query_wikipedia` for factual lookups."))
+        }
+
+        @Test
+        fun `returns false for a code sample fence that is not a single call`() {
+            assertFalse(
+                looksLikeRawToolCall(
+                    "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a tool_code fence with a call`() {
+            assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for a print-wrapped call in a tool_code fence`() {
+            assertTrue(
+                looksLikeRawToolCall("```tool_code\nprint(query_wikipedia(query=\"Wellington weather\"))\n```"),
+            )
+        }
+
+        @Test
+        fun `returns true for a plain fence holding a single call`() {
+            assertTrue(looksLikeRawToolCall("```\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns false for a single call in a fence tagged with another language`() {
+            assertFalse(looksLikeRawToolCall("```javascript\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for a single call in a python fence`() {
+            assertTrue(looksLikeRawToolCall("```python\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for an unclosed tool_code fence`() {
+            assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns false for a name glued to a longer identifier`() {
+            assertFalse(looksLikeRawToolCall("myquery_wikipedia(query=\"x\") is a variable in my notes."))
+        }
+
+        @Test
+        fun `shape check ignores a source line after a native lookup`() {
+            assertFalse(looksLikeToolCallShape("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"))
+            assertFalse(looksLikeToolCallShape("Wellington: capital city, per Wikipedia"))
+        }
+        @Test
+        fun `returns false for a backticked call with brackets`() {
+            assertFalse(looksLikeRawToolCall("Type `query_wikipedia(query=\"x\")` to look it up."))
+        }
+
+        @Test
+        fun `returns false for function_call tag in prose`() {
+            assertFalse(looksLikeRawToolCall("The <function_call> tag is only used in developer docs."))
+        }
+
+        @Test
+        fun `returns false for a skill name with a space before the bracket`() {
+            assertFalse(looksLikeRawToolCall("Search_memory (notes) is where I keep your notes."))
+            assertFalse(looksLikeRawToolCall("get_weather (Wellington) is the lookup."))
+        }
+
+        @Test
+        fun `returns false for a skill name followed by an ellipsis inside prose`() {
+            assertFalse(looksLikeRawToolCall("I tried get_weather… but it did not answer."))
+        }
+
+        @Test
+        fun `returns false for a skill name followed by a colon in prose`() {
+            assertFalse(looksLikeRawToolCall("Ask query_wikipedia: it can look things up."))
+        }
+
+        @Test
+        fun `returns true for a whole line of name colon text`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia: Wellington weather"))
+        }
+
+        @Test
+        fun `returns true for a whole line of name with key equals value`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia query=\"Wellington weather\""))
+        }
+
+        @Test
+        fun `returns true for a whole line that is only a bare skill name`() {
+            assertTrue(looksLikeRawToolCall("Let me look.\nquery_wikipedia"))
+        }
+
+        @Test
+        fun `returns true for a camelCase tool method name`() {
+            assertTrue(looksLikeRawToolCall("queryWikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for convert_currency bare call`() {
+            assertTrue(looksLikeRawToolCall("convert_currency(amount=10, from=\"NZD\", to=\"USD\")"))
+        }
+
         @Test
         fun `returns true for leaked skill instructions`() {
             assertTrue(

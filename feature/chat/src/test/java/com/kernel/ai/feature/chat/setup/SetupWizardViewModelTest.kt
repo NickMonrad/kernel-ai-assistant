@@ -1203,6 +1203,29 @@ class SetupWizardViewModelTest {
     }
 
     @Test
+    fun `a Kokoro sample refused for memory names the memory cause, not the generic failure`() {
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("This phone doesn't have enough free memory for Kokoro right now.")
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns true
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE, vm.uiState.value.kokoroSampleError)
+    }
+
+    @Test
+    fun `a non-memory Kokoro sample failure keeps the generic line in the wizard`() {
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("Kokoro engine is not initialized.")
+        val vm = viewModel()
+        dispatcher.scheduler.advanceUntilIdle()
+        vm.toggleKokoroSample()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE, vm.uiState.value.kokoroSampleError)
+    }
+
+    @Test
     fun `a Kokoro sample releases the engine it loaded when Kokoro is not the selected engine`() {
         storedOutput(VoiceOutputEngine.AndroidTts)
         val vm = viewModel()

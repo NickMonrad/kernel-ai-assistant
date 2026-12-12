@@ -129,7 +129,8 @@ class KokoroAutoCheck @Inject constructor(
         when (measured) {
             null -> Unit
             is KokoroSpeedResult.Measured -> if (measured.allowsKokoro) cache.recordPass() else cache.recordNotPassed()
-            is KokoroSpeedResult.Unavailable -> cache.recordNotPassed()
+            // A memory refusal is no speed verdict (#2586): the cached pass is left as it was.
+            is KokoroSpeedResult.Unavailable -> if (!measured.memoryShort) cache.recordNotPassed()
         }
         val engineNow = voiceOutputPreferences.selectedEngine.first()
         val decision = decideKokoroAutoCheck(engineAtStart, engineNow, measured)
