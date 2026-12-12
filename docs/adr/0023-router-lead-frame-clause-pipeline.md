@@ -176,12 +176,17 @@ first words after its own leads decide how far it reaches:
   - "note that the plumber comes at 9. Turn off the water main first" is one note.
   - A dictated message with several sentences stays one body.
 - **Payload frames end only at a strong separator followed by a head.** These are frames 5 (remind) and 7 (remember
-  to / don't forget to). " and " alone never ends them.
+  to / don't forget to). A **strong separator** is a sentence stop, "; ", or a comma-led connector (", and", ", also",
+  ", then"). A bare " and", " then" or " and then" never ends a payload.
   - "remind me to turn off the oven and call mum" is one reminder.
+  - "remind me to pick up the kids then call mum" is one reminder. It never dials.
   - "remember to buy milk, and stop the timer" is a list add, then a timer cancel (D1).
-- **Direct clauses and closed shapes** split at any separator followed by a head. A closed shape is "add / put X to
-  / on <list>" (frame 10b), or a media title after "play". The title is open, so "play Stop and Stare" stays whole.
+- **Direct clauses** split at any separator followed by a head.
+- **Closed shapes** never split before their end. A closed shape is "add / put X to / on <list>" (frame 10b), which
+  ends at the list name. After that, a separator plus a head starts a new clause.
+  - "add milk, bread, and play dough to the shopping list" is one list add: ", and play" is inside the shape.
   - "add milk to my list and set a timer for 5 minutes" is a list add, then a timer.
+- **Media titles are open.** A media title after "play" is never split: "play Stop and Stare" stays whole.
 
 **Separators:**
 
@@ -206,8 +211,10 @@ first words after its own leads decide how far it reaches:
 
 - **Fragments make the split unsafe.** A fragment is a clause with no command head and no frame head, a closed
   check. If any clause is a fragment, the whole input falls through as one, with frame `UnsafeClauses` and no best
-  guess. "tell me a joke and then remind me to cancel the alarm" falls through as one input. It is a non-tool turn,
-  so the model cannot cancel the alarm.
+  guess. It is a non-tool turn.
+  - "tell me a joke and then remind me to cancel the alarm" is not a fragment case, because "tell me" is a command
+    head. It is two clauses: a fall-through ("tell me a joke"), then a reminder whose item is "cancel the alarm".
+    The alarm is never cancelled (see the hand-off rule).
 - **More than three clauses** also gives `UnsafeClauses`.
 - **Clauses with a deterministic result run in order.** A list add, a reminder, an alarm and a message draft all
   have one.
@@ -251,7 +258,7 @@ The frames are checked in this order. The first frame that matches owns the resu
 | 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. The noun phrase never starts with "to" or "that" (those are frames 7 and 6). A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. A time, with or without a day ("don't forget the dentist at 3 tomorrow") → `add_reminder` (derived from D2 and D8, not separately ruled). Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
 | 7 | Remember-to / don't-forget-to (owner D2, D3) | "remember to X", "don't forget to X" | An action, not a memory. X never runs, with **one exception** (D3), and is routed by the rules under this table. | `forgetToAddRewrite` and its exclusion lists (#2613), the "remember to" / "don't forget to" halves of the save_memory patterns, #2619 |
 | 8 | Forget | "forget that Q", "forget what I said about Q" | `forget_memory`, with today's vetoes (#2581) | The `FORGET_*` vetoes. The recursive `routeUnguarded` call goes. |
-| 9 | Message (owner D5) | "text / message / tell / ask / email <contact> (that / to / saying) BODY" | A deterministic **draft** (owner D5, confirmed): `send_sms` / `send_email{contact, body = BODY}`, user-mediated through `ACTION_SENDTO` with an `smsto:` / `mailto:` URI (ADR-0010). The user still presses send. BODY is never routed. "Tell Sarah to set an alarm for 6" drafts a text to Sarah. If no contact parses → framed fall-through: `Message`. | New |
+| 9 | Message (owner D5) | "text / message / tell / ask / email <contact> (that / to / saying) BODY". Not message heads: "tell me", "tell us", "ask me", "ask us", "ask Jandal". Those stay ordinary command heads ("tell me the time" is `get_time`, "tell me about Andy Samberg on Wikipedia" keeps its tools). | A deterministic **draft** (owner D5, confirmed): `send_sms` / `send_email{contact, body = BODY}`, user-mediated through `ACTION_SENDTO` with an `smsto:` / `mailto:` URI (ADR-0010). The user still presses send. BODY is never routed. "Tell Sarah to set an alarm for 6" drafts a text to Sarah. If no contact parses → framed fall-through: `Message`. | New |
 | 10a | Open content | "write down X", "save / make a note (to / that) X", "note to self X" | `create_note` with X verbatim, to the end of the input. X's command never runs. | New |
 | 10b | List add (closed) | "add / put X to / on <list>" | `add_to_list` with X verbatim. The shape ends at the list name. X's command never runs. | New |
 | 11 | Conditional (owner D4) | Needs a clause structure: "if / when / once / as soon as / after C(,) X" or "X if / when C", where C has its own subject and verb, and X starts with a command head. STT often drops the comma, so "if it rains tomorrow set an alarm for 6" qualifies. Not conditionals: "when is my next alarm", "when's…", "once a day", "after lunch". The head scopes over the rest of the input, its "then" / ", then" included. At the input start it is checked before the split (step 2). | Framed fall-through: `Conditional(condition = C, action = X)`, with the two kept apart (see below) | New |
