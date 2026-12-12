@@ -1325,6 +1325,27 @@ class ChatTextUtilsTest {
                 ),
             )
         }
+
+        // #2609: the shape-only check runs on every turn, so its negatives must hold on ordinary prose and code.
+        @Test
+        fun `shape-only check is false for ordinary prose and code negatives`() {
+            val negatives = listOf(
+                "You can ask me to use the \"query_wikipedia\" skill for facts.",
+                "Jandal uses `query_wikipedia` for factual lookups.",
+                "Type `query_wikipedia(query=\"x\")` to look it up.",
+                "The <function_call> tag is only used in developer docs.",
+                "Search_memory (notes) is where I keep your notes.",
+                "get_weather (Wellington) is the lookup.",
+                "I tried get_weather… but it did not answer.",
+                "Ask query_wikipedia: it can look things up.",
+                "myquery_wikipedia(query=\"x\") is a variable in my notes.",
+                "Here are the three meals I came up with.",
+                "On Wikipedia: the week is a unit of time equal to seven days.",
+                "The \"name\": \"get_weather\" field is set.",
+                "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+            )
+            negatives.forEach { assertFalse(looksLikeToolCallShape(it), it) }
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════════

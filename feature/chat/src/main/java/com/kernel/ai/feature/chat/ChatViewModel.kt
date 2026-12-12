@@ -4871,18 +4871,20 @@ class ChatViewModel @Inject constructor(
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = kernelAIToolSet.wasToolCalled(),
                             )
-                            // #2583: on a tool turn, a streamed raw call keeps the bubble in its working state. After a
-                            // terminal tool call only the shape is checked, so a source line does not blank the reply (#2589).
+                            // #2583: a streamed raw call keeps the bubble in its working state. The shape-only check runs on
+                            // every turn (#2609); the full check only on tool turns. After a terminal tool call only the
+                            // shape is checked, so a source line does not blank the reply (#2589).
                             val streamed = accumulatedContent.toString()
                             val streamedAfterTool = if (terminalToolStartOffset in 0..streamed.length) {
                                 streamed.substring(terminalToolStartOffset)
                             } else {
                                 null
                             }
-                            val rawStreamed = isToolQueryForTurn && (
-                                if (streamedAfterTool != null) looksLikeToolCallShape(streamedAfterTool)
-                                else looksLikeRawToolCall(streamed)
-                            )
+                            val rawStreamed = if (streamedAfterTool != null) {
+                                looksLikeToolCallShape(streamedAfterTool)
+                            } else {
+                                looksLikeToolCallShape(streamed) || (isToolQueryForTurn && looksLikeRawToolCall(streamed))
+                            }
                             val showStreamed = if (rawStreamed) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
@@ -5237,7 +5239,9 @@ class ChatViewModel @Inject constructor(
                                 // tight history budget, causing context amnesia (#446).
                             } else {
                                 val isHallucination = looksLikeToolConfirmation(fullContent)
-                                val isRawToolCall = isToolQueryForTurn && looksLikeRawToolCall(fullContent)
+                                // #2609: the shape-only check runs on every turn; the full check only on tool turns.
+                                val isRawToolCall = looksLikeToolCallShape(fullContent) ||
+                                    (isToolQueryForTurn && looksLikeRawToolCall(fullContent))
                                 if (isHallucination || isRawToolCall) {
                                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 }

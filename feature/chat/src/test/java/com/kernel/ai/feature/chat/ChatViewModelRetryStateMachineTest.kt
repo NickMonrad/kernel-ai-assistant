@@ -66,7 +66,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -508,6 +510,87 @@ class ChatViewModelRetryStateMachineTest {
             assertEquals("I wasn't able to complete that action — please try again, or try phrasing it differently.", savedContents.last())
             assertFalse(savedContents.last().contains("query_wikipedia"))
         }
+
+    @Test
+    fun `#2609 bare query_wikipedia call on a non-tool-query turn is never shown raw`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+            flowOf(
+                GenerationResult.Token("query_wikipedia(query=\"Wellington\")"),
+                GenerationResult.Complete(durationMs = 0),
+            ),
+            flowOf(
+                GenerationResult.Token("query_wikipedia(query=\"Wellington\")"),
+                GenerationResult.Complete(durationMs = 0),
+            ),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Wellington")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        val honestFailure =
+            "I wasn't able to complete that action — please try again, or try phrasing it differently."
+        coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+        assertEquals(honestFailure, savedContents.last())
+        assertFalse(viewModel.getConversationAsText().contains("query_wikipedia"))
+    }
+
+    @Test
+    fun `#2609 ordinary prose and code answer on a non-tool-query turn is shown unchanged`() = runTest(dispatcher) {
+        val answer = "Wellington is the capital of New Zealand. " +
+            "You can ask me to use the \"query_wikipedia\" skill for facts, or type `query_wikipedia(query=\"x\")`.\n\n" +
+            "```python\nresult = search_memory(query)\n```"
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns flowOf(
+            GenerationResult.Token(answer),
+            GenerationResult.Complete(durationMs = 0),
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("Wellington")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { inferenceEngine.generate(any()) }
+        assertEquals(answer, savedContents.last())
+    }
+
+    @Test
+    fun `#2609 streamed bare call on a non-tool-query turn never reaches the bubble`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "Wellington")
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("query_wikipedia("))
+            delay(10)
+            emit(GenerationResult.Token("query_wikipedia(query=\"Wellington\")"))
+            delay(10)
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val bubbleContents = mutableListOf<String>()
+        viewModel.uiState.onEach { state ->
+            (state as? ChatUiState.Ready)?.messages
+                ?.lastOrNull { it.role == ChatMessage.Role.ASSISTANT }
+                ?.let { bubbleContents += it.content }
+        }.launchIn(backgroundScope)
+
+        viewModel.onInputChanged("Wellington")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertTrue(bubbleContents.none { it.contains("query_wikipedia") })
+        assertFalse(savedContents.last().contains("query_wikipedia"))
+    }
 
     // -----------------------------------------------------------------------
     // Scenario B — False confirmation followed by successful continuation
