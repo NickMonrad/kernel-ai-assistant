@@ -9,6 +9,8 @@ data class ChatMessage(
     val toolCall: ToolCallInfo? = null,
     /** Set on a reply cut at the context window. UI only: never persisted, indexed or spoken (#1703). */
     val contextLimitNotice: Boolean = false,
+    /** UI only (#2530): shows "View profile" under the intro chat's saved confirmation. Never persisted. */
+    val profileAction: Boolean = false,
 ) {
     enum class Role { USER, ASSISTANT }
 }
