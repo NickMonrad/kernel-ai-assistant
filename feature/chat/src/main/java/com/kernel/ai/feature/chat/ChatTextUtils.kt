@@ -845,8 +845,15 @@ internal fun proseWithoutCode(text: String): String {
  */
 internal fun looksLikeToolCallShape(response: String): Boolean {
     if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (JSON_TOOL_CALL_NAME_REGEX.containsMatchIn(response)) return true
     return BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))
 }
+
+/**
+ * A JSON tool call naming any skill or @Tool method, bare, in a json fence, or after a `<tool_call>` tag (#2583).
+ * Checked on the unstripped text, so a fenced JSON call is caught too.
+ */
+private val JSON_TOOL_CALL_NAME_REGEX = Regex("""\{\s*"name"\s*:\s*"(?:$TOOL_NAME_ALTERNATION)"""")
 
 /**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.

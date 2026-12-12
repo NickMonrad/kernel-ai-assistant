@@ -247,11 +247,22 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #2582 — a remind-me whose task stops, cancels, clears, dismisses, deletes or switches off an alarm or timer
+    // ("remind me to cancel the alarm for 7", "remember to remind me to stop the timer"). The reminder patterns would
+    // take the task as a reminder and the cancel patterns would stop a running timer, so the whole input falls through
+    // to the model. Checked before every rule, so no alarm, timer or reminder pattern can claim it.
+    private val REMIND_CANCEL_TASK_RE = Regex(
+        """^(?:(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+)?remind\s+(?:me|us)\b.*\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_CANCEL_BLOCKED_INTENTS =
+        setOf("set_alarm", "cancel_alarm", "cancel_timer", "cancel_timer_named", "set_timer")
+
     /** #2567 — the regex-path rewrite of a forgotten reminder; any other text is returned unchanged. */
     private fun forgetToReminderRewrite(text: String): String {
+        // #2582 — a remind-me cancel task is rewritten too: the remind-cancel guard keeps its cancel patterns from claiming it.
         FORGET_TO_REMIND_RE.matchEntire(text)?.let {
-            val reminder = it.groupValues[2]
-            return if (isAlarmOrTimerCancel(reminder)) text else it.groupValues[1] + reminder
+            return it.groupValues[1] + it.groupValues[2]
         }
         LET_ME_FORGET_RE.matchEntire(text)?.let {
             val task = it.groupValues[2]
@@ -5820,7 +5831,8 @@ class QuickIntentRouter(
     // forget_memory intent finds it and asks for a yes before anything is deleted. A lead of "don't", "I" or "it" never
     // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Birthdays and
     // important dates keep their removal rules.
-    private val EXPLICIT_MEMORY_ABOUT_RE = Regex("""\bthe\s+memory\s+about\b""", RegexOption.IGNORE_CASE)
+    // #2582 — "forget what I said about the timer" is explicit memory phrasing too.
+    private val EXPLICIT_MEMORY_ABOUT_RE = Regex("""\b(?:the\s+memory\s+about|what\s+i\s+said\s+about)\b""", RegexOption.IGNORE_CASE)
     private val FORGET_MEMORY_RE = Regex(
         """^(?:kia\s+ora[,]?\s+)?(?:jandal[,]?\s+)?(?:forget\s+(?:that|what\s+i\s+said\s+about|everything\s+i\s+(?:told|said)\s+(?:you\s+)?about)|(?:forget|remove|delete|erase)\s+the\s+memory\s+about)\s+(\S.*?)\s*[.!?]*$""",
         RegexOption.IGNORE_CASE,
@@ -5857,7 +5869,7 @@ class QuickIntentRouter(
     )
     // "I want a timer for 5 minutes" is a request that falls through to the timer command, not a memory.
     private val FORGET_FIRST_PERSON_REQUEST_RE = Regex(
-        """^i\s+(?:want|need|would\s+like|'?d\s+like)\s+(?:(?:a|an|to\s+set\s+(?:a|an)|to)\s+)?(?:alarms?|timers?|reminders?)\b""",
+        """^(?:i\s+(?:want|need)|i(?:\s+would|'?d|’d)\s+like)\s+(?:(?:a|an|to\s+set\s+(?:a|an)|to)\s+)?(?:alarms?|timers?|reminders?)\b""",
         RegexOption.IGNORE_CASE,
     )
     // "I play tennis", "my dog is called Max": a first-person remainder is a statement about the user, even when a
@@ -5984,7 +5996,10 @@ class QuickIntentRouter(
         val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(regexNormalized)
         // #2217 — an alarm cancel that names a time is matched by the handler, before any list or set pattern can claim it.
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
-        if (!longInput) alarmCancelByTime(alarmText, trimmed)?.let { return it }
+        // #2582 — a remind-me about stopping an alarm or timer keeps only its reminder patterns: no cancel or set claims it.
+        // Checked on the normalised text so a curly apostrophe ("Don’t forget to …") matches the same as a straight one.
+        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
+        if (!longInput && !remindCancel) alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
         val alarmCancelWord = alarmCancelClause(alarmText) != null
         val cancelRequest = removalRequest || alarmCancelWord
@@ -6000,16 +6015,20 @@ class QuickIntentRouter(
             !it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
                 !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
                 !(cancelRequest && it.intentName in REMOVAL_BLOCKED_INTENTS) &&
+                !(remindCancel && it.intentName in REMIND_CANCEL_BLOCKED_INTENTS) &&
                 (!longInput || it.intentName in LONG_INPUT_INTENTS)
         }
         // #2455 — catch-all fallbacks never claim a long input: they are the patterns that matched prose.
         val fallbackPatterns = if (longInput) emptyList() else patterns.filter {
             it.isFallback && !(daypartWeatherBlocked && it.intentName == "get_weather" && !it.exemptFromDaypartVeto) &&
-                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS)
+                !(negatedListMention && it.intentName in MUTATING_LIST_INTENTS) &&
+                !(remindCancel && it.intentName in REMIND_CANCEL_BLOCKED_INTENTS)
         }
 
         tryMatchPatterns(fractionNormalized, specificPatterns, trimmed, wholeInputOnly = longInput)?.let { return it }
         tryMatchPatterns(fractionNormalized, fallbackPatterns, trimmed)?.let { return it }
+        // #2582 — a remind-me about stopping an alarm or timer that no reminder pattern took goes to the model, unclassified.
+        if (remindCancel) return RouteResult.FallThrough(input = trimmed)
 
 
         // Stage 2: BERT-tiny classifier (if available). #2455 — skipped for a long input, see LONG_INPUT_CHARS.
