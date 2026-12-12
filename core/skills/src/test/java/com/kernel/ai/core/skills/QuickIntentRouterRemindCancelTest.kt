@@ -116,6 +116,94 @@ class QuickIntentRouterRemindCancelTest {
         assertEquals("the timer", result.intent.params["query"])
     }
 
+    @ParameterizedTest(name = "[{index}] \"{0}\" never runs an alarm or timer command")
+    @ValueSource(
+        strings = [
+            "set a reminder to cancel the alarm for 7",
+            "set a reminder to stop the timer",
+            "set a reminder to delete the alarm for 7",
+            "remember to stop the timer",
+            "remember to cancel the alarm for 7",
+            "remember to turn off the timer",
+            "remember that I need to stop the timer at 5",
+            "remember that I’m going to stop the timer at 5",
+            "Remember that I need to switch off the alarm at 6",
+            "set a reminder for 5pm to cancel the alarm",
+            "set a reminder at 5pm to stop the timer",
+            "please remember to switch off my timer",
+            "remember to buy milk, and stop the timer",
+            "remember to buy milk and stop the timer",
+            "remember to switch the timer off",
+            "set me a reminder to cancel the alarm for 7",
+            "set reminder to cancel the alarm for 7",
+            "add a reminder to stop the timer",
+            "could you set a reminder to cancel the alarm for 7",
+            "remember to stop the band practice timer",
+        ],
+    )
+    fun rememberAndReminderLeadsWithAStopTaskNeverRunAnAlarmOrTimerCommand(input: String) {
+        listOf(null, "set_alarm", "cancel_alarm", "cancel_timer", "set_timer").forEach { answer ->
+            val withClassifier = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
+            val routed = routedIntent(withClassifier, input)
+            assertFalse(routed in ALARM_OR_TIMER_COMMANDS, "\"$input\" with $answer routed to $routed")
+        }
+    }
+
+    @Test
+    fun setAReminderToStopAnAlarmFallsThroughOrMakesAReminder() {
+        listOf(null, "set_alarm", "cancel_alarm", "cancel_timer", "set_timer").forEach { answer ->
+            val withClassifier = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
+            val routed = routedIntent(withClassifier, "set a reminder to cancel the alarm for 7")
+            assertTrue(routed == null || routed == "add_reminder", "with $answer routed to $routed")
+        }
+    }
+
+    @Test
+    fun rememberToStopTheTimerSavesAMemoryLikeOtherRememberToTasks() {
+        assertEquals("save_memory", routedIntent("remember to stop the timer"))
+        assertEquals("save_memory", routedIntent("remember that I need to stop the timer at 5"))
+        assertEquals("save_memory", routedIntent("remember that I’m going to stop the timer at 5"))
+    }
+
+    @Test
+    fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
+        // The stop clause after the comma is saved as part of the memory, not run as a timer cancel: save_memory keeps it.
+        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
+        assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
+    }
+
+    @Test
+    fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
+        // "clear the table and set a timer": the stop verb does not act on the timer (an "and" sits between them),
+        // so the guard does not fire and the timer set is not blocked by it.
+        val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
+        assertFalse(routed == "save_memory", "must not be a memory of the timer, was $routed")
+    }
+
+    @Test
+    fun aTimerSetAfterACommaOrSemicolonIsStillASetTimer() {
+        assertEquals("set_timer", routedIntent("remember to clear the table, set a timer for 10 minutes"))
+        assertEquals("set_timer", routedIntent("remember to clear the table; set a timer for 10 minutes"))
+    }
+
+    @Test
+    fun politePrefixOnASetReminderStillFallsThroughOrMakesAReminder() {
+        val routed = routedIntent("could you set a reminder to cancel the alarm for 7")
+        assertTrue(routed == null || routed == "add_reminder", "was $routed")
+    }
+
+    @Test
+    fun aBandPracticeTimerNameIsSavedNotCancelled() {
+        assertEquals("save_memory", routedIntent("remember to stop the band practice timer"))
+    }
+
+    @Test
+    fun genuineAlarmCommandsWithReminderLeadsOutsideTheStopTaskStillRoute() {
+        assertEquals("add_reminder", routedIntent("set a reminder for 7 tonight to buy milk"))
+        assertEquals("cancel_alarm", routedIntent("cancel the alarm for 7"))
+        assertEquals("set_alarm", routedIntent("set an alarm for 7"))
+    }
+
     private companion object {
         val ALARM_OR_TIMER_COMMANDS = setOf("set_alarm", "cancel_alarm", "cancel_timer", "cancel_timer_named", "set_timer")
     }

@@ -1325,6 +1325,67 @@ class ChatTextUtilsTest {
                 ),
             )
         }
+
+        // #2609: the shape-only check runs on every turn, so its negatives must hold on ordinary prose and code.
+        @Test
+        fun `shape-only check is false for ordinary prose and code negatives`() {
+            val negatives = listOf(
+                "You can ask me to use the \"query_wikipedia\" skill for facts.",
+                "Jandal uses `query_wikipedia` for factual lookups.",
+                "Type `query_wikipedia(query=\"x\")` to look it up.",
+                "The <function_call> tag is only used in developer docs.",
+                "Search_memory (notes) is where I keep your notes.",
+                "get_weather (Wellington) is the lookup.",
+                "I tried get_weather… but it did not answer.",
+                "Ask query_wikipedia: it can look things up.",
+                "myquery_wikipedia(query=\"x\") is a variable in my notes.",
+                "Here are the three meals I came up with.",
+                "On Wikipedia: the week is a unit of time equal to seven days.",
+                "The \"name\": \"get_weather\" field is set.",
+                "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+            )
+            negatives.forEach { assertFalse(looksLikeToolCallShape(it), it) }
+        }
+
+        // #2609 M1: a non-tool turn takes only the unambiguous shapes, so call-like prose and code are not caught.
+        @Test
+        fun `unambiguous check is false for mid-sentence calls and name colon lines`() {
+            val prose = listOf(
+                "You can call getWeather(city) from your component.",
+                "The method saveMemory() stores the note.",
+                "In Kotlin: fun navigateTo(place: String) {\n    println(place)\n}",
+                "search_memory: nothing found.",
+                "search_memory(query) is a function that looks up notes.",
+                "getWeather(city) returns the forecast for a city.",
+                "```kotlin\nfun main() {\n    navigateTo(\"home\")\n}\n```",
+            )
+            prose.forEach { assertFalse(looksLikeUnambiguousToolCall(it), it) }
+        }
+
+        @Test
+        fun `unambiguous check is true for a bare call line, JSON, call prefix and wrapper`() {
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("Here you go.\nquery_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {}}"))
+            assertTrue(looksLikeUnambiguousToolCall("call:query_wikipedia{query:<|\"|>Wellington<|\"|>}"))
+            assertTrue(looksLikeUnambiguousToolCall("<|tool_call>query_wikipedia(query=\"x\")"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia{\"query\": \"x\"}"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia..."))
+            assertTrue(looksLikeUnambiguousToolCall("Sure. <tool_call>query_wikipedia(query=\"x\")"))
+        }
+
+        // #2609: a streamed call whose line is still open, before its argument has arrived.
+        @Test
+        fun `unfinished call line is caught while streaming, and finished prose is not`() {
+            assertTrue(looksLikeUnfinishedCallLine("query_wikipedia("))
+            assertTrue(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"Wel"))
+            assertTrue(looksLikeUnfinishedCallLine("call:query_wikipedia{query:"))
+            assertFalse(looksLikeUnfinishedCallLine("You can call getWeather("))
+            assertFalse(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"x\")\nDone."))
+            assertFalse(looksLikeUnfinishedCallLine(""))
+            assertFalse(looksLikeUnfinishedCallLine("navigateTo is the router helper"))
+            assertTrue(looksLikeUnfinishedCallLine("    query_wikipedia("))
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════════

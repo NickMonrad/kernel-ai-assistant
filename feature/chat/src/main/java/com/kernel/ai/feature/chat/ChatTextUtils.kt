@@ -849,6 +849,37 @@ internal fun looksLikeToolCallShape(response: String): Boolean {
     return BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))
 }
 
+/** A tool call written after an open `<tool_call>` tag, as a `call:name{` prefix, or as a bare call on its own line. */
+private val UNAMBIGUOUS_TOOL_CALL_REGEX = Regex(
+    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?$BOUNDED_TOOL_NAME[({]" +
+        "|\\bcall:[a-z][a-z_]*\\{" +
+        "|^[ \\t]*(?:call:)?$BOUNDED_TOOL_NAME(?:\\([^\\n]*\\)|\\{[^\\n]*\\}|[ \\t]*(?:\\.{3}|…))[ \\t]*$",
+    RegexOption.MULTILINE,
+)
+
+/**
+ * Shape-only check for turns that are not tool queries (#2609). It takes only the unambiguous shapes: wrapper tokens, a
+ * JSON tool call, `call:name{`, an open tag, or a line that is only a call. A call mid-sentence (`You can call getWeather(city)`)
+ * or a `name: text` line is prose, so it is not caught here.
+ */
+internal fun looksLikeUnambiguousToolCall(response: String): Boolean {
+    if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (JSON_TOOL_CALL_NAME_REGEX.containsMatchIn(response)) return true
+    return UNAMBIGUOUS_TOOL_CALL_REGEX.containsMatchIn(proseWithoutCode(response))
+}
+
+/**
+ * #2609: a call whose line is still open while streaming, e.g. `query_wikipedia(` before its argument arrives. Only the
+ * last line is read, and only when it starts with a known tool name, so a finished line is judged by the checks above.
+ * No regex: this runs on every streamed token.
+ */
+internal fun looksLikeUnfinishedCallLine(streamed: String): Boolean {
+    val line = streamed.substringAfterLast('\n').trimStart(' ', '\t').removePrefix("call:")
+    return RawToolCallNames.all.any { name ->
+        line.length > name.length && line.startsWith(name) && line[name.length].let { it == '(' || it == '{' }
+    }
+}
+
 /**
  * A JSON tool call naming any skill or @Tool method, bare, in a json fence, or after a `<tool_call>` tag (#2583).
  * Checked on the unstripped text, so a fenced JSON call is caught too.
