@@ -144,6 +144,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     @Volatile private var nextPlaybackToken = 0L
     private val speakingStopGate = SpeakingStopGate { _events.tryEmit(it) }
     @Volatile private var activeStreamingPlayback: ActiveStreamingPlayback? = null
+    /** Token of the streamed reply told to finish its current chunk at heat (#2579); no other reply matches it. */
+    @Volatile private var drainingToken = -1L
     private val playbackLock = Any()
 
     /** Replies in progress: a streamed reply holds one while its playback is active, a one-shot reply while [speak] runs (#2370). */
@@ -492,6 +494,19 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         clearStreamingPlayback()
     }
 
+    /**
+     * Heat path (#2579): the streamed reply finishes the chunk it is playing. Queued chunks are dropped and nothing more is
+     * synthesised. Sherpa queues one chunk per sentence, so this is the chunk-queue shape. False when no reply is streaming.
+     */
+    override fun stopAfterCurrentChunk(): Boolean = synchronized(playbackLock) {
+        val active = activeStreamingPlayback ?: return@synchronized false
+        drainingToken = active.token
+        active.chunks.close()
+        true
+    }
+
+    private fun isDraining(playbackToken: Long): Boolean = drainingToken == playbackToken
+
     /** Silences the previous reply's speech before a reply starts or is refused, so it never plays beside the new one (#2330). */
     private fun silencePreviousReply() {
         stopped = true
@@ -771,8 +786,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                         for (chunk in chunks) {
                             if (chunk.pauseMs == 0L) chunksReceived++
                             val stoppedNow = stopped
-                            if (stoppedNow || !isStreamingPlaybackActive(playbackToken)) {
-                                synthEnd = if (stoppedNow) "stopped" else "inactive"
+                            if (stoppedNow || !isStreamingPlaybackActive(playbackToken) || isDraining(playbackToken)) {
+                                synthEnd = if (stoppedNow) "stopped" else if (isDraining(playbackToken)) "drained" else "inactive"
                                 break
                             }
                             if (chunk.pauseMs > 0L) {
@@ -844,11 +859,13 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     val releasedRequest = if (playbackGate == null) request else playbackGate.await()
                     for (chunk in audioQueue) {
                         val stoppedNow = stopped
-                        if (releasedRequest == null || stoppedNow || !isStreamingPlaybackActive(playbackToken)) {
+                        // A chunk already written finished playing; queued chunks after it are dropped at heat (#2579).
+                        if (releasedRequest == null || stoppedNow || !isStreamingPlaybackActive(playbackToken) || isDraining(playbackToken)) {
                             stoppedEarly = true
                             playEnd = when {
                                 releasedRequest == null -> "unreleased"
                                 stoppedNow -> "stopped"
+                                isDraining(playbackToken) -> "drained"
                                 else -> "inactive"
                             }
                             break

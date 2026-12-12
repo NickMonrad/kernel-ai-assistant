@@ -250,9 +250,9 @@ class FallbackVoiceOutputController @Inject constructor(
 
     override fun stop() = stopWith(SpeakEndReason.STOPPED)
 
-    /** Kokoro finishes its chunk in place (#2579). Any other case is a full stop, as before. */
+    /** Kokoro and Sherpa finish their chunk in place (#2579). Any other case is a full stop, as before. */
     override fun stopAfterCurrentChunk(): Boolean {
-        if (kokoro.finishCurrentChunk()) return true
+        if (kokoro.finishCurrentChunk() || sherpa.stopAfterCurrentChunk()) return true
         stop()
         return false
     }

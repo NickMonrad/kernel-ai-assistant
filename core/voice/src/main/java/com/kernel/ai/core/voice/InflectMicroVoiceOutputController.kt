@@ -7,7 +7,9 @@ import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.datetime.DateTimeDisplaySettings
 import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
+import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import com.kernel.ai.core.voice.kokoro.kokoroSpeedCheckLogLine
 import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import com.kernel.ai.core.voice.kokoro.KOKORO_SPEED_TEST_SENTENCES
 import com.kernel.ai.core.voice.kokoro.kokoroHasHeadroom
@@ -36,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 internal const val INFLECT_WEDGED_MESSAGE = "Inflect stopped responding; it stays off until the app restarts."
 
@@ -195,51 +198,58 @@ class InflectMicroVoiceOutputController @Inject constructor(
     suspend fun measureSpeed(onRun: (run: Int, runs: Int) -> Unit = { _, _ -> }): KokoroSpeedResult = withContext(Dispatchers.IO) {
         val cancellation = currentCoroutineContext()
         synthesisLock.withLock {
-            val snapshot = memoryGate.snapshot()
-            val details = snapshot.describe(INFLECT_LOAD_MIN_AVAILABLE_BYTES)
-            Log.i(TAG, "Inflect check memory: $details")
-            if (!kokoroHasHeadroom(snapshot, INFLECT_LOAD_MIN_AVAILABLE_BYTES)) {
-                return@withLock KokoroSpeedResult.Unavailable(
-                    message = inflectLowMemoryMessage(),
-                    details = details,
-                    memoryShort = true,
-                )
+            measureSpeedLocked(cancellation, onRun).also { result ->
+                Log.i(TAG, kokoroSpeedCheckLogLine(result, INFLECT_SELECT_MAX_MEDIAN_RTF, thermalLogFields(context), label = "Inflect check:"))
             }
-            val preparation = prepare()
-            if (preparation is VoiceOutputResult.Unavailable) {
-                return@withLock KokoroSpeedResult.Unavailable(preparation.message)
-            }
-            val currentRunner = runner ?: return@withLock KokoroSpeedResult.Unavailable("Inflect runner is not initialized.")
-            val dataDirectory = frontendDataDirectory ?: return@withLock KokoroSpeedResult.Unavailable("Inflect eSpeak data is unavailable.")
-            val result = measureKokoroSpeed(
-                engineName = "Inflect Micro",
-                sentences = KOKORO_SPEED_TEST_SENTENCES,
-                splitText = { sentence ->
-                    InflectMicroTextFrontend.speechPieces(sentence, DateTimeDisplaySettings.current().twentyFourHour, onSkip = {}) { chunkText ->
-                        InflectMicroTextFrontend.applyPhonemeOverrides(
-                            withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
-                                InflectPhonemizer.phonemize(chunkText, dataDirectory)
-                            },
-                        )
-                    }.map { it.phonemes }.toList()
-                },
-                synthesizeChunk = { phonemes ->
-                    currentRunner.resetCancellation()
-                    withNativeSynthesisWatchdogBlocking(
-                        "Inflect",
-                        nativeSynthesisBudgetMs(phonemes.length),
-                        onStuck = { abandonRunner(currentRunner) },
-                        onLateResult = { currentRunner.close() },
-                    ) { currentRunner.synthesize(phonemes) }.waveform.also { primedRunner = currentRunner }
-                },
-                sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
-                peakMemoryMb = ::readPeakMemoryMb,
-                ensureActive = { cancellation.ensureActive() },
-                selectMaxRtf = INFLECT_SELECT_MAX_MEDIAN_RTF,
-                onRun = onRun,
-            )
-            if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
         }
+    }
+
+    /** The memory gate, the load and the timed passes of [measureSpeed]. Caller holds [synthesisLock]. */
+    private suspend fun measureSpeedLocked(cancellation: CoroutineContext, onRun: (run: Int, runs: Int) -> Unit): KokoroSpeedResult {
+        val snapshot = memoryGate.snapshot()
+        val details = snapshot.describe(INFLECT_LOAD_MIN_AVAILABLE_BYTES)
+        Log.i(TAG, "Inflect check memory: $details")
+        if (!kokoroHasHeadroom(snapshot, INFLECT_LOAD_MIN_AVAILABLE_BYTES)) {
+            return KokoroSpeedResult.Unavailable(
+                message = inflectLowMemoryMessage(),
+                details = details,
+                memoryShort = true,
+            )
+        }
+        val preparation = prepare()
+        if (preparation is VoiceOutputResult.Unavailable) {
+            return KokoroSpeedResult.Unavailable(preparation.message)
+        }
+        val currentRunner = runner ?: return KokoroSpeedResult.Unavailable("Inflect runner is not initialized.")
+        val dataDirectory = frontendDataDirectory ?: return KokoroSpeedResult.Unavailable("Inflect eSpeak data is unavailable.")
+        val result = measureKokoroSpeed(
+            engineName = "Inflect Micro",
+            sentences = KOKORO_SPEED_TEST_SENTENCES,
+            splitText = { sentence ->
+                InflectMicroTextFrontend.speechPieces(sentence, DateTimeDisplaySettings.current().twentyFourHour, onSkip = {}) { chunkText ->
+                    InflectMicroTextFrontend.applyPhonemeOverrides(
+                        withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
+                            InflectPhonemizer.phonemize(chunkText, dataDirectory)
+                        },
+                    )
+                }.map { it.phonemes }.toList()
+            },
+            synthesizeChunk = { phonemes ->
+                currentRunner.resetCancellation()
+                withNativeSynthesisWatchdogBlocking(
+                    "Inflect",
+                    nativeSynthesisBudgetMs(phonemes.length),
+                    onStuck = { abandonRunner(currentRunner) },
+                    onLateResult = { currentRunner.close() },
+                ) { currentRunner.synthesize(phonemes) }.waveform.also { primedRunner = currentRunner }
+            },
+            sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
+            peakMemoryMb = ::readPeakMemoryMb,
+            ensureActive = { cancellation.ensureActive() },
+            selectMaxRtf = INFLECT_SELECT_MAX_MEDIAN_RTF,
+            onRun = onRun,
+        )
+        return if (result is KokoroSpeedResult.Measured) result.copy(memoryDetails = details) else result
     }
 
     /** Frees the Inflect runner a speed check loaded, when Inflect is not the selected engine (#2494). */
