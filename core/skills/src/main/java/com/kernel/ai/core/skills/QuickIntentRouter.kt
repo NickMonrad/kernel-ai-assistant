@@ -235,6 +235,42 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
+    // #2567 — "don't forget to remind me to X", "remember to remind me to X" and "don't let me forget to X" are reminders.
+    // The regex path reads them as "remind me to X" so the reminder patterns take the task and the time. "don't forget
+    // to buy milk" has no remind-me head, so it stays a memory. A forgotten wake-up or get-up reads as the plain form
+    // does, so it falls through like "remind me to wake up at 6".
+    private val FORGET_TO_REMIND_RE = Regex(
+        """^((?:please\s+)?)(?:(?:don't|do not)\s+(?:let\s+me\s+)?forget|remember)\s+to\s+(remind\s+me\b.*)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LET_ME_FORGET_RE = Regex(
+        """^((?:please\s+)?)(?:don't|do not)\s+let\s+me\s+forget\s+(?:to|about)\s+(.+)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REMIND_TASK_PREFIX_RE = Regex("""^remind\s+me\s+(?:to\s+|about\s+)?""", RegexOption.IGNORE_CASE)
+
+    // #2567 — a cancel, remove, delete, stop or turn-off of an alarm or timer is never rewritten into a reminder.
+    private val CANCEL_ALARM_OR_TIMER_TASK_RE = Regex(
+        """^(?:cancel|remove|delete|stop|turn\s+off|switch\s+off|clear|dismiss)\b.*\b(?:alarms?|timers?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** #2567 — the regex-path rewrite of a forgotten reminder; any other text is returned unchanged. */
+    private fun forgetToReminderRewrite(text: String): String {
+        FORGET_TO_REMIND_RE.matchEntire(text)?.let {
+            val reminder = it.groupValues[2]
+            return if (isAlarmOrTimerCancel(reminder)) text else it.groupValues[1] + reminder
+        }
+        LET_ME_FORGET_RE.matchEntire(text)?.let {
+            val task = it.groupValues[2]
+            return if (isAlarmOrTimerCancel(task)) text else it.groupValues[1] + "remind me to " + task
+        }
+        return text
+    }
+
+    private fun isAlarmOrTimerCancel(task: String): Boolean =
+        CANCEL_ALARM_OR_TIMER_TASK_RE.containsMatchIn(task.replace(REMIND_TASK_PREFIX_RE, ""))
+
     // #982 — "Add 111 over 70 to the blood pressure lost" -> "...list".
     // Scoped to the regex path only; classifier and LLM fall-through still see
     // the trimmed original, so chat copy ("I lost my keys") is untouched.
@@ -5876,7 +5912,7 @@ class QuickIntentRouter(
         // Numeric slash fractions ("2/3 of a cup", "1 1/2 cups") are handled too, since STT often
         // transcribes spoken fractions as glyphs.
         val fractionNormalized = normalizeNumericCookingFractions(
-            normalizeWrittenCookingFractions(normalizeAndFractions(listTailFixed)),
+            normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(listTailFixed))),
         )
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
