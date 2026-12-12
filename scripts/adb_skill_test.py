@@ -104,6 +104,15 @@ Reports dir: {REPORTS_DIR}
              "Never pass this on owner or test phones; it is never enabled automatically.",
     )
     parser.add_argument(
+        "--allow-long-clock",
+        action="store_true",
+        default=False,
+        help="Include cases that set an alarm, a reminder, or a timer over 10 s. Without this flag the "
+             "run skips them, because it may not cancel them. Cancelling is best-effort: the teardown "
+             "clears timers, reminders and this run's alarms, but a pre-existing alarm can be removed too. "
+             "Reminder removal deletes the first exact text match in the to-do list.",
+    )
+    parser.add_argument(
         "--case",
         metavar="IDS",
         default=None,
@@ -172,6 +181,7 @@ Reports dir: {REPORTS_DIR}
             exclude_tags=exclude_tags_list,
             case_ids=case_ids_list,
             allow_real_calls=args.allow_real_calls,
+            allow_long_clock=args.allow_long_clock,
             model_readiness=args.model_readiness,
             serial=args.serial,
             unlock_pin=args.unlock_pin,
@@ -193,6 +203,7 @@ Reports dir: {REPORTS_DIR}
             exclude_tags=exclude_tags_list,
             case_ids=case_ids_list,
             allow_real_calls=args.allow_real_calls,
+            allow_long_clock=args.allow_long_clock,
             model_readiness=args.model_readiness,
             serial=args.serial,
             unlock_pin=args.unlock_pin,

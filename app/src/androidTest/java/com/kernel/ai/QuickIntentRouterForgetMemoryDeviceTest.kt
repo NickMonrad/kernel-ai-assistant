@@ -56,6 +56,25 @@ class QuickIntentRouterForgetMemoryDeviceTest {
     }
 
     @Test
+    fun dontForgetToAddIsAListAdd() {
+        // #2610: "don't forget to add X [to my|the (shopping) list]" is a list add, on the Android regex engine.
+        listOf(
+            "don't forget to add milk",
+            "don’t forget to add milk",
+            "don't forget to add milk to my list",
+            "don’t forget to add milk to the shopping list",
+        ).forEach { input ->
+            val routed = when (val result = router.route(input)) {
+                is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.intentName
+                is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
+                else -> null
+            }
+            assertEquals(input, "add_to_list", routed)
+        }
+        assertNotForgetMemory("don't forget to add milk")
+    }
+
+    @Test
     fun birthdayForgetKeepsItsRule() {
         assertNotForgetMemory("forget that Sarah’s birthday is in March")
     }
