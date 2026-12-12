@@ -2369,7 +2369,7 @@ class NativeIntentHandlerTest {
             "MealPlannerSkill",
             namesIn(mealPlanner.description, mealPlanner.fullInstructions, mealPlanner.examples.joinToString("\n")),
         )
-        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
         collect("SaveMemorySkill", namesIn(saveMemory.description, saveMemory.fullInstructions))
         val toolTexts = KernelAIToolSet::class.java.declaredMethods
             .filter { it.isAnnotationPresent(com.google.ai.edge.litertlm.Tool::class.java) }
