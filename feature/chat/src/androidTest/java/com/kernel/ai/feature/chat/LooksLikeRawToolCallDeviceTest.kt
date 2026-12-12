@@ -70,4 +70,25 @@ class LooksLikeRawToolCallDeviceTest {
         assertFalse(looksLikeRawToolCall("You can ask me to use the \"query_wikipedia\" skill for facts."))
         assertFalse(looksLikeRawToolCall("Jandal uses `query_wikipedia` for factual lookups."))
     }
+
+    /** #2609: the non-tool-turn check adds a line-anchored regex, so it is run on the device regex too. */
+    @Test
+    fun unambiguous_tool_call_shapes_are_detected_on_android_regex() {
+        assertTrue(looksLikeUnambiguousToolCall("query_wikipedia(query=\"Wellington\")"))
+        assertTrue(looksLikeUnambiguousToolCall("Here you go.\nquery_wikipedia(query=\"Wellington\")"))
+        assertTrue(looksLikeUnambiguousToolCall("query_wikipedia{\"query\": \"x\"}"))
+        assertTrue(looksLikeUnambiguousToolCall("query_wikipedia..."))
+        assertTrue(looksLikeUnambiguousToolCall("Sure. <tool_call>query_wikipedia(query=\"x\")"))
+        assertTrue(looksLikeUnambiguousToolCall("call:query_wikipedia{query:<|\"|>Wellington<|\"|>}"))
+    }
+
+    @Test
+    fun unambiguous_check_ignores_prose_and_code_on_android_regex() {
+        assertFalse(looksLikeUnambiguousToolCall("You can call getWeather(city) from your component."))
+        assertFalse(looksLikeUnambiguousToolCall("The method saveMemory() stores the note."))
+        assertFalse(looksLikeUnambiguousToolCall("search_memory: nothing found."))
+        assertFalse(looksLikeUnambiguousToolCall("search_memory(query) is a function that looks up notes."))
+        assertFalse(looksLikeUnambiguousToolCall("getWeather(city) returns the forecast for a city."))
+        assertFalse(looksLikeUnambiguousToolCall("```kotlin\nfun main() {\n    navigateTo(\"home\")\n}\n```"))
+    }
 }
