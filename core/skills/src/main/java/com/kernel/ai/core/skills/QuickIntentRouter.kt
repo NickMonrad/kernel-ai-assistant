@@ -259,7 +259,9 @@ class QuickIntentRouter(
     // cancel the alarm for 7" and "remember to stop the timer" never run an alarm or timer command. "remember …" still
     // reaches its save_memory pattern, the same as any other "remember to X".
     private val REMEMBER_CANCEL_TASK_RE = Regex(
-        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:set\s+(?:a|an)\s+reminder\s+to|remember\s+(?:to|that))\s+.*\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?)\b""",
+        // The stop verb must act directly on the alarm or timer: between the verb and the noun there is no comma, no
+        // full stop, no semicolon and no "and" ("remember to clear the table and set a timer" is not a stop).
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:set\s+(?:a|an)\s+reminder\b|remember\s+(?:to|that)\b).*?\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b""",
         RegexOption.IGNORE_CASE,
     )
     private val REMIND_CANCEL_BLOCKED_INTENTS =

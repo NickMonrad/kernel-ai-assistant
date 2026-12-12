@@ -56,8 +56,13 @@ class QuickIntentRouterRemindCancelDeviceTest {
             "remember to stop the timer",
             "remember that I need to stop the timer at 5",
             "remember that I’m going to stop the timer at 5",
+            "set a reminder for 5pm to cancel the alarm",
+            "set a reminder at 5pm to stop the timer",
+            "please remember to switch off my timer",
+            "remember to buy milk, and stop the timer",
         ).forEach(::assertNoAlarmOrTimerCommand)
         assertEquals("save_memory", routedIntent("remember to stop the timer"))
+        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
     }
 
     @Test

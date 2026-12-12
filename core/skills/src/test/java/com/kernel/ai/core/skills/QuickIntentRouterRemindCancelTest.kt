@@ -128,6 +128,11 @@ class QuickIntentRouterRemindCancelTest {
             "remember that I need to stop the timer at 5",
             "remember that I’m going to stop the timer at 5",
             "Remember that I need to switch off the alarm at 6",
+            "set a reminder for 5pm to cancel the alarm",
+            "set a reminder at 5pm to stop the timer",
+            "please remember to switch off my timer",
+            "remember to buy milk, and stop the timer",
+            "remember to buy milk and stop the timer",
         ],
     )
     fun rememberAndReminderLeadsWithAStopTaskNeverRunAnAlarmOrTimerCommand(input: String) {
@@ -152,6 +157,21 @@ class QuickIntentRouterRemindCancelTest {
         assertEquals("save_memory", routedIntent("remember to stop the timer"))
         assertEquals("save_memory", routedIntent("remember that I need to stop the timer at 5"))
         assertEquals("save_memory", routedIntent("remember that I’m going to stop the timer at 5"))
+    }
+
+    @Test
+    fun aStopAfterACommaOrAndIsNotAStopOfTheRememberedTask() {
+        // The stop is a separate clause after a comma: the whole input is a memory of the task before the comma.
+        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
+        assertEquals("save_memory", routedIntent("remember to buy milk and stop the timer"))
+    }
+
+    @Test
+    fun aClauseWithAnAndCommandIsNotBlockedFromTheTimerSet() {
+        // "clear the table and set a timer": the stop verb does not act on the timer (an "and" sits between them),
+        // so the guard does not fire and the timer set is not blocked by it.
+        val routed = routedIntent("remember to clear the table and set a timer for 10 minutes")
+        assertFalse(routed == "save_memory", "must not be a memory of the timer, was $routed")
     }
 
     @Test
