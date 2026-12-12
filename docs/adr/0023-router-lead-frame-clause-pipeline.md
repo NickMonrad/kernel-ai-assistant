@@ -242,7 +242,7 @@ The frames are checked in this order. The first frame that matches owns the resu
 | 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6) | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
 | 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X", plus the adjunct forms above | `add_reminder{item = X verbatim, time / day}`. X is never routed. **Reminder time:** from the frame (the adjunct, or "at T" in the head). A trailing time in X ("…to call mum at 5") is the reminder time, as today, **unless X is itself a clock command** (set or cancel an alarm, timer or reminder). That time belongs to X and never silently becomes the reminder time: the reminder asks (`NeedsSlot(time)`). | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567), `REMEMBER_CANCEL_TASK_RE` (#2614); #2615 |
 | 6 | Remember-that / note-that | "remember (that) S", "don't forget that S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
-| 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
+| 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. The noun phrase never starts with "to" or "that" (those are frames 7 and 6). A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. A time, with or without a day ("don't forget the dentist at 3 tomorrow") → `add_reminder` (derived from D2 and D8, not separately ruled). Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
 | 7 | Remember-to / don't-forget-to (owner D2, D3) | "remember to X", "don't forget to X" | An action, not a memory. X never runs, with **one exception** (D3), and is routed by the rules under this table. | `forgetToAddRewrite` and its exclusion lists (#2613), the "remember to" / "don't forget to" halves of the save_memory patterns, #2619 |
 | 8 | Forget | "forget that Q", "forget what I said about Q" | `forget_memory`, with today's vetoes (#2581) | The `FORGET_*` vetoes. The recursive `routeUnguarded` call goes. |
 | 9 | Message (owner D5) | "text / message / tell / ask / email <contact> (that / to / saying) BODY" | A deterministic **draft** (owner D5, confirmed): `send_sms` / `send_email{contact, body = BODY}`, user-mediated through `ACTION_SENDTO` with an `smsto:` / `mailto:` URI (ADR-0010). The user still presses send. BODY is never routed. "Tell Sarah to set an alarm for 6" drafts a text to Sarah. If no contact parses → framed fall-through: `Message`. | New |
@@ -251,16 +251,23 @@ The frames are checked in this order. The first frame that matches owns the resu
 | 11 | Conditional (owner D4) | Needs a clause structure: "if / when / once / as soon as / after C(,) X" or "X if / when C", where C has its own subject and verb, and X starts with a command head. STT often drops the comma, so "if it rains tomorrow set an alarm for 6" qualifies. Not conditionals: "when is my next alarm", "when's…", "once a day", "after lunch". The head scopes over the rest of the input, its "then" / ", then" included. At the input start it is checked before the split (step 2). | Framed fall-through: `Conditional(condition = C, action = X)`, with the two kept apart (see below) | New |
 | 12 | None (direct) | everything else | Step 4 | — |
 
-**Rules for frame 7** (owner D2 and D3, 13 Dec):
+**Rules for frame 7** (owner D2 and D3, 13 Dec). They apply in the order 1 → 3 → 2 → 4 → 5, and the first that fits
+wins. "X's route" means X routed alone through step 4 and **read, not run**:
 
-1. **X is "set an alarm…" or "set a timer…" (D3):** a direct request. It routes exactly like the bare command.
-   "Remember to set an alarm for 7" sets the alarm and asks "7 am or pm?" first, as today. Only `set_alarm` and
-   `set_timer` payloads get this treatment.
-2. **X is any other command:** it **never runs**. It becomes a to-do item (rule 5). "Remember to cancel the alarm",
-   "don't forget to stop the timer" and "don't forget to cancel the alarm" are to-do items.
+1. **X's route is `set_alarm` or `set_timer` (D3):** a direct request. It runs exactly like the bare command. The rule
+   uses X's route, not its wording:
+   - "remember to set an alarm for 7" sets the alarm and asks "7 am or pm?" first, as today;
+   - "remember to wake me up at 6" takes the alarm path too.
 3. **X is "remind me to Y":** frame 5.
-4. **X has a time or day** (and is not covered by rule 1): `add_reminder{item = X without the time, time / day}`, a
-   reminder that notifies. Example: "don't forget to call mum at 5".
+2. **X's route is another mutating clock or device intent** (contract kind `clock` or `device` with `mutates`):
+   cancelling an alarm or timer, toggles, volume, DND, media control. It **never runs**, and becomes a to-do item with
+   X verbatim, its time included:
+   - "remember to cancel the alarm" → to-do "cancel the alarm";
+   - "don't forget to stop the timer at 5" → to-do "stop the timer at 5".
+
+   People tasks (call, text, email, navigate) are not clock or device intents. They fall to rules 4 and 5.
+4. **X has a time or day:** `add_reminder{item = X without the time, time / day}`, a reminder that notifies. "Don't
+   forget to call mum at 5" is a reminder at 17:00.
 5. **No time:**
    - **Grocery-shaped X with no list named** ("…to add milk", "…to buy milk", "…to pick up eggs") →
      `add_to_list{item, list_name = "shopping list"}`.
@@ -303,13 +310,15 @@ The frames are checked in this order. The first frame that matches owns the resu
 
 **The `mutates` flag.**
 
-- Each intent contract in `IntentContractRegistry` gets a `mutates` flag. Set, cancel, add, remove, send, call and
-  toggle intents mutate. Read-only intents (weather, time, battery, list items, timer remaining) don't.
+- Each intent contract in `IntentContractRegistry` gets a `mutates` flag and a `kind` (`clock`, `device`, `people`,
+  `content` or `info`). Frame 7's rule 2 reads both.
+- Set, cancel, add, remove, send, call and toggle intents mutate. Read-only intents (weather, time, battery, list
+  items, timer remaining) don't.
 - The flag is the single source for three checks:
   - the question frame (frame 4);
   - the orchestrator, which never executes a mutating best guess without confirmation;
   - the framed-turn `run_intent` gate.
-- A unit test fails when a router intent has no contract, or no flag.
+- A unit test fails when a router intent has no contract, flag or kind.
 
 **Other rules:**
 
@@ -445,6 +454,8 @@ Answered, 13 Dec 2026:
   (frame 3).
 - **D8. "Don't forget <noun phrase>"** (no "to" or "that"): a grocery-shaped item goes to the shopping list, a date
   becomes `save_important_date`, and anything else is a memory. A command never runs (frame 6b).
+  - **Derived from D2 and D8, not separately ruled:** a timed noun phrase ("don't forget the dentist at 3
+    tomorrow") is a reminder, like a timed "don't forget to X".
 
 No decisions are open.
 
