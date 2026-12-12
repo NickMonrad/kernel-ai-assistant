@@ -9,6 +9,7 @@ Review output follows the review brief template in `.docs/agents/delegation.md` 
 - [ ] Parent epic referenced (if applicable)
 - [ ] Branch name follows `<type>/<issue>-<short-name>` (`docs/`, `refactor/`, `chore/` may omit the issue; see CONTRIBUTING.md)
 - [ ] Scope is clear and out-of-scope items are documented
+- [ ] Every change the issue did not ask for (added guard, check, caveat, fallback, scope, or wording in user-facing or legal text) is named in the PR body; an unnamed one is a High finding
 - [ ] Risk tier is declared (Low / Medium / High)
 - [ ] No GitHub Copilot Review requested or used as merge signal
 
