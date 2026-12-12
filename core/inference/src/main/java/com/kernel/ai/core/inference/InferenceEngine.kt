@@ -32,7 +32,7 @@ sealed interface OneShotOutcome {
     /** The background service that keeps generation alive could not start (for example, a background start was refused). Nothing ran. */
     data object ServiceRefused : OneShotOutcome
 
-    /** A Stop (cancelGeneration) ended the run before it sent or while it was being sent. No answer was produced (#2490). */
+    /** A Stop (cancelGeneration) ended the run before it sent, while it was being sent, or during decode. No answer was produced (#2490, #2504). */
     data object Stopped : OneShotOutcome
 }
 
@@ -170,7 +170,8 @@ interface InferenceEngine {
      *   complete top-level JSON object has been streamed, without waiting for EOS.
      *   Use this for strict JSON contracts where trailing chatter is invalid.
      *
-     * Blocks until generation completes. Returns an empty string on error.
+     * Blocks until generation completes. Returns an empty string on error. A Stop (cancelGeneration) that ends the run,
+     * before the send or during decode, throws CancellationException (#2504).
      */
     suspend fun generateOnce(
         prompt: String,

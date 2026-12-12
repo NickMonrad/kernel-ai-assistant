@@ -42,6 +42,7 @@ import com.kernel.ai.core.memory.repository.ListMutationBlockedException
 import com.google.ai.edge.litertlm.ToolParam
 import com.kernel.ai.core.memory.usecase.NoteSmartTitleUseCase
 import com.kernel.ai.core.skills.KernelAIToolSet
+import com.kernel.ai.core.skills.intent.CalendarSlotExtractor
 import com.kernel.ai.core.skills.SkillRegistry
 import com.kernel.ai.core.skills.MealPlannerSkill
 import com.kernel.ai.core.skills.RunIntentSkill
@@ -1960,6 +1961,68 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `add_to_list with dictated items adds each item rather than the joined text`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("apples", "bread")) } returns listOf(8L, 9L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "apples, bread", "items" to """["apples","bread"]""", "list_name" to "meal plan"),
+        )
+
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("apples", "bread")) }
+        coVerify(exactly = 0) { mutations.addItems(42L, listOf("apples, bread")) }
+    }
+
+    @Test
+    fun `add_to_list uses item when items parses to no items`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "milk", "items" to "[]", "list_name" to "meal plan"),
+        )
+
+        coVerify(exactly = 0) { mutations.addItems(any(), any()) }
+        coVerify(exactly = 1) { mutations.addItem(42L, any(), any(), any()) }
+    }
+
+    @Test
+    fun `add_to_list with one item text splits and or commas into separate items (#2511)`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("apples", "eggs")) } returns listOf(8L, 9L)
+        coEvery { mutations.addItems(42L, listOf("milk", "eggs", "bread")) } returns listOf(8L, 9L, 10L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "apples and eggs", "list_name" to "meal plan"))
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "milk, eggs and bread", "list_name" to "meal plan"))
+
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("apples", "eggs")) }
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("milk", "eggs", "bread")) }
+    }
+
+    @Test
+    fun `add_to_list keeps kept-together pairs as one item (#2511)`() {
+        stubMixedCaseMealPlan()
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.addItems(42L, listOf("salt and pepper", "milk")) } returns listOf(8L, 9L)
+        coEvery { listItemDao.getByList(42L) } returns emptyList()
+
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "mac and cheese", "list_name" to "meal plan"))
+        handleIntent(handlerWithListMutations(mutations), "add_to_list", mapOf("item" to "salt and pepper and milk", "list_name" to "meal plan"))
+
+        coVerify(exactly = 1) { mutations.addItem(42L, any(), any(), any()) }
+        coVerify(exactly = 1) { mutations.addItems(42L, listOf("salt and pepper", "milk")) }
+    }
+
+    @Test
     fun `every handled intent name reaches a dispatch branch`() {
         val unhandled = NativeIntentHandler.HANDLED_INTENT_NAMES.filter { name ->
             val result = handleIntent(name, emptyMap())
@@ -2306,7 +2369,7 @@ class NativeIntentHandlerTest {
             "MealPlannerSkill",
             namesIn(mealPlanner.description, mealPlanner.fullInstructions, mealPlanner.examples.joinToString("\n")),
         )
-        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
+        val saveMemory = SaveMemorySkill(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true))
         collect("SaveMemorySkill", namesIn(saveMemory.description, saveMemory.fullInstructions))
         val toolTexts = KernelAIToolSet::class.java.declaredMethods
             .filter { it.isAnnotationPresent(com.google.ai.edge.litertlm.Tool::class.java) }
@@ -5672,8 +5735,8 @@ class NativeIntentHandlerTest {
         ).apply { isAccessible = true }
 
         // E4B may pass "2027-06-06T09:00:00" as date with no separate time param.
-        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478,
-        // and this handler runs on the real clock, so the fixture is in the future.)
+        // resolveCalendarSchedule should split it: date=2027-06-06, time="09:00". (A past date is refused, #2478;
+        // the handler runs on the fixed clock above, so the 2027 fixture stays in the future.)
         val resolved = method.invoke(fixed, "2027-06-06T09:00:00", null) as Pair<*, *>
         val date = resolved.first as java.time.LocalDate
         assertEquals(2027, date.year)
@@ -5991,6 +6054,53 @@ class NativeIntentHandlerTest {
             val result = handler.handle("create_calendar_event", params + ("attendees" to "Sarah"))
 
             assertTrue(result is SkillResult.Failure)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("past date: says the date has already passed, not that it could not be parsed (#2483)")
+        fun pastDateSaysAlreadyPassed() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val result = handler.handle("create_calendar_event", params + ("date" to "2001-01-10"))
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("That date has already passed.", failure.error)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("ambiguous bare hour (tonight at 3): asks am or pm and inserts nothing (#2510)")
+        fun ambiguousBareHourAsksAmPm() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            val result = handler.handle(
+                "create_calendar_event",
+                params + ("date" to "tomorrow") + (CalendarSlotExtractor.AMBIGUOUS_TIME_KEY to "true"),
+            )
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("Is that am or pm? Say the time with am or pm, or in 24-hour form.", failure.error)
+            verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
+        }
+
+        @Test
+        @DisplayName("a time today that has already passed: says so and inserts nothing (#2510)")
+        fun timeTodayAlreadyPassed() = runBlocking {
+            every { calendarEventStore.hasReadPermission() } returns true
+            every { calendarEventStore.hasWritePermission() } returns true
+            every { calendarEventStore.findDefaultWritableCalendar() } returns WritableCalendar(7L, "Home")
+
+            // Pinned to 2pm on 11 Dec 2026, so 00:00 that day has already passed. The date is fixed, not today (#2510).
+            val pinned = handlerAt(LocalDateTime.of(2026, 12, 11, 14, 0))
+            val result = pinned.handle("create_calendar_event", params + ("date" to "2026-12-11") + ("time" to "00:00"))
+
+            val failure = assertInstanceOf(SkillResult.Failure::class.java, result)
+            assertEquals("That time has already passed.", failure.error)
             verify(exactly = 0) { calendarEventStore.insertEvent(any(), any()) }
         }
 

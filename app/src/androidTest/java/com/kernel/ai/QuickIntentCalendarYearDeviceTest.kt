@@ -2,10 +2,10 @@ package com.kernel.ai
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.natives.calendarAmPmAnswerOnDevice
 import com.kernel.ai.core.skills.natives.resolveCalendarDateReplyOnDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
@@ -27,9 +27,13 @@ class QuickIntentCalendarYearDeviceTest {
     private val nextYearTwoDigits = "%02d".format(nextYear % 100)
 
     private fun calendarParams(input: String): Map<String, String> {
+        // A phrase with no date comes back as NeedsSlot, with the same params, so both are read here (#2510).
         val result = router.route(input)
-        assertTrue("\"$input\" did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
-        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        val intent = when (result) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent
+            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent
+            else -> throw AssertionError("\"$input\" did not match a regex: $result")
+        }
         assertEquals("\"$input\"", "create_calendar_event", intent.intentName)
         return intent.params
     }
@@ -52,9 +56,11 @@ class QuickIntentCalendarYearDeviceTest {
 
     @Test
     fun monthDayBareHourIsKeptAsTime() {
+        // #2514: a trailing bare hour reads as "at 3" does, 15:00 (no day part).
         val params = calendarParams("add dentist on June 5 3 to my calendar")
         assertEquals("5 June", params["date"])
-        assertEquals("03:00", params["time"])
+        assertEquals("15:00", params["time"])
+        assertEquals("15:00", calendarParams("add dentist on June 5 at 3 to my calendar")["time"])
     }
 
     @Test
@@ -100,5 +106,110 @@ class QuickIntentCalendarYearDeviceTest {
         val params = calendarParams("add dentist on 25 December to my calendar")
         assertEquals("25 December", params["date"])
         assertEquals(null, params["time"])
+    }
+
+    // #2479 and #2510 on device: the bare-hour and day-part regexes run on the Android ICU engine.
+
+    @Test
+    fun tuesAtThreeIsThreePm() {
+        assertEquals("15:00", calendarParams("add dentist on Tues at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun tomorrowAfternoonAtThreeIsThreePm() {
+        assertEquals("15:00", calendarParams("add dentist tomorrow afternoon at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun afternoonInTheTitleDoesNotDecideTheTime() {
+        assertEquals("15:00", calendarParams("add afternoon tea on Tuesday at 3 to my calendar")["time"])
+    }
+
+    @Test
+    fun amAsAWordAfterTheHourIsNotACue() {
+        assertEquals("15:00", calendarParams("add dentist on Tues at 3 if I am free to my calendar")["time"])
+    }
+
+    @Test
+    fun splitLetterAndDottedPmAnswersAreReadAsPm() {
+        // The am/pm answer reader, on the device: "p m" from speech and "3 p.m." as typed both mean 15:00 (#2510).
+        assertEquals("15:00", calendarAmPmAnswerOnDevice("3 p m", "3"))
+        assertEquals("15:00", calendarAmPmAnswerOnDevice("3 p.m.", "3"))
+    }
+
+    @Test
+    fun tonightAtThreeIsAskedNotGuessed() {
+        val params = calendarParams("add dentist tonight at 3 to my calendar")
+        assertEquals("true", params["ambiguous_time"])
+        assertEquals(null, params["time"])
+    }
+
+    // #2521 on device: the "add X tonight at N" and "add X this evening at N" forms, without "to my calendar", route
+    // to the calendar handling, and the list, reminder and alarm phrasing do not.
+
+    @Test
+    fun addTonightAtThreeWithoutCalendarEndingIsAsked() {
+        val params = calendarParams("add dentist tonight at 3")
+        assertEquals("true", params["ambiguous_time"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun addThisEveningAtThreeWithoutCalendarEndingIsAsked() {
+        val params = calendarParams("add dentist this evening at 3")
+        assertEquals("true", params["ambiguous_time"])
+        assertEquals(null, params["time"])
+    }
+
+    @Test
+    fun addTonightAtSevenIsPmWithoutCalendarEnding() {
+        assertEquals("19:00", calendarParams("add dentist tonight at 7")["time"])
+    }
+
+    @Test
+    fun listReminderAndAlarmPhrasingKeepTheirRoutes() {
+        assertEquals(false, router.route("add milk to my list tonight at 3").isCalendar())
+        assertEquals(false, router.route("add a reminder tonight at 3").isCalendar())
+        assertEquals(false, router.route("add an alarm tonight at 3").isCalendar())
+        assertEquals(false, router.route("remind me tonight at 3").isCalendar())
+    }
+
+    @Test
+    fun memoTodoTaskPlaylistAndDigitTitlesDoNotBecomeCalendarEvents() {
+        listOf(
+            "add memo tonight at 3",
+            "add a voice memo tonight at 3",
+            "create a voice memo tonight at 7",
+            "add to-do call mum tonight at 3",
+            "add task call mum tonight at 3",
+            "add playlist road trip tonight at 3",
+            "add important date tonight at 3",
+            "add 3 apples tonight at 4",
+            "add R2D2 meetup tonight at 3",
+            "add team 5 practice tonight at 7",
+        ).forEach { input ->
+            assertEquals("\"$input\" must not be a calendar event", false, router.route(input).isCalendar())
+        }
+    }
+
+    @Test
+    fun aNumberBeforeTonightIsNotTheTime() {
+        // "for 4" is a party size: the "at" time after it is the time, so 19:00 (not 04:00 or an am/pm question).
+        assertEquals("19:00", calendarParams("book a table for 4 tonight at 7")["time"])
+        assertEquals("19:00", calendarParams("add dinner for 2 tonight at 7")["time"])
+        assertEquals("true", calendarParams("add dinner for 4 tonight at 3")["ambiguous_time"])
+    }
+
+    @Test
+    fun anExplicitForTimeBeatsAnAddressNumber() {
+        // An explicit "for 7pm" keeps priority over the house number after "at" (#2521 review).
+        assertEquals("7pm", calendarParams("add dinner for 7pm at 12 Queen St to my calendar")["time"])
+        assertEquals("7pm", calendarParams("add dinner on June 5 for 7pm at 12 Queen St to my calendar")["time"])
+    }
+
+    private fun QuickIntentRouter.RouteResult.isCalendar(): Boolean = when (this) {
+        is QuickIntentRouter.RouteResult.RegexMatch -> intent.intentName == "create_calendar_event"
+        is QuickIntentRouter.RouteResult.NeedsSlot -> intent.intentName == "create_calendar_event"
+        else -> false
     }
 }

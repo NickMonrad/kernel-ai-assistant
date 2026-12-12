@@ -133,7 +133,7 @@ class KernelAIToolSetActionConfirmationTest {
         val embeddings = mockk<EmbeddingEngine>(relaxed = true)
         coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
         every { registry.get("save_memory") } returns
-            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true))
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true))
 
         toolSet.saveMemory("apples")
 

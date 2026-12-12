@@ -54,6 +54,7 @@ import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.mealplan.MealPlannerReply
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestion
 import com.kernel.ai.core.skills.mealplan.MealPlannerSuggestionComposeMode
+import com.kernel.ai.core.voice.REASK_CAPTURE_DELAY_MS
 import com.kernel.ai.core.voice.SpeechStopCoordinator
 import com.kernel.ai.core.voice.StartListeningCueContext
 import com.kernel.ai.core.voice.StartListeningCuePlayer
@@ -112,6 +113,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -2759,6 +2761,290 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
+    fun `the re-ask capture opens REASK_CAPTURE_DELAY_MS after its playback stops (#2508)`() = runTest(dispatcher) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(
+            PendingSlotRequest(
+                intentName = "set_timer",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+            ),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        // Playback is still running: the mic stays closed.
+        advanceTimeBy(5_000)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS - 1)
+        coVerify(exactly = 1) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+
+        advanceTimeBy(1)
+        runCurrent()
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.Command) }
+    }
+
+    @Test
+    fun `a transcript that echoes the re-ask is silence and never reaches the model (#2508)`() = runTest(dispatcher) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(
+            PendingSlotRequest(
+                intentName = "set_timer",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+            ),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS)
+        runCurrent()
+
+        // The reopened mic hears the re-ask back. It counts as silence: the question is re-asked, nothing is sent.
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Sorry", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        verify(exactly = 2) { slotFillerManager.onMissedReply("conv-existing") }
+        coVerify(exactly = 2) {
+            voiceOutputController.speak(match { it.text == "Sorry, I didn't catch that. For how long?" })
+        }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `an echo that only arrives as a partial before the mic stops is silence too (#2508)`() = runTest(dispatcher) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(
+            PendingSlotRequest(
+                intentName = "set_timer",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+            ),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS)
+        runCurrent()
+
+        // The reopened mic only ever produced a partial echo, then stopped without a final transcript.
+        voiceInputEvents.emit(VoiceInputEvent.PartialTranscript(VoiceCaptureMode.Command, "Sorry", captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, captureSessionId = 1L))
+        advanceUntilIdle()
+
+        verify(exactly = 2) { slotFillerManager.onMissedReply("conv-existing") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a re-ask echo does not outlive its owned capture (#2508)`() = runTest(dispatcher) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(
+            PendingSlotRequest(
+                intentName = "set_timer",
+                existingParams = emptyMap(),
+                missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+            ),
+        )
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS)
+        runCurrent()
+
+        // The re-ask capture stops with nothing heard: its echo prompt is cleared at the owned stop.
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStopped(VoiceCaptureMode.Command, captureSessionId = 1L))
+        runCurrent()
+
+        // A later transcript is no longer judged as an echo of the old re-ask. It is submitted as a reply.
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Sorry", captureSessionId = 1L))
+        advanceUntilIdle()
+
+        verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
+    }
+
+    // ── #2526: the re-ask echo guard is cleared on prime and reply, and message bodies are exempt ─────────
+
+    /** A pending slot question on the chat mic. Its silent re-asks come back as [question]. */
+    private fun stubPendingSlotForEcho(question: PendingSlotRequest) {
+        every { slotFillerManager.hasPendingFor("conv-existing") } returns true
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
+        every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question)
+        every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.NeedsMore(question)
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        coEvery { voiceOutputController.speak(any()) } coAnswers {
+            voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(firstArg<VoiceSpeakRequest>().text))
+            VoiceOutputResult.Spoken
+        }
+    }
+
+    /** One silent capture on the pending slot, then its re-ask finishes playing: the echo is armed, the mic reopens. */
+    private suspend fun TestScope.silenceOncePendingSlot() {
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                mode = VoiceCaptureMode.Command,
+                message = "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        runCurrent()
+        advanceTimeBy(REASK_CAPTURE_DELAY_MS)
+        runCurrent()
+    }
+
+    @Test
+    fun `a send_sms message reply is never an echo, so the words reach the slot (#2526)`() = runTest(dispatcher) {
+        val messageQuestion = PendingSlotRequest(
+            intentName = "send_sms",
+            existingParams = mapOf("recipient" to "Sarah"),
+            missingSlot = SlotSpec(name = "message", promptTemplate = "What would you like to say to Sarah?"),
+        )
+        stubPendingSlotForEcho(messageQuestion)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        silenceOncePendingSlot()
+        // This transcript echoes the re-ask (four words in a row of its prompt), but a message body is dictated text.
+        voiceInputEvents.emit(
+            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+        )
+        advanceUntilIdle()
+
+        verify(exactly = 1) {
+            slotFillerManager.onUserReply("conv-existing", "would you like to come over", any(), any())
+        }
+        verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun `a send_email body reply is never an echo, so the words reach the slot (#2526)`() = runTest(dispatcher) {
+        val bodyQuestion = PendingSlotRequest(
+            intentName = "send_email",
+            existingParams = mapOf("recipient" to "Sarah"),
+            missingSlot = SlotSpec(name = "body", promptTemplate = "What would you like to say about the email?"),
+        )
+        stubPendingSlotForEcho(bodyQuestion)
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        silenceOncePendingSlot()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "would you like to come over", captureSessionId = 1L),
+        )
+        advanceUntilIdle()
+
+        verify(exactly = 1) {
+            slotFillerManager.onUserReply("conv-existing", "would you like to come over", any(), any())
+        }
+        verify(exactly = 1) { slotFillerManager.onMissedReply("conv-existing") }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
     fun `a speaker-button reply cancels a pending silence retry so the mic stays closed`() = runTest(dispatcher) {
         coEvery { voiceInputController.startListening(VoiceCaptureMode.Dictation) } returns
             VoiceInputStartResult.Started(1L)
@@ -3091,6 +3377,51 @@ class ChatViewModelVoiceTest {
         advanceUntilIdle()
 
         verify(exactly = 1) { InferenceGenerationService.endVoiceHandoff(turnHandoffSeq) }
+    }
+
+    @Test
+    fun `a Stop during a replacement day ends the planner turn with a reply and no working state`() = runTest(dispatcher) {
+        // #2504: the planner's cancel must end the turn with a reply. Before, the planner stayed WORKING and the
+        // typing indicator stayed on until the next turn.
+        val workingActivity = MealPlannerActivity(
+            title = "Generating meal plan",
+            subtitle = "Replacing day 2.",
+            state = MealPlannerActivityState.WORKING,
+        )
+        val waitingActivity = MealPlannerActivity(
+            title = "Meal plan ready",
+            subtitle = "Say 'show current plan' or 'done meal planning'.",
+            state = MealPlannerActivityState.WAITING,
+        )
+        every { quickIntentRouter.route("replace day 2") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "replace day 2")
+        coEvery { mealPlanSessionRepository.hasActiveSessionForConversation("conv-existing") } returns true
+        coEvery { mealPlannerCoordinator.activeSessionActivity("conv-existing") } returnsMany listOf(null, waitingActivity)
+        coEvery {
+            mealPlannerCoordinator.ingestUserMessage(
+                conversationId = "conv-existing",
+                text = "replace day 2",
+                onPlannerMessage = any(),
+                onPlannerActivityChanged = any(),
+            )
+        } coAnswers {
+            @Suppress("UNCHECKED_CAST")
+            val onPlannerActivityChanged = invocation.args[3] as (suspend (MealPlannerActivity) -> Unit)
+            onPlannerActivityChanged(workingActivity)
+            throw kotlinx.coroutines.CancellationException("one-shot stopped")
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("replace day 2")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals(waitingActivity, viewModel.mealPlannerActivity.value)
+        val ready = viewModel.uiState.first { it is ChatUiState.Ready } as ChatUiState.Ready
+        assertFalse(ready.isPreparingResponse)
+        assertEquals("Stopped.", ready.messages.last().content)
     }
 
     @Test
@@ -3668,6 +3999,7 @@ class ChatViewModelVoiceTest {
     gatedModelStatusRepository = gatedModelStatusRepository,
     startListeningCuePlayer = startListeningCuePlayer,
     voiceInputPreferences = voiceInputPreferences,
+    kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
     mealPlanSessionRepository = mealPlanSessionRepository,
     mealPlannerCoordinator = mealPlannerCoordinator,
 )
@@ -3698,7 +4030,7 @@ class ChatViewModelVoiceTest {
         val embeddings = mockk<EmbeddingEngine>(relaxed = true)
         coEvery { embeddings.embedDocument(any()) } returns floatArrayOf(0.1f)
         every { skillRegistry.get("save_memory") } returns
-            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true))
+            SaveMemorySkill(mockk(relaxed = true), embeddings, mockk(relaxed = true), mockk(relaxed = true))
         val realToolSet = realActionToolSet()
         every { inferenceEngine.generate(any()) } returns flow {
             realToolSet.saveMemory("apples")

@@ -745,7 +745,7 @@ class VoiceViewModelTest {
         assertEquals(VoiceOutputEngine.KokoroExperimental, viewModel.uiState.value.selectedOutputEngine)
         assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
         coVerify(exactly = 1) { kokoroVoiceOutputController.speak(any()) }
-        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -756,6 +756,46 @@ class VoiceViewModelTest {
         viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
         testDispatcher.scheduler.advanceUntilIdle()
         coVerify { kokoroVoiceOutputController.speak(match { it.kokoroVoice == KokoroVoice.DANIEL }) }
+    }
+
+    @Test
+    fun `a Kokoro sample releases the engine it loaded when Kokoro is not selected`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.AndroidTts
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
+    fun `a Kokoro sample keeps the engine when Kokoro is the selected engine`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.KokoroExperimental
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { kokoroVoiceOutputController.unloadEngine("sample") }
+    }
+
+    @Test
+    fun `a blocked Kokoro sample still releases the engine when another card replaces it`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        selectedOutputEngine.value = VoiceOutputEngine.AndroidTts
+        coEvery { kokoroVoiceOutputController.speak(any()) } coAnswers { awaitCancellation() }
+        coEvery { androidTextToSpeechController.speak(any()) } coAnswers { awaitCancellation() }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.toggleVoiceSample(VoiceSampleCard.PHONE)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine("sample") }
     }
 
     @Test
@@ -772,11 +812,11 @@ class VoiceViewModelTest {
         assertEquals(
             KokoroSpeedUiState.Failed(
                 stayingOn = com.kernel.ai.core.voice.VoiceOutputCopy.title(previous),
-                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.70 or less.",
+                details = "MemAvailable=1200 MiB availMem=1300 MiB threshold=1280 MiB lowMemory=false\nSpeed: 1.10x real time; needs 0.75 or less.",
             ),
             viewModel.uiState.value.kokoroSpeed,
         )
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -895,7 +935,7 @@ class VoiceViewModelTest {
         viewModel.checkKokoroSpeed()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test
@@ -916,7 +956,7 @@ class VoiceViewModelTest {
 
         assertEquals(other, viewModel.uiState.value.selectedOutputEngine)
         assertEquals(KokoroSpeedUiState.Idle, viewModel.uiState.value.kokoroSpeed)
-        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine() }
+        verify(exactly = 1) { kokoroVoiceOutputController.unloadEngine(any()) }
     }
 
     @Test

@@ -120,6 +120,9 @@ class FallbackVoiceOutputController @Inject constructor(
                         emitStopped()
                     }
                 }
+
+                // A notice, not speech: it changes no ownership, so it is passed on only from the active engine (#2522).
+                VoiceOutputEvent.KokoroMemoryFallback -> if (isActive) forwardedEvents.tryEmit(event)
             }
         }
     }
@@ -289,7 +292,8 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     private suspend fun warmUpKokoroOrFallback(): VoiceOutputResult {
-        val result = kokoro.warmUp()
+        // Memory-checked (#2522): a low-memory refusal here falls back without a notice, and never loads Kokoro unchecked.
+        val result = kokoro.warmUpIfHeadroom()
         if (result !is VoiceOutputResult.Unavailable) {
             activate(kokoro)
             return result
@@ -304,7 +308,9 @@ class FallbackVoiceOutputController @Inject constructor(
     }
 
     private suspend fun speakWithKokoroFallback(request: VoiceSpeakRequest): VoiceOutputResult {
-        val result = kokoro.warmUp()
+        // Kokoro is activated before its gated load: a refusal's memory notice is forwarded only from the active engine (#2522).
+        activate(kokoro)
+        val result = kokoro.warmUpForReply()
         if (result is VoiceOutputResult.Unavailable) {
             Log.i(
                 TAG,
@@ -355,9 +361,10 @@ class FallbackVoiceOutputController @Inject constructor(
         request: VoiceSpeakRequest,
         engine: VoiceOutputEngine,
     ): VoiceOutputStreamingSession {
-        val result = kokoro.warmUp()
+        // Activated before the gated load, as in speakWithKokoroFallback, so the refusal notice is forwarded (#2522).
+        activate(kokoro)
+        val result = kokoro.warmUpForReply()
         if (result !is VoiceOutputResult.Unavailable) {
-            activate(kokoro)
             var handedOff = false
             val handOff = HandOff()
             val kokoroSession = recordedStreamSession(
