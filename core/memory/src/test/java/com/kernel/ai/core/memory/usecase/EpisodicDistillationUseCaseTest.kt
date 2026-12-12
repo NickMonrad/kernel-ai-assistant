@@ -19,6 +19,7 @@ import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -416,6 +417,40 @@ class EpisodicDistillationUseCaseTest {
         }
         assertTrue(prompts.last().contains("Summarise the key facts"), "the chain must end in the normal distillation")
         coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+    }
+
+    @Test
+    fun `a summary call that never returns times out and fails the run without dropping its chunk`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } coAnswers {
+            prompts += firstArg<String>()
+            awaitCancellation()
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertEquals(1, prompts.size, "a hung chunk call must stop the chain, not let later calls run")
+        assertTrue(prompts.single().contains("Summarise the facts"))
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    @Test
+    fun `summaries that do not shrink the transcript fail the run instead of looping`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            val prompt = firstArg<String>()
+            prompts += prompt
+            OneShotOutcome.Completed(if (prompt.contains("Summarise the facts")) "x".repeat(20_000) else storedSentence)
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on an unshortened summary")
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
     @Test

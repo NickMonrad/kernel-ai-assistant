@@ -12,6 +12,7 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -64,6 +65,11 @@ class EpisodicDistillationUseCase @Inject constructor(
         const val MAX_FAILED_ATTEMPTS = 2
         /** Deepest recursive summary pass for an over-budget transcript before the chat is failed, not truncated (#2555). */
         private const val MAX_CONDENSE_DEPTH = 4
+        /**
+         * Wall-clock bound on each distillation call, summary or final (#2555). The engine's own 60 s await does not cover
+         * its native conversation rebuild, which runs under the generation mutex, so this is the caller's guard.
+         */
+        private const val ONE_SHOT_TIMEOUT_MS = 60_000L
         private val DISTIL_SYSTEM_PROMPT = """
 You are distilling a conversation transcript into episodic memories.
 Use ONLY facts explicitly present in the transcript provided by the user.
@@ -297,7 +303,7 @@ $transcript
     """.trimIndent()
 
     private fun summaryPrompt(notes: String): String = """
-Summarise the facts, preferences, and events about the user in this part of a conversation. Keep every distinct fact as a short standalone sentence. Do not include device control commands or other transient device state. Output only the sentences, one per line, with no numbering or bullet points.
+Summarise the facts, preferences, and events about the user in this part of a conversation. Keep every distinct fact as a short standalone sentence. Do not include device control commands or other transient device state. Output at most five sentences, one per line, with no numbering or bullet points.
 
 [CONVERSATION]
 $notes
@@ -380,8 +386,17 @@ $notes
     }
 
     /** One isolated one-shot call, with the engine outcome mapped to a [Reply]. */
-    private suspend fun askOnce(conversationId: String, prompt: String, systemPrompt: String): Reply =
-        when (val outcome = inferenceEngine.generateOnceOutcome(prompt, systemPrompt = systemPrompt, thinkingEnabled = false)) {
+    private suspend fun askOnce(conversationId: String, prompt: String, systemPrompt: String): Reply {
+        val outcome = withTimeoutOrNull(ONE_SHOT_TIMEOUT_MS) {
+            inferenceEngine.generateOnceOutcome(prompt, systemPrompt = systemPrompt, thinkingEnabled = false)
+        }
+        if (outcome == null) {
+            // Nothing is dropped: the chat stays eligible, and the run counts toward MAX_FAILED_ATTEMPTS.
+            Log.w(TAG, "Episodic distillation call exceeded ${ONE_SHOT_TIMEOUT_MS / 1000}s for $conversationId")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
+        return when (outcome) {
             is OneShotOutcome.Completed -> Reply.Text(outcome.text)
             OneShotOutcome.TimedOut -> {
                 Log.w(TAG, "Episodic distillation timed out for $conversationId")
@@ -393,6 +408,7 @@ $notes
                 Reply.Halted(Step.Deferred)
             }
         }
+    }
 
     /**
      * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or
