@@ -37,6 +37,7 @@ class QuickIntentRouterRemindCancelTest {
             "remind me to cancel my timer",
             "remember to remind me to stop the timer",
             "don't forget to remind me to cancel the alarm for 7",
+            "Don’t forget to remind me to cancel the alarm for 7",
             "can you remind me to switch off the timer",
             "Remind me to turn off the alarm",
         ],
@@ -66,6 +67,20 @@ class QuickIntentRouterRemindCancelTest {
             is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
             else -> null
         }
+
+    @Test
+    fun remindCancelInputsThatNoReminderPatternTakesFallThroughUnderEveryClassifierAnswer() {
+        listOf(
+            "remind me later to cancel the alarm",
+            "remind us to stop the timer",
+            "remind me in 5 minutes to turn off the oven timer",
+        ).forEach { input ->
+            listOf(null, "set_alarm", "cancel_alarm", "cancel_timer", "set_timer").forEach { answer ->
+                val withClassifier = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
+                assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, withClassifier.route(input), "\"$input\" with $answer")
+            }
+        }
+    }
 
     @Test
     fun genuineAlarmAndTimerCommandsStillRoute() {

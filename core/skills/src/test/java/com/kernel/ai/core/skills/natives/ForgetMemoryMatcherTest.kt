@@ -182,6 +182,8 @@ class ForgetMemoryMatcherTest {
         assertTrue(ForgetMemoryReplies.isNegation("No thanks."))
         assertTrue(ForgetMemoryReplies.isNegation("keep it"))
         assertFalse(ForgetMemoryReplies.isNegation("yes"))
+        assertTrue(ForgetMemoryReplies.isNegation("yeah none"))
+        assertTrue(ForgetMemoryReplies.isNegation("yep keep it"))
     }
 
     @Test

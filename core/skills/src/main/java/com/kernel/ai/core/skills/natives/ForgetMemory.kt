@@ -216,7 +216,9 @@ object ForgetMemoryReplies {
     /** A no to a forget question, including "no thanks" and "keep it". */
     fun isNegation(text: String): Boolean {
         val n = normalised(text)
-        return n in QuickIntentRouter.NEGATIONS.map { normalised(it) }.toSet() || n in KEEP_PHRASES
+        // #2582 review (L4): a yes-like lead before a keep word ("yeah none", "yep keep it") is still a keep.
+        return n in QuickIntentRouter.NEGATIONS.map { normalised(it) }.toSet() || n in KEEP_PHRASES ||
+            YES_LEAD_RE.replace(n, "") in KEEP_PHRASES
     }
 
     /**

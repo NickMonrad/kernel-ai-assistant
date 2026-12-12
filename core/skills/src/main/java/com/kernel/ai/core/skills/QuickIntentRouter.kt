@@ -5997,7 +5997,8 @@ class QuickIntentRouter(
         // #2217 — an alarm cancel that names a time is matched by the handler, before any list or set pattern can claim it.
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
         // #2582 — a remind-me about stopping an alarm or timer keeps only its reminder patterns: no cancel or set claims it.
-        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(trimmed)
+        // Checked on the normalised text so a curly apostrophe ("Don’t forget to …") matches the same as a straight one.
+        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
         if (!longInput && !remindCancel) alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
         val alarmCancelWord = alarmCancelClause(alarmText) != null

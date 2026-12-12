@@ -42,6 +42,10 @@ class QuickIntentRouterRemindCancelDeviceTest {
             "remind me to turn off the alarm at 6 tomorrow",
             "can you remind me to switch off the timer",
             "don't forget to remind me to cancel the alarm for 7",
+            "Don’t forget to remind me to cancel the alarm for 7",
+            "remind me later to cancel the alarm",
+            "remind us to stop the timer",
+            "remind me in 5 minutes to turn off the oven timer",
         ).forEach(::assertNoAlarmOrTimerCommand)
     }
 
