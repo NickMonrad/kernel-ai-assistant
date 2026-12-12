@@ -166,6 +166,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -970,9 +971,7 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             voiceOutputPreferences.spokenResponsesEnabled.collect { enabled ->
                 spokenResponsesEnabled = enabled
-                if (enabled) {
-                    voiceOutputController.warmUp()
-                } else {
+                if (!enabled) {
                     awaitingVoicePlaybackCompletion = false
                     pendingVoiceReply = false
                     _voiceMode.value = null
@@ -981,6 +980,16 @@ class ChatViewModel @Inject constructor(
                     stopVoicePlayback()
                 }
             }
+        }
+        viewModelScope.launch {
+            // #2501: warm up when either spoken-reply toggle is on, so chat voice replies alone do not start cold.
+            // Re-runs on each off-to-on change of either toggle.
+            combine(
+                voiceOutputPreferences.spokenResponsesEnabled,
+                voiceOutputPreferences.autoSpeak,
+            ) { quickActionsSpoken, chatVoiceReplies -> quickActionsSpoken || chatVoiceReplies }
+                .distinctUntilChanged()
+                .collect { anySpokenReplies -> if (anySpokenReplies) voiceOutputController.warmUp() }
         }
         viewModelScope.launch {
             voiceOutputPreferences.autoSpeak.collect { enabled ->

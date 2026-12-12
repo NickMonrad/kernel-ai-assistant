@@ -163,6 +163,7 @@ class ChatViewModelVoiceTest {
     private val voiceInputNotices = MutableSharedFlow<VoiceNotice>(replay = 1)
     private val voiceOutputEvents = MutableSharedFlow<VoiceOutputEvent>()
     private val spokenResponsesEnabled = MutableStateFlow(true)
+    private val chatVoiceRepliesEnabled = MutableStateFlow(true)
     private val streamedChunks = mutableListOf<Pair<String, Boolean>>()
     private val turnHandoffSeq = 42
 
@@ -264,7 +265,7 @@ class ChatViewModelVoiceTest {
         }
         every { voiceOutputController.stop() } just runs
         every { voiceOutputPreferences.spokenResponsesEnabled } returns spokenResponsesEnabled
-        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.autoSpeak } returns chatVoiceRepliesEnabled
         every { voiceOutputPreferences.maxSpokenSentences } returns flowOf(0)
         every { nzTruthSeedingService.isSeeding } returns MutableStateFlow(false)
         every { nzTruthSeedingService.seedIfNeeded() } just runs
@@ -3973,6 +3974,66 @@ class ChatViewModelVoiceTest {
         assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
         coVerify(exactly = 0) { voiceOutputController.openStreamingSession(any()) }
     }
+    @Test
+    fun `warm-up runs when only chat voice replies are on (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = true
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `warm-up runs when only Quick Actions spoken responses are on (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        chatVoiceRepliesEnabled.value = false
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `no warm-up when neither spoken toggle is on (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = false
+        createViewModel()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `warm-up runs when a spoken toggle turns on later (#2501)`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = false
+        chatVoiceRepliesEnabled.value = false
+        createViewModel()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { voiceOutputController.warmUp() }
+
+        chatVoiceRepliesEnabled.value = true
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+
+        // Both on, then Quick Actions on too: still one warm-up per off-to-on change, not one per emission.
+        spokenResponsesEnabled.value = true
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
+    @Test
+    fun `a spoken toggle still on does not re-warm when the other toggle changes`() = runTest(dispatcher) {
+        spokenResponsesEnabled.value = true
+        chatVoiceRepliesEnabled.value = true
+        createViewModel()
+        advanceUntilIdle()
+
+        chatVoiceRepliesEnabled.value = false
+        advanceUntilIdle()
+        coVerify(exactly = 1) { voiceOutputController.warmUp() }
+    }
+
     private fun createViewModel(
         savedStateHandle: SavedStateHandle = SavedStateHandle(mapOf("conversationId" to "conv-existing")),
         speechStopCoordinator: SpeechStopCoordinator = SpeechStopCoordinator(voiceOutputController),
