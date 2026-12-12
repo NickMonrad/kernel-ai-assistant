@@ -6,6 +6,10 @@ import android.media.AudioManager
 import android.media.AudioFocusRequest
 import android.util.Log
 import com.kernel.ai.core.inference.NATIVE_SYNTHESIS_MAX_BUDGET_MS
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
+import com.kernel.ai.core.inference.thermal.ttsThreadsFor
 import com.kernel.ai.core.inference.InferenceEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -69,6 +73,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private val voiceOutputPreferences: VoiceOutputPreferences,
     private val speedGate: SherpaSpeedGate,
     private val inferenceEngine: InferenceEngine,
+    /** Thermal tier read at each engine load, for the speech thread count (#2578). */
+    private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
 ) : VoiceOutputController {
     private data class ActiveStreamingPlayback(
         val token: Long,
@@ -138,6 +144,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     @Volatile private var nextPlaybackToken = 0L
     private val speakingStopGate = SpeakingStopGate { _events.tryEmit(it) }
     @Volatile private var activeStreamingPlayback: ActiveStreamingPlayback? = null
+    /** Token of the streamed reply told to finish its current chunk at heat (#2579); no other reply matches it. */
+    @Volatile private var drainingToken = -1L
     private val playbackLock = Any()
 
     /** Replies in progress: a streamed reply holds one while its playback is active, a one-shot reply while [speak] runs (#2370). */
@@ -486,6 +494,19 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         clearStreamingPlayback()
     }
 
+    /**
+     * Heat path (#2579): the streamed reply finishes the chunk it is playing. Queued chunks are dropped and nothing more is
+     * synthesised. Sherpa queues one chunk per sentence, so this is the chunk-queue shape. False when no reply is streaming.
+     */
+    override fun stopAfterCurrentChunk(): Boolean = synchronized(playbackLock) {
+        val active = activeStreamingPlayback ?: return@synchronized false
+        drainingToken = active.token
+        active.chunks.close()
+        true
+    }
+
+    private fun isDraining(playbackToken: Long): Boolean = drainingToken == playbackToken
+
     /** Silences the previous reply's speech before a reply starts or is refused, so it never plays beside the new one (#2330). */
     private fun silencePreviousReply() {
         stopped = true
@@ -622,7 +643,11 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
     private class StandaloneEngine(val tts: OwnedTts, val generate: java.lang.reflect.Method)
 
     private fun newTtsInstance(ttsClass: Class<*>, modelDir: File): Any {
-        val config = buildOfflineTtsConfig(modelDir)
+        // Read at each load, never mid-session (#2578).
+        val tier = thermalGovernor.tier.value
+        val threads = sherpaTtsThreadsFor(tier)
+        Log.i(TAG, "Sherpa load: tts_threads=$threads thermal=$tier")
+        val config = buildOfflineTtsConfig(modelDir, threads)
         val configClass = Class.forName(SHERPA_OFFLINE_TTS_CONFIG_CLASS)
         val ctor = ttsClass.getConstructor(
             android.content.res.AssetManager::class.java,
@@ -761,8 +786,8 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                         for (chunk in chunks) {
                             if (chunk.pauseMs == 0L) chunksReceived++
                             val stoppedNow = stopped
-                            if (stoppedNow || !isStreamingPlaybackActive(playbackToken)) {
-                                synthEnd = if (stoppedNow) "stopped" else "inactive"
+                            if (stoppedNow || !isStreamingPlaybackActive(playbackToken) || isDraining(playbackToken)) {
+                                synthEnd = if (stoppedNow) "stopped" else if (isDraining(playbackToken)) "drained" else "inactive"
                                 break
                             }
                             if (chunk.pauseMs > 0L) {
@@ -834,11 +859,13 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
                     val releasedRequest = if (playbackGate == null) request else playbackGate.await()
                     for (chunk in audioQueue) {
                         val stoppedNow = stopped
-                        if (releasedRequest == null || stoppedNow || !isStreamingPlaybackActive(playbackToken)) {
+                        // A chunk already written finished playing; queued chunks after it are dropped at heat (#2579).
+                        if (releasedRequest == null || stoppedNow || !isStreamingPlaybackActive(playbackToken) || isDraining(playbackToken)) {
                             stoppedEarly = true
                             playEnd = when {
                                 releasedRequest == null -> "unreleased"
                                 stoppedNow -> "stopped"
+                                isDraining(playbackToken) -> "drained"
                                 else -> "inactive"
                             }
                             break
@@ -947,7 +974,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
      * OfflineTtsConfig          { model, ruleFsts, maxNumSentences }
      * ```
      */
-    private fun buildOfflineTtsConfig(modelDir: File): Any {
+    private fun buildOfflineTtsConfig(modelDir: File, threads: Int): Any {
         val vitsClass = Class.forName(SHERPA_VITS_MODEL_CONFIG_CLASS)
         val modelConfigClass = Class.forName(SHERPA_MODEL_CONFIG_CLASS)
         val configClass = Class.forName(SHERPA_OFFLINE_TTS_CONFIG_CLASS)
@@ -963,7 +990,7 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         setProperty(modelConfig, "vits", vitsConfig)
         // 4 threads, as Kokoro uses (#1942). With 2, Cori high took 0.63–0.88 s per second of audio on the S23U
         // (foreground); with 4, 0.40–0.56 s. At 2, a chunk longer than the one playing arrived late (1–1.7 s gap).
-        setProperty(modelConfig, "numThreads", PIPER_NUM_THREADS)
+        setProperty(modelConfig, "numThreads", threads)
         setProperty(modelConfig, "debug", false)
 
         // OfflineTtsConfig
@@ -1137,7 +1164,6 @@ class SherpaOnnxVoiceOutputController @Inject constructor(
         const val SHERPA_OFFLINE_TTS_CONFIG_CLASS = "$SHERPA_PKG.OfflineTtsConfig"
         const val SHERPA_MODEL_CONFIG_CLASS = "$SHERPA_PKG.OfflineTtsModelConfig"
         const val SHERPA_VITS_MODEL_CONFIG_CLASS = "$SHERPA_PKG.OfflineTtsVitsModelConfig"
-        const val PIPER_NUM_THREADS = 4
     }
 }
 
@@ -1239,3 +1265,9 @@ private class StreamTimingLog(private val token: Long) {
         Log.i(VOICE_TIMING_LOG_TAG, "playEnd token=$token chunk=${indices.remove(chunk)} epochMs=$lastPlayEnd")
     }
 }
+
+/** Piper's (Sherpa) numThreads at full heat: 4, as Kokoro uses (#1942). */
+internal const val PIPER_NUM_THREADS = 4
+
+/** Sherpa's numThreads at a thermal tier: [PIPER_NUM_THREADS], halved at SEVERE and above (#2578). */
+internal fun sherpaTtsThreadsFor(tier: ThermalTier): Int = ttsThreadsFor(PIPER_NUM_THREADS, tier)

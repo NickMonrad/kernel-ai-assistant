@@ -9,6 +9,10 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
 import com.kernel.ai.core.inference.NATIVE_LOAD_BUDGET_MS
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
+import com.kernel.ai.core.inference.thermal.ttsThreadsFor
 import com.kernel.ai.core.inference.thermal.thermalLogFields
 import com.kernel.ai.core.voice.AudioTrackVoicePcmSink
 import com.kernel.ai.core.voice.PronunciationLexicon
@@ -69,6 +73,8 @@ class KokoroVoiceOutputController internal constructor(
     private val inferenceEngine: InferenceEngine,
     /** Plays each reply's waveforms: AudioTrack in production, a fake in tests (#2165). */
     private val sink: VoicePcmSink,
+    /** Thermal tier read at each engine load, for the speech thread count (#2578). Tests keep the default NORMAL. */
+    private val thermalTier: () -> ThermalTier = { ThermalTier.NORMAL },
 ) : VoiceOutputController {
     @Inject constructor(
         @ApplicationContext context: Context,
@@ -76,7 +82,16 @@ class KokoroVoiceOutputController internal constructor(
         loadMarker: KokoroLoadMarker,
         memoryGate: KokoroWarmUpMemoryGate,
         inferenceEngine: InferenceEngine,
-    ) : this(context, voiceOutputPreferences, loadMarker, memoryGate, inferenceEngine, AudioTrackVoicePcmSink())
+        thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
+    ) : this(
+        context,
+        voiceOutputPreferences,
+        loadMarker,
+        memoryGate,
+        inferenceEngine,
+        AudioTrackVoicePcmSink(),
+        { thermalGovernor.tier.value },
+    )
     private val eventsFlow = MutableSharedFlow<VoiceOutputEvent>(extraBufferCapacity = Channel.UNLIMITED)
     override val events: Flow<VoiceOutputEvent> = eventsFlow.asSharedFlow()
 
@@ -109,10 +124,14 @@ class KokoroVoiceOutputController internal constructor(
         )
     }
     internal var engineFactory: (KokoroPhonemizer) -> KokoroEngine = { phonemizer ->
+        val tier = thermalTier()
+        val threads = kokoroTtsThreadsFor(tier)
+        Log.i(TAG, "Kokoro load: tts_threads=$threads thermal=$tier")
         KokoroEngine(
             durationFile = KokoroModelFiles.durationFile(context),
             synthesizerFile = KokoroModelFiles.synthesizerFile(context),
             phonemizer = phonemizer,
+            threads = threads,
         )
     }
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
@@ -329,6 +348,12 @@ class KokoroVoiceOutputController internal constructor(
         sink.silenceActive()
         releaseAudioFocus()
     }
+
+    /**
+     * Heat path (#2579): the chunk now playing finishes and plays out, and queued and later chunks are dropped. Returns
+     * false when no Kokoro reply is playing, so the caller falls back to [stop] (nothing is playing either way).
+     */
+    fun finishCurrentChunk(): Boolean = activeReply.get()?.finishCurrentChunk() ?: false
 
     /**
      * Frees the engine (about 0.95 GB resident) under memory pressure, after a switch to another voice engine, or before
@@ -615,3 +640,6 @@ class KokoroVoiceOutputController internal constructor(
         }
     }
 }
+
+/** Kokoro's XNNPACK thread count at a thermal tier: the engine default, halved at SEVERE and above (#2578). */
+internal fun kokoroTtsThreadsFor(tier: ThermalTier): Int = ttsThreadsFor(KokoroEngine.DEFAULT_THREADS, tier)

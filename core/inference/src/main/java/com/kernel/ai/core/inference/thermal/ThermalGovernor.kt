@@ -23,6 +23,13 @@ fun thermalTierFor(status: Int): ThermalTier = when {
     else -> ThermalTier.NORMAL
 }
 
+/**
+ * Thread count for a speech-synthesis engine at a thermal tier (#2578). At SEVERE and above it is half the base count,
+ * never below 1, so the engine draws less sustained load while the SoC throttles. Read at engine load, not mid-session.
+ */
+fun ttsThreadsFor(baseThreads: Int, tier: ThermalTier): Int =
+    if (tier >= ThermalTier.SEVERE) (baseThreads / 2).coerceAtLeast(1) else baseThreads
+
 /** How long a falling status must hold before the tier steps down (#2324). */
 const val THERMAL_COOL_DOWN_MS = 30_000L
 

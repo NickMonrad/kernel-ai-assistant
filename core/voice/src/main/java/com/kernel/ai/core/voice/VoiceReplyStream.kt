@@ -75,6 +75,8 @@ class VoiceReplyStream<T>(
     private val audio = Channel<FloatArray>(capacity = 1)
     private val closed = AtomicBoolean(false)
     private val aborted = AtomicBoolean(false)
+    /** Set by [finishCurrentChunk]: the playback loop writes no chunk after the one it is on. */
+    private val finishing = AtomicBoolean(false)
     private val lock = Any()
     private var playback: Job? = null
     private var queuedChunks = 0
@@ -101,6 +103,18 @@ class VoiceReplyStream<T>(
     /** Caller-cancel path: finishes queued audio, synthesizes nothing more. */
     override suspend fun cancel() {
         closeAudio()
+    }
+
+    /**
+     * Heat path (#2579): the chunk already written to the track finishes and plays out; queued and later chunks are
+     * dropped. Returns true when this reply was still playing or synthesising, false when it had already ended.
+     */
+    fun finishCurrentChunk(): Boolean {
+        if (aborted.get() || finishing.get()) return false
+        if (synchronized(lock) { playback }?.isCompleted == true) return false
+        finishing.set(true)
+        closeAudio()
+        return true
     }
 
     /** Stop path: cancels the channel so a blocked append or the playback loop unwinds at once. */
@@ -202,7 +216,7 @@ class VoiceReplyStream<T>(
         val gaps = PlaybackGapMeter(sampleRate)
         try {
             for (waveform in audio) {
-                if (!isCurrent()) break
+                if (!isCurrent() || finishing.get()) break
                 val active = track ?: openTrack().also { track = it }
                 val gap = gaps.onWaveform(System.nanoTime(), waveform.size)
                 if (gap > 0L) VoiceOutputTrace.logGap(engine.lowercase(), gap)
