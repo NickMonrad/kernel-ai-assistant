@@ -146,6 +146,24 @@ class QuickIntentRouterForgetReminderTest {
     }
 
     @Nested
+    @DisplayName("a forgotten day-only reminder routes like the plain remind me to form")
+    inner class DayOnly {
+
+        @ParameterizedTest(name = "\"{0}\" routes like the plain form")
+        @ValueSource(strings = ["call mum tomorrow", "lunch at 1"])
+        fun `forgotten day-only or time form matches the plain remind me to form`(task: String) {
+            val forgotten = routedIntentName(router.route("don't let me forget to $task"))
+            val plain = routedIntentName(router.route("remind me to $task"))
+            assertEquals(plain, forgotten, "don't let me forget to $task")
+        }
+
+        @Test
+        fun `forgotten tomorrow reminder becomes add_reminder`() {
+            assertEquals("add_reminder", routedIntentName(router.route("don't forget to remind me to call mum tomorrow")))
+        }
+    }
+
+    @Nested
     @DisplayName("a forgotten alarm or timer cancel is never rewritten into a reminder")
     inner class AlarmOrTimerCancel {
 
