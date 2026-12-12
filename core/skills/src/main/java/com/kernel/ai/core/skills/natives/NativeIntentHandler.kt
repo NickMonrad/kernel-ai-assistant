@@ -152,6 +152,8 @@ interface ClockAlertController {
  *   list_important_dates    — Lists taught recurring personal dates — returns DirectReply
  *   remove_important_date   — Deletes a taught recurring personal date (params: label) — returns DirectReply
  *   save_memory             — Saves content to long-term core memory (params: content)
+ *   forget_memory           — Finds the saved memory that best matches the phrase and asks for a yes; deletes nothing (params: query)
+ *   confirm_forget_memory   — Deletes the memories the last forget_memory question held, after a yes (params: memory_ids; chat only)
  *   set_brightness          — Sets screen brightness (params: value?, direction?, is_percent?)
  */
 @Singleton
@@ -177,6 +179,8 @@ class NativeIntentHandler @Inject constructor(
     /** Clock for "today", "tomorrow" and the past-time check. Injected so tests fix the date and DST is instant-based. */
     private val clock: Clock = Clock.systemDefaultZone(),
     private val listMutations: ListMutationRepository? = null,
+    /** #2581 — the memory a forget_memory question is waiting on; confirm_forget_memory deletes it. */
+    private val forgetMemoryPending: ForgetMemoryPending = ForgetMemoryPending(),
 ) {
 
 
@@ -258,6 +262,8 @@ class NativeIntentHandler @Inject constructor(
                 "list_important_dates" -> listImportantDates()
                 "remove_important_date" -> removeImportantDate(params)
                 "save_memory" -> saveMemory(params)
+                "forget_memory" -> forgetMemory(params)
+                "confirm_forget_memory" -> confirmForgetMemory(params)
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)
@@ -367,6 +373,7 @@ class NativeIntentHandler @Inject constructor(
         }
 
         internal val KNOWN_INTENTS = setOf(
+            "forget_memory", "confirm_forget_memory",
             "toggle_flashlight_on", "toggle_flashlight_off",
             "send_email", "send_sms", "make_call",
             "set_alarm", "cancel_alarm",
@@ -3402,6 +3409,60 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Save Memory ───────────────────────────────────────────────────────────
+
+    // ── Forget memory (#2581) ─────────────────────────────────────────────
+
+    /** Finds the saved user memories that best match the phrase and holds them for a yes. Deletes nothing. */
+    private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
+        val query = params["query"].orEmpty()
+        if (ForgetMemoryMatcher.tokens(query).isEmpty()) {
+            forgetMemoryPending.clear()
+            return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
+        }
+        return try {
+            // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
+            val candidates = memoryRepository.getAllCoreMemories()
+                .filter { it.category == "user" }
+                .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) } +
+                memoryRepository.observeEpisodicMemories().first()
+                    .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
+            val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
+            if (matches.isEmpty()) {
+                forgetMemoryPending.clear()
+                SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
+            } else {
+                forgetMemoryPending.offer(matches)
+                SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+            }
+        } catch (e: Exception) {
+            forgetMemoryPending.clear()
+            throw e
+        }
+    }
+
+    /**
+     * Deletes the memories the last forget_memory question held. Only when the ids given are exactly those held and the
+     * hold is still live; a plain yes deletes only near-duplicates; otherwise the reply asks which one, keeping the hold.
+     * Reached only through the user's reply in chat, never from the model.
+     */
+    private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
+        val requested = params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val matches = when (val hold = forgetMemoryPending.peek(requested)) {
+            is ForgetMemoryPending.Hold.Held -> hold.candidates
+            ForgetMemoryPending.Hold.Expired -> return SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
+            ForgetMemoryPending.Hold.None -> return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
+        }
+        val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
+            ?: return SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+        forgetMemoryPending.clear()
+        try {
+            chosen.forEach { if (it.isCore) memoryRepository.deleteCoreMemory(it.id) else memoryRepository.deleteEpisodicMemory(it.id) }
+        } catch (e: Exception) {
+            forgetMemoryPending.clear()
+            throw e
+        }
+        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
+    }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }
