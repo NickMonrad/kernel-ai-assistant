@@ -2606,7 +2606,7 @@ class ChatViewModelVoiceTest {
             missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
         )
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.onMissedReply("conv-existing") } returnsMany listOf(
             SlotFillResult.NeedsMore(question),
             SlotFillResult.NeedsMore(question),
@@ -2661,7 +2661,7 @@ class ChatViewModelVoiceTest {
             missingSlot = SlotSpec(name = "time_of_day", promptTemplate = "Sorry, I didn't catch that. Morning or evening?"),
         )
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns apologised
         every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(apologised.withMiss()!!)
         coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
@@ -2765,7 +2765,7 @@ class ChatViewModelVoiceTest {
     @Test
     fun `the re-ask capture opens REASK_CAPTURE_DELAY_MS after its playback stops (#2508)`() = runTest(dispatcher) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
             intentName = "set_timer",
             existingParams = emptyMap(),
@@ -2815,7 +2815,7 @@ class ChatViewModelVoiceTest {
     @Test
     fun `a transcript that echoes the re-ask is silence and never reaches the model (#2508)`() = runTest(dispatcher) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
             intentName = "set_timer",
             existingParams = emptyMap(),
@@ -2866,7 +2866,7 @@ class ChatViewModelVoiceTest {
     @Test
     fun `an echo that only arrives as a partial before the mic stops is silence too (#2508)`() = runTest(dispatcher) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
             intentName = "set_timer",
             existingParams = emptyMap(),
@@ -2916,7 +2916,7 @@ class ChatViewModelVoiceTest {
     @Test
     fun `a re-ask echo does not outlive its owned capture (#2508)`() = runTest(dispatcher) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
             intentName = "set_timer",
             existingParams = emptyMap(),
@@ -2969,7 +2969,7 @@ class ChatViewModelVoiceTest {
     /** A pending slot question on the chat mic. Its silent re-asks come back as [question]. */
     private fun stubPendingSlotForEcho(question: PendingSlotRequest) {
         every { slotFillerManager.hasPendingFor("conv-existing") } returns true
-        every { slotFillerManager.takesReplyFor("conv-existing", any()) } returns true
+        every { slotFillerManager.consumesReplyOrDropsQuestion("conv-existing", any()) } returns true
         every { slotFillerManager.pendingRequestFor("conv-existing") } returns question
         every { slotFillerManager.onMissedReply("conv-existing") } returns SlotFillResult.NeedsMore(question)
         every { slotFillerManager.onUserReply(any(), any(), any(), any()) } returns SlotFillResult.NeedsMore(question)

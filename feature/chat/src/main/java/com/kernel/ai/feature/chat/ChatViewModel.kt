@@ -3238,8 +3238,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
-            // #2543 — a "remember ..." message is a new command, not the list name for an open "Which list?" question.
-            if (!safeRunIntentTest && slotFillerManager.takesReplyFor(convId, text)) {
+            // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
+            if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
                 if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
             }
 

@@ -161,9 +161,9 @@ class SlotFillerManagerTest {
             ),
         )
 
-        assertFalse(manager.takesReplyFor(conversationOne, "Gemma, remember my packing list is passport, charger"))
+        assertFalse(manager.consumesReplyOrDropsQuestion(conversationOne, "Gemma, remember my packing list is passport, charger"))
         assertFalse(manager.hasPendingFor(conversationOne))
-        assertFalse(manager.takesReplyFor(conversationOne, "Gemma, remember my packing list is passport, charger"))
+        assertFalse(manager.consumesReplyOrDropsQuestion(conversationOne, "Gemma, remember my packing list is passport, charger"))
 
         // A plain list answer is still the answer to the list question, and any other question keeps its reply.
         manager.startSlotFill(
@@ -174,9 +174,26 @@ class SlotFillerManagerTest {
                 missingSlot = SlotSpec("list_name", "Which list should I add it to?"),
             ),
         )
-        assertTrue(manager.takesReplyFor(conversationOne, "shopping"))
-        assertTrue(manager.takesReplyFor(conversationTwo, "remember that the code is 4417"))
+        assertTrue(manager.consumesReplyOrDropsQuestion(conversationOne, "shopping"))
+        assertTrue(manager.consumesReplyOrDropsQuestion(conversationTwo, "remember that the code is 4417"))
         assertTrue(manager.hasPendingFor(conversationTwo))
+
+    @Test
+    fun `a short remember reply is the list name, so the open list question keeps its items (#2543)`() {
+        manager.startSlotFill(
+            conversationOne,
+            PendingSlotRequest(
+                intentName = "add_to_list",
+                existingParams = mapOf("item" to "apples"),
+                missingSlot = SlotSpec("list_name", "Which list should I add it to?"),
+            ),
+        )
+
+        // "Remember the milk" has no clause and only two words after "remember", so it is not dropped.
+        assertTrue(manager.consumesReplyOrDropsQuestion(conversationOne, "remember the milk"))
+        assertTrue(manager.hasPendingFor(conversationOne))
+        assertEquals("apples", manager.pendingRequestFor(conversationOne)?.existingParams?.get("item"))
+    }
     }
 
     @Test

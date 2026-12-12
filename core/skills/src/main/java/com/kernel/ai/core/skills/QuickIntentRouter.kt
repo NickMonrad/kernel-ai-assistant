@@ -6113,8 +6113,8 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
-        /** #2543 — an optional wake word or assistant name before a command: "Gemma, ", "Jandal, ", "Hey Jandal, ". */
-        private const val WAKE_NAME_LEAD = """(?:(?:hey\s+)?(?:jandal|gemma)[,\s]+)?"""
+        /** #2543 — an optional wake word or assistant name before a command: "Gemma, ", "Jandal, ", "Hey Jandal, ", "Hey, Gemma, ". */
+        private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?(?:jandal|gemma)[,\s]++)?"""
 
         private val REMEMBER_COMMAND_RE = Regex(
             """^$WAKE_NAME_LEAD(?:(?:can|could|would)\s+you\s+|please\s+)?remember\b""",
@@ -6126,6 +6126,21 @@ class QuickIntentRouter(
          * is a new save_memory command, never the answer to an open "Which list?" question.
          */
         fun isRememberCommand(input: String): Boolean = REMEMBER_COMMAND_RE.containsMatchIn(input.trim())
+
+        private val CLAUSE_VERB_RE = Regex("""\s(?:is|are)\s""", RegexOption.IGNORE_CASE)
+
+        /**
+         * #2543 — a remember command that is a save_memory sentence: it has a clause ("is" or "are") or more than three words
+         * after "remember". "Remember the milk" is short, so it is read as a list name when a list question is open.
+         */
+        fun isRememberSaveClause(input: String): Boolean {
+            val text = input.trim()
+            if (!isRememberCommand(text)) return false
+            val words = text.split(Regex("\\s+")).map { it.lowercase().trim(',', '.', '!', '?', ':') }
+            val rememberAt = words.indexOfFirst { it == "remember" }
+            val wordsAfter = if (rememberAt < 0) 0 else words.size - rememberAt - 1
+            return CLAUSE_VERB_RE.containsMatchIn(text) || wordsAfter > 3
+        }
 
         private val TRAILING_ALARM_LABEL_REGEX = Regex(
             """\bfor\s+(.+?)(?=\s+(?:at|on|by|from|for|tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|$)""",

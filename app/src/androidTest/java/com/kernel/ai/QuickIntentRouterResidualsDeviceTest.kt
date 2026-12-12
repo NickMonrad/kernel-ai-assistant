@@ -297,4 +297,16 @@ class QuickIntentRouterResidualsDeviceTest {
         assertTrue("unnamed dictated list did not reach a slot question: $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
         assertEquals("list_name", (result as QuickIntentRouter.RouteResult.NeedsSlot).missingSlot.name)
     }
+
+    // #2543 on device: "Hey, Gemma," is a wake lead too, and the possessive lead does not backtrack on the ICU engine.
+    @Test
+    fun heyCommaGemmaCommaRememberIsSaveMemory() {
+        assertRegexParam(
+            "Hey, Gemma, remember my packing list is passport, charger, adapter",
+            "save_memory",
+            "content",
+            "my packing list is passport, charger, adapter",
+        )
+        assertTrue(QuickIntentRouter.isRememberCommand("Hey, Gemma, remember x"))
+    }
 }

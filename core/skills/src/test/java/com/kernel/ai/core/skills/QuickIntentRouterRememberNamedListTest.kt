@@ -145,6 +145,41 @@ class QuickIntentRouterRememberNamedListTest {
         assertTrue(QuickIntentRouter.isRememberCommand(input), input)
     }
 
+    @Test
+    fun `hey comma gemma comma remember is a save_memory and isRememberCommand (#2543)`() {
+        assertTrue(QuickIntentRouter.isRememberCommand("Hey, Gemma, remember my packing list is passport"))
+        val result = router.route("Hey, Gemma, remember my passport is in the drawer")
+        val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result)
+        assertEquals("save_memory", match.intent.intentName)
+        assertEquals("my passport is in the drawer", match.intent.params["content"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "remember my packing list is passport, charger, adapter",
+            "Gemma, remember my packing list is passport, charger",
+            "remember that the gate code is 4417",
+            "Gemma, remember passport and charger and the adapter",
+        ],
+    )
+    fun `isRememberSaveClause is true for a sentence with is or are, or more than three words`(input: String) {
+        assertTrue(QuickIntentRouter.isRememberSaveClause(input), input)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "remember the milk",
+            "Gemma, remember the milk",
+            "remember eggs",
+            "milk",
+        ],
+    )
+    fun `isRememberSaveClause is false for a short remember reply`(input: String) {
+        assertFalse(QuickIntentRouter.isRememberSaveClause(input), input)
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings = [
