@@ -31,6 +31,16 @@ class LooksLikeRawToolCallDeviceTest {
     }
 
     @Test
+    fun code_samples_and_prose_with_tool_names_are_not_detected_on_android_regex() {
+        assertFalse(looksLikeRawToolCall("Example:\n```\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it."))
+        assertFalse(looksLikeRawToolCall("Type `query_wikipedia(query=\"x\")` to look it up."))
+        assertFalse(looksLikeRawToolCall("The <function_call> tag is only used in developer docs."))
+        assertFalse(looksLikeRawToolCall("Search_memory (notes) is where I keep your notes."))
+        assertFalse(looksLikeRawToolCall("I tried get_weather… but it did not answer."))
+        assertFalse(looksLikeRawToolCall("Ask query_wikipedia: it can look things up."))
+    }
+
+    @Test
     fun normal_and_prose_replies_are_not_detected_on_android_regex() {
         assertFalse(looksLikeRawToolCall("Here are the three meals I came up with."))
         assertFalse(looksLikeRawToolCall("On Wikipedia: the week is a unit of time equal to seven days."))

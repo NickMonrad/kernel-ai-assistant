@@ -1123,6 +1123,66 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `returns false for a code fence containing a call`() {
+            assertFalse(
+                looksLikeRawToolCall(
+                    "Here is an example:\n```\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns false for a backticked call with brackets`() {
+            assertFalse(looksLikeRawToolCall("Type `query_wikipedia(query=\"x\")` to look it up."))
+        }
+
+        @Test
+        fun `returns false for function_call tag in prose`() {
+            assertFalse(looksLikeRawToolCall("The <function_call> tag is only used in developer docs."))
+        }
+
+        @Test
+        fun `returns false for a skill name with a space before the bracket`() {
+            assertFalse(looksLikeRawToolCall("Search_memory (notes) is where I keep your notes."))
+            assertFalse(looksLikeRawToolCall("get_weather (Wellington) is the lookup."))
+        }
+
+        @Test
+        fun `returns false for a skill name followed by an ellipsis inside prose`() {
+            assertFalse(looksLikeRawToolCall("I tried get_weather… but it did not answer."))
+        }
+
+        @Test
+        fun `returns false for a skill name followed by a colon in prose`() {
+            assertFalse(looksLikeRawToolCall("Ask query_wikipedia: it can look things up."))
+        }
+
+        @Test
+        fun `returns true for a whole line of name colon text`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia: Wellington weather"))
+        }
+
+        @Test
+        fun `returns true for a whole line of name with key equals value`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia query=\"Wellington weather\""))
+        }
+
+        @Test
+        fun `returns true for a whole line that is only a bare skill name`() {
+            assertTrue(looksLikeRawToolCall("Let me look.\nquery_wikipedia"))
+        }
+
+        @Test
+        fun `returns true for a camelCase tool method name`() {
+            assertTrue(looksLikeRawToolCall("queryWikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for convert_currency bare call`() {
+            assertTrue(looksLikeRawToolCall("convert_currency(amount=10, from=\"NZD\", to=\"USD\")"))
+        }
+
+        @Test
         fun `returns true for leaked skill instructions`() {
             assertTrue(
                 looksLikeRawToolCall(

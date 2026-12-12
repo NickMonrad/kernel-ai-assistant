@@ -6,6 +6,7 @@ import com.kernel.ai.core.skills.SkillResult
 import com.kernel.ai.core.voice.SpeechLinkText
 import com.kernel.ai.core.voice.SpeechCardText
 import com.kernel.ai.core.voice.SpeechTerminalPunctuation
+import com.kernel.ai.core.skills.RawToolCallNames
 import com.kernel.ai.core.skills.isFactualWikipediaQuestion
 import com.kernel.ai.feature.chat.model.ToolCallInfo
 import java.text.Normalizer
@@ -774,22 +775,44 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
     return actionPhrases.any { lower.contains(it) }
 }
 
+/** Snake_case and camelCase tool names, alternated for the shape regex. Longest first so `get_weather_gps` wins. */
+private val TOOL_NAME_ALTERNATION: String =
+    RawToolCallNames.all.sortedByDescending { it.length }.joinToString("|")
+
 /**
- * Non-standard call shapes the model emits in place of a tool call (#2583): a bare `call:name{` with no
- * `<|tool_call>` wrapper, an unclosed `<tool_call>` or `<function_call>` open tag, and a bare `name(` or `name...`
- * for a registered skill. Matched by skill name, so prose that mentions a name without a call bracket stays visible.
+ * Non-standard call shapes the model emits in place of a tool call (#2583). Checked on prose with code removed:
+ *  - an open `<tool_call>` or `<function_call>` tag directly followed by a tool name and its bracket;
+ *  - `call:name{` with no `<|tool_call>` wrapper;
+ *  - a tool name with its bracket and no space between, as `name(` or `name{`;
+ *  - a whole line that is only a tool name, `name...`, `name: text`, or `name key="value"`.
+ * Prose such as "get_weather (notes)" or "I tried get_weather… but" does not match.
  */
 private val BARE_TOOL_CALL_SHAPE_REGEX = Regex(
-    """<\|?(?:tool_call|function_call)>|\bcall:[a-z][a-z_]*\s*\{|\b(?:query_wikipedia|load_skill|run_intent|run_js|get_weather|save_memory|search_memory|get_system_info)\s*(?:\(|\{|\.{3}|…)""",
-    RegexOption.IGNORE_CASE,
+    "<\\|?(?:tool_call|function_call)>\\s*(?:call:)?(?:$TOOL_NAME_ALTERNATION)[({]" +
+        "|\\bcall:[a-z][a-z_]*\\{" +
+        "|(?:$TOOL_NAME_ALTERNATION)[({]" +
+        "|^[ \\t]*(?:call:)?(?:$TOOL_NAME_ALTERNATION)" +
+        "(?:[ \\t]*(?:\\.{3}|…|:[ \\t]*\\S.*|[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]*=.*))?[ \\t]*$",
+    RegexOption.MULTILINE,
 )
+
+/** [text] with every code span and fenced block blanked to spaces (newlines kept), so code samples do not match. */
+internal fun proseWithoutCode(text: String): String {
+    val ranges = codeRanges(text)
+    if (ranges.isEmpty()) return text
+    val chars = text.toCharArray()
+    for (range in ranges) {
+        for (i in range) if (chars[i] != '\n') chars[i] = ' '
+    }
+    return String(chars)
+}
 
 /**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.
  */
 internal fun looksLikeRawToolCall(response: String): Boolean {
     if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
-    if (BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(response)) return true
+    if (BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(proseWithoutCode(response))) return true
 
     val lower = response.lowercase()
     if (

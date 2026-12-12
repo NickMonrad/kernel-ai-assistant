@@ -4785,10 +4785,13 @@ class ChatViewModel @Inject constructor(
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = kernelAIToolSet.wasToolCalled(),
                             )
+                            // #2583: on a tool turn, a streamed raw call keeps the bubble in its working state.
+                            val streamed = accumulatedContent.toString()
+                            val showStreamed = if (isToolQueryForTurn && looksLikeRawToolCall(streamed)) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
-                                        msg.copy(content = accumulatedContent.toString())
+                                        msg.copy(content = showStreamed)
                                     } else msg
                                 }
                             }
@@ -5047,6 +5050,10 @@ class ChatViewModel @Inject constructor(
                                     kernelAIToolSet.terminalToolFailed() &&
                                         kernelAIToolSet.terminalToolName() != null ->
                                         kernelAIToolSet.terminalToolResult()?.takeIf { it.isNotBlank() } ?: HONEST_ACTION_FAILURE
+                                    // #2583: a raw call after a native tool is never shown; the tool's own result stands in.
+                                    nativeToolCall != null && looksLikeRawToolCall(fullContent) ->
+                                        rawToolCall.resultText.takeIf { rawToolCall.isSuccess && it.isNotBlank() }
+                                            ?: HONEST_ACTION_FAILURE
                                     nativeToolCall != null -> fullContent
                                     isSystemOnlyTool -> fallbackSystemOnlyToolReply(text)
                                     else -> toolCallResult!!.second
@@ -6482,8 +6489,9 @@ private const val HALLUCINATION_RETRY_CORRECTION =
 
 private const val RAW_TOOL_CALL_RETRY_CORRECTION =
     "[System: Your previous response was blocked. It emitted raw tool-call syntax into chat " +
-        "instead of executing the tool. Do NOT print <|tool_call> tokens, JSON tool calls, or " +
-        "function text. Silently call the appropriate native tool function and then answer with " +
+        "instead of executing the tool. Do NOT print <|tool_call> tokens, JSON tool calls, " +
+        "call:name{...}, or bare name(...) function text. Silently call the appropriate native tool " +
+        "function and then answer with " +
         "the final user-facing result only.]"
 
 private const val SYSTEM_ONLY_TOOL_RETRY_CORRECTION =

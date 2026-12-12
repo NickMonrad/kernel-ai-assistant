@@ -372,6 +372,36 @@ class ChatViewModelRetryStateMachineTest {
         assertEquals("Device status", savedContents.last())
     }
 
+    @Test
+    fun `#2583 bare query_wikipedia call on a weather turn retries once then shows the honest fallback`() =
+        runTest(dispatcher) {
+            every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+                input = "what is the weather like in Wellington",
+            )
+            coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+            coEvery { inferenceEngine.generate(any()) } returnsMany listOf(
+                flowOf(
+                    GenerationResult.Token("query_wikipedia(query=\"Wellington weather\")"),
+                    GenerationResult.Complete(durationMs = 0),
+                ),
+                flowOf(
+                    GenerationResult.Token("query_wikipedia..."),
+                    GenerationResult.Complete(durationMs = 0),
+                ),
+            )
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onInputChanged("what is the weather like in Wellington")
+            viewModel.sendMessage()
+            advanceUntilIdle()
+
+            coVerify(exactly = 2) { inferenceEngine.generate(any()) }
+            assertEquals("I wasn't able to complete that action — please try again, or try phrasing it differently.", savedContents.last())
+            assertFalse(savedContents.last().contains("query_wikipedia"))
+        }
+
     // -----------------------------------------------------------------------
     // Scenario B — False confirmation followed by successful continuation
     // -----------------------------------------------------------------------
