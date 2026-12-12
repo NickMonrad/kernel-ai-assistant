@@ -72,7 +72,8 @@ class LiteRtInferenceEngineRebuildTimeoutTest {
     @AfterEach
     fun tearDown() {
         releaseHang.countDown()
-        unmockkStatic(Log::class)
+        // Log stays mocked: the background re-initialisation may still log after the test body returns. Unmocking here
+        // made that log throw on LlmDispatcher, and the uncaught exception failed the next test class in CI (#2562).
         unmockkStatic(Settings.Global::class)
     }
 
