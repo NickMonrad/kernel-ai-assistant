@@ -2262,10 +2262,7 @@ class LiteRtInferenceEngine @Inject constructor(
             val chat = chatConfig ?: return@withContext OneShotOutcome.NotReady
             val requestedSystemPrompt = systemPrompt?.takeIf { it.isNotBlank() }
             val requestedThinkingEnabled = thinkingEnabled ?: chat.thinkingEnabled
-            val requestedConfig = chat.copy(
-                systemPrompt = requestedSystemPrompt ?: chat.systemPrompt,
-                thinkingEnabled = requestedThinkingEnabled,
-            )
+            val requestedConfig = oneShotConfigFor(chat, requestedSystemPrompt, requestedThinkingEnabled)
             val shouldSwapConfig = requestedConfig != chat
             val timeoutMs = generateOnceTimeoutOverrideMs ?: if (requestedSystemPrompt != null) 60_000L else 30_000L
 
@@ -3197,3 +3194,16 @@ class LiteRtInferenceEngine @Inject constructor(
             null
         }
 }
+
+/**
+ * The config for a one-shot (`generateOnce`) call: the chat config with [systemPrompt] (when non-blank) and
+ * [thinkingEnabled] applied. A one-shot never carries the chat's tool provider (#2550): its prompt can contain the
+ * user's own messages, so the model must not be able to call a device action or a network tool while it generates.
+ * With no tools the conversation also runs without tool-constrained decoding (#2487).
+ */
+internal fun oneShotConfigFor(chat: ModelConfig, systemPrompt: String?, thinkingEnabled: Boolean): ModelConfig =
+    chat.copy(
+        systemPrompt = systemPrompt?.takeIf { it.isNotBlank() } ?: chat.systemPrompt,
+        thinkingEnabled = thinkingEnabled,
+        toolProvider = null,
+    )

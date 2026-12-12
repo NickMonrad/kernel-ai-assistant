@@ -3238,7 +3238,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
-            if (!safeRunIntentTest && slotFillerManager.hasPendingFor(convId)) {
+            // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
+            if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
                 if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
             }
 
@@ -5612,8 +5613,9 @@ class ChatViewModel @Inject constructor(
         // a history replay and flush the title artefacts before the next generation (#172).
         requestHistoryReplay("titleGeneration")
         try {
-            // generateOnce() reuses the existing conversation session (LiteRT only supports
-            // one session at a time) and acquires generationMutex so it waits if engine is busy.
+            // generateOnce() runs on its own tool-less conversation (#2550), so the chat session is swapped out
+            // and back; requestHistoryReplay above restores the chat history. It acquires generationMutex, so
+            // it waits if the engine is busy.
             val raw = inferenceEngine.generateOnce(titlePrompt, systemPrompt = null, thinkingEnabled = false)
             Log.d("KernelAI", "Raw title output: \"$raw\"")
             val title = raw
