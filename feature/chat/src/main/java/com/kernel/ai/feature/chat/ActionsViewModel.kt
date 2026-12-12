@@ -150,6 +150,7 @@ class ActionsViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
 ) : ViewModel() {
 
@@ -1809,6 +1810,8 @@ class ActionsViewModel @Inject constructor(
             InferenceGenerationService.endVoiceHandoff(holdSeq)
             return
         }
+        // #2522: this turn's reply may be spoken by Kokoro. The re-warm runs beside the command and emits no notice.
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { kokoroBackgroundWarmUp.warmForTurn() }
         // #2230: a typed reply answers a pending place question. Voice replies arrive through onSlotReply.
         pendingPlaceQuestion?.let { question ->
             if (!replayOfPlaceQuestion && inputMode == InputMode.Text) {

@@ -1,7 +1,13 @@
 package com.kernel.ai.feature.settings
 
+import androidx.compose.foundation.gestures.scrollBy
+import android.util.Log
+import androidx.compose.foundation.lazy.LazyListState
 import com.kernel.ai.core.memory.entity.ListItemEntity
 import com.kernel.ai.core.memory.lists.EffectiveHierarchyGroup
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 
 /**
@@ -184,6 +190,25 @@ internal fun autoscrollDeltaPx(
     val bottomDepth = (fingerY - (viewportBottom - edgePx)).coerceIn(0f, edgePx)
     val perSecond = maxPxPerSecond * (bottomDepth - topDepth) / edgePx
     return perSecond * frameMillis / 1000f
+}
+
+/**
+ * Scrolls the list by [deltaPx] for one autoscroll frame and returns the pixels it consumed (#2529).
+ * Another scroll of the list can interrupt this one, and Compose then throws CancellationException from
+ * the scroll call. That must not end the drag loop, which would leave "Scrolling…" on screen with the list
+ * frozen. The interrupted frame consumes nothing, so the drag resolves its target and clears the hint.
+ * Only cancellation of the drag itself propagates.
+ */
+internal suspend fun LazyListState.autoscrollBy(deltaPx: Float): Float {
+    var consumed = 0f
+    try {
+        scroll { consumed = scrollBy(deltaPx) }
+    } catch (interrupted: CancellationException) {
+        coroutineContext.ensureActive()
+        Log.d("KernelAI", "drag autoscroll step interrupted: ${interrupted.message}")
+        consumed = 0f
+    }
+    return consumed
 }
 
 /** The placement [target] yields against the frozen baseline, for this drag's source row. */

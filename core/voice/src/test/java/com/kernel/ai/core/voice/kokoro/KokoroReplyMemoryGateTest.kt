@@ -126,6 +126,50 @@ class KokoroReplyMemoryGateTest {
     }
 
     @Test
+    fun `a reply warm-up refused below 1_25 GiB emits the notice once and never loads`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.warmUpForReply()
+        job.cancel()
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message == KOKORO_LOW_MEMORY_MESSAGE, "got $result")
+        assertEquals(1, count(seen))
+        verify(exactly = 0) { loadMarker.loading() }
+    }
+
+    @Test
+    fun `plain warmUp skips the memory check and emits no notice, so its callers must check first`() = runBlocking {
+        every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.warmUp()
+        job.cancel()
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message.startsWith("Download "), "got $result")
+        verify(exactly = 0) { memoryGate.snapshot() }
+        assertEquals(0, count(seen))
+    }
+
+    @Test
+    fun `warmUpIfHeadroom below the warm-up floor refuses without marking a load or emitting a notice`() = runBlocking {
+        every { memoryGate.hasHeadroom(any()) } returns false
+        val kokoro = controller()
+        val (job, seen) = collectNotices(kokoro)
+
+        val result = kokoro.warmUpIfHeadroom()
+        job.cancel()
+
+        assertTrue(result is VoiceOutputResult.Unavailable && result.message == KOKORO_LOW_MEMORY_MESSAGE, "got $result")
+        verify(exactly = 1) { memoryGate.hasHeadroom(any()) }
+        verify(exactly = 0) { loadMarker.loading() }
+        verify(exactly = 0) { memoryGate.snapshot() }
+        assertEquals(0, count(seen))
+    }
+
+    @Test
     fun `a sample played with speak does not emit the notice even when memory is short`() = runBlocking {
         every { memoryGate.snapshot() } returns KokoroMemorySnapshot(false, 1L * GIB, 1L * GIB)
         val kokoro = controller()

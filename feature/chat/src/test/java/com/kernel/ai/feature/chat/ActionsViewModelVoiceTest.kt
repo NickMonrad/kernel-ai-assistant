@@ -169,6 +169,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
     }
 
@@ -555,6 +556,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("at bridge to my last", InputMode.Voice)
@@ -592,6 +594,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("and bred to my last", InputMode.Voice)
@@ -622,6 +625,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("and ice cream to my last", InputMode.Voice)
@@ -652,6 +656,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("create a new lust", InputMode.Voice)
@@ -682,6 +687,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("add a bridge to my list", InputMode.Voice)
@@ -736,6 +742,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -788,6 +795,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -820,6 +828,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -853,6 +862,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -922,6 +932,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
         coEvery {
             voiceInputController.startListening(VoiceCaptureMode.SlotReply)
@@ -1082,6 +1093,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
 
         voiceViewModel.executeAction("send an email", InputMode.Voice)
@@ -3837,6 +3849,73 @@ class ActionsViewModelVoiceTest {
         }
     }
 
+    // ── #2526: the re-ask echo guard is cleared on prime and on a reply ───────────
+
+    /** Silence on the alarm question, then its re-ask is spoken and finishes: the echo is armed on an open capture. */
+    private suspend fun TestScope.silenceAlarmQuestionOnce(reask: String) {
+        viewModel.startVoiceSlotReply()
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(
+            VoiceInputEvent.Error(
+                VoiceCaptureMode.SlotReply,
+                "No speech heard. Try again.",
+                captureSessionId = 1L,
+                category = NO_SPEECH_WINDOW_EXHAUSTED,
+            ),
+        )
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(reask))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(1_000)
+    }
+
+    @Test
+    fun `a new slot prime clears the re-ask echo so the old re-ask words are an answer (#2526)`() = runTest(dispatcher) {
+        val alarmSlot = SlotSpec(name = "time", promptTemplate = "What time would you like the alarm set for?")
+        val timerSlot = SlotSpec(name = "duration", promptTemplate = "For how long?")
+        every { quickIntentRouter.route("set an alarm") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_alarm", params = emptyMap()),
+            missingSlot = alarmSlot,
+        )
+        every { quickIntentRouter.route("set a timer") } returns QuickIntentRouter.RouteResult.NeedsSlot(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "set_timer", params = emptyMap()),
+            missingSlot = timerSlot,
+        )
+        every { quickIntentRouter.nextMissingSlot(any(), any()) } returns null
+        coEvery {
+            voiceInputController.startListening(VoiceCaptureMode.SlotReply)
+        } returns VoiceInputStartResult.Started(1L)
+        val staleReask = "Sorry, I didn't catch that. What time would you like the alarm set for?"
+
+        viewModel.executeAction("set an alarm", InputMode.Voice)
+        advanceTimeBy(200)
+        silenceAlarmQuestionOnce(staleReask)
+        coVerify(exactly = 2) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+
+        // The open question closes without touching the echo, then a new slot is primed. The prime clears the stale echo.
+        viewModel.cancelSlotFill()
+        advanceUntilIdle()
+        viewModel.executeAction("set a timer", InputMode.Voice)
+        advanceTimeBy(200)
+        assertEquals("For how long?", viewModel.pendingSlot.value?.request?.promptMessage)
+        // The new question plays, and its mic reopens by itself (no user tap, so no other clear).
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted("For how long?"))
+        runCurrent()
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceTimeBy(1_000)
+        coVerify(exactly = 3) { voiceInputController.startListening(VoiceCaptureMode.SlotReply) }
+        voiceInputEvents.emit(VoiceInputEvent.ListeningStarted(VoiceCaptureMode.SlotReply, captureSessionId = 1L))
+        runCurrent()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.SlotReply, staleReask, captureSessionId = 1L))
+        runCurrent()
+
+        // Not an echo: the transcript is judged as a reply, which ends the question. An echo would have kept the
+        // timer question open with a silent miss counted.
+        assertNull(viewModel.pendingSlot.value)
+    }
+
     @Test
     fun `silence after an am or pm non-answer speaks the apology once`() = runTest(dispatcher) {
         every { quickIntentRouter.route("set an alarm") } returns
@@ -6367,6 +6446,7 @@ class ActionsViewModelVoiceTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
             greetingMatchGate = greetingMatchGate,
         )
         advanceUntilIdle()
