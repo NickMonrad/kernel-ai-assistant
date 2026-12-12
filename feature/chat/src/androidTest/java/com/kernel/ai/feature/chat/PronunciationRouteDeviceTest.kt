@@ -1,5 +1,7 @@
 package com.kernel.ai.feature.chat
 
+import androidx.test.platform.app.InstrumentationRegistry
+import com.kernel.ai.core.voice.PronunciationWords
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +14,8 @@ import org.junit.Test
  * so an ICU-only construct fails here rather than in a user's chat. CI compiles this file; it runs on a phone.
  */
 class PronunciationRouteDeviceTest {
+
+    private val noLexicon: (String) -> String? = { null }
 
     private fun subjectOf(regex: Regex, text: String): String? =
         regex.matchEntire(text)?.groupValues?.get(1)
@@ -47,11 +51,33 @@ class PronunciationRouteDeviceTest {
 
     @Test
     fun pronunciation_reply_routes_on_android_regex() {
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList()))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList()))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList()))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList()))
-        assertNull(pronunciationReply("how do you say hello", emptyList()))
-        assertNull(pronunciationReply("say hi", emptyList()))
+        // No lexicon here: the lexicon test in this process loads it, and whanau/haka would then get its reply.
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList(), noLexicon))
+        assertNull(pronunciationReply("how do you say hello", emptyList(), noLexicon))
+        assertNull(pronunciationReply("say hi", emptyList(), noLexicon))
+    }
+
+    @Test
+    fun wake_and_greeting_leads_are_stripped_on_android_regex() {
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, can you pronounce tangihanga", emptyList()))
+        assertEquals(
+            TE_AKA_PRONUNCIATION_POINTER,
+            pronunciationReply("Kia ora Jandal, please how do you pronounce tangihanga", emptyList()),
+        )
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("e hoa, how is tangihanga pronounced", emptyList()))
+    }
+
+    @Test
+    fun lexicon_place_names_and_the_haka_route_on_android_regex() {
+        PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals(
+            "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
+            pronunciationReply("how do you pronounce Tauranga", emptyList()),
+        )
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList(), noLexicon))
     }
 }
