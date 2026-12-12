@@ -1,10 +1,31 @@
 # Router golden phrase table
 
-> **Status:** proposed with [ADR-0023](../adr/0023-router-lead-frame-clause-pipeline.md) (#2623). Nothing here is
-> built yet. PR 0 of the ADR's migration adds the table, both runners and the baseline.
+> **Status:** proposed with [ADR-0023](../adr/0023-router-lead-frame-clause-pipeline.md) (#2623). PR 0 of the ADR's
+> migration adds the table, both runners and the baseline.
 
 One table of phrases, each with the route and slots it should give, measures the quick-command router. The JVM run
 gates every PR in CI. The phone run checks the same rows under Android's ICU regex engine (#1968).
+
+## Changes after the #2625 review (13 Dec 2026)
+
+PR 0 must pick these up:
+
+1. `config` is an object, `{"classifier": …, "clock": …}`, not a string. See "Router configuration".
+2. Every row runs with a pinned clock by default. PR 0 routes the router's two clock bypasses through the constructor
+   clock:
+   - `LocalDate.now()` in `resolveDate` (`QuickIntentRouter.kt`, about line 6890);
+   - the `Clock.systemDefaultZone()` default of `extractCalendarHints` (about line 6496).
+3. The default classifier is a **spy**. It never matches, and it records calls. A row tagged `frame:*` fails if
+   `classify()` was called. A real-classifier device run is optional, and reports without gating.
+4. Seeding: one row per (phrase, config). Conflicts are resolved before seeding. Seeded rows assert only what their
+   source asserted, and carry `"review": "seeded"` until a person reviews them.
+5. Context-dependent routes are out of scope for v1 (see "Scope"). `context` is a reserved field: the runner rejects
+   a row that sets it.
+6. Caller preparation: rows run through `route()` only. Phrasings that only Actions' `normalizeVoiceCommand` fixes
+   are tagged `caller:actions` and stay `known_fail` until ADR PR 1 moves that preparation into the lead step.
+7. New expectation fields: `expect.frame` (the frame verdict) and the route kind `clauses` (joined requests).
+8. The device runner catches errors per row, `PatternSyntaxException` included, and reports them as that row's
+   failure.
 
 ## File
 
@@ -16,9 +37,9 @@ gates every PR in CI. The phone run checks the same rows under Android's ICU reg
   `id`.
 
 ```json
-{"id":"remind.time_first.5pm_call_mum","phrase":"set a reminder for 5pm to call mum","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","source":"issue:2615","tags":["frame:remind"],"config":"regex"}
-{"id":"frame.remember_that.alarm_statement","phrase":"remember that I set an alarm for 7","expect":{"route":"not","forbidden":["set_alarm","cancel_alarm"]},"status":"known_fail","source":"issue:2622","tags":["frame:remember_that"],"config":"regex"}
-{"id":"lists.dont_forget_add.milk","phrase":"don't forget to add milk","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"milk","list_name":"shopping list"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
+{"id":"remind.time_first.5pm_call_mum","phrase":"set a reminder for 5pm to call mum","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","issue":2615,"source":"issue:2615","review":"reviewed","tags":["frame:remind"]}
+{"id":"frame.remember_that.alarm_statement","phrase":"remember that I set an alarm for 7","expect":{"route":"intent","intent":"save_memory","slots":{"content":"I set an alarm for 7"}},"status":"known_fail","issue":2622,"source":"issue:2622","review":"reviewed","tags":["frame:remember_that"]}
+{"id":"frame.negation.cancel_alarm","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null},"status":"known_fail","issue":2623,"source":"router-test:QuickIntentRouterNegatedActionTest","review":"reviewed","tags":["frame:negation"]}
 ```
 
 ### Fields
@@ -30,39 +51,83 @@ gates every PR in CI. The phone run checks the same rows under Android's ICU reg
 | `expect.route` | yes | One of the route kinds below. |
 | `expect.intent` | for `intent`, `slot`, `classifier` | The intent name. |
 | `expect.slots` | no | The slots that must match. Values are compared after trimming and lower-casing. Slots not listed are not checked. |
-| `expect.missing` | for `slot` | The missing slot `NeedsSlot` asks for. |
+| `expect.missing` | for `slot` | The missing slot that `NeedsSlot` asks for. |
 | `expect.forbidden` | for `not` | Intents that must not be the result. |
 | `expect.allowed` | no | For `fallthrough`: intents that are also acceptable (the harness's `allowed_intents`). |
+| `expect.frame` | no | The frame verdict on a `FallThrough`: `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`. `"frame": null` asserts that there is no verdict. Until ADR PR 2a adds `FallThrough.frame`, a row that asserts a verdict fails. |
+| `expect.bestGuess` | no | `null` asserts that a fall-through carries no best guess. |
+| `expect.clauses` | for `clauses` | An ordered list of `expect` objects, one per clause. |
 | `status` | yes | `pass`: must pass. `known_fail`: a measured failure with an issue. `decision`: waits for an owner ruling; not scored. |
+| `review` | yes | `seeded` (copied from a source, not yet read by a person) or `reviewed`. |
 | `source` | yes | Where the row came from: `router-test:<Class>`, `harness:<phase>:<case id>`, `issue:<n>`, `review:<pr>`, `owner`. |
 | `issue` | for `known_fail` | The issue that tracks the failure. |
-| `tags` | no | `frame:<name>`, `clause:multi`, `lead:<kind>`, `intent:<name>`, `ICU`, `te-reo`. |
-| `config` | yes | `regex` (`QuickIntentRouter()`, no classifier; the default), `fake-classifier:<name>` (a named test classifier from the runner), or `clock:<ISO time>` (a fixed clock). |
+| `tags` | no | `frame:<name>`, `clause:multi`, `lead:<kind>`, `intent:<name>`, `caller:actions`, `ICU`, `te-reo`. |
+| `config` | no | The router configuration. Leave it out for the default. See below. |
+| `context` | reserved | Not supported in v1. The runner rejects a row that sets it. |
 
-Route kinds:
+### Route kinds
 
 | Kind | Passes when the router returns |
 |---|---|
 | `intent` | `RegexMatch` with this intent and slots |
 | `slot` | `NeedsSlot` with this intent, slots and missing slot |
-| `classifier` | `ClassifierMatch` with this intent (only with a `fake-classifier` config) |
-| `fallthrough` | `FallThrough`, or an intent listed in `allowed`. A frame fallthrough must also have `bestGuess == null`, written as `"bestGuess":null`. |
+| `classifier` | `ClassifierMatch` with this intent (only with a `fake:<name>` classifier) |
+| `fallthrough` | `FallThrough`, or an intent listed in `allowed`; plus `frame` and `bestGuess` when given |
 | `not` | anything except the `forbidden` intents |
+| `clauses` | one result per clause, each matching its entry in `clauses`. This kind fails until ADR PR 6 adds the clause result. |
+
+### Router configuration
+
+`config` is an object. Each key has a default, so most rows leave `config` out:
+
+| Key | Values | Default |
+|---|---|---|
+| `classifier` | `"spy"`: never matches, and records every `classify()` call. `"fake:<name>"`: a named test classifier defined in the runner. `"real"`: the MiniLM model, device runner only, reported but not gated. | `"spy"` |
+| `clock` | An ISO local date-time, passed as the router's constructor clock | `"2026-12-14T09:00:00"` (a Monday) |
+
+**Spy rule.** A row tagged `frame:*` fails if the spy recorded a `classify()` call while it was routed. The classifier
+must never see a framed clause.
+
+### Scope
+
+The table routes one text at a time through `route()`, with no conversation state. These routes depend on context,
+so they are **out of scope for v1** and keep their own tests:
+
+- a pending slot reply;
+- the place "did you mean" follow-up;
+- the forget-memory choice;
+- the anaphoric save ("save that", "add that");
+- `StoredValueRecall` (#968);
+- the pronunciation route.
+
+A later version can add a `context` object. Until then, the runner rejects rows that set it.
+
+### Caller preparation
+
+Rows run through `route()`, the same text chat and the widget pass. Actions first runs `normalizeVoiceCommand`
+(`ActionsViewModel`, about line 3263). ADR PR 1 moves that preparation into the lead step. Until then:
+
+- phrasings that need it are tagged `caller:actions`;
+- those rows are `known_fail` against issue #2623.
 
 ## Runners
 
 - **JVM:** `RouterGoldenTableTest` in `:core:skills`, a JUnit 5 `@TestFactory`.
   - It makes one dynamic test per row, named by `id`.
-  - `pass` rows must pass. `known_fail` rows are reported, and they fail the run if they now pass, until the status
-    is changed (a ratchet). `decision` rows are reported only.
-  - It writes `build/reports/router-golden/summary.json` with:
-    - the pass count and rate, overall and per `source` and per `tags` value;
+  - `pass` rows must pass.
+  - `known_fail` rows are reported, and they fail the run if they now pass, until the status is changed (a ratchet).
+  - `decision` rows are reported only.
+  - It writes `build/reports/router-golden/summary.json`, with:
+    - the pass count and rate, overall and per `source`, `tags` value and `review` value;
     - the list of changed rows;
     - the elapsed time per row.
   - Command: `./gradlew :core:skills:testDebugUnitTest --tests '*RouterGoldenTable*'`.
 - **Device:** `RouterGoldenTableDeviceTest` in `app/src/androidTest`.
   - It reads the same file from the test assets and applies the same rules.
-  - It logs the summary to logcat under the `RouterGolden` tag, and the time per row.
+  - It catches any error per row, `PatternSyntaxException` included, and records it as that row's failure. One bad
+    regex doesn't stop the run.
+  - It logs the summary to logcat under the `RouterGolden` tag, with the time per row.
+  - An optional second pass with `classifier: "real"` reports only.
   - Run it with `am instrument`, never a Gradle connected task (see `.docs/agents/validation.md`):
 
 ```bash
@@ -80,54 +145,110 @@ adb -s "$SERIAL" shell am instrument -w \
 - **No passing row may regress.** A PR fails if any row with status `pass` fails.
 - **Ratchet.** A PR fails if a `known_fail` row passes and its status is still `known_fail`. The PR must change it
   to `pass`, so progress is recorded.
-- A PR that changes a row's `expect`, or deletes a row, must say so under "Unrequested changes" or link the issue
-  or owner decision that changed it.
-- The PR body quotes the summary line: `golden: <pass>/<scored> (<rate>%), +<fixed> -<regressed>`.
+- **Guard deletion.** A PR that deletes a guard names at least one row that fails on today's router with that guard
+  disabled (ADR-0023, Migration).
+- **Changed expectations.** A PR that changes a row's `expect`, or deletes a row, must say so under "Unrequested
+  changes", or link the issue or owner decision that changed it.
+- **Summary line.** The PR body quotes it: `golden: <pass>/<scored> (<rate>%), +<fixed> -<regressed>`.
 
 ## Sources and seeding
 
+**Seeding rules:**
+
+- One row per (phrase, config).
+- If a phrase gives different results under different configurations, it gets one row per configuration. If two
+  sources disagree on the same (phrase, config), the conflict is resolved, and the resolution noted, before either
+  row is added.
+- A seeded row asserts only what its source asserted. A router test that checks only the intent gives a row with no
+  `slots`.
+- Seeded rows carry `"review": "seeded"`. Reviewed rows carry `"review": "reviewed"`.
+
+**Sources:**
+
 1. **Router tests.** A one-off export records every `route()` call that the `:core:skills` unit tests make, with the
    result. On 13 Dec that was 4,847 calls: 2,631 unique phrases from 101 test classes.
-   - Their result is today's behaviour, and the suite asserts it, so these rows start as `pass`.
-   - 69 phrases give different results under different router configurations (a fake classifier or a fixed clock).
-     They become rows with that `config`.
+   - The suite asserts these results, so the rows start as `pass`.
+   - 69 phrases give different results under a fake classifier or a fixed clock. They become one row per
+     configuration.
    - Per-fix test files can be retired once their phrases are rows.
 2. **ADB harness.** Every case in `scripts/adb_harness/cases.py` except the `__orchtest:` debug overrides:
    - `expect_intent` maps to `intent` or `slot`;
-   - `expect_llm_fallthrough` / `forbidden_intents` / `allowed_intents` map to `fallthrough` / `not`;
+   - `expect_llm_fallthrough`, `forbidden_intents` and `allowed_intents` map to `fallthrough` or `not`;
    - `xfail` maps to `known_fail`.
 3. **Issues and reviews.** #2615, #2617, #2619, #2620, #2622, and the frame and clause phrases from the reviews of
-   #2582, #2607 / #2614 and #2610 / #2613.
+   #2582, #2607 / #2614, #2610 / #2613 and #2625.
 4. **New bugs.** Every routing bug report adds a row before its fix.
 
-### Owner-ruled rows (13 Dec 2026)
+### Owner-ruled and review rows (13 Dec 2026)
 
-The owner ruled that "don't forget to X" is an action ([ADR-0023](../adr/0023-router-lead-frame-clause-pipeline.md),
-frame 7a). These rows go in the table as written, with status `known_fail`. Today's result on main (JVM, regex only)
-is noted after each row:
+These come from the owner rulings D1–D6 and the #2625 review (ADR-0023, "Owner decisions"). PR 0 adds them with
+`"source": "owner"` or `"source": "review:2625"` and `"review": "reviewed"`. It sets each status from its measured
+result on main: rows that already pass are `pass`, and the rest are `known_fail` against #2623.
 
-```json
-{"id":"frame.dont_forget_to.todo.call_mum","phrase":"don't forget to call mum","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"call mum","list_name":"to-do list"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
-{"id":"frame.dont_forget_to.reminder.call_mum_at_5","phrase":"don't forget to call mum at 5","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
-{"id":"frame.dont_forget_to.shopping.buy_milk","phrase":"don't forget to buy milk","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"milk","list_name":"shopping list"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
-{"id":"frame.dont_forget_that.memory.bins_tuesday","phrase":"don't forget that the bins go out Tuesday","expect":{"route":"intent","intent":"save_memory","slots":{"content":"the bins go out Tuesday"}},"status":"pass","source":"owner","tags":["frame:dont_forget_that"],"config":"regex"}
-```
+**"Don't forget to" / "remember to" (D2):**
 
-Today's results:
+| Phrase | Expected |
+|---|---|
+| don't forget to call mum | `add_to_list{item: call mum, list_name: to-do list}` |
+| remember to call mum | `add_to_list{item: call mum, list_name: to-do list}` |
+| don't forget to call mum at 5 | `add_reminder{item: call mum, time: 17:00}` |
+| remember to call mum at 5 | `add_reminder{item: call mum, time: 17:00}` |
+| don't forget to buy milk | `add_to_list{item: milk, list_name: shopping list}` |
+| remember to buy milk | `add_to_list{item: milk, list_name: shopping list}` |
+| don't forget to add milk | `add_to_list{item: milk, list_name: shopping list}` |
+| don't forget to pick up the kids | `add_to_list{item: pick up the kids, list_name: to-do list}` |
+| don't forget to grab a coffee with Sam | `add_to_list{item: grab a coffee with Sam, list_name: to-do list}` |
+| don't forget that the bins go out Tuesday | `save_memory{content: the bins go out Tuesday}` |
+| remember that the bins go out Tuesday | `save_memory{content: the bins go out Tuesday}` |
 
-- "don't forget to call mum" → `save_memory{content = "to call mum"}`. Fails.
-- "don't forget to call mum at 5" → `save_memory{content = "to call mum at 5"}`. Fails.
-- "don't forget to buy milk" → `save_memory{content = "to buy milk"}`. Fails.
-- "don't forget that the bins go out Tuesday" → `save_memory{content = "the bins go out Tuesday"}`. Passes.
+**Clock-command payloads (D3):**
 
-Notes on the expected values:
+| Phrase | Expected |
+|---|---|
+| remember to set an alarm for 7 | slot `set_alarm`, missing `time_of_day` (asks "am or pm") |
+| don't forget to set an alarm for 7 | slot `set_alarm`, missing `time_of_day` |
+| remember to set a timer for 10 minutes | `set_timer{duration_seconds: 600}` |
+| remember to cancel the alarm | `add_to_list{item: cancel the alarm, list_name: to-do list}`, forbidden `cancel_alarm` |
+| don't forget to cancel the alarm | `add_to_list{item: cancel the alarm, list_name: to-do list}`, forbidden `cancel_alarm` |
+| remember to stop the timer | `add_to_list{item: stop the timer, list_name: to-do list}`, forbidden `cancel_timer` |
+| don't forget to stop the timer | `add_to_list{item: stop the timer, list_name: to-do list}`, forbidden `cancel_timer` |
+| remind me to set an alarm for 7 | slot `add_reminder{item: set an alarm for 7}`, missing `time`. The payload's 7 is not the reminder time. |
 
-- "At 5" resolves to 17:00. That matches today's result for "remind me to call mum at 5".
-- The to-do list is named "to-do list", as in today's "add call mum to my to-do list".
+**Frame after an adjunct, and don't-forget + noun phrase:**
+
+| Phrase | Expected |
+|---|---|
+| tomorrow remind me to cancel the alarm | slot `add_reminder{item: cancel the alarm}`, missing `time`; forbidden `cancel_alarm` |
+| at 5pm remind me to stop the timer | `add_reminder{item: stop the timer, time: 17:00}`; forbidden `cancel_timer` |
+| don't forget Dad's birthday on 5 May | `save_important_date` |
+| don't forget the bins on Tuesday | `save_memory`; forbidden every mutating command intent |
+
+**Joined requests (D1):**
+
+| Phrase | Expected |
+|---|---|
+| add milk to my list and set a timer for 5 minutes | clauses: `add_to_list{item: milk}`, then `set_timer{duration_seconds: 300}` |
+| remember to buy milk, and stop the timer | clauses: `add_to_list{item: milk, list_name: shopping list}`, then `cancel_timer` |
+| set a timer for 10 minutes then remind me to stop the alarm | clauses: `set_timer{duration_seconds: 600}`, then slot `add_reminder{item: stop the alarm}` |
+| remind me to turn off the oven and call mum | one clause: slot `add_reminder{item: turn off the oven and call mum}` |
+| play Stop and Stare | one clause: the play intent, title "Stop and Stare" |
+| navigate to St. Heliers | one clause: `navigate_to{destination: St. Heliers}` |
+
+**Model hand-offs (D4–D6) and leads:**
+
+| Phrase | Expected |
+|---|---|
+| if it rains tomorrow set an alarm for 6 | fallthrough, frame `Conditional`, bestGuess null |
+| when is my next alarm | no `Conditional` frame |
+| take this once a day | no `Conditional` frame |
+| tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, body: set an alarm for 6}`; forbidden `set_alarm` |
+| should I set an alarm for 6 | fallthrough, frame `Question`, bestGuess null |
+| can't you just set an alarm for 7 | slot `set_alarm`, missing `time_of_day` |
 
 ## Baseline (13 Dec 2026, main 90733a6dd, `QuickIntentRouter()` regex only, JVM)
 
-Measured with a scratch runner. The router-test rows are not included: they pass by construction.
+Measured with a scratch runner, before the spy classifier and the pinned clock. The router-test rows are not
+included: they pass by construction. PR 0 measures again with the final configuration.
 
 | Source | Phrases scored | Pass | Rate |
 |---|---|---|---|
@@ -148,7 +269,7 @@ Failures by class (48):
 | 1 | Lead not stripped (fails only where the patterns are anchored) | "kia ora Jandal please don't forget to add milk" |
 | 1 | The harness and the router disagree | "note to self call the dentist Monday": harness `save_memory`, router `create_note` |
 
-A further 35 lead, frame and clause probes were not scored as rows. In 14 of them a command ran from inside a frame
+A further 35 lead, frame and clause probes were not scored as rows. In 14 of them a command ran from inside a frame,
 or a joined request lost a clause. Examples:
 
 - "kia ora Jandal, remind me to cancel the alarm" → `cancel_alarm`
