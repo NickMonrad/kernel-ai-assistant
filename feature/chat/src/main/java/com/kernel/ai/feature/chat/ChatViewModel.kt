@@ -1392,8 +1392,9 @@ class ChatViewModel @Inject constructor(
     }
 
     /**
-     * The flow for one generation pass: a debug load_skill probe, a thinking-off send, or a normal send. The final retry runs on a thinking-off conversation and is never cut; a low-room pass only withholds the
-     * per-send flag and can still be cut (#2419).
+     * The flow for one generation pass: a debug load_skill probe, a thinking-off send, or a normal send. The final retry runs on a thinking-off conversation and is
+     * not cut by the thought budget, but the engine's send timeout still ends it if it never answers (#2591). A low-room pass only withholds the per-send flag and can
+     * still be cut (#2419). A cut ends the pass with an empty completion, so the blank-response path shows the fallback, or the tool's confirmation after a tool ran.
      */
     private fun passGeneration(
         prompt: String,
