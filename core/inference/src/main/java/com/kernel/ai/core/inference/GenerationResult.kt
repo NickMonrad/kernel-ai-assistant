@@ -16,6 +16,8 @@ sealed class GenerationResult {
         val prefillTokenCount: Int? = null,
         /** Whole-context token count of the native conversation after this turn; null when unavailable. */
         val contextTokenCount: Int? = null,
+        /** True when the pass showed visible text, then went silent past the idle bound and was cut (#2595). */
+        val interruptedAfterText: Boolean = false,
     ) : GenerationResult()
 
     /** Generation failed with an error. */

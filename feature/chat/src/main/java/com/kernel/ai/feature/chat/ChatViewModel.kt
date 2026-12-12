@@ -1576,7 +1576,9 @@ class ChatViewModel @Inject constructor(
     /**
      * The flow for one generation pass: a debug load_skill probe, a thinking-off send, or a normal send. The final retry runs on a thinking-off conversation and is
      * not cut by the thought budget, but the engine's send timeout still ends it if it never answers (#2591). A low-room pass only withholds the per-send flag and can
-     * still be cut (#2419). A cut ends the pass with an empty completion, so the blank-response path shows the fallback, or the tool's confirmation after a tool ran.
+     * still be cut (#2419). A cut before any visible text ends the pass with an empty completion, so the blank-response path
+     * shows the fallback: an action tool's confirmation, or a blank pass after a read tool's user-facing result (#2595). A cut
+     * after visible text keeps the partial reply and sets its UI-only interruptedNotice (#2595).
      */
     private fun passGeneration(
         prompt: String,
@@ -4919,6 +4921,10 @@ class ChatViewModel @Inject constructor(
                             // A reply that reached the window after streaming keeps its text and is flagged for the UI only; the next turn rebuilds (N9, F7).
                             val cutAtWindow = result.contextTokenCount?.let { it >= activeContextWindowSize } == true
                             if (cutAtWindow) requestHistoryReplay("completionAtWindow")
+                            // A pass cut after visible text keeps its partial reply. The retry note is a UI-only flag on the
+                            // message, so it is never saved, indexed, replayed or spoken (#2595, review M1).
+                            val cutAfterText = result.interruptedAfterText
+                            if (cutAfterText) Log.w("KernelAI", "pass_idle_after_text: partial reply kept with a retry note")
                             val fullContent = accumulatedContent.toString()
                             if (kernelAIToolSet.wasToolCalled()) voicePresynthesis.discard()
                             val thinking = accumulatedThinking.toString().takeIf { it.isNotBlank() }
@@ -5013,14 +5019,22 @@ class ChatViewModel @Inject constructor(
                                 } else {
                                     // An action tool succeeded: its own confirmation is a clearer reply than the generic fallback (#2473).
                                     // Read-only tools never reach here, so their instructions are never shown.
-                                    val toolConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    val actionConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
+                                    // A read tool's visible result (#2595): shown instead of the fallback when the pass is cut after it ran.
+                                    val readResult = if (actionConfirmation == null) {
+                                        kernelAIToolSet.readToolVisibleResultInTurn()?.takeIf { it.text.isNotBlank() }
+                                    } else {
+                                        null
+                                    }
+                                    val toolConfirmation = actionConfirmation ?: readResult?.text
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
                                     val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
                                     // Voice hears the tool's spoken summary, never the visible "✓ Saved: …" text; silence when it has none.
-                                    val spokenFallback = if (toolConfirmation != null) {
-                                        kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
-                                    } else {
-                                        fallback
+                                    // A read result is spoken without its source URL (#2595).
+                                    val spokenFallback = when {
+                                        actionConfirmation != null -> kernelAIToolSet.actionSuccessSpokenTextInCurrentAttempt().orEmpty()
+                                        readResult != null -> readResult.spokenText
+                                        else -> fallback
                                     }
                                     _messages.update { msgs ->
                                         msgs.map {
@@ -5174,6 +5188,7 @@ class ChatViewModel @Inject constructor(
                                             isStreaming = false,
                                             toolCall = toolCall,
                                             contextLimitNotice = cutAtWindow,
+                                            interruptedNotice = cutAfterText,
                                         ) else msg
                                     }
                                 }
@@ -5329,7 +5344,7 @@ class ChatViewModel @Inject constructor(
                                     fullContent
                                 }
                                 _messages.update { msgs ->
-                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow) else it }
+                                    msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow, interruptedNotice = cutAfterText) else it }
                                 }
                                 // Speak before persisting: displayContent is final here, so speech does not wait on the database write.
                                 finalizeVoicePlaybackForResponse(

@@ -395,6 +395,133 @@ class LiteRtInferenceEngineThinkingCutTest {
         assertEquals(100_000L, prefillAllowanceMs(6_000))
     }
 
+    @Test
+    fun `a pass that went silent after visible text is cut from the last token and keeps its text (#2595)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 10
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        callback.onMessage(Message.model("Partial answer"))
+        // The native stream now sends nothing: no token, no done.
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertEquals("Partial answer", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        val complete = emitted.last()
+        assertTrue(complete is GenerationResult.Complete && complete.interruptedAfterText, "cut ends with an interrupted Complete: $emitted")
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("watchdog_cut reason=pass_idle_after_text"), warnings.toString())
+    }
+
+    @Test
+    fun `the next turn runs after a pass is cut for going silent after text (#2595)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 10
+        val first = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        withTimeout(3_000) { callbacks.receive() }.onMessage(Message.model("Partial"))
+        withTimeout(6_000) { first.await() }
+
+        val next = async(Dispatchers.Default) { inferenceEngine.generate("next").toList() }
+        val nextCallback = withTimeout(3_000) { callbacks.receive() }
+        nextCallback.onMessage(Message.model("Recovered"))
+        nextCallback.onDone()
+        val emitted = withTimeout(3_000) { next.await() }
+
+        assertEquals("Recovered", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        assertTrue(emitted.last() is GenerationResult.Complete && !(emitted.last() as GenerationResult.Complete).interruptedAfterText)
+    }
+
+    @Test
+    fun `a visible pass whose tool outlives the idle bound is not cut while the tool runs (#2595)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 10
+        every { toolManager.execute(any(), any()) } answers {
+            Thread.sleep(400)
+            JsonPrimitive("ok")
+        }
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(Message.model("Setting it now."))
+        // onMessage runs the tool on this thread, so the watchdog ticks while it executes, past the idle bound.
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        val continuation = withTimeout(3_000) { callbacks.receive() }
+        continuation.onMessage(Message.model(" Alarm set."))
+        continuation.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertEquals("Setting it now. Alarm set.", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        verify(exactly = 0) { conversation.cancelProcess() }
+        assertFalse(warned("watchdog_cut"), warnings.toString())
+    }
+
+    @Test
+    fun `a send timeout refused during a tool keeps the watchdog alive, so a stalled continuation is still cut (#2603)`() = runBlocking {
+        inferenceEngine.thinkingWallClockOverrideMs = TICK_MS * 10
+        every { toolManager.execute(any(), any()) } answers {
+            Thread.sleep(400)
+            JsonPrimitive("ok")
+        }
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        // The tool runs past the send limit: the timeout is refused while toolInFlight is set (#2603, H2 probe).
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        // The continuation after the tool result never answers.
+        withTimeout(3_000) { callbacks.receive() }
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertTrue(emitted.none { it is GenerationResult.Token })
+        assertTrue(emitted.last() is GenerationResult.Complete, "stalled continuation ends with Complete: $emitted")
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("watchdog_cut reason=pass_timeout_side_effect"), warnings.toString())
+    }
+
+    @Test
+    fun `a continuation that answers within the idle bound after a tool is not cut (#2603)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 20
+        // The tool outlives the idle bound. Its end restarts the idle clock, so the continuation is not measured from before the tool.
+        every { toolManager.execute(any(), any()) } answers {
+            Thread.sleep(300)
+            JsonPrimitive("ok")
+        }
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(Message.model("Setting it now."))
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        val continuation = withTimeout(3_000) { callbacks.receive() }
+        // About half the idle bound after the tool ended.
+        delay(TICK_MS * 10)
+        continuation.onMessage(Message.model(" Alarm set."))
+        continuation.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertEquals("Setting it now. Alarm set.", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        verify(exactly = 0) { conversation.cancelProcess() }
+        assertFalse(warned("watchdog_cut"), warnings.toString())
+    }
+
+    @Test
+    fun `a steady stream whose total runs past the idle bound is not cut while every gap stays under it (#2603)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 20
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        // Fifteen chunks, each 30 ms apart: about 450 ms in total, past the 200 ms bound, with every gap under it.
+        repeat(15) { i ->
+            callback.onMessage(Message.model("w$i "))
+            delay(TICK_MS * 3)
+        }
+        callback.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertTrue(emitted.last() is GenerationResult.Complete && !(emitted.last() as GenerationResult.Complete).interruptedAfterText)
+        assertTrue(emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text }.contains("w14"))
+        verify(exactly = 0) { conversation.cancelProcess() }
+        assertFalse(warned("watchdog_cut"), warnings.toString())
+    }
+
     private fun warned(text: String): Boolean = synchronized(warnings) { warnings.any { it.contains(text) } }
 
     private fun thought(chars: Int): Message =
