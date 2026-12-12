@@ -117,6 +117,13 @@
       "license_status": "reviewed",
       "source_component": "rhasspy/piper-voices en_GB-northern_english_male-medium (Sherpa archive 2025-06-30, sha256 2bb2c1e709f58c11f17c693b3b38f500e110e7f54f2651774ec48b8d41f12c55); dataset OpenSLR 83 (CC BY-SA 4.0); Lessac medium lineage; upstream MODEL_CARD at revision 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd; owner decision 12 Dec 2026",
       "required_notice": "NOTICE"
+    },
+    {
+      "name": "en_GB-jenny_dioco-medium",
+      "license_expression": "LicenseRef-Dioco-Jenny",
+      "license_status": "reviewed",
+      "source_component": "rhasspy/piper-voices en_GB-jenny_dioco-medium (Sherpa archive 2025-06-30, sha256 a0888024569bafbefc05a4b48ddf8419d8dbbf3205f4af37cf7c6f1a87cc20c5); dataset dioco-group/jenny-tts-dataset at ad714a8 (custom README terms: attribution required, commercial use permitted); Lessac medium lineage; upstream MODEL_CARD at revision 5041a7a4; owner decision 13 Dec 2026",
+      "required_notice": "NOTICE"
     }
   ],
   "wake_word_assets": [

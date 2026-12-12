@@ -116,7 +116,8 @@ internal fun sherpaSpeedGateMedian(rtfs: List<Double>): Double? {
  * The voice a reply uses without a per-request override. A user's explicit choice always wins. With [applyDecision] off the
  * gate never changes the voice: the high voice is used (shadow mode, #2267). With it on, the medium voice is the safe default
  * while no decision is stored and its pack is on disk (#2370), and a slow decision picks it. Release builds only offer voices
- * marked releaseVisible, so the medium voice falls back to the high voice there until it is release-visible.
+ * marked releaseVisible; Jenny (Dioco) is release-visible under the owner decision of 13 Dec 2026, so release builds pick it
+ * the same way as debug builds. If the medium voice is ever hidden again, the release guards fall back to the high voice.
  */
 internal fun sherpaVoiceFor(
     explicit: SherpaPiperVoice?,

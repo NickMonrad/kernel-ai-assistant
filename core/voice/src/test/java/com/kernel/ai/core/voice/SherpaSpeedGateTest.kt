@@ -349,15 +349,28 @@ class SherpaSpeedGateTest {
     }
 
     @Test
-    fun `release build never defaults to the medium voice that is not release-visible`() = runBlocking {
-        val harness = Harness(isRelease = true)
+    fun `release build measures and selects Jenny on a slow decision when its pack is on disk`() = runBlocking {
+        val harness = Harness(isRelease = true, mediumDownloaded = true)
         val gate = harness.gate()
 
         gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+
+        assertEquals(2, harness.measureCalls)
+        assertEquals(SherpaPiperVoice.JennyDioco, gate.voiceForSpeech())
+        assertEquals(0, harness.downloadRequests)
+    }
+
+    @Test
+    fun `release build with a slow decision and no Jenny pack requests it once and keeps Cori until then`() = runBlocking {
+        val harness = Harness(isRelease = true, mediumDownloaded = false)
+        val gate = harness.gate()
+
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
+        gate.measureIfUndecided(harness.busy, harness.measuring(listOf(1.2, 1.2, 1.2)))
 
         assertEquals(SherpaPiperVoice.CoriHigh, gate.voiceForSpeech())
-        assertEquals(0, harness.measureCalls)
-        assertEquals(0, harness.downloadRequests)
+        assertEquals(1, harness.downloadRequests)
     }
 
     @Test

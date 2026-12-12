@@ -6,7 +6,7 @@ Scope: every `SherpaPiperVoice` entry except `CoriHigh`, which #1268 had made re
 
 ## Result
 
-**No voice is release-OK as Jandal downloads it today.** Every reviewed voice stays `releaseVisible = false`. Cori is not reviewed here (see Scope). No code, test, NOTICE or `app/release-attribution-metadata.json` change follows from this review.
+**No voice is release-OK as Jandal downloads it today.** Every reviewed voice stays `releaseVisible = false`. Cori is not reviewed here (see Scope). No code, test, NOTICE or `app/release-attribution-metadata.json` change follows from this review. Stale for two voices: Northern English Male (owner decision, 12 Dec 2026) and Jenny (Dioco) (owner decision, 13 Dec 2026) are release-visible; see the sections below.
 
 Six voices (Jenny, Alba, Aru, VCTK, Joe, Amy) were retrained upstream between 9 and 20 Nov 2026 on a base that does not descend from Lessac. Jandal does not download those retrained weights. It downloads Sherpa-ONNX archives published between June 2025 and April 2026, and every one of those archives contains the older pre-retrain weights (verified below). Ten were fine-tuned from Lessac or Ryan. Lessac and Ryan are themselves trained from scratch on those restricted datasets. Jenny, Alba, Aru, VCTK and Joe could become release-OK with conditions (see "Path to release"). Amy cannot, whatever it is trained on.
 
@@ -103,6 +103,16 @@ The owner listened to 12 male Piper voices against Cori on 12 Dec and picked Nor
 - Northern English Male is therefore `releaseVisible = true` (`core/voice/.../SherpaPiperVoice.kt`). Its notices are in `NOTICE`, `app/src/main/assets/legal/NOTICE.txt` (kept identical) and the `voice_assets` entry in `app/release-attribution-metadata.json`. The upstream `MODEL_CARD` is at revision `5041a7a4…`.
 - This decision overrides the "Not releasable" verdict in the table above for release. The verdict stays as the record of the upstream position.
 - Upstream [discussion #113](https://huggingface.co/rhasspy/piper-voices/discussions/113), which asks about commercial use of this voice, is still open. The decision does not depend on it being answered.
+
+## Owner decision, 13 Dec 2026: Jenny (Dioco)
+
+The owner approved Jenny (Dioco) (`en_GB-jenny_dioco-medium`, `JennyDioco`) for release, the same way as Northern English Male. Slow phones default to it in Play builds, not only in debug builds.
+
+- Basis: Jandal is non-commercial. Jenny's own terms (dioco-group/jenny-tts-dataset, README at `ad714a8`) allow commercial use and require attribution. The Lessac-lineage base is accepted knowingly, as for Northern English Male.
+- Archive: Sherpa-ONNX archive dated 2025-06-30, sha256 `a0888024569bafbefc05a4b48ddf8419d8dbbf3205f4af37cf7c6f1a87cc20c5`. Unchanged on 13 Dec.
+- Attribution: `JennyDioco.displayName` is "Jenny (Dioco)" in the app. The notice in `NOTICE` and `app/src/main/assets/legal/NOTICE.txt` (kept identical) names the voice, Dioco as dataset owner, the README terms and the Lessac lineage. Its `voice_assets` entry in `app/release-attribution-metadata.json` has `license_expression` `LicenseRef-Dioco-Jenny` and `required_notice` `NOTICE`.
+- The line-44 verdict ("Not releasable") stays as the record of the upstream position. This decision overrides it for release.
+- Optional later clean-up: retrained weights (upstream retrain, 9 to 20 Nov 2026) are not downloaded by Jandal. A later build could ship them to remove the Lessac lineage. Not planned.
 
 ## Cori (reference only, unchanged)
 
