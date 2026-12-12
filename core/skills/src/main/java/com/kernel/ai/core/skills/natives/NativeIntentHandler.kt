@@ -152,6 +152,8 @@ interface ClockAlertController {
  *   list_important_dates    — Lists taught recurring personal dates — returns DirectReply
  *   remove_important_date   — Deletes a taught recurring personal date (params: label) — returns DirectReply
  *   save_memory             — Saves content to long-term core memory (params: content)
+ *   forget_memory           — Finds the saved memory that best matches the phrase and asks for a yes; deletes nothing (params: query)
+ *   confirm_forget_memory   — Deletes the memory the last forget_memory question found, after a yes (no params)
  *   set_brightness          — Sets screen brightness (params: value?, direction?, is_percent?)
  */
 @Singleton
@@ -177,6 +179,8 @@ class NativeIntentHandler @Inject constructor(
     /** Clock for "today", "tomorrow" and the past-time check. Injected so tests fix the date and DST is instant-based. */
     private val clock: Clock = Clock.systemDefaultZone(),
     private val listMutations: ListMutationRepository? = null,
+    /** #2581 — the memory a forget_memory question is waiting on; confirm_forget_memory deletes it. */
+    private val forgetMemoryPending: ForgetMemoryPending = ForgetMemoryPending(),
 ) {
 
 
@@ -258,6 +262,8 @@ class NativeIntentHandler @Inject constructor(
                 "list_important_dates" -> listImportantDates()
                 "remove_important_date" -> removeImportantDate(params)
                 "save_memory" -> saveMemory(params)
+                "forget_memory" -> forgetMemory(params)
+                "confirm_forget_memory" -> confirmForgetMemory()
                 "create_note" -> createNote(params)
                 "list_notes" -> listNotes()
                 "set_brightness" -> setBrightness(params)
@@ -3402,6 +3408,33 @@ class NativeIntentHandler @Inject constructor(
     }
 
     // ── Save Memory ───────────────────────────────────────────────────────────
+
+    // ── Forget memory (#2581) ─────────────────────────────────────────────
+
+    /** Finds the saved user memory that best matches the phrase and holds it for a yes. Deletes nothing. */
+    private suspend fun forgetMemory(params: Map<String, String>): SkillResult {
+        val query = params["query"].orEmpty()
+        if (ForgetMemoryMatcher.tokens(query).isEmpty()) {
+            forgetMemoryPending.offer(null)
+            return SkillResult.DirectReply(ForgetMemoryReplies.NO_QUERY)
+        }
+        // Only the user's own facts: the NZ truths and agent identity memories are not forgotten from chat.
+        val candidates = memoryRepository.getAllCoreMemories()
+            .filter { it.category == "user" }
+            .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = true) } +
+            memoryRepository.observeEpisodicMemories().first()
+                .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
+        val match = ForgetMemoryMatcher.best(query, candidates)
+        forgetMemoryPending.offer(match)
+        return SkillResult.DirectReply(match?.let(ForgetMemoryReplies::question) ?: ForgetMemoryReplies.NO_MATCH)
+    }
+
+    /** Deletes the memory the last forget_memory question found. Reached only through the user's yes in chat. */
+    private suspend fun confirmForgetMemory(): SkillResult {
+        val match = forgetMemoryPending.take() ?: return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
+        if (match.isCore) memoryRepository.deleteCoreMemory(match.id) else memoryRepository.deleteEpisodicMemory(match.id)
+        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(match))
+    }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {
         val raw = params["content"]?.takeIf { it.isNotBlank() }

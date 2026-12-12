@@ -1133,7 +1133,7 @@ class KernelAIToolSet @Inject constructor(
         return result
     }
 
-    @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather.")
+    @Tool(description = "Search saved memories and past conversations for information. NOT for web search, Wikipedia, or weather. No tool deletes a memory: say so and point to the Memory screen in Settings.")
     fun searchMemory(
         @ToolParam(description = "What to search for in saved memories and past messages.") query: String,
     ): Map<String, String> {

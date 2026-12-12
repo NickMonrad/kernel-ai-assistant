@@ -5788,6 +5788,15 @@ class QuickIntentRouter(
         RouteResult.FallThrough(input = input.trim())
     }
 
+    // #2581 — "forget that …", "forget what I said about …" and "delete the memory about …" name a saved memory. The
+    // forget_memory intent finds it and asks for a yes before anything is deleted. A lead of "don't", "I" or "it" never
+    // matches: these phrases need "that", "what I said about" or "the memory about" right after the verb. Birthdays and
+    // important dates keep their removal rules.
+    private val FORGET_MEMORY_RE = Regex(
+        """^(?:forget\s+(?:that|what\s+i\s+said\s+about)|delete\s+the\s+memory\s+about)\s+(?!.*\b(?:birthdays?|anniversary|important\s+(?:dates?|days?))\b)(\S.*?)\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun routeUnguarded(input: String): RouteResult {
         // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
         val trimmed = INTENT_PREFIX_RE.replace(stripWakeLead(input), "")
@@ -5803,6 +5812,12 @@ class QuickIntentRouter(
         // Checked before INTENT_PREFIX_RE, which strips "can you" and "could you": "could you not set an alarm" is exempt.
         if (NEGATED_COMMAND_HEAD_RE.containsMatchIn(stripWakeLead(input))) {
             return RouteResult.FallThrough(input = trimmed)
+        }
+        // #2581 — checked before the timer and alarm rules, which would read "delete the memory about the alarm" as a cancel.
+        FORGET_MEMORY_RE.matchEntire(trimmed)?.let { match ->
+            return RouteResult.RegexMatch(
+                MatchedIntent(intentName = "forget_memory", params = mapOf("query" to match.groupValues[1].trim()), source = "regex"),
+            )
         }
         if (ANAPHORIC_LIST_FOLLOW_UP_RE.containsMatchIn(trimmed) ||
             INVALID_LIST_CREATE_PREFIX_RE.containsMatchIn(trimmed) ||
@@ -6270,6 +6285,8 @@ class QuickIntentRouter(
          * See issue #620 for full rationale.
          */
         val FAST_PATH_INTENTS = setOf(
+            // Forget memory: the yes to a forget_memory question; the skill holds the memory it deletes (#2581)
+            "confirm_forget_memory",
             // Flashlight
             "toggle_flashlight_on", "toggle_flashlight_off",
             // Do Not Disturb

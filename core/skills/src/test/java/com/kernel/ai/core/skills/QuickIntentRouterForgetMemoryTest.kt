@@ -1,0 +1,64 @@
+package com.kernel.ai.core.skills
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+
+/** #2581 — "forget that …" routes to forget_memory; "never mind" uses of forget fall through. Regex layer only. */
+class QuickIntentRouterForgetMemoryTest {
+
+    private val router = QuickIntentRouter()
+
+    private fun forgetQuery(input: String): String {
+        val result = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, router.route(input))
+        assertEquals("forget_memory", result.intent.intentName, input)
+        return result.intent.params.getValue("query")
+    }
+
+    private fun isNotForgetMemory(input: String) {
+        val result = router.route(input)
+        val routed = (result as? QuickIntentRouter.RouteResult.RegexMatch)?.intent?.intentName
+        assertFalse(routed == "forget_memory", "\"$input\" must not route to forget_memory, was $result")
+    }
+
+    @Test
+    fun forgetThatNamesTheMemory() {
+        assertEquals("I'm allergic to nuts", forgetQuery("forget that I'm allergic to nuts"))
+        assertEquals("I'm allergic to nuts", forgetQuery("Forget that I'm allergic to nuts."))
+    }
+
+    @Test
+    fun forgetWhatISaidAboutNamesTheMemory() {
+        assertEquals("my dentist", forgetQuery("forget what I said about my dentist"))
+    }
+
+    @Test
+    fun deleteTheMemoryAboutNamesTheMemory() {
+        assertEquals("Sarah's gift", forgetQuery("delete the memory about Sarah's gift"))
+    }
+
+    @Test
+    fun birthdaysAndImportantDatesKeepTheirOwnRule() {
+        isNotForgetMemory("forget that Sarah's birthday is in March")
+        isNotForgetMemory("forget that the anniversary is on Friday")
+        isNotForgetMemory("forget that important date for the wedding")
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "don't forget to buy milk",
+            "do not forget that I'm allergic to nuts",
+            "I forgot that I'm allergic to nuts",
+            "forget it",
+            "forget about it",
+            "forget that",
+        ],
+    )
+    fun neverMindUsesFallThroughInsteadOfForgetting(input: String) {
+        isNotForgetMemory(input)
+    }
+}

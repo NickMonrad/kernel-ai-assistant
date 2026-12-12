@@ -65,6 +65,7 @@ import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
 import com.kernel.ai.core.skills.natives.UnknownIntentReplies
+import com.kernel.ai.core.skills.natives.ForgetMemoryPending
 import com.kernel.ai.core.inference.diagnostics.DebugVerboseLog
 import com.kernel.ai.core.skills.SkillExecutor
 import com.kernel.ai.core.skills.SkillRegistry
@@ -287,6 +288,8 @@ class ChatViewModel @Inject constructor(
     private val slotFillerManager: SlotFillerManager,
     private val placeDidYouMeanSuggester: PlaceDidYouMeanSuggester? = null,
     private val placeQuestionOffers: PlaceQuestionOffers? = null,
+    /** #2581 — the memory a forget_memory question is waiting on; a yes to it routes to confirm_forget_memory. */
+    private val forgetMemoryPending: ForgetMemoryPending? = null,
     private val slotValidationRegistry: SlotValidationRegistry,
     private val kernelAIToolSet: KernelAIToolSet,
     private val localToolDiagnosticCapture: LocalToolDiagnosticCapture = LocalToolDiagnosticCapture(kernelAIToolSet),
@@ -3742,6 +3745,15 @@ class ChatViewModel @Inject constructor(
                     // #2233: the weather skill of this turn may have left a geocoder-miss offer. Its prompt is the
                     // DirectReply below, and the question waits for yes/no on the next turn.
                     placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
+                    // #2581 — a forget_memory question that found a memory waits for a yes. The yes is routed to
+                    // confirm_forget_memory, which deletes that memory; the skill deletes nothing on its own.
+                    if (matchedIntent.intentName == "forget_memory" && forgetMemoryPending?.isAwaitingConfirmation() == true) {
+                        pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
+                            intentName = "confirm_forget_memory",
+                            params = emptyMap(),
+                            source = "conversation",
+                        )
+                    }
                     when (skillResult) {
                         is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
                             // Skill produced a complete, self-contained reply — show it verbatim
