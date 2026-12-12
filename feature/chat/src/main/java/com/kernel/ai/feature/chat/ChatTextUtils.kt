@@ -775,10 +775,21 @@ internal fun looksLikeToolConfirmation(response: String): Boolean {
 }
 
 /**
+ * Non-standard call shapes the model emits in place of a tool call (#2583): a bare `call:name{` with no
+ * `<|tool_call>` wrapper, an unclosed `<tool_call>` or `<function_call>` open tag, and a bare `name(` or `name...`
+ * for a registered skill. Matched by skill name, so prose that mentions a name without a call bracket stays visible.
+ */
+private val BARE_TOOL_CALL_SHAPE_REGEX = Regex(
+    """<\|?(?:tool_call|function_call)>|\bcall:[a-z][a-z_]*\s*\{|\b(?:query_wikipedia|load_skill|run_intent|run_js|get_weather|save_memory|search_memory|get_system_info)\s*(?:\(|\{|\.{3}|…)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
  * Returns true when the model leaked raw tool-call syntax into chat instead of executing it.
  */
 internal fun looksLikeRawToolCall(response: String): Boolean {
     if (response.contains("<|tool_call>") || response.contains("<tool_call|>")) return true
+    if (BARE_TOOL_CALL_SHAPE_REGEX.containsMatchIn(response)) return true
 
     val lower = response.lowercase()
     if (

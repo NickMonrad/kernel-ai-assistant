@@ -1086,6 +1086,42 @@ class ChatTextUtilsTest {
             )
         }
 
+        // #2583: a Wellington weather turn on E-2B showed "query_wikipedia..." as the reply.
+        @Test
+        fun `returns true for bare call-prefixed call without wrapper`() {
+            assertTrue(looksLikeRawToolCall("call:query_wikipedia{query:<|\"|>Wellington weather<|\"|>}"))
+        }
+
+        @Test
+        fun `returns true for bare function-style skill call`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for skill name trailed by ellipsis`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia..."))
+        }
+
+        @Test
+        fun `returns true for call after prose`() {
+            assertTrue(looksLikeRawToolCall("Let me check that for you. query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns true for unclosed tool_call open tag`() {
+            assertTrue(looksLikeRawToolCall("<tool_call>query_wikipedia(query=\"Wellington weather\")"))
+        }
+
+        @Test
+        fun `returns false for skill name in quotes without a call bracket`() {
+            assertFalse(looksLikeRawToolCall("You can ask me to use the \"query_wikipedia\" skill for facts."))
+        }
+
+        @Test
+        fun `returns false for prose mentioning a skill name in backticks`() {
+            assertFalse(looksLikeRawToolCall("Jandal uses `query_wikipedia` for factual lookups."))
+        }
+
         @Test
         fun `returns true for leaked skill instructions`() {
             assertTrue(
