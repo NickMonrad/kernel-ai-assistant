@@ -35,7 +35,6 @@ import com.kernel.ai.core.skills.intent.PlaceDidYouMeanSuggester
 import com.kernel.ai.core.skills.intent.PlaceQuestionOffers
 import com.kernel.ai.core.skills.mealplan.MealPlannerCoordinator
 import com.kernel.ai.core.skills.natives.ForgetMemoryPending
-import com.kernel.ai.core.skills.natives.SearchMemorySkill
 import com.kernel.ai.core.skills.slot.SlotFillerManager
 import com.kernel.ai.core.skills.slot.SlotValidationRegistry
 import com.kernel.ai.core.skills.slot.SlotValidationResult
@@ -67,6 +66,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -168,8 +168,7 @@ class ChatViewModelVerbatimRecallTest {
         every { slotValidationRegistry.validate(any(), any(), any()) } returns SlotValidationResult.valid()
 
         // The real skill, over fake retrieval.
-        val searchMemory = SearchMemorySkill(ragRepository, userProfileRepository)
-        every { skillRegistry.get(any()) } answers { if (firstArg<String>() == "search_memory") searchMemory else null }
+        every { skillRegistry.get(any()) } returns null
 
         every { nzTruthSeedingService.isSeeding } returns MutableStateFlow(false)
         every { nzTruthSeedingService.seedIfNeeded() } just runs
@@ -247,19 +246,36 @@ class ChatViewModelVerbatimRecallTest {
         fail<Unit>("no reply containing '$expected'; conversation: ${vm.getConversationAsText()}")
     }
 
+    private fun TestScope.memories(vararg contents: String) {
+        coEvery { ragRepository.getAllUserCoreMemories(any()) } returns contents.map {
+            MemorySearchResult(id = it.hashCode().toString(), content = it, source = "core", score = 1f)
+        }
+    }
+
     @Test
-    fun `personal recall of a numeric memory shows the stored text verbatim (#968)`() = runTest(dispatcher) {
-        val stored = "My test code for locker 7 is 1475."
-        coEvery { userProfileRepository.getName() } returns null
-        coEvery { ragRepository.searchMessages(any(), any(), any()) } returns emptyList()
-        coEvery {
-            ragRepository.searchCoreAndEpisodic(any(), any(), includeSiblingContext = false)
-        } returns listOf(MemorySearchResult(id = "locker", content = stored, source = "core", score = 0.1f))
+    fun `a locker question is answered from the one matching memory, verbatim (#968)`() = runTest(dispatcher) {
+        memories(
+            "The test code for locker 6 is 2007.",
+            "The test code for locker 7 is 1475.",
+            "The test code for locker 8 is 30521.",
+        )
         val vm = createViewModel()
         advanceUntilIdle()
 
-        say(vm, "What do you remember about my locker 7 test code?")
+        say(vm, "What is the test code for locker 7?")
 
-        awaitConversation(vm, stored)
+        awaitConversation(vm, "You saved: \u201CThe test code for locker 7 is 1475.\u201D")
+    }
+
+    @Test
+    fun `a hijack question goes to the model, not to a saved reply (#968)`() = runTest(dispatcher) {
+        memories("Mum's birthday is 14 March.")
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "what should I get my mum for her birthday")
+        runCurrent()
+
+        assertFalse(vm.getConversationAsText().contains("You saved:"), vm.getConversationAsText())
     }
 }

@@ -64,6 +64,7 @@ import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.StoredValueRecall
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
@@ -3598,6 +3599,27 @@ class ChatViewModel @Inject constructor(
                     )
                     return@launch
                 }
+            }
+
+            // #968: a question for one saved value is answered before the model runs, so the stored text reaches
+            // the user exactly as saved (the model restated digits from injected memory and corrupted them).
+            val storedValueAnswer = if (!safeRunIntentTest && matchedIntent == null &&
+                !looksLikeToolQuery(text) && !containsExplicitToolActionVerb(text)
+            ) {
+                val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
+                StoredValueRecall.answer(stripPronounceLeads(text), coreMemories.map { it.content })
+            } else {
+                null
+            }
+            if (storedValueAnswer != null) {
+                pendingConfirmationIntent = null
+                Log.i("KernelAI", "StoredValueRoute: fired")
+                appendAssistantMessage(
+                    convId,
+                    "You saved: \u201C$storedValueAnswer\u201D",
+                    shouldIndex = false,
+                )
+                return@launch
             }
 
             val isCurrentConversationRecall =

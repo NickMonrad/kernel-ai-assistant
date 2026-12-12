@@ -240,11 +240,6 @@ remember about me" queries, present the returned saved user facts as a concise l
                     return@withContext SkillResult.DirectReply("No relevant memories found matching '$query'.")
                 }
 
-                // #968: a stored value must reach the user exactly as saved, so the model never restates it.
-                verbatimStoredValueReply(query, filtered.memoryResults)?.let { stored ->
-                    return@withContext SkillResult.DirectReply(stored)
-                }
-
                 val sb = StringBuilder("Relevant memory evidence for the user's question:\n\n")
 
                 // Explicitly saved facts first — these are the most direct answer to "what do you remember".
@@ -283,41 +278,6 @@ private const val NOTHING_SAVED_REPLY =
 private const val MAX_RECALL_LINES = 10
 
 private fun nonBlank(items: List<String>): List<String> = items.filter { it.isNotBlank() }
-
-private val VALUE_LOOKUP_OPENERS =
-    listOf("what ", "what'", "whats ", "which ", "when ", "when'", "whens ", "tell me ", "remind me ")
-private val VALUE_LOOKUP_FILLER = setOf(
-    "what", "whats", "which", "is", "are", "was", "the", "a", "an", "my", "your", "you", "me", "i",
-    "tell", "remind", "for", "of", "s", "it", "that", "when", "whens",
-)
-
-/** Lower-cased letter-or-digit words of [text]. Plain character checks, no regex, so nothing is ICU-sensitive. */
-private fun wordsOf(text: String): Set<String> =
-    text.lowercase().map { if (it.isLetterOrDigit()) it else ' ' }
-        .joinToString("").split(' ').filter { it.isNotEmpty() }.toSet()
-
-/**
- * #968: a question for one stored value, with exactly one saved core memory that carries digits, returns that
- * memory's text unchanged. The model restating a number corrupted it (1475 became "475"), so the stored text is
- * the reply. Returns null, so the model path is unchanged, when the query is not a lookup, when zero or several
- * memories match (no guessing which one is meant), when the one match is episodic, when it has no digits, or when
- * it shares no content word with the query.
- */
-internal fun verbatimStoredValueReply(query: String, memoryResults: List<MemorySearchResult>): String? {
-    val lookup = query.lowercase().trim()
-    if (VALUE_LOOKUP_OPENERS.none { lookup.startsWith(it) }) return null
-    val only = memoryResults.singleOrNull() ?: return null
-    if (only.source != "core") return null
-    val stored = only.content.trim()
-    if (stored.none { it.isDigit() }) return null
-    val storedWords = wordsOf(stored)
-    val queryWords = wordsOf(lookup) - VALUE_LOOKUP_FILLER
-    // A number the question names ("locker 7") must be in the memory too, or a memory for locker 8 would answer it.
-    val namedNumbers = queryWords.filter { word -> word.any { it.isDigit() } }
-    if (namedNumbers.any { it !in storedWords }) return null
-    if (queryWords.none { it in storedWords }) return null
-    return stored
-}
 
 /** Lower-cased, whitespace-collapsed text without trailing sentence punctuation, so near-identical lines merge. */
 private fun dedupeKey(text: String): String =
