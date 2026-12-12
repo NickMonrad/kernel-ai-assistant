@@ -65,6 +65,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     @Volatile private var phonemizerWedged = false
     /** Model load budget (#2327). Production uses [NATIVE_LOAD_BUDGET_MS]; tests shorten it. */
     internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
+    /** Test seam: the reply synthesis watchdog budget for a chunk of [Int] phonemes. Production uses [nativeSynthesisBudgetMs]. */
+    internal var synthesisBudgetMs: (Int) -> Long = { nativeSynthesisBudgetMs(it) }
     /** Test seam (#2327): production loads the ORT runner; tests substitute one whose load blocks. */
     internal var runnerFactory: (File) -> InflectMicroOnnxRunner = { InflectMicroOnnxRunner(it) }
     /** Test seam (#2501): the eSpeak phonemiser used by the load check and the priming synthesis. */
@@ -228,7 +230,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                         nativeSynthesisBudgetMs(phonemes.length),
                         onStuck = { abandonRunner(currentRunner) },
                         onLateResult = { currentRunner.close() },
-                    ) { currentRunner.synthesize(phonemes) }.waveform
+                    ) { currentRunner.synthesize(phonemes) }.waveform.also { primedRunner = currentRunner }
                 },
                 sampleRate = InflectMicroOnnxRunner.SAMPLE_RATE_HZ,
                 peakMemoryMb = ::readPeakMemoryMb,
@@ -261,10 +263,10 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 if (!isCurrent(generation)) null else {
                     withNativeSynthesisWatchdog(
                         "Inflect",
-                        nativeSynthesisBudgetMs(phonemes.length),
+                        synthesisBudgetMs(phonemes.length),
                         onStuck = { abandonRunner(prepared.runner) },
                         onLateResult = { prepared.runner.close() },
-                    ) { prepared.runner.synthesize(phonemes) }.waveform
+                    ) { prepared.runner.synthesize(phonemes) }.waveform.also { primedRunner = prepared.runner }
                 }
             }
         }
@@ -277,6 +279,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
         Log.e(TAG, "Inflect synthesis stopped responding; Inflect stays off until the app restarts")
         stuck.cancel()
         if (runner === stuck) runner = null
+        primedRunner = null
         runnerWedged = true
     }
 
@@ -319,6 +322,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 return VoiceOutputResult.Unavailable(inflectLowMemoryMessage())
             }
             runner?.close()
+            // A new runner has never run, so it must be primed; clear the mark even if the factory returns the same instance.
+            primedRunner = null
             val loadStart = System.nanoTime()
             val memBefore = VoiceOutputTrace.memAvailableMiB()
             val procBefore = VoiceOutputTrace.procMem()

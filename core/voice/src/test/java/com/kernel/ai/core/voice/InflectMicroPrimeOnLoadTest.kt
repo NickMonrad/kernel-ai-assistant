@@ -113,6 +113,74 @@ class InflectMicroPrimeOnLoadTest {
         assertEquals(1, synthesisCalls.get(), "a warm call on an already-primed runner primed again")
     }
 
+    /** L1: a runner that has already synthesised a reply is not primed again by the next warm-up. */
+    @Test
+    fun a_reply_synthesis_marks_the_runner_primed_so_a_warm_up_does_not_prime_again() = runBlocking {
+        val controller = controllerWithRunner(synthesisReturns = true)
+        assertEquals(VoiceOutputResult.Spoken, controller.prepareForReply())
+
+        controller.openStreamingSession(VoiceSpeakRequest("Hello there.")).append("Hello there.", isFinal = true)
+        awaitSynthesisCalls(1)
+
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        delay(300)
+        assertEquals(1, synthesisCalls.get(), "a warm-up primed a runner that had already synthesised")
+    }
+
+    /** L2: a stuck synthesis drops the runner, so the primed mark must not keep pointing at it. */
+    @Test
+    fun a_stuck_reply_synthesis_clears_the_primed_mark() = runBlocking {
+        val release = CountDownLatch(1)
+        val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
+        every { runner.synthesize(any(), any(), any(), any()) } answers {
+            if (synthesisCalls.incrementAndGet() == 1) mockk(relaxed = true) else {
+                release.await(5, TimeUnit.SECONDS)
+                mockk(relaxed = true)
+            }
+        }
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
+            runnerFactory = { runner }
+            phonemizer = { _, _ -> "həlˈoʊ." }
+            synthesisBudgetMs = { 300L }
+        }
+        try {
+            assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+            awaitSynthesisCalls(1)
+            delay(200)
+            assertEquals(runner, primedRunnerOf(controller), "the prime did not mark the runner")
+
+            withTimeout(5_000) {
+                controller.openStreamingSession(VoiceSpeakRequest("Hello there.")).append("Hello there.", isFinal = true)
+            }
+            assertEquals(null, primedRunnerOf(controller), "a stuck runner stayed marked as primed")
+        } finally {
+            release.countDown()
+        }
+    }
+
+    /** L2: a reload that reuses the same runner instance is primed again, so the mark is cleared on replacement. */
+    @Test
+    fun a_reloaded_runner_is_primed_even_when_the_factory_returns_the_same_instance() = runBlocking {
+        val controller = controllerWithRunner(synthesisReturns = true)
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        awaitSynthesisCalls(1)
+        delay(200)
+
+        // Force a reload on the next prepare by pointing the loaded directory elsewhere.
+        InflectMicroVoiceOutputController::class.java.getDeclaredField("runnerDirectory").apply {
+            isAccessible = true
+            set(controller, File(root, "elsewhere"))
+        }
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        awaitSynthesisCalls(2)
+    }
+
+    private fun primedRunnerOf(controller: InflectMicroVoiceOutputController): Any? =
+        InflectMicroVoiceOutputController::class.java.getDeclaredField("primedRunner").let {
+            it.isAccessible = true
+            it.get(controller)
+        }
+
     @Test
     fun a_reply_arriving_mid_prime_waits_no_longer_than_that_prime() = runBlocking {
         val releasePrime = CountDownLatch(1)
