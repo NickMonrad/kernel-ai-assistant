@@ -62,15 +62,16 @@ class PronunciationRouteDeviceTest {
 
     @Test
     fun sound_alike_mangles_route_on_android_regex() {
-        // #2587: the sound-alike matcher runs on the loaded lexicon; ordinary English words must stay out.
-        PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
+        // #2587: explicit word lists, not the loaded lexicon: loading it here would change the answers of the
+        // other tests in this process (see pronunciation_reply_routes_on_android_regex).
+        val words = listOf("Whakatāne", "Tauranga", "Aotearoa")
         assertEquals(
             "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
-            pronunciationReply("how do you say Wakatane", emptyList()),
+            pronunciationReply("how do you say Wakatane", emptyList(), noLexicon, lexiconWords = { words }),
         )
-        assertNull(pronunciationReply("how do you say hangar", emptyList()))
-        assertNull(pronunciationReply("how do you say tangy", emptyList()))
-        assertNull(pronunciationReply("how do you say fakataney", emptyList()))
+        assertNull(pronunciationReply("how do you say hangar", emptyList(), noLexicon, lexiconWords = { words }))
+        assertNull(pronunciationReply("how do you say tangy", emptyList(), noLexicon, lexiconWords = { words }))
+        assertNull(pronunciationReply("how do you say fakataney", emptyList(), noLexicon, lexiconWords = { words }))
     }
 
     @Test
