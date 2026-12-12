@@ -283,6 +283,39 @@ class KokoroVoiceOutputControllerTest {
     }
 
     @Test
+    fun `stop racing the next chunk writes no further audio and synthesizes no further chunk`() = runBlocking {
+        val sink = FakeSink()
+        val enginePublished = CompletableDeferred<FakeEngine>()
+        val controller = controller(sink).apply {
+            phonemizerFactory = { LongPhonemizer() }
+            engineFactory = { phonemizer ->
+                FakeEngine(phonemizer, modelsDir).also {
+                    // Call 1 is the prime, call 2 the first chunk (it plays), call 3 the second chunk, held in flight.
+                    it.blockFromCall = 3
+                    engines += it
+                    enginePublished.complete(it)
+                }
+            }
+        }
+        val caller = launch(Dispatchers.Default) { controller.speak(VoiceSpeakRequest(text = "One. Two. Three. Four.")) }
+        val engine = withTimeout(5_000) { enginePublished.await() }
+        assertTrue(sink.firstWrite.await(5, TimeUnit.SECONDS), "the first chunk was not queued before the stop")
+        assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the second chunk did not reach synthesis")
+        val writesAtStop = sink.writes.get()
+
+        controller.stop()
+        engine.blockRelease.countDown()
+        caller.join()
+
+        assertTrue(engine.blockReturned.await(5, TimeUnit.SECONDS), "the chunk in flight did not finish")
+        // Let the producer run on after the chunk in flight returns; a further chunk or write would show up here.
+        delay(300)
+        assertEquals(3, engine.synthesisCalls.get(), "a chunk was synthesized after the stop")
+        assertEquals(writesAtStop, sink.writes.get(), "audio was written after the stop")
+        assertFalse(controller.wedged.value)
+    }
+
+    @Test
     fun `cancelling the caller finishes the queued audio and does not silence the reply`() = runBlocking {
         val sink = FakeSink()
         val controller = controller(sink)
