@@ -50,6 +50,27 @@ class QuickIntentRouterRemindCancelDeviceTest {
     }
 
     @Test
+    fun setAReminderOrRememberLeadWithAStopTaskNeverRunsAnAlarmOrTimerCommand() {
+        listOf(
+            "set a reminder to cancel the alarm for 7",
+            "remember to stop the timer",
+            "remember that I need to stop the timer at 5",
+            "remember that I’m going to stop the timer at 5",
+            "set a reminder for 5pm to cancel the alarm",
+            "set a reminder at 5pm to stop the timer",
+            "please remember to switch off my timer",
+            "remember to buy milk, and stop the timer",
+            "remember to switch the timer off",
+            "set me a reminder to cancel the alarm for 7",
+            "set reminder to cancel the alarm for 7",
+            "add a reminder to stop the timer",
+            "could you set a reminder to cancel the alarm for 7",
+        ).forEach(::assertNoAlarmOrTimerCommand)
+        assertEquals("save_memory", routedIntent("remember to stop the timer"))
+        assertEquals("save_memory", routedIntent("remember to buy milk, and stop the timer"))
+    }
+
+    @Test
     fun genuineAlarmAndTimerCommandsStillRoute() {
         assertEquals("cancel_alarm", routedIntent("cancel the alarm for 7"))
         assertEquals("cancel_timer", routedIntent("stop the timer"))
