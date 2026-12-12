@@ -1,6 +1,8 @@
 package com.kernel.ai.core.memory.usecase
 
 import android.util.Log
+import com.kernel.ai.core.inference.ContextOverflowException
+import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.OneShotOutcome
@@ -11,11 +13,70 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
+
+/** Units per token in [tokenUnits]. Chosen so every weight below is a whole number of units. */
+private const val UNITS_PER_TOKEN = 28
+
+/**
+ * Conservative cost of [text] in [UNITS_PER_TOKEN]ths of a token (#2555, #2562 review). Weights, per code point:
+ * - ASCII digit: 1.25 tokens. The #2555 chat, 8,286 digits, reached 9,746 engine tokens, about 1.18 each.
+ * - other ASCII (letters, hex, punctuation, spaces): 4/7 token, the same rate as [ContextWindowManager.conservativeTokenEstimate].
+ * - any other BMP code point (accents, Greek, Cyrillic, CJK and the rest): 1 token.
+ * - non-BMP code point, such as most emoji: 2 tokens.
+ * Iterating code points means a surrogate pair is always costed as one character.
+ */
+internal fun tokenUnits(text: String): Int {
+    var units = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        units += when {
+            cp in '0'.code..'9'.code -> 35
+            cp < 0x80 -> 16
+            cp <= 0xFFFF -> UNITS_PER_TOKEN
+            else -> 2 * UNITS_PER_TOKEN
+        }
+        i += Character.charCount(cp)
+    }
+    return units
+}
+
+/** Token cost of [text], rounded up, so a budget check never under-counts (#2555). */
+internal fun tokenCost(text: String): Int = (tokenUnits(text) + UNITS_PER_TOKEN - 1) / UNITS_PER_TOKEN
+
+private val INPUT_TOO_LONG_MARKERS = listOf(
+    "Input token ids are too long",
+    "Not enough space left in the context window",
+    "Prefill input length exceeds available state entries",
+)
+private const val STATUS_MARKER = "Status Code:"
+private const val INPUT_TOO_LONG_TEXT = "Input token ids are too long"
+
+/**
+ * True when [error] or a cause in its chain reports that the input exceeded the context window (#2555). The engine passes
+ * the native error through unmapped, so this matches the message text and the LiteRT status code, not only
+ * ContextOverflowException. Status 8 and 9 are overflow on their own. Status 3 counts only with the input-too-long text,
+ * as the engine's liteRtGenerationFailure does.
+ */
+internal fun isInputTooLong(error: Throwable): Boolean {
+    val chain = generateSequence(error) { it.cause }.take(8).toList()
+    if (chain.any { it is ContextOverflowException }) return true
+    val messages = chain.mapNotNull { it.message }
+    if (messages.any { message -> INPUT_TOO_LONG_MARKERS.any { message.contains(it) } }) return true
+    val statuses = messages.mapNotNull { message ->
+        val start = message.indexOf(STATUS_MARKER)
+        if (start < 0) null
+        else message.substring(start + STATUS_MARKER.length).trimStart().takeWhile { it in '0'..'9' }.takeIf { it.isNotEmpty() }
+    }
+    if (statuses.any { it == "8" || it == "9" }) return true
+    return statuses.any { it == "3" } && messages.any { it.contains(INPUT_TOO_LONG_TEXT) }
+}
 
 /**
  * Distils a conversation into standalone episodic memory sentences on conversation close.
@@ -42,6 +103,23 @@ class EpisodicDistillationUseCase @Inject constructor(
         const val SWEEP_LIMIT = 3
         /** Failed runs per chat before the sweep skips it until the next app start (#2499). */
         const val MAX_FAILED_ATTEMPTS = 2
+        /** Deepest recursive summary pass for an over-budget transcript before the chat is failed, not truncated (#2555). */
+        private const val MAX_CONDENSE_DEPTH = 4
+        /** Most chunks one transcript may be split into before the run fails instead of working through it (#2555). */
+        private const val MAX_CHUNKS = 8
+        /**
+         * Outer bound on each distillation call, summary or final. It sits above the engine's own 60 s await for one-shots
+         * with a system prompt, so the engine's TimedOut branch fires first in the normal case, plus a 30 s allowance for the
+         * swap and restore. It cannot interrupt a native rebuild that is already blocked and holding the generation mutex;
+         * that case needs a timeout in the engine (#2562).
+         */
+        private const val ONE_SHOT_TIMEOUT_MS = 90_000L
+        private val DISTIL_SYSTEM_PROMPT = """
+You are distilling a conversation transcript into episodic memories.
+Use ONLY facts explicitly present in the transcript provided by the user.
+Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
+Return only standalone memory sentences, one per line, with no bullets or numbering.
+        """.trimIndent()
         /** Minimum character length for a distilled sentence to be worth embedding and storing. */
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
@@ -185,7 +263,8 @@ class EpisodicDistillationUseCase @Inject constructor(
                 return Step.Settled(generated = false)
             }
 
-            val transcript = userTurns.joinToString("\n") { "User: ${it.content}" }
+            val turnLines = userTurns.map { "User: ${it.content}" }
+            val transcript = turnLines.joinToString("\n")
 
             val sentenceRange = when {
                 userTurns.size >= 17 -> "6–10 sentences"
@@ -193,40 +272,22 @@ class EpisodicDistillationUseCase @Inject constructor(
                 else                 -> "3–5 sentences"
             }
 
-            val prompt = """
-Summarise the key facts, preferences, and events from this conversation in $sentenceRange. Each sentence should be a standalone fact about the user's interests, preferences, or knowledge. Do not include device control commands, smart home actions, alarms, timers, or other transient device state. Output only the sentences, one per line, with no numbering or bullet points.
-
-[CONVERSATION]
-$transcript
-[END CONVERSATION]
-            """.trimIndent()
+            // An over-budget transcript is condensed in chunks before the distillation call (#2555). The grounding
+            // check below still runs against the full transcript.
+            val distilInput = when (
+                val fitted = fitTranscript(conversationId, turnLines, sentenceRange)
+            ) {
+                is Reply.Text -> fitted.text
+                is Reply.Halted -> return fitted.step
+            }
 
             // Distillation runs when the chat VM is closing. Pass its system prompt to the one-shot so
             // the summariser only sees the transcript below rather than the active chat session's
             // user profile or prior KV-cache context. generateOnce swaps and restores the config
             // without resetting the live conversation, so an open chat's reply is not cancelled (#2499).
-            val response = when (
-                val outcome = inferenceEngine.generateOnceOutcome(
-                    prompt,
-                    systemPrompt = """
-You are distilling a conversation transcript into episodic memories.
-Use ONLY facts explicitly present in the transcript provided by the user.
-Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
-Return only standalone memory sentences, one per line, with no bullets or numbering.
-                    """.trimIndent(),
-                    thinkingEnabled = false,
-                )
-            ) {
-                is OneShotOutcome.Completed -> outcome.text
-                OneShotOutcome.TimedOut -> {
-                    Log.w(TAG, "Episodic distillation timed out for $conversationId")
-                    recordFailure(conversationId)
-                    return Step.Failed
-                }
-                OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped -> {
-                    Log.i(TAG, "Episodic distillation deferred for $conversationId: engine ${outcome.javaClass.simpleName}")
-                    return Step.Deferred
-                }
+            val response = when (val reply = distillOnce(conversationId, turnLines, sentenceRange, distilInput)) {
+                is Reply.Text -> reply.text
+                is Reply.Halted -> return reply.step
             }
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
@@ -268,6 +329,223 @@ Return only standalone memory sentences, one per line, with no bullets or number
             Log.w(TAG, "Episodic distillation failed for $conversationId: ${e.message}")
             recordFailure(conversationId)
             return Step.Failed
+        }
+    }
+
+    /** Result of one engine call, or of condensing a transcript before one (#2555). */
+    private sealed interface Reply {
+        data class Text(val text: String) : Reply
+        data class Halted(val step: Step) : Reply
+    }
+
+    private fun distilPrompt(sentenceRange: String, transcript: String): String = """
+Summarise the key facts, preferences, and events from this conversation in $sentenceRange. Each sentence should be a standalone fact about the user's interests, preferences, or knowledge. Do not include device control commands, smart home actions, alarms, timers, or other transient device state. Output only the sentences, one per line, with no numbering or bullet points.
+
+[CONVERSATION]
+$transcript
+[END CONVERSATION]
+    """.trimIndent()
+
+    private fun summaryPrompt(notes: String): String = """
+Summarise the facts, preferences, and events about the user in this part of a conversation. Keep every distinct fact as a short standalone sentence. Do not include device control commands or other transient device state. Output at most five sentences, one per line, with no numbering or bullet points.
+
+[CONVERSATION]
+$notes
+[END CONVERSATION]
+    """.trimIndent()
+
+    /**
+     * Prompt tokens one engine call may use: the engine's resolved context window less [ContextWindowManager.RESPONSE_RESERVE]
+     * for the output. [InferenceEngine.resolvedMaxTokens] has already passed through safeTokenCount. Null when the engine
+     * reports no capacity yet, and the transcript then goes through unchanged, as before.
+     */
+    private fun inputBudgetTokens(): Int? {
+        val maxTokens = inferenceEngine.resolvedMaxTokens.value
+        if (maxTokens <= 0) return null
+        return maxTokens - ContextWindowManager.RESPONSE_RESERVE
+    }
+
+    /**
+     * Splits [line] into pieces that each cost at most [maxTokens] tokens. Cuts fall only between code points, so no surrogate
+     * pair is split and no text is dropped.
+     */
+    internal fun splitByCost(line: String, maxTokens: Int): List<String> {
+        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val pieces = mutableListOf<String>()
+        var start = 0
+        var units = 0
+        var i = 0
+        while (i < line.length) {
+            val cp = line.codePointAt(i)
+            val next = i + Character.charCount(cp)
+            val cpUnits = tokenUnits(line.substring(i, next))
+            if (units + cpUnits > maxUnits && i > start) {
+                pieces += line.substring(start, i)
+                start = i
+                units = 0
+            }
+            units += cpUnits
+            i = next
+        }
+        if (start < line.length) pieces += line.substring(start)
+        return pieces
+    }
+
+    /**
+     * Groups [lines] into bodies that each cost at most [maxTokens] tokens, joined by newlines. A line that is too large on its
+     * own is split by [splitByCost] first, so no text is dropped.
+     */
+    internal fun packLines(lines: List<String>, maxTokens: Int): List<String> {
+        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val newlineUnits = tokenUnits("\n")
+        val groups = mutableListOf<String>()
+        val current = StringBuilder()
+        var currentUnits = 0
+        for (line in lines) {
+            for (piece in splitByCost(line, maxTokens)) {
+                val pieceUnits = tokenUnits(piece)
+                val joined = if (current.isEmpty()) pieceUnits else currentUnits + newlineUnits + pieceUnits
+                if (current.isNotEmpty() && joined > maxUnits) {
+                    groups += current.toString()
+                    current.clear()
+                    currentUnits = 0
+                }
+                if (current.isNotEmpty()) {
+                    current.append('\n')
+                    currentUnits += newlineUnits
+                }
+                current.append(piece)
+                currentUnits += pieceUnits
+            }
+        }
+        if (current.isNotEmpty()) groups += current.toString()
+        return groups
+    }
+
+    /**
+     * Returns the transcript lines as one body that fits the engine budget. An over-budget body is split into chunks, each
+     * chunk is summarised, and the summaries are condensed the same way until they fit (#2555). Nothing is truncated: a chunk
+     * whose summary is blank, or a pass that does not shrink the text, fails the run, so the chat stays eligible.
+     */
+    private suspend fun fitTranscript(
+        conversationId: String,
+        lines: List<String>,
+        sentenceRange: String,
+        depth: Int = 0,
+        halved: Boolean = false,
+    ): Reply {
+        // No known budget means the engine is not ready. Defer rather than send an unbounded transcript.
+        val full = inputBudgetTokens() ?: return Reply.Halted(Step.Deferred)
+        // A retry after the engine reported the input too long works at half the budget.
+        val budget = if (halved) full / 2 else full
+        val whole = lines.joinToString("\n")
+        val wholeCost = tokenCost(distilPrompt(sentenceRange, whole)) + tokenCost(DISTIL_SYSTEM_PROMPT)
+        Log.i(TAG, "Episodic distillation budget $budget tokens, transcript cost $wholeCost tokens for $conversationId (depth $depth)")
+        if (wholeCost <= budget) {
+            return Reply.Text(whole)
+        }
+        val overhead = tokenCost(DISTIL_SYSTEM_PROMPT) + tokenCost(summaryPrompt("")) + 1
+        val chunkTokens = budget - overhead
+        if (depth >= MAX_CONDENSE_DEPTH || chunkTokens <= 0) {
+            Log.w(TAG, "Episodic distillation cannot fit transcript for $conversationId: depth $depth, budget $budget tokens")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
+
+        val chunks = packLines(lines, chunkTokens)
+        if (chunks.size > MAX_CHUNKS) {
+            Log.w(TAG, "Episodic distillation needs ${chunks.size} chunks for $conversationId, over the $MAX_CHUNKS cap; skipped")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
+        Log.i(TAG, "Episodic distillation condensing ${chunks.size} chunks for $conversationId (depth $depth)")
+        val notes = mutableListOf<String>()
+        for (chunk in chunks) {
+            val reply = try {
+                askOnce(conversationId, summaryPrompt(chunk), DISTIL_SYSTEM_PROMPT)
+            } catch (e: Exception) {
+                if (e is CancellationException || !isInputTooLong(e)) throw e
+                if (halved) {
+                    Log.w(TAG, "Episodic distillation input still too long at half budget for $conversationId")
+                    recordFailure(conversationId)
+                    return Reply.Halted(Step.Failed)
+                }
+                Log.w(TAG, "Episodic distillation input too long for $conversationId; retrying at half budget")
+                return fitTranscript(conversationId, lines, sentenceRange, depth, halved = true)
+            }
+            when (reply) {
+                is Reply.Halted -> return reply
+                is Reply.Text -> {
+                    // A chunk with no facts contributes nothing; the run fails only if every chunk is blank.
+                    notes += reply.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                }
+            }
+        }
+        if (notes.isEmpty()) {
+            Log.w(TAG, "Episodic distillation found no facts in any chunk for $conversationId")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
+        if (notes.joinToString("\n").length >= whole.length) {
+            Log.w(TAG, "Episodic distillation summaries did not shrink the transcript for $conversationId")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
+        return fitTranscript(conversationId, notes, sentenceRange, depth + 1, halved)
+    }
+
+    /**
+     * The final distillation call. If the engine reports the input too long, the transcript is condensed at half the budget
+     * and the call is retried once; a second overflow fails the run (#2555).
+     */
+    private suspend fun distillOnce(
+        conversationId: String,
+        turnLines: List<String>,
+        sentenceRange: String,
+        distilInput: String,
+    ): Reply {
+        try {
+            return askOnce(conversationId, distilPrompt(sentenceRange, distilInput), DISTIL_SYSTEM_PROMPT)
+        } catch (e: Exception) {
+            if (e is CancellationException || !isInputTooLong(e)) throw e
+        }
+        Log.w(TAG, "Episodic distillation input too long for $conversationId; retrying at half budget")
+        val halved = when (val reply = fitTranscript(conversationId, turnLines, sentenceRange, halved = true)) {
+            is Reply.Halted -> return reply
+            is Reply.Text -> reply.text
+        }
+        return try {
+            askOnce(conversationId, distilPrompt(sentenceRange, halved), DISTIL_SYSTEM_PROMPT)
+        } catch (e: Exception) {
+            if (e is CancellationException || !isInputTooLong(e)) throw e
+            Log.w(TAG, "Episodic distillation input still too long at half budget for $conversationId")
+            recordFailure(conversationId)
+            Reply.Halted(Step.Failed)
+        }
+    }
+
+    /** One isolated one-shot call, with the engine outcome mapped to a [Reply]. */
+    private suspend fun askOnce(conversationId: String, prompt: String, systemPrompt: String): Reply {
+        val outcome = withTimeoutOrNull(ONE_SHOT_TIMEOUT_MS) {
+            inferenceEngine.generateOnceOutcome(prompt, systemPrompt = systemPrompt, thinkingEnabled = false)
+        }
+        if (outcome == null) {
+            // Nothing is dropped: the chat stays eligible, and the run counts toward MAX_FAILED_ATTEMPTS.
+            Log.w(TAG, "Episodic distillation call exceeded ${ONE_SHOT_TIMEOUT_MS / 1000}s for $conversationId")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
+        return when (outcome) {
+            is OneShotOutcome.Completed -> Reply.Text(outcome.text)
+            OneShotOutcome.TimedOut -> {
+                Log.w(TAG, "Episodic distillation timed out for $conversationId")
+                recordFailure(conversationId)
+                Reply.Halted(Step.Failed)
+            }
+            OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped -> {
+                Log.i(TAG, "Episodic distillation deferred for $conversationId: engine ${outcome.javaClass.simpleName}")
+                Reply.Halted(Step.Deferred)
+            }
         }
     }
 
