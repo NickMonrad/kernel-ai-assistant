@@ -80,11 +80,88 @@ class ForgetMemoryHandlerTest {
         var now = 1_000L
         pending.nowMs = { now }
         forget("I'm allergic to nuts")
+        val ids = pending.pendingParams()!!
         now += ForgetMemoryPending.TIMEOUT_MS + 1
 
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", ids) },
+        )
+        assertEquals(ForgetMemoryReplies.EXPIRED, result.content)
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    private fun twoOf(a: String, b: String) {
+        coEvery { memoryRepository.getAllCoreMemories() } returns listOf(
+            coreMemory("core-3", a),
+            coreMemory("core-4", b),
+        )
+    }
+
+    @Test
+    fun severalSimilarMatchesAskWhichAndAPlainYesKeepsTheHold() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        val asked = assertInstanceOf(SkillResult.DirectReply::class.java, forget("Nick likes"))
+        assertTrue(asked.content.contains("1. \"Nick likes tea\"."))
+        assertTrue(asked.content.contains("Which one should I forget?"))
+
+        val reply = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
+
+        assertTrue(reply.content.contains("Which one should I forget?"))
+        assertTrue(pending.isAwaitingConfirmation())
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
+    }
+
+    @Test
+    fun theNumberChosenDeletesOnlyThatMemory() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        forget("Nick likes")
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "2")) },
+        )
+
+        assertEquals("Forgotten: \"Nick likes coffee\".", result.content)
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+        coVerify(exactly = 0) { memoryRepository.deleteCoreMemory("core-3") }
         assertFalse(pending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun saidAllOfThemDeletesEveryMatch() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        forget("Nick likes")
+
+        runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "all")) }
+
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-3") }
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+    }
+
+    @Test
+    fun aPlainYesDeletesNearDuplicatesTogether() {
+        twoOf("Nick likes tea", "Nick likes tea a lot")
+        forget("Nick likes tea")
+
         val result = assertInstanceOf(SkillResult.DirectReply::class.java, confirm())
-        assertEquals(ForgetMemoryReplies.NOTHING_PENDING, result.content)
+
+        assertEquals("Forgotten 2 memories.", result.content)
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-3") }
+        coVerify(exactly = 1) { memoryRepository.deleteCoreMemory("core-4") }
+    }
+
+    @Test
+    fun aChoiceOutOfRangeAsksAgainAndDeletesNothing() {
+        twoOf("Nick likes tea", "Nick likes coffee")
+        forget("Nick likes")
+
+        val result = assertInstanceOf(
+            SkillResult.DirectReply::class.java,
+            runBlocking { handler.handle("confirm_forget_memory", pending.pendingParams()!! + (ForgetMemoryPending.PARAM_CHOICE to "9")) },
+        )
+
+        assertTrue(result.content.contains("Which one should I forget?"))
         coVerify(exactly = 0) { memoryRepository.deleteCoreMemory(any()) }
     }
 

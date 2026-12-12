@@ -46,6 +46,28 @@ class QuickIntentRouterForgetMemoryTest {
     }
 
     @Test
+    fun firstPersonStatementsAndMemoryPhrasesWithCommandNounsRouteToMemory() {
+        assertEquals("I play tennis", forgetQuery("forget that I play tennis"))
+        assertEquals("my dog is called Max", forgetQuery("forget that my dog is called Max"))
+        assertEquals("my favourite song is Bohemian Rhapsody", forgetQuery("forget that my favourite song is Bohemian Rhapsody"))
+        assertEquals("I hate setting alarms", forgetQuery("forget that I hate setting alarms"))
+        assertEquals("my reminder app is Todoist", forgetQuery("forget that my reminder app is Todoist"))
+    }
+
+    @Test
+    fun aRemainderThatIsItselfACommandFallsThrough() {
+        isNotForgetMemory("forget that weather in Auckland")
+        isNotForgetMemory("forget that timer for 5 minutes")
+    }
+
+    @Test
+    fun conversationalObjectsFallThrough() {
+        isNotForgetMemory("forget that day")
+        isNotForgetMemory("forget that I asked")
+        isNotForgetMemory("forget that never mind")
+    }
+
+    @Test
     fun commaJoinedCommandAfterForgetIsNotAMemoryRequest() {
         isNotForgetMemory("forget that I wanted pizza, add sushi to the list")
     }

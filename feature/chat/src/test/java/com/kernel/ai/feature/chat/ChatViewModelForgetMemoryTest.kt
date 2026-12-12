@@ -151,12 +151,14 @@ class ChatViewModelForgetMemoryTest {
 
     private var clockMs = 1_000L
     private val forgetPending = ForgetMemoryPending().apply { nowMs = { clockMs } }
-    private val memories = listOf(
+    private var memories = listOf(
         ForgetMemoryCandidate("core-1", "Nick is allergic to peanuts and tree nuts", isCore = true),
         ForgetMemoryCandidate("core-2", "Nick prefers tea over coffee", isCore = true),
     )
     private val intentCalls = mutableListOf<Map<String, String>>()
     private val deletedIds = mutableListOf<String>()
+
+    /** Mirrors NativeIntentHandler's forget decisions, using the production matcher, hold and selection. */
     private val runIntentSkill = object : Skill {
         override val name = "run_intent"
         override val description = "Run intent"
@@ -166,17 +168,25 @@ class ChatViewModelForgetMemoryTest {
             intentCalls += call.arguments
             return when (call.arguments["intent_name"]) {
                 "forget_memory" -> {
-                    forgetPending.offer(ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories))
-                    SkillResult.DirectReply("asked")
+                    val matches = ForgetMemoryMatcher.matches(call.arguments["query"].orEmpty(), memories)
+                    forgetPending.offer(matches)
+                    SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
                 }
                 "confirm_forget_memory" -> {
                     val ids = call.arguments[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").filter { it.isNotEmpty() }
-                    val matched = forgetPending.takeMatching(ids)
-                    if (matched == null) {
-                        SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
-                    } else {
-                        deletedIds += matched.map { it.id }
-                        SkillResult.DirectReply("forgotten")
+                    when (val hold = forgetPending.peek(ids)) {
+                        ForgetMemoryPending.Hold.Expired -> SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
+                        ForgetMemoryPending.Hold.None -> SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
+                        is ForgetMemoryPending.Hold.Held -> {
+                            val chosen = ForgetMemoryMatcher.selection(hold.candidates, call.arguments[ForgetMemoryPending.PARAM_CHOICE])
+                            if (chosen == null) {
+                                SkillResult.DirectReply(ForgetMemoryReplies.question(hold.candidates))
+                            } else {
+                                forgetPending.clear()
+                                deletedIds += chosen.map { it.id }
+                                SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
+                            }
+                        }
                     }
                 }
                 else -> SkillResult.DirectReply("ok")
@@ -443,5 +453,68 @@ class ChatViewModelForgetMemoryTest {
         say(vm, "yes")
 
         assertEquals(emptyList<String>(), deletedIds)
+    }
+
+    @Test
+    fun aNoIsAnsweredWithAFixedReplyAndNeverReachesTheModel() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        say(vm, "no")
+
+        assertTrue(vm.getConversationAsText().contains("Okay, I'll keep it."))
+        assertEquals(emptyList<String>(), deletedIds)
+        assertFalse(forgetPending.isAwaitingConfirmation())
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+    }
+
+    @Test
+    fun aWhichOneQuestionKeepsTheHoldAndTheChosenNumberDeletesOnlyThatMemory() = runTest(dispatcher) {
+        memories = listOf(
+            ForgetMemoryCandidate("core-3", "Nick likes tea", isCore = true),
+            ForgetMemoryCandidate("core-4", "Nick likes coffee", isCore = true),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that Nick likes")
+        assertTrue(vm.getConversationAsText().contains("Which one should I forget?"))
+        assertTrue(forgetPending.isAwaitingConfirmation())
+
+        say(vm, "the second one")
+
+        assertEquals(listOf("core-4"), deletedIds)
+        assertFalse(forgetPending.isAwaitingConfirmation())
+    }
+
+    @Test
+    fun aPlainYesToAWhichOneQuestionDeletesNothingAndAsksAgain() = runTest(dispatcher) {
+        memories = listOf(
+            ForgetMemoryCandidate("core-3", "Nick likes tea", isCore = true),
+            ForgetMemoryCandidate("core-4", "Nick likes coffee", isCore = true),
+        )
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that Nick likes")
+        say(vm, "yes")
+
+        assertEquals(emptyList<String>(), deletedIds)
+        assertTrue(forgetPending.isAwaitingConfirmation())
+        assertTrue(vm.getConversationAsText().contains("Which one should I forget?"))
+    }
+
+    @Test
+    fun aYesAfterTheHoldExpiredSaysSo() = runTest(dispatcher) {
+        val vm = createViewModel()
+        advanceUntilIdle()
+
+        say(vm, "forget that I'm allergic to nuts")
+        clockMs += ForgetMemoryPending.TIMEOUT_MS + 1
+        say(vm, "yes")
+
+        assertEquals(emptyList<String>(), deletedIds)
+        assertTrue(vm.getConversationAsText().contains("That's expired."))
     }
 }

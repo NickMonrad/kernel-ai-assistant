@@ -1,5 +1,6 @@
 package com.kernel.ai.core.skills.natives
 
+import com.kernel.ai.core.skills.QuickIntentRouter
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -9,21 +10,28 @@ data class ForgetMemoryCandidate(val id: String, val text: String, val isCore: B
 
 /**
  * The memories a "forget that …" question is waiting on (#2581). Set by forget_memory when it finds matches. Held
- * for [TIMEOUT_MS] only. confirm_forget_memory deletes them only when the ids it is given are exactly the held ids, so a
- * stale or other-chat yes cannot delete a different memory. Cleared on no, on other input, on a new chat and on failure.
+ * for [TIMEOUT_MS] only. confirm_forget_memory acts on them only when the ids it is given are exactly the held ids, so
+ * a stale or other-chat yes cannot delete a different memory. Cleared on no, on other input, on a new chat and on failure.
  */
 @Singleton
 class ForgetMemoryPending @Inject constructor() {
     /** Clock for expiry. Tests replace it. */
     var nowMs: () -> Long = { System.currentTimeMillis() }
 
-    private data class Held(val candidates: List<ForgetMemoryCandidate>, val offeredAtMs: Long)
+    /** What a confirm turn finds for the ids it was given. */
+    sealed interface Hold {
+        data class Held(val candidates: List<ForgetMemoryCandidate>) : Hold
+        object Expired : Hold
+        object None : Hold
+    }
 
-    private val held = AtomicReference<Held?>(null)
+    private data class Offer(val candidates: List<ForgetMemoryCandidate>, val offeredAtMs: Long)
+
+    private val held = AtomicReference<Offer?>(null)
 
     /** Holds [candidates] for a yes. An empty list clears the hold. */
     fun offer(candidates: List<ForgetMemoryCandidate>) {
-        held.set(if (candidates.isEmpty()) null else Held(candidates, nowMs()))
+        held.set(if (candidates.isEmpty()) null else Offer(candidates, nowMs()))
     }
 
     fun isAwaitingConfirmation(): Boolean = live() != null
@@ -35,17 +43,24 @@ class ForgetMemoryPending @Inject constructor() {
     fun clear() = held.set(null)
 
     /**
-     * The held candidates when [requestedIds] are exactly their ids and the hold is still live; null otherwise.
-     * The hold is always released, so a mismatch cannot be retried.
+     * What is held for [requestedIds]. The hold is kept when they match and the user has not yet chosen (a which-one
+     * question), and released on expiry or any mismatch, so a stale or other-chat yes cannot be retried.
      */
-    fun takeMatching(requestedIds: List<String>): List<ForgetMemoryCandidate>? {
-        val h = held.getAndSet(null) ?: return null
-        if (nowMs() - h.offeredAtMs > TIMEOUT_MS) return null
+    fun peek(requestedIds: List<String>): Hold {
+        val h = held.get() ?: return Hold.None
+        if (nowMs() - h.offeredAtMs > TIMEOUT_MS) {
+            held.compareAndSet(h, null)
+            return Hold.Expired
+        }
         val wanted = requestedIds.toSet()
-        return if (wanted.isNotEmpty() && wanted == h.candidates.map { it.id }.toSet()) h.candidates else null
+        if (wanted.isEmpty() || wanted != h.candidates.map { it.id }.toSet()) {
+            held.compareAndSet(h, null)
+            return Hold.None
+        }
+        return Hold.Held(h.candidates)
     }
 
-    private fun live(): Held? {
+    private fun live(): Offer? {
         val h = held.get() ?: return null
         if (nowMs() - h.offeredAtMs > TIMEOUT_MS) {
             held.compareAndSet(h, null)
@@ -57,6 +72,7 @@ class ForgetMemoryPending @Inject constructor() {
     companion object {
         const val TIMEOUT_MS = 120_000L
         const val PARAM_IDS = "memory_ids"
+        const val PARAM_CHOICE = "choice"
     }
 }
 
@@ -64,7 +80,8 @@ class ForgetMemoryPending @Inject constructor() {
  * Text match of a forget phrase against saved memories (#2581). Words are lower-cased, "'s" and apostrophes dropped,
  * stop words removed, a plural "s" stripped. A memory matches when most of the phrase's words are in it (query
  * coverage) and the memory is not mostly unrelated (memory coverage), and when both sides agree on negation.
- * Words that appear in most memories (a name, common words) are ignored. Nothing is deleted here: the caller asks first.
+ * Words that appear in most memories (a name, common words) are ignored; a phrase made only of those matches nothing.
+ * Nothing is deleted here: the caller asks first.
  */
 object ForgetMemoryMatcher {
     /** Share of the phrase's words that must appear in the memory. */
@@ -75,6 +92,9 @@ object ForgetMemoryMatcher {
 
     /** Most memories offered at once. */
     const val MAX_MATCHES = 5
+
+    /** Two memories this similar (word overlap) are the same fact said twice. */
+    const val NEAR_DUPLICATE_SIMILARITY = 0.6
 
     private const val COMMON_SHARE = 0.4
     private const val COMMON_MIN_CANDIDATES = 5
@@ -102,7 +122,7 @@ object ForgetMemoryMatcher {
 
     /**
      * The candidates that match [query], best first, at most [MAX_MATCHES]. Empty when nothing clears both coverage bars,
-     * when the phrase has no meaningful word left, or when negation differs between phrase and memory.
+     * when the phrase has no meaningful word left (or only words shared by most memories), or when negation differs.
      */
     fun matches(query: String, candidates: List<ForgetMemoryCandidate>): List<ForgetMemoryCandidate> {
         val memories = candidates.map { Triple(it, tokens(it.text).toSet(), hasNegation(it.text)) }
@@ -113,9 +133,7 @@ object ForgetMemoryMatcher {
         } else {
             emptySet()
         }
-        val allQueryWords = tokens(query).distinct()
-        val kept = allQueryWords.filter { it !in common }
-        val queryWords = kept.ifEmpty { allQueryWords }
+        val queryWords = tokens(query).distinct().filter { it !in common }
         if (queryWords.isEmpty()) return emptyList()
         val queryNegated = hasNegation(query)
         return memories
@@ -138,6 +156,30 @@ object ForgetMemoryMatcher {
             .take(MAX_MATCHES)
             .map { it.candidate }
     }
+
+    /** True when every pair in [candidates] shares most of its words: one fact said more than once. */
+    fun nearDuplicates(candidates: List<ForgetMemoryCandidate>): Boolean {
+        val sets = candidates.map { tokens(it.text).toSet() }
+        return sets.indices.all { i ->
+            (i + 1 until sets.size).all { j -> jaccard(sets[i], sets[j]) >= NEAR_DUPLICATE_SIMILARITY }
+        }
+    }
+
+    private fun jaccard(a: Set<String>, b: Set<String>): Double {
+        if (a.isEmpty() && b.isEmpty()) return 1.0
+        return a.intersect(b).size.toDouble() / a.union(b).size
+    }
+
+    /**
+     * The memories a yes deletes, or null when the user must still choose. [choice] is "all", a 1-based number from a
+     * which-one question, or null for a plain yes. A plain yes deletes only near-duplicates.
+     */
+    fun selection(matches: List<ForgetMemoryCandidate>, choice: String?): List<ForgetMemoryCandidate>? = when {
+        choice == "all" -> matches
+        choice != null -> choice.toIntOrNull()?.takeIf { it in 1..matches.size }?.let { listOf(matches[it - 1]) }
+        nearDuplicates(matches) -> matches
+        else -> null
+    }
 }
 
 /** Reply text for the forget intent (#2581). Says where to manage memories when there is no match. */
@@ -146,28 +188,64 @@ object ForgetMemoryReplies {
     const val NO_MATCH =
         "I couldn't find a saved memory about that. You can see and delete saved memories on the Memory screen in Settings."
     const val NOTHING_PENDING = "There's no memory waiting to be forgotten."
+    const val EXPIRED = "That's expired. Say 'forget that …' again."
 
-    fun question(matches: List<ForgetMemoryCandidate>): String =
-        if (matches.size == 1) {
-            "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it."
-        } else {
-            "I found ${matches.size} memories about that: " +
-                matches.joinToString(" ") { "\"${it.text}\"" } +
-                " Shall I forget them all? Say yes to delete them."
-        }
+    fun question(matches: List<ForgetMemoryCandidate>): String = when {
+        matches.size == 1 -> "I found this memory: \"${matches[0].text}\". Shall I forget it? Say yes to delete it."
+        ForgetMemoryMatcher.nearDuplicates(matches) ->
+            "I found ${matches.size} memories about that: ${numbered(matches)} Shall I forget them all? Say yes to delete them."
+        else ->
+            "I found ${matches.size} memories about that: ${numbered(matches)} Which one should I forget? " +
+                "Say the number, or say all of them."
+    }
+
+    private fun numbered(matches: List<ForgetMemoryCandidate>): String =
+        matches.withIndex().joinToString(" ") { "${it.index + 1}. \"${it.value.text}\"." }
 
     fun forgotten(matches: List<ForgetMemoryCandidate>): String =
         if (matches.size == 1) "Forgotten: \"${matches[0].text}\"." else "Forgotten ${matches.size} memories."
 
+    /** The fixed reply to "no" on a forget question: the memories are kept and nothing goes to the model. */
+    fun keepReply(count: Int): String = if (count > 1) "Okay, I'll keep them." else "Okay, I'll keep it."
+
     /** A yes to a forget question: "yes", "Yes.", "yes, delete it", "yes forget it". "forget it" alone is never a yes. */
-    fun isYes(text: String): Boolean {
-        val normalised = text.lowercase().replace(Regex("[^a-z ]"), " ").trim().replace(Regex("\\s+"), " ")
-        return normalised in YES_PHRASES
+    fun isYes(text: String): Boolean = normalised(text) in YES_PHRASES
+
+    /** A no to a forget question, including "no thanks" and "keep it". */
+    fun isNegation(text: String): Boolean {
+        val n = normalised(text)
+        return n in QuickIntentRouter.NEGATIONS.map { normalised(it) }.toSet() || n in KEEP_PHRASES
     }
+
+    /** "all" for "all of them" and similar; "1".."5" for "the first one" and similar; null otherwise. */
+    fun choice(text: String): String? {
+        val n = normalised(text)
+        if (n in ALL_PHRASES) return "all"
+        return ORDINALS.entries.firstOrNull { (_, words) -> n in words }?.key?.toString()
+    }
+
+    private fun normalised(text: String): String =
+        text.lowercase().replace(Regex("[^a-z0-9 ]"), " ").trim().replace(Regex("\\s+"), " ")
+
+    private val ORDINALS: Map<Int, Set<String>> = mapOf(
+        1 to setOf("1", "first", "the first", "the first one", "first one", "number 1", "number one", "the 1st", "1st"),
+        2 to setOf("2", "second", "the second", "the second one", "second one", "number 2", "number two", "the 2nd", "2nd"),
+        3 to setOf("3", "third", "the third", "the third one", "third one", "number 3", "number three", "the 3rd", "3rd"),
+        4 to setOf("4", "fourth", "the fourth", "the fourth one", "fourth one", "number 4", "number four", "the 4th", "4th"),
+        5 to setOf("5", "fifth", "the fifth", "the fifth one", "fifth one", "number 5", "number five", "the 5th", "5th"),
+    )
+
+    private val ALL_PHRASES = setOf(
+        "all", "all of them", "all of those", "both", "both of them", "yes all", "yes all of them", "yes both",
+        "yes all of them please", "yes delete all", "delete all", "delete them all", "yes delete them all",
+        "all of them please", "yes all please",
+    )
+
+    private val KEEP_PHRASES = setOf("keep it", "keep them", "keep that", "keep those", "leave it", "leave them")
 
     private val YES_PHRASES: Set<String> = setOf(
         "yes", "yeah", "yep", "yup", "sure", "ok", "okay",
         "yes please", "yes delete it", "yes forget it", "yes delete them", "yes forget them", "yes do it",
         "yes go ahead", "yes please delete it", "yes please forget it", "yes delete that", "yes forget that",
-    )
+    ).map { normalised(it) }.toSet()
 }

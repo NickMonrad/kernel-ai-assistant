@@ -157,7 +157,7 @@ class RunIntentSkill @Inject constructor(
             }
         }
 
-        private val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory")
+        internal val CHAT_ONLY_INTENTS = setOf("forget_memory", "confirm_forget_memory")
 
         internal val MODEL_EXCLUDED_INTENTS = linkedMapOf(
             "get_weather" to "Dedicated top-level tool; use get_weather.",

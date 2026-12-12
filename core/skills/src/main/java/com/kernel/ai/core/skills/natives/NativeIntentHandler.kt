@@ -3427,8 +3427,13 @@ class NativeIntentHandler @Inject constructor(
                 memoryRepository.observeEpisodicMemories().first()
                     .map { ForgetMemoryCandidate(id = it.id, text = it.content, isCore = false) }
             val matches = withContext(Dispatchers.Default) { ForgetMemoryMatcher.matches(query, candidates) }
-            forgetMemoryPending.offer(matches)
-            SkillResult.DirectReply(if (matches.isEmpty()) ForgetMemoryReplies.NO_MATCH else ForgetMemoryReplies.question(matches))
+            if (matches.isEmpty()) {
+                forgetMemoryPending.clear()
+                SkillResult.DirectReply(ForgetMemoryReplies.NO_MATCH)
+            } else {
+                forgetMemoryPending.offer(matches)
+                SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+            }
         } catch (e: Exception) {
             forgetMemoryPending.clear()
             throw e
@@ -3436,19 +3441,27 @@ class NativeIntentHandler @Inject constructor(
     }
 
     /**
-     * Deletes the memories the last forget_memory question held, only when the ids given are exactly those held and
-     * the hold is still live. Reached only through the user's yes in chat, never from the model.
+     * Deletes the memories the last forget_memory question held. Only when the ids given are exactly those held and the
+     * hold is still live; a plain yes deletes only near-duplicates; otherwise the reply asks which one, keeping the hold.
+     * Reached only through the user's reply in chat, never from the model.
      */
     private suspend fun confirmForgetMemory(params: Map<String, String>): SkillResult {
         val requested = params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val matches = forgetMemoryPending.takeMatching(requested) ?: return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
+        val matches = when (val hold = forgetMemoryPending.peek(requested)) {
+            is ForgetMemoryPending.Hold.Held -> hold.candidates
+            ForgetMemoryPending.Hold.Expired -> return SkillResult.DirectReply(ForgetMemoryReplies.EXPIRED)
+            ForgetMemoryPending.Hold.None -> return SkillResult.DirectReply(ForgetMemoryReplies.NOTHING_PENDING)
+        }
+        val chosen = ForgetMemoryMatcher.selection(matches, params[ForgetMemoryPending.PARAM_CHOICE]?.trim()?.lowercase())
+            ?: return SkillResult.DirectReply(ForgetMemoryReplies.question(matches))
+        forgetMemoryPending.clear()
         try {
-            matches.forEach { if (it.isCore) memoryRepository.deleteCoreMemory(it.id) else memoryRepository.deleteEpisodicMemory(it.id) }
+            chosen.forEach { if (it.isCore) memoryRepository.deleteCoreMemory(it.id) else memoryRepository.deleteEpisodicMemory(it.id) }
         } catch (e: Exception) {
             forgetMemoryPending.clear()
             throw e
         }
-        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(matches))
+        return SkillResult.DirectReply(ForgetMemoryReplies.forgotten(chosen))
     }
 
     private fun saveMemory(params: Map<String, String>): SkillResult {

@@ -391,6 +391,184 @@ class ChatViewModel @Inject constructor(
      */
     private var pendingIntro: Boolean = savedStateHandle.get<Boolean>("introPending") ?: false
 
+    /** #2584 — answers a "no" to a forget question with the fixed keep reply. Returns true when it did. */
+    private suspend fun keepForgetMemoryOnNegation(convId: String, text: String): Boolean {
+        val forgetQuestion = pendingConfirmationIntent ?: return false
+        if (forgetQuestion.intentName != "confirm_forget_memory" || !ForgetMemoryReplies.isNegation(text)) return false
+        pendingConfirmationIntent = null
+        forgetMemoryPending?.clear()
+        val count = forgetQuestion.params[ForgetMemoryPending.PARAM_IDS].orEmpty().split(",").count { it.isNotBlank() }
+        appendAssistantMessage(convId, ForgetMemoryReplies.keepReply(count), shouldIndex = false)
+        return true
+    }
+
+    /** Debug-only recovery test: "__orchtest:intent:input" forces that intent (non-sandboxed). Other input is unchanged. */
+    private fun applyOrchTestOverride(text: String, route: QuickIntentRouter.RouteResult): Pair<QuickIntentRouter.RouteResult, String> {
+        if (!BuildConfig.DEBUG || !text.startsWith("__orchtest:")) return route to text
+        val clean = text.removePrefix("__orchtest:")
+        val colon = clean.indexOf(':')
+        val forcedIntent = if (colon > 0) clean.substring(0, colon) else "create_calendar_event"
+        val realInput = if (colon > 0) clean.substring(colon + 1) else clean
+        Log.d("KernelAI", "OrchTest: forced recovery for intent=$forcedIntent input=$realInput")
+        return QuickIntentRouter.RouteResult.FallThrough(
+            input = realInput,
+            bestGuess = QuickIntentRouter.MatchedIntent(forcedIntent, emptyMap(), "debug_test_override"),
+            bestConfidence = 0.65f,
+        ) to realInput
+    }
+
+    /** Outcome of the confirmation fast path: the reply was given, or the turn continues to the model with this systemContext. */
+    private sealed interface FastPath {
+        object Handled : FastPath
+        data class Continue(val systemContext: String?) : FastPath
+    }
+
+    /** The confirmation fast path (#621 and recovery): dispatches the held intent for a yes, or returns the context for the model. */
+    private suspend fun runConfirmationFastPath(
+        convId: String,
+        text: String,
+        pendingConfirmation: QuickIntentRouter.MatchedIntent,
+        initialSystemContext: String?,
+    ): FastPath {
+        var systemContext = initialSystemContext
+                pendingConfirmationIntent = null
+
+                // P1 fix: recovery-origin confirmations carry pre-extracted params — execute
+                // directly via run_intent instead of asking Gemma to re-extract.
+                if (pendingConfirmation.source == "recovery" && pendingConfirmation.params.isNotEmpty()) {
+                    val skill = skillRegistry.get("run_intent")
+                    if (skill != null) {
+                        val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
+                            pendingConfirmation.params
+                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
+                            Log.d("KernelAI", "RecoveryConfirmation: slot_validation_blocked intent=${pendingConfirmation.intentName}")
+                            return FastPath.Handled
+                        }
+                        Log.d("KernelAI", "RecoveryConfirmation: dispatching ${pendingConfirmation.intentName}")
+                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
+                        when (skillResult) {
+                            is SkillResult.DirectReply -> {
+                                appendAssistantMessageWithToolCall(
+                                    convId = convId,
+                                    content = skillResult.content,
+                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
+                                    requestJson = "",
+                                    isSuccess = true,
+                                    presentation = skillResult.presentation,
+                                    spokenSummary = spokenSummaryFrom(skillResult),
+                                )
+                                return FastPath.Handled
+                            }
+                            is SkillResult.Success -> {
+                                appendAssistantMessageWithToolCall(
+                                    convId = convId,
+                                    content = skillResult.content,
+                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
+                                    requestJson = "",
+                                    isSuccess = true,
+                                    presentation = skillResult.presentation,
+                                    spokenSummary = spokenSummaryFrom(skillResult),
+                                )
+                                return FastPath.Handled
+                            }
+                            is SkillResult.Failure -> {
+                                showSettingsActionsFor(skillResult)
+                                appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
+                                return FastPath.Handled
+                            }
+                            else -> { /* fall through to E4B */ }
+                        }
+                    }
+                }
+
+                // Classifier-confirmed intents carry empty params (classifier never extracts them).
+                // Zero-param FAST_PATH intents dispatch directly — safe. Parameterized intents
+                // (calendar, SMS, email, alarm, etc.) would fail; inject systemContext so E4B
+                // extracts the required parameters and calls run_intent.
+                if (pendingConfirmation.intentName !in QuickIntentRouter.FAST_PATH_INTENTS) {
+                    val priorUserMsg = _messages.value.dropLast(1).lastOrNull { it.role == ChatMessage.Role.USER }?.content ?: text
+                    systemContext = "[System: The user confirmed they want to run " +
+                        "'${pendingConfirmation.intentName}'. Their request was: " +
+                        "\"$priorUserMsg\". Extract the required parameters and call " +
+                        "run_intent.]"
+                } else {
+                    val skill = skillRegistry.get("run_intent")
+                    if (skill != null) {
+                        val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
+                            pendingConfirmation.params + forgetChoiceParams(pendingConfirmation.intentName, text)
+                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
+                            Log.d("KernelAI", "ConfirmationFastPath: slot_validation_blocked intent=${pendingConfirmation.intentName}")
+                            return FastPath.Handled
+                        }
+                        Log.d("KernelAI", "ConfirmationFastPath: dispatching ${pendingConfirmation.intentName}")
+                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
+                        if (pendingConfirmation.intentName == "confirm_forget_memory") rearmForgetQuestion()
+                        when (skillResult) {
+                            is SkillResult.DirectReply -> {
+                                appendAssistantMessageWithToolCall(
+                                    convId = convId,
+                                    content = skillResult.content,
+                                    skillName = pendingConfirmation.intentName,
+                                    requestJson = callParams.toString(),
+                                    isSuccess = true,
+                                    presentation = skillResult.presentation,
+                                    spokenSummary = spokenSummaryFrom(skillResult),
+                                )
+                                return FastPath.Handled
+                            }
+                            is SkillResult.Success -> {
+                                systemContext = "[System: ${pendingConfirmation.intentName} — ${skillResult.content}]"
+                                if (!inferenceEngine.isReady.value) {
+                                    appendAssistantMessage(
+                                        convId,
+                                        skillResult.content,
+                                        shouldIndex = false,
+                                        spokenSummary = spokenSummaryFrom(skillResult),
+                                    )
+                                    return FastPath.Handled
+                                }
+                            }
+                            is SkillResult.Failure -> {
+                                if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
+                                    showSettingsActionsFor(skillResult)
+                                    appendAssistantMessage(
+                                        convId,
+                                        skillResult.error,
+                                        shouldIndex = false,
+                                        spokenSummary = skillResult.error,
+                                    )
+                                    return FastPath.Handled
+                                }
+                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.error}]"
+                            }
+                            else -> { /* fall through to E4B unchanged */ }
+                        }
+                    }
+                }
+                // Fall through to E4B for a natural conversational wrapper
+        return FastPath.Continue(systemContext)
+    }
+
+    /** A yes, or for a forget question a yes or a which-one choice, dispatches the held intent (#2584). */
+    private fun confirmsPendingIntent(pending: QuickIntentRouter.MatchedIntent, text: String): Boolean =
+        QuickIntentRouter.isAffirmation(text) ||
+            (pending.intentName == "confirm_forget_memory" && (ForgetMemoryReplies.isYes(text) || ForgetMemoryReplies.choice(text) != null))
+
+    /** #2584 — the which-one choice ("the first one", "all of them") carried to confirm_forget_memory. */
+    private fun forgetChoiceParams(intentName: String, text: String): Map<String, String> =
+        if (intentName == "confirm_forget_memory") {
+            ForgetMemoryReplies.choice(text)?.let { mapOf(ForgetMemoryPending.PARAM_CHOICE to it) }.orEmpty()
+        } else {
+            emptyMap()
+        }
+
+    /** #2584 — a which-one question keeps its hold, so the next reply can still choose. */
+    private fun rearmForgetQuestion() {
+        pendingConfirmationIntent = forgetMemoryPending?.pendingParams()?.let { ids ->
+            QuickIntentRouter.MatchedIntent(intentName = "confirm_forget_memory", params = ids, source = "conversation")
+        }
+    }
+
     private fun setIntroPending(pending: Boolean) {
         pendingIntro = pending
         savedStateHandle["introPending"] = pending
@@ -3252,123 +3430,15 @@ class ChatViewModel @Inject constructor(
             // Confirmation shortcut (#621): if the user affirms a classifier match that
             // needed confirmation, dispatch zero-param intents directly. Parameterized
             // intents (no extracted params) inject systemContext for E4B extraction.
+            // #2584 — a "no" to a forget question keeps the memories with a fixed reply; the model never sees it.
+            if (!safeRunIntentTest && keepForgetMemoryOnNegation(convId, text)) return@launch
             val pendingConfirmation = if (safeRunIntentTest) null else pendingConfirmationIntent
-            if (pendingConfirmation != null && (QuickIntentRouter.isAffirmation(text) ||
-                    (pendingConfirmation.intentName == "confirm_forget_memory" && ForgetMemoryReplies.isYes(text)))) {
-                pendingConfirmationIntent = null
+            if (pendingConfirmation != null && confirmsPendingIntent(pendingConfirmation, text)) {
                 isDeviceActionExchange = true
-
-                // P1 fix: recovery-origin confirmations carry pre-extracted params — execute
-                // directly via run_intent instead of asking Gemma to re-extract.
-                if (pendingConfirmation.source == "recovery" && pendingConfirmation.params.isNotEmpty()) {
-                    val skill = skillRegistry.get("run_intent")
-                    if (skill != null) {
-                        val callParams = mapOf("intent_name" to pendingConfirmation.intentName) +
-                            pendingConfirmation.params
-                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
-                            Log.d("KernelAI", "RecoveryConfirmation: slot_validation_blocked intent=${pendingConfirmation.intentName}")
-                            return@launch
-                        }
-                        Log.d("KernelAI", "RecoveryConfirmation: dispatching ${pendingConfirmation.intentName}")
-                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
-                        when (skillResult) {
-                            is SkillResult.DirectReply -> {
-                                appendAssistantMessageWithToolCall(
-                                    convId = convId,
-                                    content = skillResult.content,
-                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
-                                    requestJson = "",
-                                    isSuccess = true,
-                                    presentation = skillResult.presentation,
-                                    spokenSummary = spokenSummaryFrom(skillResult),
-                                )
-                                return@launch
-                            }
-                            is SkillResult.Success -> {
-                                appendAssistantMessageWithToolCall(
-                                    convId = convId,
-                                    content = skillResult.content,
-                                    skillName = "Recovered: ${pendingConfirmation.intentName}",
-                                    requestJson = "",
-                                    isSuccess = true,
-                                    presentation = skillResult.presentation,
-                                    spokenSummary = spokenSummaryFrom(skillResult),
-                                )
-                                return@launch
-                            }
-                            is SkillResult.Failure -> {
-                                showSettingsActionsFor(skillResult)
-                                appendAssistantMessage(convId, skillResult.error, shouldIndex = false)
-                                return@launch
-                            }
-                            else -> { /* fall through to E4B */ }
-                        }
-                    }
+                when (val outcome = runConfirmationFastPath(convId, text, pendingConfirmation, systemContext)) {
+                    FastPath.Handled -> return@launch
+                    is FastPath.Continue -> systemContext = outcome.systemContext
                 }
-
-                // Classifier-confirmed intents carry empty params (classifier never extracts them).
-                // Zero-param FAST_PATH intents dispatch directly — safe. Parameterized intents
-                // (calendar, SMS, email, alarm, etc.) would fail; inject systemContext so E4B
-                // extracts the required parameters and calls run_intent.
-                if (pendingConfirmation.intentName !in QuickIntentRouter.FAST_PATH_INTENTS) {
-                    val priorUserMsg = _messages.value.dropLast(1).lastOrNull { it.role == ChatMessage.Role.USER }?.content ?: text
-                    systemContext = "[System: The user confirmed they want to run " +
-                        "'${pendingConfirmation.intentName}'. Their request was: " +
-                        "\"$priorUserMsg\". Extract the required parameters and call " +
-                        "run_intent.]"
-                } else {
-                    val skill = skillRegistry.get("run_intent")
-                    if (skill != null) {
-                        val callParams = mapOf("intent_name" to pendingConfirmation.intentName) + pendingConfirmation.params
-                        if (!validateBeforeDispatch(pendingConfirmation.intentName, callParams, convId)) {
-                            Log.d("KernelAI", "ConfirmationFastPath: slot_validation_blocked intent=${pendingConfirmation.intentName}")
-                            return@launch
-                        }
-                        Log.d("KernelAI", "ConfirmationFastPath: dispatching ${pendingConfirmation.intentName}")
-                        val skillResult = SkillOutcomeEvents.execute(skill, callParams, IntentRoute.CONFIRMATION)
-                        when (skillResult) {
-                            is SkillResult.DirectReply -> {
-                                appendAssistantMessageWithToolCall(
-                                    convId = convId,
-                                    content = skillResult.content,
-                                    skillName = pendingConfirmation.intentName,
-                                    requestJson = callParams.toString(),
-                                    isSuccess = true,
-                                    presentation = skillResult.presentation,
-                                    spokenSummary = spokenSummaryFrom(skillResult),
-                                )
-                                return@launch
-                            }
-                            is SkillResult.Success -> {
-                                systemContext = "[System: ${pendingConfirmation.intentName} — ${skillResult.content}]"
-                                if (!inferenceEngine.isReady.value) {
-                                    appendAssistantMessage(
-                                        convId,
-                                        skillResult.content,
-                                        shouldIndex = false,
-                                        spokenSummary = spokenSummaryFrom(skillResult),
-                                    )
-                                    return@launch
-                                }
-                            }
-                            is SkillResult.Failure -> {
-                                if (skillResult.skillName == "send_email" || !inferenceEngine.isReady.value) {
-                                    showSettingsActionsFor(skillResult)
-                                    appendAssistantMessage(
-                                        convId,
-                                        skillResult.error,
-                                        shouldIndex = false,
-                                        spokenSummary = skillResult.error,
-                                    )
-                                    return@launch
-                                }
-                                systemContext = "[System: ${pendingConfirmation.intentName} failed — ${skillResult.error}]"
-                            }
-                            else -> { /* fall through to E4B unchanged */ }
-                        }
-                    }
-                }
-                // Fall through to E4B for a natural conversational wrapper
             } else if (pendingConfirmation != null) {
                 // Non-affirmation — user moved on; clear the pending confirmation
                 pendingConfirmationIntent = null
@@ -3382,24 +3452,13 @@ class ChatViewModel @Inject constructor(
                     messages = _messages.value.dropLast(1),
                 )
             }
-            var routeResult = mealPlannerRoute
             // Existing debug recovery tests retain their explicit non-sandboxed override.
-            val effectiveText: String
-            if (!safeRunIntentTest && BuildConfig.DEBUG && text.startsWith("__orchtest:")) {
-                val clean = text.removePrefix("__orchtest:")
-                val colon = clean.indexOf(':')
-                val forcedIntent = if (colon > 0) clean.substring(0, colon) else "create_calendar_event"
-                val realInput = if (colon > 0) clean.substring(colon + 1) else clean
-                routeResult = QuickIntentRouter.RouteResult.FallThrough(
-                    input = realInput,
-                    bestGuess = QuickIntentRouter.MatchedIntent(forcedIntent, emptyMap(), "debug_test_override"),
-                    bestConfidence = 0.65f,
-                )
-                effectiveText = realInput
-                Log.d("KernelAI", "OrchTest: forced recovery for intent=$forcedIntent input=$realInput")
+            val (routeAfterOverride, effectiveText) = if (safeRunIntentTest) {
+                mealPlannerRoute to text
             } else {
-                effectiveText = text
+                applyOrchTestOverride(text, mealPlannerRoute)
             }
+            var routeResult = routeAfterOverride
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
                     .lastOrNull { it.role == ChatMessage.Role.USER }
@@ -3754,15 +3813,7 @@ class ChatViewModel @Inject constructor(
                     placeQuestionOffers?.take()?.let { pendingPlaceDidYouMean = it.shapedAfter(routedText) }
                     // #2581 — a forget_memory question that found a memory waits for a yes. The yes is routed to
                     // confirm_forget_memory, which deletes that memory; the skill deletes nothing on its own.
-                    if (matchedIntent.intentName == "forget_memory") {
-                        forgetMemoryPending?.pendingParams()?.let { ids ->
-                            pendingConfirmationIntent = QuickIntentRouter.MatchedIntent(
-                                intentName = "confirm_forget_memory",
-                                params = ids,
-                                source = "conversation",
-                            )
-                        }
-                    }
+                    if (matchedIntent.intentName == "forget_memory") rearmForgetQuestion()
                     when (skillResult) {
                         is com.kernel.ai.core.skills.SkillResult.DirectReply -> {
                             // Skill produced a complete, self-contained reply — show it verbatim

@@ -852,9 +852,13 @@ class KernelAIToolSet @Inject constructor(
             "search_memory",
             "get_system_info",
         )
-        if (resolvedIntentName in reservedSkillNames) {
+        if (resolvedIntentName in reservedSkillNames || resolvedIntentName in RunIntentSkill.CHAT_ONLY_INTENTS) {
             recordRunIntentRejected(IntentOutcome.UNKNOWN_SKILL)
-            val error = "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
+            val error = if (resolvedIntentName in RunIntentSkill.CHAT_ONLY_INTENTS) {
+                "Invalid run_intent call: '$resolvedIntentName' runs only from chat when the user answers a forget question. Tell the user to say 'forget that …' or use the Memory screen."
+            } else {
+                "Invalid run_intent call: '$resolvedIntentName' is a skill name, not an intent. Use load_skill first for skills like meal_planner or query_wikipedia."
+            }
             lastToolResult = error
             recordToolOutcome("run_intent", succeeded = false)
             captureTerminalResult("run_intent")

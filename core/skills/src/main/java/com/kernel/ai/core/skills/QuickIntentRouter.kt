@@ -5854,9 +5854,12 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
     private val FORGET_RULE_OBJECT_RE = Regex(
-        """\b(?:alarms?|timers?|reminders?|birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
+        """\b(?:birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
         RegexOption.IGNORE_CASE,
     )
+    // "I play tennis", "my dog is called Max": a first-person remainder is a statement about the user, even when a
+    // command pattern would match part of it, so the command check below does not apply.
+    private val FORGET_FIRST_PERSON_RE = Regex("""^(?:i|my|me|we|our)\b""", RegexOption.IGNORE_CASE)
 
     /** True when [query] (the phrase after "forget that …") must not become a forget_memory request. */
     private fun forgetMemoryQueryVetoed(query: String): Boolean {
@@ -5868,6 +5871,7 @@ class QuickIntentRouter(
         if (FORGET_RULE_OBJECT_RE.containsMatchIn(query)) return true
         if (FORGET_GENERIC_OBJECT_RE.containsMatchIn(query.trim())) return true
         // A remainder that is itself a regex command ("play some music", "what's the weather") is a command, not a memory.
+        if (FORGET_FIRST_PERSON_RE.containsMatchIn(query)) return false
         val asCommand = routeUnguarded(query)
         return asCommand is RouteResult.RegexMatch && asCommand.intent.intentName != "forget_memory"
     }
