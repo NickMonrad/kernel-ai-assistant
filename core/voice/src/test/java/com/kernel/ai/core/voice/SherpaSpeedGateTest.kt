@@ -153,7 +153,7 @@ class SherpaSpeedGateTest {
     }
 
     @Test
-    fun `production default applies the decision: slow medium, fast high`() = runBlocking {
+    fun `production default applies the decision with slow medium and fast high`() = runBlocking {
         val slowHarness = Harness()
         val slowGate = SherpaSpeedGate(
             readExplicitVoice = { null },
