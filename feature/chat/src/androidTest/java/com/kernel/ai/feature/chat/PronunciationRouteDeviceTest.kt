@@ -15,6 +15,8 @@ import org.junit.Test
  */
 class PronunciationRouteDeviceTest {
 
+    private val noLexicon: (String) -> String? = { null }
+
     private fun subjectOf(regex: Regex, text: String): String? =
         regex.matchEntire(text)?.groupValues?.get(1)
 
@@ -49,12 +51,13 @@ class PronunciationRouteDeviceTest {
 
     @Test
     fun pronunciation_reply_routes_on_android_regex() {
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList()))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList()))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList()))
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList()))
-        assertNull(pronunciationReply("how do you say hello", emptyList()))
-        assertNull(pronunciationReply("say hi", emptyList()))
+        // No lexicon here: the lexicon test in this process loads it, and whanau/haka would then get its reply.
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList(), noLexicon))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList(), noLexicon))
+        assertNull(pronunciationReply("how do you say hello", emptyList(), noLexicon))
+        assertNull(pronunciationReply("say hi", emptyList(), noLexicon))
     }
 
     @Test
@@ -75,6 +78,6 @@ class PronunciationRouteDeviceTest {
             "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
             pronunciationReply("how do you pronounce Tauranga", emptyList()),
         )
-        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList()))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce the haka", emptyList(), noLexicon))
     }
 }
