@@ -94,6 +94,25 @@ class InflectMicroPrimeOnLoadTest {
         assertEquals(0, synthesisCalls.get())
     }
 
+    /**
+     * The ordering that left chat voice cold (#2501): a runner loaded by a non-priming path (the speed check or a
+     * reply) must still be primed by the next idle warm-up, once, and a repeat warm-up must not prime again.
+     */
+    @Test
+    fun a_warm_up_after_a_non_priming_load_primes_the_loaded_runner_once() = runBlocking {
+        val controller = controllerWithRunner(synthesisReturns = true)
+
+        assertEquals(VoiceOutputResult.Spoken, controller.prepareForReply())
+        delay(200)
+        assertEquals(0, synthesisCalls.get())
+
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        awaitSynthesisCalls(1)
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        delay(200)
+        assertEquals(1, synthesisCalls.get(), "a warm call on an already-primed runner primed again")
+    }
+
     @Test
     fun a_reply_arriving_mid_prime_waits_no_longer_than_that_prime() = runBlocking {
         val releasePrime = CountDownLatch(1)
