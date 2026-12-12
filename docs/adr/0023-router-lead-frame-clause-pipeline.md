@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-12-13
-decided-by: owner direction, 13 Dec 2026 (#2623: stop one-phrase routing guards, release may slip); owner rulings D1–D6, 13 Dec 2026 (see "Owner decisions"); the design waits on owner review
+decided-by: owner direction, 13 Dec 2026 (#2623: stop one-phrase routing guards, release may slip); owner rulings D1–D8, 13 Dec 2026 (see "Owner decisions"); the design waits on owner review
 ---
 
 # The quick-command router runs lead, clause and frame steps before it matches an intent
@@ -123,7 +123,7 @@ One `RouterLeads` object in `core/skills` strips leads in a loop until nothing c
 
 The rules:
 
-- **"I need to", "I have to" and "I've got to" are not leads.** They go to frame 3 (statement).
+- **"I need to", "I have to" and "I've got to" are not leads.** They go to frame 3, where only a `set_alarm` or `set_timer` payload runs (D7).
 - **A greeting on its own** is not stripped to nothing. It falls through to the model.
 - **The `politeQuestion` flag.** The lead step records `politeQuestion = true` for "can / could / would you" and
   "can't / couldn't / won't you (just)". These are requests, not negations: "can't you just set an alarm for 7"
@@ -196,14 +196,14 @@ The frames are checked in this order. The first frame that matches owns the resu
 |---|---|---|---|---|
 | 1 | Paste | over 200 characters | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
 | 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb. Not negations: "don't forget", "don't let me forget", and a `politeQuestion` "can't you…". | Framed fall-through: `Negation` | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
-| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | A statement with "remember" or "note" → frame 6. Otherwise a framed fall-through: `Statement`. | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
+| 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7", "I need to / have to / I've got to X" | "I need to / have to / I've got to" + a `set_alarm` or `set_timer` payload is a direct request, like D3 (owner D7): "I need to set an alarm for 7" asks "am or pm?" and sets it. A statement with "remember" or "note" → frame 6. Anything else → framed fall-through `Statement`, and nothing runs ("I need to cancel the alarm at some point"). | `PAST_CANCEL_RE` (#2217), the "I need to" half of `INTENT_PREFIX_RE` |
 | 4 | Question about acting | "should I…", "did I…", "how do I…", "what happens if I…", "can I…", where the verb maps to a **mutating** intent | Framed fall-through: `Question` (owner D6) | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
 | 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X", plus the adjunct forms above | `add_reminder{item = X verbatim, time / day}`. X is never routed. **Reminder time:** from the frame (the adjunct, or "at T" in the head). A trailing time in X ("…to call mum at 5") is the reminder time, as today, **unless X is itself a clock command** (set or cancel an alarm, timer or reminder). That time belongs to X and never silently becomes the reminder time: the reminder asks (`NeedsSlot(time)`). | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567), `REMEMBER_CANCEL_TASK_RE` (#2614); #2615 |
 | 6 | Remember-that / note-that | "remember (that) S", "don't forget that S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
-| 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | A named date with a day → `save_important_date`. Otherwise → `save_memory{content}`. Never the direct path. | New; #2619 ("Dad's birthday on 5 May") |
+| 6b | Don't-forget + noun phrase | "don't forget <noun phrase>": "don't forget Dad's birthday on 5 May", "don't forget the bins on Tuesday" | Owner D8. A grocery-shaped noun phrase ("don't forget the milk") → `add_to_list{list_name = "shopping list"}`, using frame 7's grocery check. A named date with a day → `save_important_date`. Anything else → `save_memory{content}`. A command never runs. | New; #2619 ("Dad's birthday on 5 May") |
 | 7 | Remember-to / don't-forget-to (owner D2, D3) | "remember to X", "don't forget to X" | An action, not a memory. X never runs, with **one exception** (D3), and is routed by the rules under this table. | `forgetToAddRewrite` and its exclusion lists (#2613), the "remember to" / "don't forget to" halves of the save_memory patterns, #2619 |
 | 8 | Forget | "forget that Q", "forget what I said about Q" | `forget_memory`, with today's vetoes (#2581) | The `FORGET_*` vetoes. The recursive `routeUnguarded` call goes. |
-| 9 | Message (owner D5) | "text / message / tell / ask / email <contact> (that / to / saying) BODY" | A **draft**: `send_sms` / `send_email{contact, body = BODY}`, user-mediated through `ACTION_SENDTO` (ADR-0010). The user still presses send. BODY is never routed. "Tell Sarah to set an alarm for 6" drafts a text to Sarah. If no contact parses → framed fall-through: `Message`. | New |
+| 9 | Message (owner D5) | "text / message / tell / ask / email <contact> (that / to / saying) BODY" | A deterministic **draft** (owner D5, confirmed): `send_sms` / `send_email{contact, body = BODY}`, user-mediated through `ACTION_SENDTO` with an `smsto:` / `mailto:` URI (ADR-0010). The user still presses send. BODY is never routed. "Tell Sarah to set an alarm for 6" drafts a text to Sarah. If no contact parses → framed fall-through: `Message`. | New |
 | 10 | Content | "write down X", "save / make a note (to / that) X", "note to self X", "add / put X to / on my <list>" | `create_note` / `add_to_list` with X verbatim. X's command never runs. | New |
 | 11 | Conditional (owner D4) | Needs a clause structure: "if / when / once / as soon as / after C(,) X" or "X if / when C", where C has its own subject and verb, and X starts with a command head. STT often drops the comma, so "if it rains tomorrow set an alarm for 6" qualifies. Not conditionals: "when is my next alarm", "when's…", "once a day", "after lunch". | Framed fall-through: `Conditional(condition = C, action = X)`, with the two kept apart (see below) | New |
 | 12 | None (direct) | everything else | Step 4 | — |
@@ -389,16 +389,17 @@ Answered, 13 Dec 2026:
   - A payload's own time never silently becomes a reminder time (frame 5).
 - **D4. Conditionals: hand to the model,** with no command attached, as a `Conditional` verdict that keeps the
   condition and the action apart. Future: a scheduled-task skill takes these over.
-- **D5. "Tell / text X to…" drafts the message** to X (user-mediated). The body never runs.
+- **D5. "Tell Sarah to… / text mum that…" opens a deterministic, user-mediated SMS draft** (`ACTION_SENDTO`,
+  `smsto:`). The body never runs. Confirmed 13 Dec.
 - **D6. Questions about acting ("should I…"): hand to the model,** with no command attached.
 
-Still open:
+- **D7. "I need to set an alarm for 7" sets the alarm** (asking "am or pm?"), as in D3. Only `set_alarm` and
+  `set_timer` payloads count. "I need to cancel the alarm at some point" goes to the model, and nothing runs
+  (frame 3).
+- **D8. "Don't forget <noun phrase>"** (no "to" or "that"): a grocery-shaped item goes to the shopping list, a date
+  becomes `save_important_date`, and anything else is a memory. A command never runs (frame 6b).
 
-1. **"Don't forget <grocery noun>"** ("don't forget the milk"): a memory (frame 6b, as proposed), or the shopping
-   list?
-2. **"I need to X" with a device command** ("I need to set an alarm for 7"). Proposed: a statement (frame 3), which
-   goes to the model. Today it sets the alarm. The alternative is to treat it like D3: a direct request for
-   `set_alarm` / `set_timer` payloads only.
+No decisions are open.
 
 ## References
 

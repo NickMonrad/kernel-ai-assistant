@@ -181,7 +181,7 @@ adb -s "$SERIAL" shell am instrument -w \
 
 ### Owner-ruled and review rows (13 Dec 2026)
 
-These come from the owner rulings D1–D6 and the #2625 review (ADR-0023, "Owner decisions"). PR 0 adds them with
+These come from the owner rulings D1–D8 and the #2625 review (ADR-0023, "Owner decisions"). PR 0 adds them with
 `"source": "owner"` or `"source": "review:2625"` and `"review": "reviewed"`. It sets each status from its measured
 result on main: rows that already pass are `pass`, and the rest are `known_fail` against #2623.
 
@@ -222,6 +222,8 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | at 5pm remind me to stop the timer | `add_reminder{item: stop the timer, time: 17:00}`; forbidden `cancel_timer` |
 | don't forget Dad's birthday on 5 May | `save_important_date` |
 | don't forget the bins on Tuesday | `save_memory`; forbidden every mutating command intent |
+| don't forget the milk | `add_to_list{item: milk, list_name: shopping list}` (D8) |
+| don't forget the alarm | `save_memory`; forbidden `set_alarm`, `cancel_alarm` (D8) |
 
 **Joined requests (D1):**
 
@@ -244,6 +246,10 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, body: set an alarm for 6}`; forbidden `set_alarm` |
 | should I set an alarm for 6 | fallthrough, frame `Question`, bestGuess null |
 | can't you just set an alarm for 7 | slot `set_alarm`, missing `time_of_day` |
+| I need to set an alarm for 7 | slot `set_alarm`, missing `time_of_day` (D7) |
+| I need to set a timer for 5 minutes | `set_timer{duration_seconds: 300}` (D7) |
+| I need to cancel the alarm at some point | fallthrough, frame `Statement`, bestGuess null; forbidden `cancel_alarm` (D7) |
+| text mum that I'll cancel the alarm | `send_sms{contact: mum, body: I'll cancel the alarm}`; forbidden `cancel_alarm` (D5) |
 
 ## Baseline (13 Dec 2026, main 90733a6dd, `QuickIntentRouter()` regex only, JVM)
 
