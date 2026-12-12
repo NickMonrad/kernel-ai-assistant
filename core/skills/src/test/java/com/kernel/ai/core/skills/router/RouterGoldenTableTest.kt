@@ -1,0 +1,96 @@
+package com.kernel.ai.core.skills.router
+
+import com.kernel.ai.core.skills.QuickIntentRouter
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.jupiter.api.Assumptions
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.api.Assertions.assertTrue
+import java.io.File
+import java.util.stream.Stream
+
+/**
+ * JVM runner for the router golden phrase table (#2623). Every row runs through `QuickIntentRouter()` (regex only).
+ *
+ * Gate: a `pass` row must pass; a `known_fail` row must still fail (a ratchet: if it passes, change its status to
+ * `pass`); a `decision` row is reported and skipped, not scored.
+ *
+ * Output: one line `golden: pass X/Y, known_fail Z, decision W` (X/Y = scored rows that route as expected out of
+ * the scored rows, where scored = pass + known_fail), and `build/reports/router-golden/summary.json`.
+ *
+ * Run: ./gradlew :core:skills:testDebugUnitTest --tests '*RouterGoldenTable*'
+ */
+class RouterGoldenTableTest {
+
+    internal class Observed(val row: GoldenRow, val failure: String?, val elapsedMs: Double)
+
+    @TestFactory
+    fun golden(): Stream<DynamicTest> {
+        val text = javaClass.classLoader.getResourceAsStream(RouterGolden.RESOURCE)
+            ?.bufferedReader()?.use { it.readText() }
+            ?: error("missing test resource ${RouterGolden.RESOURCE}")
+        val rows = RouterGolden.parse(text)
+        assertTrue(rows.isNotEmpty(), "golden table is empty")
+        val router = RouterGolden.regexRouter()
+
+        val observed: List<Observed> = rows.map { row: GoldenRow ->
+            val start = System.nanoTime()
+            val result = router.route(row.phrase)
+            val elapsedMs = (System.nanoTime() - start) / 1_000_000.0
+            Observed(row, RouterGolden.check(row, result), elapsedMs)
+        }
+
+        val tests: List<DynamicTest> = observed.map { o: Observed ->
+            DynamicTest.dynamicTest("${o.row.status} ${o.row.id}") {
+                when (o.row.status) {
+                    "pass" -> assertTrue(o.failure == null, "pass row regressed: \"${o.row.phrase}\": ${o.failure}")
+                    "known_fail" -> assertTrue(
+                        o.failure != null,
+                        "known_fail row now passes: change its status to \"pass\" in golden.jsonl (issue ${o.row.issue})",
+                    )
+                    else -> Assumptions.assumeTrue(false, "decision row: reported, not scored")
+                }
+            }
+        }
+
+        val summary: DynamicTest = DynamicTest.dynamicTest("summary") { writeSummary(observed) }
+        return (tests + listOf(summary)).stream()
+    }
+
+    private fun writeSummary(observed: List<Observed>) {
+        val scored = observed.filter { it.row.status != "decision" }
+        val passing = scored.count { it.failure == null }
+        val knownFail = observed.count { it.row.status == "known_fail" }
+        val decision = observed.count { it.row.status == "decision" }
+        val line = "golden: pass $passing/${scored.size}, known_fail $knownFail, decision $decision"
+        println(line)
+
+        val rowsJson = JSONArray()
+        observed.forEach { o ->
+            rowsJson.put(
+                JSONObject()
+                    .put("id", o.row.id)
+                    .put("status", o.row.status)
+                    .put("pass", o.failure == null)
+                    .put("reason", o.failure ?: "")
+                    .put("source", o.row.source)
+                    .put("elapsedMs", o.elapsedMs),
+            )
+        }
+        val bySource = observed.filter { it.row.status != "decision" }.groupBy { it.row.source.substringBefore(':') }
+            .mapValues { (_, v) -> "${v.count { it.failure == null }}/${v.size}" }
+        val summary = JSONObject()
+            .put("line", line)
+            .put("scored", scored.size)
+            .put("passing", passing)
+            .put("knownFail", knownFail)
+            .put("decision", decision)
+            .put("bySourceKind", JSONObject(bySource))
+            .put("regressed", observed.count { it.row.status == "pass" && it.failure != null })
+            .put("fixed", observed.count { it.row.status == "known_fail" && it.failure == null })
+            .put("rows", rowsJson)
+        val dir = File("build/reports/router-golden").apply { mkdirs() }
+        File(dir, "summary.json").writeText(summary.toString(2))
+    }
+}

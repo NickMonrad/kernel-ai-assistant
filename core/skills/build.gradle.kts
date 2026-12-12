@@ -25,6 +25,13 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.all { it.useJUnitPlatform() }
     }
+
+    // Router golden phrase table (#2623): one file, read by the JVM runner here and the device runner in :app.
+    sourceSets.getByName("test") {
+        resources.srcDir("src/sharedTest/resources")
+        java.srcDir("src/sharedTest/java")
+        kotlin.srcDir("src/sharedTest/java")
+    }
 }
 
 dependencies {
