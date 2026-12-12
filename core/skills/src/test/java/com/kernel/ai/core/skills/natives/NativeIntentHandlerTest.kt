@@ -4196,6 +4196,49 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `get_date_diff answers King's Birthday offline even when calendar permission is denied`() {
+        // #2447: a holiday is not a calendar birthday, so no CalendarLookup prompt.
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "King's Birthday"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.DirectReply).content.contains("Jun"), "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff answers Matariki for an explicit year in the table`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Matariki 2027"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertTrue((result as SkillResult.DirectReply).content.contains("Jun"), "result=$result")
+    }
+
+    @Test
+    fun `get_date_diff says Matariki is not set for a year outside the table`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Matariki 2060"))
+
+        assertInstanceOf(SkillResult.DirectReply::class.java, result, "result=$result")
+        assertEquals(
+            "The Matariki date for 2060 isn't set yet.",
+            (result as SkillResult.DirectReply).spokenSummary,
+        )
+    }
+
+    @Test
+    fun `get_date_diff queen's birthday never requests calendar permission`() {
+        stubNoStoredOrCalendarDates(hasCalendarPermission = false)
+
+        val result = handleIntent("get_date_diff", mapOf("target_date" to "Queen's birthday"))
+
+        assertFalse(result is SkillResult.CapabilityRequired, "result=$result")
+    }
+
+    @Test
     fun `get_date_diff resolves Christmas with no stored dates`() {
         coEvery { importantDateRepository.findByLabel(any()) } returns null
         coEvery { importantDateRepository.getAll() } returns emptyList()
