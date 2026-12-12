@@ -2945,8 +2945,15 @@ class NativeIntentHandler @Inject constructor(
         val preferPast = params["direction"] == "since"
         val fromDate = params["from_date"]?.takeIf { it.isNotBlank() }
             ?.let { parseDateString(it) } ?: today
-        val targetDate = parseDateString(targetStr, preferPast = preferPast)
-        ?: run {
+        // #2447: NZ public holidays (King's Birthday, Labour Day, Matariki) are answered offline, before any calendar lookup.
+        val holidayAnswer = NzPublicHolidays.answer(targetStr, params["year"], today, preferPast)
+        if (holidayAnswer is NzHolidayAnswer.NotSet) {
+            val message = "The ${holidayAnswer.holiday.spokenName} date for ${holidayAnswer.year} isn't set yet."
+            return SkillResult.DirectReply(message, spokenSummary = message)
+        }
+        val targetDate = (holidayAnswer as? NzHolidayAnswer.Date)?.date
+            ?: parseDateString(targetStr, preferPast = preferPast)
+            ?: run {
             val selfDateLabel = canonicalSelfImportantDateLabel(targetStr)
             if (selfDateLabel != null) {
                 val message = "I don't know your $selfDateLabel yet. " +
@@ -2954,8 +2961,9 @@ class NativeIntentHandler @Inject constructor(
                 return SkillResult.DirectReply(message, spokenSummary = message)
             }
             val lower = targetStr.lowercase(Locale.ENGLISH)
-            if (isLikelyCalendarDateLabel(lower)) {
+            if (isLikelyCalendarDateLabel(lower) && !NzPublicHolidays.isRoyalBirthday(lower)) {
                 // Only birthday queries read Android Calendar. Other labels get not-found plus Add.
+                // A royal birthday (king's / queen's) is not a calendar birthday, so it never reads the calendar.
                 if (lower.contains("birthday")) {
                     if (!calendarBirthdayLookup.hasPermission()) {
                         return SkillResult.CapabilityRequired(
@@ -3307,7 +3315,8 @@ class NativeIntentHandler @Inject constructor(
             ?.let { stored ->
                 return resolveRecurringDate(stored.month, stored.day, today, preferPast = preferPast)
             }
-        if (s.contains("birthday", ignoreCase = true)) {
+        // A royal birthday ("King's Birthday") is a holiday, not a calendar birthday (#2447).
+        if (s.contains("birthday", ignoreCase = true) && !NzPublicHolidays.isRoyalBirthday(s)) {
             // Strip "birthday" / "'s birthday" suffix and try Room DB by name only.
             // Handles "Freya's birthday" when the stored label is "Freya".
             val namePart = ImportantDateRepository.normalizeLabel(
@@ -3675,6 +3684,10 @@ internal fun resolveHolidayDate(s: String, today: LocalDate, preferPast: Boolean
     val year = today.year
     fun resolveFixedDate(month: Int, day: Int): LocalDate =
         resolveRecurringDate(month, day, today, preferPast = preferPast)
+
+    // #2447: King's Birthday, Labour Day and Matariki. An unset Matariki year returns null.
+    (NzPublicHolidays.answer(s, yearWord = null, today = today, preferPast = preferPast) as? NzHolidayAnswer.Date)
+        ?.let { return it.date }
 
     fun nthWeekday(n: Int, dow: java.time.DayOfWeek, month: java.time.Month, y: Int): LocalDate {
         val first = LocalDate.of(y, month, 1)
