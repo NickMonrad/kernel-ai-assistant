@@ -2282,17 +2282,15 @@ class ChatViewModel @Inject constructor(
                 _voiceCaptureState.value is VoiceCaptureState.Listening ||
                 _voiceCaptureState.value is VoiceCaptureState.Processing)
 
-    /** Modes the chat mic can capture: a dictation, or a command while a slot question is pending. */
+    /** Modes the chat mic can capture: a dictation, a command, or a free-text slot reply while a slot question is pending. */
     private fun isChatMicEvent(mode: VoiceCaptureMode): Boolean =
-        mode == VoiceCaptureMode.Command || mode == VoiceCaptureMode.Dictation
+        mode == VoiceCaptureMode.Command || mode == VoiceCaptureMode.Dictation || mode == VoiceCaptureMode.SlotReply
 
-    /** Slot replies stay Command; any other chat mic press is a dictation (60 s cap, 1.5 s end silence). */
-    private fun chatCaptureMode(): VoiceCaptureMode =
-        if (conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null) {
-            VoiceCaptureMode.Command
-        } else {
-            VoiceCaptureMode.Dictation
-        }
+    /** The mode for a chat mic press; see [chatCaptureModeFor]. */
+    private fun chatCaptureMode(): VoiceCaptureMode = chatCaptureModeFor(
+        pendingSlot = conversationId?.let { slotFillerManager.pendingRequestFor(it) }?.missingSlot?.name,
+        placeDidYouMeanPending = pendingPlaceDidYouMean != null,
+    )
 
     /**
      * #2079: the "Did you mean" question for a navigation or weather place that is a near miss of an NZ
@@ -6602,3 +6600,20 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+/**
+ * Slots whose reply a timer mishear can change: a time or a duration (#2167). Their replies stay Command so the
+ * timer rules run. Any other pending slot is free text (a message body, a note, a list item), so it is SlotReply and
+ * the timer rules never rewrite it.
+ */
+internal val TIMER_REPLY_SLOTS: Set<String> = setOf("time", "time_of_day", "duration", "duration_seconds")
+
+/**
+ * The capture mode for a chat mic press (#2167). A pending timer or duration slot is Command, a free-text slot is
+ * SlotReply, a pending "did you mean" yes/no is Command, and any other press is a Dictation.
+ */
+internal fun chatCaptureModeFor(pendingSlot: String?, placeDidYouMeanPending: Boolean): VoiceCaptureMode = when {
+    pendingSlot != null && pendingSlot in TIMER_REPLY_SLOTS -> VoiceCaptureMode.Command
+    pendingSlot != null -> VoiceCaptureMode.SlotReply
+    placeDidYouMeanPending -> VoiceCaptureMode.Command
+    else -> VoiceCaptureMode.Dictation
+}
