@@ -56,7 +56,7 @@ class KernelAIToolSetUnknownIntentHintTest {
         val hint = toolSet.runIntent("stopwatch_stats", "{}")
 
         assertEquals("error", hint["status"])
-        assertTrue(toolSet.terminalToolIsIntentHint())
+        assertTrue(toolSet.terminalToolIsNoAction())
         assertTrue(toolSet.actionRanInTurn())
     }
 
