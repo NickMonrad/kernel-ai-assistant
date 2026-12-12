@@ -2007,16 +2007,51 @@ class ChatTextUtilsTest {
                 "Here's how I say it: Whakatāne. $TE_AKA_PRONUNCIATION_POINTER",
                 soundAlikeReply("how do you say Wakatane"),
             )
-            assertEquals(
-                "Here's how I say it: Tauranga. $TE_AKA_PRONUNCIATION_POINTER",
-                soundAlikeReply("how do you say Taurange"),
-            )
-            assertEquals(
-                "Here's how I say it: Aotearoa. $TE_AKA_PRONUNCIATION_POINTER",
-                soundAlikeReply("how do you say Aotearowa"),
-            )
+            // "Taurange" passes the spelling gate ("nge"), so only an exact spelling match counts (#2587 H1).
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Taurange"))
             assertEquals("Here's how I say it: Pōwhiri. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Powiri"))
             assertEquals("Here's how I say it: Kererū. $TE_AKA_PRONUNCIATION_POINTER", soundAlikeReply("how do you say Kerreru"))
+            // "Aotearowa" and "Pohiri" are spelled te reo, so only an exact spelling match counts (#2587 H1).
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Aotearowa"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say Pohiri"))
+        }
+
+        @Test
+        fun `spelled te reo words outside the pool keep the pointer and are never corrected to another word`() {
+            listOf("Waitangi", "wairua", "taurapa").forEach { word ->
+                assertEquals(TE_AKA_PRONUNCIATION_POINTER, soundAlikeReply("how do you say $word"), word)
+            }
+            // Two-token "say" questions get no pointer under the existing gate, so this stays null.
+            assertNull(soundAlikeReply("how do you say Te Rangi"))
+        }
+
+        @Test
+        fun `sound keys collapse doubled letters and fold te reo sounds`() {
+            assertEquals("kereru", soundKey("kerreru"))
+            assertEquals("taNihaNer", soundKey("Tangy Hanger"))
+            assertEquals("fanau", soundKey("Whānau"))
+        }
+
+        @Test
+        fun `the distance bound uses the shorter key so Mallory cannot reach Maori`() {
+            assertNull(teReoSoundAlikeMatch("Mallory", listOf("Maori")))
+            // Seven letters against a six-letter te reo key: the shorter key sets the bound, so no edit is allowed.
+            assertNull(teReoSoundAlikeMatch("Kakumar", listOf("Kakuma")))
+        }
+
+        @Test
+        fun `keys under seven letters allow no edit, seven to eight allow one, longer allow two`() {
+            assertNull(teReoSoundAlikeMatch("Kakuri", listOf("Kakuma")))
+            assertNull(teReoSoundAlikeMatch("Cavity", listOf("Kapiti")))
+            assertEquals("Tauranga", teReoSoundAlikeMatch("Taurange", listOf("Tauranga")))
+            assertNull(teReoSoundAlikeMatch("Kakurii", listOf("Kakumaa")))
+            assertEquals("Tangihanga", teReoSoundAlikeMatch("Tangy Hanger", listOf("Tangihanga")))
+        }
+
+        @Test
+        fun `a subject of more than three tokens never takes a sound-alike match`() {
+            assertNull(soundAlikeReply("how do you say Tan gy Han ger"))
+            assertEquals("Tangihanga", teReoSoundAlikeMatch("Tangy Hanger", listOf("Tangihanga")))
         }
 
         @Test
@@ -2029,7 +2064,7 @@ class ChatTextUtilsTest {
         @Test
         fun `an ambiguous sound-alike match falls through to the model`() {
             assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū", "Kōrero")))
-            assertEquals("Kererū", teReoSoundAlikeMatch("Kerero", listOf("Kererū")))
+            assertNull(teReoSoundAlikeMatch("Kerero", listOf("Kererū")))  // six letters: exact sound only
         }
 
         @Test

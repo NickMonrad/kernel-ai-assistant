@@ -1133,10 +1133,13 @@ internal fun soundKey(text: String): String {
 
 private fun soundVowelCount(key: String): Int = key.count { it in "aeiou" }
 
-/** Edit distance allowed between sound keys; short keys must match exactly, so "hangar" never reaches "hanga". */
+/**
+ * Edit distance allowed between sound keys, from the shorter key. Under seven letters the sound must match exactly,
+ * so "hangar" never reaches "hanga" and "cavity" never reaches "Kāpiti" (#2587 review).
+ */
 private fun soundDistanceBound(keyLength: Int): Int = when {
-    keyLength >= 9 -> 2
-    keyLength >= 6 -> 1
+    keyLength >= 8 -> 2
+    keyLength >= 7 -> 1
     else -> 0
 }
 
@@ -1163,14 +1166,34 @@ internal fun teReoSoundAlikeMatch(subject: String, teReoWords: List<String>): St
     val wanted = soundKey(subject)
     if (wanted.length < SOUND_MATCH_MIN_KEY_LENGTH) return null
     val vowels = soundVowelCount(wanted)
-    val bound = soundDistanceBound(wanted.length)
-    val hits = teReoWords
-        .map { word -> Triple(word, nzLookupKey(word), soundKey(word)) }
-        .filter { (_, _, key) -> soundVowelCount(key) == vowels }
-        .map { (word, lookup, key) -> Triple(word, lookup, editDistance(wanted, key)) }
-        .filter { (_, _, distance) -> distance <= bound }
+    // (word, lookup key, distance) for each candidate that passes the first-sound, vowel and bound checks. The bound
+    // comes from the shorter key, so a short English word ("Mallory") cannot reach a shorter te reo word ("Maori")
+    // by one edit. The first sound must match too, so "Lorena" does not reach "Mōrena" (#2587 review L1).
+    val hits = ArrayList<Triple<String, String, Int>>()
+    for (word in teReoWords) {
+        val key = soundKey(word)
+        if (soundVowelCount(key) != vowels || key.first() != wanted.first()) continue
+        val distance = editDistance(wanted, key)
+        if (distance <= soundDistanceBound(minOf(wanted.length, key.length))) {
+            hits += Triple(word, nzLookupKey(word), distance)
+        }
+    }
     val best = hits.minOfOrNull { it.third } ?: return null
     return hits.filter { it.third == best }.distinctBy { it.second }.singleOrNull()?.first
+}
+
+/** Folds te reo spelling for an exact comparison: case, macrons and spacing gone, "wh" as "w", "ng" as "n". */
+private fun foldTeReoSpelling(text: String): String =
+    nzLookupKey(text).replace("wh", "w").replace("ng", "n")
+
+/**
+ * #2587 (review H1): a subject that already passes the te reo spelling gate may match only a word that is equal to it
+ * after [foldTeReoSpelling]. "Waitangi" must not become "Waitaki", so anything else returns null and the pointer applies.
+ */
+internal fun teReoExactSpellingMatch(subject: String, teReoWords: List<String>): String? {
+    val wanted = foldTeReoSpelling(subject)
+    if (wanted.isEmpty()) return null
+    return teReoWords.filter { foldTeReoSpelling(it) == wanted }.distinctBy { nzLookupKey(it) }.singleOrNull()
 }
 
 /** Removes trailing polite or adverb words ("please", "for me", "correctly", "properly", "again"). */
@@ -1219,7 +1242,9 @@ internal fun pronunciationReply(
     if ((pronounceFrame || howDoSubject != null) && spellingTokens(bare).size <= SOUND_MATCH_MAX_TOKENS) {
         val teReoWords = nzTruths.filter(::isCuratedTeReoEntry)
             .map { stripLeadingThe(PARENTHETICAL_NOTE.replace(it.term, "")) } + lexiconWords().filter(::isTeReoSpelling)
-        teReoSoundAlikeMatch(bare, teReoWords)?.let { word ->
+        // A spelled subject only takes an exact spelling match; anything else keeps the pointer below (#2587 H1).
+        val match = if (isTeReoSpelling(bare)) teReoExactSpellingMatch(bare, teReoWords) else teReoSoundAlikeMatch(bare, teReoWords)
+        match?.let { word ->
             return "Here's how I say it: $word. $TE_AKA_PRONUNCIATION_POINTER"
         }
     }
