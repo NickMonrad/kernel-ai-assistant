@@ -865,9 +865,10 @@ class VoiceViewModelTest {
     }
 
     @Test
-    fun `a Kokoro sample refused for memory says why instead of the generic failure`() = runTest {
+    fun `a Kokoro sample refused for memory with the AI model loaded says so`() = runTest {
         modelDownloadStates.value = kokoroDownloaded()
         coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns true
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
@@ -877,10 +878,51 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `a Kokoro sample refused for memory with no AI model loaded drops the model clause`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns false
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_IDLE_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a non-memory Kokoro card sample failure keeps the existing retry line`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("Kokoro engine is not initialized.")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.toggleVoiceSample(VoiceSampleCard.KOKORO)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(SAMPLE_FAILED_MESSAGE, viewModel.uiState.value.voiceSampleError)
+    }
+
+    @Test
+    fun `a non-memory Kokoro sample after a passing check keeps the generic Kokoro line`() = runTest {
+        modelDownloadStates.value = kokoroDownloaded()
+        coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
+        coEvery { kokoroVoiceOutputController.speak(any()) } returns
+            VoiceOutputResult.Unavailable("Kokoro engine is not initialized.")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE, viewModel.uiState.value.kokoroSampleError)
+    }
+
+    @Test
     fun `a Kokoro sample after a passing check refused for memory says why`() = runTest {
         modelDownloadStates.value = kokoroDownloaded()
         coEvery { kokoroVoiceOutputController.measureSpeed(any()) } returns fastKokoro()
         coEvery { kokoroVoiceOutputController.speak(any()) } returns VoiceOutputResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE)
+        every { kokoroVoiceOutputController.isAiModelLoaded() } returns true
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.setVoiceOutputEngine(VoiceOutputEngine.KokoroExperimental)

@@ -914,7 +914,7 @@ class VoiceViewModel @Inject constructor(
 
     /** Why a Kokoro sample did not play: the memory refusal names the cause (#2586), anything else keeps the generic line. */
     private fun kokoroSampleFailure(message: String): String =
-        if (VoiceOutputCopy.isKokoroMemoryRefusal(message)) VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE else VoiceOutputCopy.KOKORO_SAMPLE_FAILED_MESSAGE
+        VoiceOutputCopy.kokoroSampleFailure(message, aiModelLoaded = kokoroVoiceOutputController.isAiModelLoaded())
 
     private suspend fun applyKokoroCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so it is cached either way (#2174).
@@ -1122,7 +1122,7 @@ class VoiceViewModel @Inject constructor(
                         activeSampleVoice = null,
                         voiceSampleError = (result as? VoiceOutputResult.Unavailable)?.let {
                             if (card == VoiceSampleCard.KOKORO && VoiceOutputCopy.isKokoroMemoryRefusal(it.message)) {
-                                VoiceOutputCopy.KOKORO_SAMPLE_MEMORY_MESSAGE
+                                kokoroSampleFailure(it.message.orEmpty())
                             } else {
                                 SAMPLE_FAILED_MESSAGE
                             }
