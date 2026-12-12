@@ -65,3 +65,4 @@ one's status to `superseded by ADR-NNNN`. Fixing typos and adding references is 
 | [0019](0019-app-owned-alarms-and-exact-alarm.md) | Alarms and timers run on Jandal's own clock backend; exact alarms use USE_EXACT_ALARM | accepted |
 | [0020](0020-release-scope-for-models-and-voices.md) | A model, voice or speech engine ships in release only after four gates | accepted |
 | [0021](0021-read-and-reply-to-messages.md) | Jandal will read the user's messages and reply to them (method open) | proposed (#1822) |
+| [0022](0022-gpu-activation-precision.md) | GPU engines use FP32 activations only on Qualcomm flagships with 10 GiB+ RAM; everything else keeps the LiteRT default | accepted |
