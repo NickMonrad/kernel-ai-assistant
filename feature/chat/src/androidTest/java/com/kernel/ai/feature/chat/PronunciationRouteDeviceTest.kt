@@ -41,6 +41,19 @@ class PronunciationRouteDeviceTest {
     }
 
     @Test
+    fun english_vocabulary_and_te_reo_mention_run_on_android() {
+        // #2602: the bundled vocab.txt is read through the app's AssetManager, and the "te reo" mention regex runs here.
+        PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
+        assertTrue(PronunciationWords.isEnglishWord("tomato"))
+        assertFalse(PronunciationWords.isEnglishWord("wairua"))
+        assertNull(pronunciationReply("how do you say tomato", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertNull(pronunciationReply("how do you pronounce karate", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say wairua", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tomato te reo", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tomato Maori", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+    }
+
+    @Test
     fun spelling_gate_runs_on_android_regex() {
         assertTrue(isTeReoSpelling("tangihanga"))
         assertTrue(isTeReoSpelling("“pōwhiri”"))

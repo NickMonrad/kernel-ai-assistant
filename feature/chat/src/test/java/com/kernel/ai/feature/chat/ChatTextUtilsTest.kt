@@ -2056,7 +2056,8 @@ class ChatTextUtilsTest {
                 pronunciationReply("how do you say hi", teReoEntries),
                 pronunciationReply("Jandal, how do you say hi", teReoEntries),
             )
-            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, how do you say hi", teReoEntries))
+            // #2602: "hi" is a common English word, so it goes to the model rather than the Te Aka pointer.
+            assertNull(pronunciationReply("Jandal, how do you say hi", teReoEntries, isEnglishWord = isCommonEnglish))
             assertNull(pronunciationReply("Jandal, how do you say hello", teReoEntries))
             assertNull(pronunciationReply("Hey Jandal, say hi", teReoEntries))
             assertNull(pronunciationReply("Jandal, can you pronounce hello", teReoEntries))
@@ -2386,6 +2387,60 @@ class ChatTextUtilsTest {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say tangihanga", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how would you say Matariki?", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do I say tangihanga", teReoEntries))
+        }
+
+        // #2602: a stand-in for the bundled English vocabulary (whole words), injected so the JVM test is deterministic.
+        private val commonEnglish = setOf(
+            "tea", "pie", "tomato", "karate", "kiwi", "necessary", "nike", "hawaii", "mario", "tango", "mango",
+            "hi", "hello", "sauce", "tomato", "hanger", "tangy", "hangar", "monkey", "kai", "mana",
+        )
+
+        private val isCommonEnglish: (String) -> Boolean = { word -> commonEnglish.contains(word.lowercase()) }
+
+        private fun englishGateReply(text: String): String? =
+            pronunciationReply(text, teReoEntries, isEnglishWord = isCommonEnglish)
+
+        @Test
+        fun `english words that pass the phonotactic gate get no te reo pointer`() {
+            listOf(
+                "how do you say tea", "how do you pronounce pie", "how do you say tomato", "how do you pronounce karate",
+                "how do you say kiwi", "how do you pronounce Nike", "how do you say Hawaii", "how do you pronounce Mario",
+                "how do you say Tango", "how do you say mango", "can you pronounce tomato", "how is tomato pronounced",
+                "how do you pronounce tomato sauce", "how do you say Tango Hanger", "how do you pronounce hi",
+                "Kia ora Jandal, how do you say tomato", "how do you say tomato please",
+            ).forEach { question ->
+                assertNull(englishGateReply(question), question)
+            }
+        }
+
+        @Test
+        fun `te reo words with a macron, a wh or unlisted te reo spellings keep the pointer`() {
+            listOf(
+                "how do you say pōwhiri", "how do you pronounce Māori",
+                "how do you say wairua", "how do you pronounce taurapa", "how do you say Waitangi",
+                "how do you say tangihanga", "how do you pronounce Matariki",
+            ).forEach { question ->
+                assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply(question), question)
+            }
+        }
+
+        @Test
+        fun `a te reo or Maori mention in the question keeps the pointer for an english-shaped word`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce tomato te reo"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce tomato Maori"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce karate, te reo?"))
+            // "in" is the other-language phrase, so this stays null whatever the subject.
+            assertNull(englishGateReply("how do you say tomato in Japanese"))
+            assertNull(englishGateReply("how do you say tomato in te reo"))
+        }
+
+        @Test
+        fun `an english word that is a curated te reo entry still gets the curated reply`() {
+            val haka = listOf(entry("nz_h", "Haka", "A ceremonial dance.", category = "te_ao_maori"))
+            assertEquals(
+                "Here's how I say it: Haka. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you say haka", haka, isEnglishWord = isCommonEnglish),
+            )
         }
 
         @Test
