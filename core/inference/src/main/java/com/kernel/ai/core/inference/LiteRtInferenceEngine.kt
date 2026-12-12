@@ -3197,15 +3197,13 @@ class LiteRtInferenceEngine @Inject constructor(
 
 /**
  * The config for a one-shot (`generateOnce`) call: the chat config with [systemPrompt] (when non-blank) and
- * [thinkingEnabled] applied. A one-shot with its own system prompt (the JSON extractors) drops the chat's tool
- * provider (#2550): with tools, E-2B runs under tool-constrained decoding and returned blank JSON (#2487).
- * A one-shot without a system prompt (the chat title call, and the tool-execution contract) keeps the chat config.
+ * [thinkingEnabled] applied. A one-shot never carries the chat's tool provider (#2550): its prompt can contain the
+ * user's own messages, so the model must not be able to call a device action or a network tool while it generates.
+ * With no tools the conversation also runs without tool-constrained decoding (#2487).
  */
-internal fun oneShotConfigFor(chat: ModelConfig, systemPrompt: String?, thinkingEnabled: Boolean): ModelConfig {
-    val prompt = systemPrompt?.takeIf { it.isNotBlank() }
-    return chat.copy(
-        systemPrompt = prompt ?: chat.systemPrompt,
+internal fun oneShotConfigFor(chat: ModelConfig, systemPrompt: String?, thinkingEnabled: Boolean): ModelConfig =
+    chat.copy(
+        systemPrompt = systemPrompt?.takeIf { it.isNotBlank() } ?: chat.systemPrompt,
         thinkingEnabled = thinkingEnabled,
-        toolProvider = if (prompt != null) null else chat.toolProvider,
+        toolProvider = null,
     )
-}

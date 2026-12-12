@@ -27,9 +27,9 @@ class OneShotConfigTest {
     }
 
     @Test
-    fun `one-shot without a system prompt keeps the chat tool provider`() {
-        assertEquals(tools, oneShotConfigFor(chat, systemPrompt = null, thinkingEnabled = false).toolProvider)
-        assertEquals(tools, oneShotConfigFor(chat, systemPrompt = " ", thinkingEnabled = false).toolProvider)
+    fun `one-shot without a system prompt also drops the chat tool provider`() {
+        assertNull(oneShotConfigFor(chat, systemPrompt = null, thinkingEnabled = false).toolProvider)
+        assertNull(oneShotConfigFor(chat, systemPrompt = " ", thinkingEnabled = false).toolProvider)
     }
 
     @Test
