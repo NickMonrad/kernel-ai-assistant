@@ -18,7 +18,7 @@ gates every PR in CI. The phone run checks the same rows under Android's ICU reg
 ```json
 {"id":"remind.time_first.5pm_call_mum","phrase":"set a reminder for 5pm to call mum","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","source":"issue:2615","tags":["frame:remind"],"config":"regex"}
 {"id":"frame.remember_that.alarm_statement","phrase":"remember that I set an alarm for 7","expect":{"route":"not","forbidden":["set_alarm","cancel_alarm"]},"status":"known_fail","source":"issue:2622","tags":["frame:remember_that"],"config":"regex"}
-{"id":"lists.dont_forget_add.milk","phrase":"don't forget to add milk","expect":{"route":"slot","intent":"add_to_list","slots":{"item":"milk"},"missing":"list_name"},"status":"known_fail","source":"harness:lists","tags":["frame:dont_forget"],"config":"regex"}
+{"id":"lists.dont_forget_add.milk","phrase":"don't forget to add milk","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"milk","list_name":"shopping list"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
 ```
 
 ### Fields
@@ -99,6 +99,31 @@ adb -s "$SERIAL" shell am instrument -w \
 3. **Issues and reviews.** #2615, #2617, #2619, #2620, #2622, and the frame and clause phrases from the reviews of
    #2582, #2607 / #2614 and #2610 / #2613.
 4. **New bugs.** Every routing bug report adds a row before its fix.
+
+### Owner-ruled rows (13 Dec 2026)
+
+The owner ruled that "don't forget to X" is an action ([ADR-0023](../adr/0023-router-lead-frame-clause-pipeline.md),
+frame 7a). These rows go in the table as written, with status `known_fail`. Today's result on main (JVM, regex only)
+is noted after each row:
+
+```json
+{"id":"frame.dont_forget_to.todo.call_mum","phrase":"don't forget to call mum","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"call mum","list_name":"to-do list"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
+{"id":"frame.dont_forget_to.reminder.call_mum_at_5","phrase":"don't forget to call mum at 5","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
+{"id":"frame.dont_forget_to.shopping.buy_milk","phrase":"don't forget to buy milk","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"milk","list_name":"shopping list"}},"status":"known_fail","issue":2623,"source":"owner","tags":["frame:dont_forget_to"],"config":"regex"}
+{"id":"frame.dont_forget_that.memory.bins_tuesday","phrase":"don't forget that the bins go out Tuesday","expect":{"route":"intent","intent":"save_memory","slots":{"content":"the bins go out Tuesday"}},"status":"pass","source":"owner","tags":["frame:dont_forget_that"],"config":"regex"}
+```
+
+Today's results:
+
+- "don't forget to call mum" → `save_memory{content = "to call mum"}`. Fails.
+- "don't forget to call mum at 5" → `save_memory{content = "to call mum at 5"}`. Fails.
+- "don't forget to buy milk" → `save_memory{content = "to buy milk"}`. Fails.
+- "don't forget that the bins go out Tuesday" → `save_memory{content = "the bins go out Tuesday"}`. Passes.
+
+Notes on the expected values:
+
+- "At 5" resolves to 17:00. That matches today's result for "remind me to call mum at 5".
+- The to-do list is named "to-do list", as in today's "add call mum to my to-do list".
 
 ## Baseline (13 Dec 2026, main 90733a6dd, `QuickIntentRouter()` regex only, JVM)
 

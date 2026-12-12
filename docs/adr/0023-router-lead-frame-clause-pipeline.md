@@ -113,12 +113,13 @@ matches owns the result. These are the rules:
 | # | Frame | Shapes (examples) | Result | Replaces |
 |---|---|---|---|---|
 | 1 | Paste | over 200 characters | Only a whole-input reminder, SMS, email, note, memory or list payload. Otherwise the model. | #2455 guards (kept as they are) |
-| 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb | The model, unclassified | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
+| 2 | Negation | "don't / never / can't / I didn't / it isn't" + verb. "Don't forget" and "don't let me forget" are not negations: they go to frames 5–7. | The model, unclassified | `NEGATED_COMMAND_HEAD_RE` (#2566), the negation half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `DND_NEGATION_OR_SCHEDULE_RE` (#2292), `NEGATED_LIST_MENTION_RE` (#2155) |
 | 3 | Statement / past | "I set an alarm for 7", "I already stopped the timer", "my alarm is set for 7" | A statement with "remember/note" → frame 6. Otherwise the model, unclassified. | `PAST_CANCEL_RE` (#2217) |
 | 4 | Question | "should I…", "did I…", "how do I…", "what happens if I…" | A question may answer with a **read-only** intent (weather, time, battery, list items, timer remaining). It never gets a mutating intent (set, cancel, add, remove, send, call, toggle). Otherwise the model, unclassified. | The question half of `TIMER_CANCEL_VETO_LEAD_RE` (#2205), `TRACK_QUESTION_OR_LIST_RE` (#2475) |
 | 5 | Remind | "remind me (at T) to X", "set / add / make a reminder (for / at T) to X", "reminder to X", "remember to / don't forget to remind me to X", "don't let me forget to X" | `add_reminder{item = X verbatim, time / day from the frame}`. With no time it is `NeedsSlot(time)`, as today. X is never routed. | `REMIND_CANCEL_TASK_RE` + `REMIND_CANCEL_BLOCKED_INTENTS` (#2582), `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE` (#2567); #2615; `REMEMBER_CANCEL_TASK_RE` (#2614, if merged) |
-| 6 | Remember-that / note-that | "remember (that) S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
-| 7 | Remember-to / don't-forget-to | "remember to X", "don't forget to X" | X = "add <items> (to <list>)" → `add_to_list` (owner, #2610). X = "remind me …" → frame 5. Anything else → `save_memory{content = "to X"}` (today's behaviour). X never runs. A time inside X is an **open decision** (see below). | `forgetToAddRewrite` and its exclusion lists (#2613), #2619 |
+| 6 | Remember-that / note-that | "remember (that) S", "don't forget that S", "note that S", "keep in mind S" | `save_memory{content = S}`. S is never routed. | Part of the save_memory patterns; #2622 (first phrase) |
+| 7a | Don't-forget-to (owner rule, 13 Dec) | "don't forget to X" | An action, not a memory. X never runs as a command. **With a time or day in X** ("…to call mum at 5") → `add_reminder{item = X without the time, time / day}`, a reminder that notifies. **Grocery-shaped X, no list named** ("…to add milk", "…to buy milk", "…to pick up eggs") → `add_to_list{item, list_name = "shopping list"}`. **A list named** ("…to add milk to the party list") → that list. **Anything else, no time** ("…to call mum") → `add_to_list{item = X, list_name = "to-do list"}`. "…to remind me to X" → frame 5. | `forgetToAddRewrite` and its exclusion lists (#2613), the "don't forget to" half of the save_memory patterns, #2619 |
+| 7b | Remember-to | "remember to X" | **Open decision** (below). It is likely the same as 7a by analogy. Until the owner rules: "remember to remind me to X" → frame 5, and anything else → `save_memory{content = "to X"}` (today's behaviour). X never runs. | `REMEMBER_CANCEL_TASK_RE` (#2614) |
 | 8 | Forget | "forget that Q", "forget what I said about Q" | `forget_memory`, with today's vetoes (#2581) | `FORGET_*` vetoes. The recursive `routeUnguarded` call goes. |
 | 9 | Message | "text / message / tell / ask / email <contact> (that / to / saying) BODY" | `send_sms` / `send_email{contact, body = BODY}` (user-mediated, `ACTION_SENDTO`). If no contact parses, the model. BODY is never routed. | New; "text mum that I'll cancel the alarm" |
 | 10 | Content | "write down X", "save / make a note (to / that) X", "note to self X", "add / put X to / on my <list>" | `create_note` / `add_to_list` with X verbatim. X's command never runs. | New |
@@ -133,6 +134,11 @@ General rules:
 - **The classifier never sees a framed input.** The frame decides before Stage 2.
 - **Detection.** A frame is found by its head, a closed list of words at the start of the lead-stripped text or of a
   clause. Use token checks where possible, as `StoredValueRecall` does, and short anchored regexes otherwise.
+- **Grocery-shaped (frame 7a).** The verb is "add", "buy", "pick up" or "grab", followed by item words and no second
+  verb. Example: "buy milk" and "add 2 litres of milk" are grocery-shaped. "Buy a present for Sarah" also goes to the
+  shopping list. "Get" is left out because "get the car serviced" is a to-do. Rows pin the boundary cases. The time
+  test reuses the reminder time extractor: a clock time, a day, or "tonight", "tomorrow" and so on. A day with no
+  time asks for the time, as `add_reminder` does today.
 - **Frames don't nest.** A remind frame's payload is taken verbatim. A frame inside it ("remind me to remember to
   …") is not parsed again.
 
@@ -179,7 +185,7 @@ deleted only when the table passes with that guard removed.
 | 1 | Lead step (`RouterLeads`), shared with feature/chat | #2620; "kia ora Jandal, remind me to cancel the alarm" | `WAKE_LEAD_RE` + `INTENT_PREFIX_RE` (merged), `PRONOUNCE_GREETING_LEAD`, the per-pattern optional "please / can you / kia ora" leads (removed gradually) |
 | 2 | Frames 2–4: negation, statement, question | "should I set an alarm", "did I set an alarm" | `NEGATED_COMMAND_HEAD_RE` (moved, not lost), `PAST_CANCEL_RE`, the veto halves of `TIMER_CANCEL_VETO_LEAD_RE`, `DND_NEGATION_OR_SCHEDULE_RE`, `TRACK_QUESTION_OR_LIST_RE`, and the repeated classifier-stage copies (6040–6075) |
 | 3 | Frame 5: remind | #2615, #2582 rows, #2622 (second half, with step 3) | `REMIND_CANCEL_TASK_RE`, `REMIND_CANCEL_BLOCKED_INTENTS`, `FORGET_TO_REMIND_RE`, `LET_ME_FORGET_RE`, `CANCEL_ALARM_OR_TIMER_TASK_RE`, `REMEMBER_CANCEL_TASK_RE` |
-| 4 | Frames 6–8: remember, don't forget, forget | #2622 (first half), #2610, #2619 (with bulk add) | `forgetToAddRewrite` + `ADD_ITEM_NOT_LIST_RE` + `NEGATION_IN_ITEM_RE` (#2613), `FORGET_AND_COMMAND_RE`, `FORGET_COMMAND_START_RE`, the recursive veto |
+| 4 | Frames 6–8: remember, don't forget, forget | #2622 (first half), #2610, #2619 (with bulk add), the owner's "don't forget to" rows | `forgetToAddRewrite` + `ADD_ITEM_NOT_LIST_RE` + `NEGATION_IN_ITEM_RE` (#2613), `FORGET_AND_COMMAND_RE`, `FORGET_COMMAND_START_RE`, the recursive veto |
 | 5 | Frames 9–10: message, content | "text mum that …", "save a note to …" | — |
 | 6 | Step 3: clause split (after the owner decision) | joined requests | The "and set …" half of `TIMER_NAME_UNSAFE_RE`, the set/create lookahead in `ALARM_CANCEL_CLAUSE_RE`, the lookahead in `STT_COMMAND_PAUSE_COMMA_RE` |
 | 7+ | Step 4 tightening and new phrasings as ordinary pattern fixes | #2617 (cross / strike off), "switch off the timer", "add party pies" → calendar (#2619) | Per row |
@@ -232,7 +238,10 @@ so a device regression can be compared with the old path.
 ## Open owner decisions
 
 1. **Joined requests.** "Remember to buy milk, and stop the timer". Options: do both, ask, or hand to the model.
-2. **A time inside "remember to / don't forget to X".** "remember to call mum at 5": a reminder or a memory?
+2. **"Remember to X".** "remember to call mum at 5": a reminder or a memory? "Don't forget to X" is **answered**
+   (owner, 13 Dec; frame 7a): it is an action. With a time it is a reminder. With no time it is a to-do list item,
+   and grocery-shaped items go to the shopping list. "Don't forget that S" stays a memory. "Remember to X" is still
+   open. It is likely the same by analogy.
 3. **"Remember to set an alarm for 7".** A memory, or an alarm? Today it asks for the alarm time.
 4. **Conditional commands.** "If it rains tomorrow, set an alarm for 6": the model, or ask?
 5. **Message frame with a command body.** "tell Sarah to set an alarm for 6": draft a text to Sarah, or the model?
