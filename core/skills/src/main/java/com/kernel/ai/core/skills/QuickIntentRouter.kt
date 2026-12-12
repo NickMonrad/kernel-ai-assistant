@@ -257,7 +257,28 @@ class QuickIntentRouter(
             val task = it.groupValues[2]
             return if (isAlarmOrTimerCancel(task)) text else it.groupValues[1] + "remind me to " + task
         }
-        return text
+        return forgetToAddRewrite(text)
+    }
+
+    // #2610 — "don't forget to add milk" and "don't forget to add milk to my|the (shopping) list" are list adds (owner,
+    // 13 Dec). Rewritten to the plain "add X to my|the … list" form so the existing add_to_list patterns route it. Only
+    // "add" is covered: "buy", "get" and other "don't forget …" phrases stay memory saves. A reminder, alarm, timer,
+    // note or calendar item stays unchanged, and so does "to … notes" (no list suffix and no " to " in the item).
+    private val FORGET_TO_ADD_RE = Regex(
+        """^(?:please\s+)?(?:don['’]t|do\s+not)\s+forget\s+to\s+add\s+((?:(?!\s+to\s).)+?)(?:\s+to\s+((?:my|the)\s+(?:[\w'’-]+\s+)?list))?\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADD_ITEM_NOT_LIST_RE = Regex(
+        """\b(?:reminders?|alarms?|timers?|notes?|calendar|appointments?|meetings?|events?)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun forgetToAddRewrite(text: String): String {
+        val match = FORGET_TO_ADD_RE.matchEntire(text) ?: return text
+        val item = match.groupValues[1].trim()
+        if (item.isEmpty() || ADD_ITEM_NOT_LIST_RE.containsMatchIn(item)) return text
+        val list = match.groupValues[2].takeIf { it.isNotEmpty() } ?: "my list"
+        return "add $item to $list"
     }
 
     private fun isAlarmOrTimerCancel(task: String): Boolean =
@@ -5978,7 +5999,9 @@ class QuickIntentRouter(
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
         val longInput = trimmed.length > LONG_INPUT_CHARS
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
-        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized)
+        // #2610 — "don't forget to add milk to my list" is a list add, not a negated list mention, once it is rewritten.
+        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized) &&
+            forgetToAddRewrite(regexNormalized) == regexNormalized
         // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
         // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
         val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(regexNormalized)

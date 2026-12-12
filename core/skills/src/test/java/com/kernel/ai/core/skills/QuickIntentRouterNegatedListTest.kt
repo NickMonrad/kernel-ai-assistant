@@ -188,14 +188,39 @@ class QuickIntentRouterNegatedListTest {
     }
 
     @Nested
-    @DisplayName("\"don't forget\" stays a memory write, not a list write")
-    inner class ForgetIsMemory {
+    @DisplayName("#2610 — \"don't forget to add X\" is a list add; other \"don't forget\" phrases stay memory writes")
+    inner class ForgetToAddIsList {
 
-        @Test
-        fun `don't forget to add milk to my list routes to save_memory`() {
-            val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, regexOnlyRouter.route("don't forget to add milk to my list"))
-            assertEquals("save_memory", match.intent.intentName)
-            assertEquals("to add milk to my list", match.intent.params["content"])
+        @ParameterizedTest(name = "\"{0}\" routes to add_to_list")
+        @ValueSource(
+            strings = [
+                "don't forget to add milk",
+                "don’t forget to add milk",
+                "don't forget to add milk to my list",
+                "don’t forget to add milk to my list",
+                "don't forget to add milk to the shopping list",
+                "don’t forget to add milk to the shopping list",
+                "Don't forget to add milk.",
+                "please don't forget to add milk",
+            ],
+        )
+        fun `don't forget to add X routes to add_to_list`(input: String) {
+            assertEquals("add_to_list", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
+        }
+
+        @ParameterizedTest(name = "\"{0}\" stays save_memory")
+        @ValueSource(
+            strings = [
+                "don't forget I have a dentist appointment",
+                "don't forget that my code is 1234",
+                "don't forget to buy milk",
+                "remember to buy milk",
+                "note that the bins go out Tuesday",
+            ],
+        )
+        fun `other forget, remember and note phrases stay memory writes`(input: String) {
+            val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, regexOnlyRouter.route(input), "route for '$input'")
+            assertEquals("save_memory", match.intent.intentName, "intent for '$input'")
         }
     }
 
