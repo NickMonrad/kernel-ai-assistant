@@ -235,6 +235,7 @@ class ChatViewModelIntroTest {
         mealPlannerCoordinator = mealPlannerCoordinator,
         placeDidYouMeanSuggester = suggester,
         placeQuestionOffers = PlaceQuestionOffers(),
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
     )
 
     private fun TestScope.send(vm: ChatViewModel, text: String) {
