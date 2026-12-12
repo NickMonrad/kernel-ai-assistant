@@ -1,0 +1,107 @@
+package com.kernel.ai.core.skills
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+
+/**
+ * #2582 — a remind-me whose task is a stop, cancel, clear, dismiss, delete or switch-off of an alarm or timer is a
+ * reminder about that task. It never routes to set_alarm, set_timer, cancel_alarm or cancel_timer. The regex layer
+ * falls through to the model. Also covers the #2584 follow-ups: the "I'd like" veto and "what I said about" as explicit
+ * memory phrasing.
+ *
+ * The router is built without a classifier, so a RegexMatch or NeedsSlot proves the pattern decided the route.
+ */
+class QuickIntentRouterRemindCancelTest {
+
+    private val router = QuickIntentRouter()
+
+    private fun routedIntent(input: String): String? = routedIntent(router, input)
+
+    @ParameterizedTest(name = "[{index}] \"{0}\" never runs an alarm or timer command")
+    @ValueSource(
+        strings = [
+            "remind me to cancel the alarm for 7",
+            "remind me to delete the alarm for 7",
+            "remind me to stop the alarm at 7",
+            "remind me to clear the alarm",
+            "remind me to dismiss the alarm",
+            "remind me to remove the alarm for 7 tomorrow",
+            "remind me to turn off the alarm at 6 tomorrow",
+            "remind me to switch off the timer",
+            "remind me to stop the timer",
+            "remind me to cancel my timer",
+            "remember to remind me to stop the timer",
+            "don't forget to remind me to cancel the alarm for 7",
+            "can you remind me to switch off the timer",
+            "Remind me to turn off the alarm",
+        ],
+    )
+    fun remindWithAStopTaskNeverRunsAnAlarmOrTimerCommand(input: String) {
+        // Every classifier answer is tried: a remind-cancel never reaches the classifier, so none of them can win.
+        listOf(null, "set_alarm", "cancel_alarm", "cancel_timer", "set_timer").forEach { answer ->
+            val withClassifier = QuickIntentRouter(classifier = answer?.let(::classifierReturning))
+            val routed = routedIntent(withClassifier, input)
+            assertFalse(routed in ALARM_OR_TIMER_COMMANDS, "\"$input\" with $answer routed to $routed")
+            assertTrue(
+                routed == null || routed == "add_reminder",
+                "\"$input\" with $answer must fall through or make a reminder, was $routed",
+            )
+        }
+    }
+
+    private fun classifierReturning(intentName: String) = object : QuickIntentRouter.IntentClassifier {
+        override fun classify(input: String) =
+            QuickIntentRouter.IntentClassifier.Classification(intentName, 0.95f)
+    }
+
+    private fun routedIntent(router: QuickIntentRouter, input: String): String? =
+        when (val result = router.route(input)) {
+            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.intentName
+            is QuickIntentRouter.RouteResult.ClassifierMatch -> result.intent.intentName
+            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
+            else -> null
+        }
+
+    @Test
+    fun genuineAlarmAndTimerCommandsStillRoute() {
+        assertEquals("cancel_alarm", routedIntent("cancel the alarm for 7"))
+        assertEquals("cancel_timer", routedIntent("stop the timer"))
+        assertEquals("set_alarm", routedIntent("set an alarm for 7"))
+    }
+
+    @Test
+    fun remindWithAFutureTaskStillMakesAReminderOrAlarm() {
+        assertEquals("add_reminder", routedIntent("remind me at 7 to call mum"))
+    }
+
+    @Test
+    fun iWouldLikeWithoutASpaceIsAFirstPersonRequestNotAMemory() {
+        listOf(
+            "forget that I'd like a timer for 5 minutes",
+            "forget that I’d like a timer for 5 minutes",
+            "forget that I would like a timer for 5 minutes",
+        ).forEach { input ->
+            val routed = routedIntent(input)
+            assertFalse(routed == "forget_memory", "\"$input\" must not route to forget_memory, was $routed")
+        }
+    }
+
+    @Test
+    fun forgetWhatISaidAboutTheTimerIsExplicitMemory() {
+        val result = assertInstanceOf(
+            QuickIntentRouter.RouteResult.RegexMatch::class.java,
+            router.route("forget what I said about the timer"),
+        )
+        assertEquals("forget_memory", result.intent.intentName)
+        assertEquals("the timer", result.intent.params["query"])
+    }
+
+    private companion object {
+        val ALARM_OR_TIMER_COMMANDS = setOf("set_alarm", "cancel_alarm", "cancel_timer", "cancel_timer_named", "set_timer")
+    }
+}
