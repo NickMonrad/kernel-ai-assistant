@@ -16,6 +16,7 @@ import com.kernel.ai.core.voice.kokoro.readPeakMemoryMb
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -65,6 +67,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     internal var loadBudgetMs: Long = NATIVE_LOAD_BUDGET_MS
     /** Test seam (#2327): production loads the ORT runner; tests substitute one whose load blocks. */
     internal var runnerFactory: (File) -> InflectMicroOnnxRunner = { InflectMicroOnnxRunner(it) }
+    /** Test seam (#2501): the eSpeak phonemiser used by the load check and the priming synthesis. */
+    internal var phonemizer: (String, File) -> String = { text, dataDirectory -> InflectPhonemizer.phonemize(text, dataDirectory) }
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
@@ -117,6 +121,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
             } else {
                 null
             }
+            // Only the reply's first text gets the short first chunk (#2505); later appends keep the ordinary size.
+            val firstTextPending = AtomicBoolean(true)
             val reply = VoiceReplyStream(
                 engine = "Inflect",
                 spokenText = request.text,
@@ -124,7 +130,17 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 isCurrent = { isCurrent(generation) },
                 unavailable = unavailable,
                 chunker = { text, onSkip ->
-                    InflectMicroTextFrontend.speechPieces(text, DateTimeDisplaySettings.current().twentyFourHour, onSkip) { chunkText ->
+                    val firstChunkMaxChars = if (firstTextPending.getAndSet(false)) {
+                        InflectMicroTextFrontend.MAX_FIRST_SPEECH_CHUNK_CHARS
+                    } else {
+                        null
+                    }
+                    InflectMicroTextFrontend.speechPieces(
+                        text,
+                        DateTimeDisplaySettings.current().twentyFourHour,
+                        onSkip,
+                        firstChunkMaxChars = firstChunkMaxChars,
+                    ) { chunkText ->
                         InflectMicroTextFrontend.applyPhonemeOverrides(
                             withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs(chunkText.length), onStuck = { markPhonemizerWedged() }) {
                                 InflectPhonemizer.phonemize(chunkText, checkNotNull(prepared).dataDirectory)
@@ -279,6 +295,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             return VoiceOutputResult.Unavailable("Missing Sherpa eSpeak data directory.")
         }
         val modelDirectory = InflectMicroModelSpec.modelDirectory(context)
+        var freshRunner: InflectMicroOnnxRunner? = null
         if (runner == null || runnerDirectory?.absolutePath != modelDirectory.absolutePath) {
             // Reply-time load gate, as Kokoro's (#2170): a full load needs free memory, or the reply falls back (#2494).
             val snapshot = memoryGate.snapshot()
@@ -302,6 +319,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 return VoiceOutputResult.Unavailable("Inflect model initialization failed: ${error.message}")
             }
             runnerDirectory = modelDirectory
+            freshRunner = runner
             VoiceOutputTrace.logLoad("inflect", memBefore, procBefore, loadStart)
         }
         if (frontendDataDirectory?.absolutePath != dataDirectory.absolutePath) {
@@ -309,14 +327,53 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 // This call verifies that the installed AAR contains the narrow JNI symbol before
                 // the user selects the engine; it does not synthesize or allocate model tensors.
                 withNativeSynthesisWatchdogBlocking("Inflect", nativeSynthesisBudgetMs("test".length), onStuck = { markPhonemizerWedged() }) {
-                    InflectPhonemizer.phonemize("test", dataDirectory)
+                    phonemizer("test", dataDirectory)
                 }
             } catch (error: Exception) {
                 return VoiceOutputResult.Unavailable(error.message ?: "Inflect phonemizer unavailable.")
             }
             frontendDataDirectory = dataDirectory
         }
+        freshRunner?.let { primeAfterLoad(it, dataDirectory) }
         return VoiceOutputResult.Spoken
+    }
+
+    /**
+     * One silent synthesis after a fresh load (#2501), so the first reply does not pay the cold ORT and phonemiser
+     * costs. It runs in the background: the load returns at once and a reply is never blocked by a failed prime.
+     */
+    private fun primeAfterLoad(loaded: InflectMicroOnnxRunner, dataDirectory: File) {
+        playbackScope.launch {
+            try {
+                primeRunner(loaded, dataDirectory)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Inflect priming failed; the first reply pays the cold cost", error)
+            }
+        }
+    }
+
+    /** Synthesises [PRIME_TEXT] under the synthesis lock and watchdog, as a reply does; the audio is discarded. */
+    private suspend fun primeRunner(loaded: InflectMicroOnnxRunner, dataDirectory: File) {
+        synthesisLock.withLock {
+            // Unloaded or replaced before the lock was free: nothing to prime.
+            if (runner !== loaded || runnerWedged) return@withLock
+            val started = System.currentTimeMillis()
+            val phonemes = InflectMicroTextFrontend.applyPhonemeOverrides(
+                withNativeSynthesisWatchdog("Inflect", nativeSynthesisBudgetMs(PRIME_TEXT.length), onStuck = { markPhonemizerWedged() }) {
+                    phonemizer(PRIME_TEXT, dataDirectory)
+                },
+            )
+            loaded.resetCancellation()
+            withNativeSynthesisWatchdog(
+                "Inflect",
+                nativeSynthesisBudgetMs(phonemes.length),
+                onStuck = { abandonRunner(loaded) },
+                onLateResult = { loaded.close() },
+            ) { loaded.synthesize(phonemes) }
+            Log.i(TAG, "Inflect priming done ms=${System.currentTimeMillis() - started}")
+        }
     }
 
     private fun requestAudioFocus() {
@@ -359,6 +416,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     private companion object {
         const val TAG = "KernelAI"
         const val SHERPA_ESPEAK_DATA_DIR = "espeak-ng-data"
+        /** The one-off priming utterance after a fresh load (#2501). */
+        const val PRIME_TEXT = "Hello."
     }
 }
 
