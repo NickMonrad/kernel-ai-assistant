@@ -1,5 +1,6 @@
 package com.kernel.ai.core.memory.usecase
 
+import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
@@ -501,7 +502,7 @@ class EpisodicDistillationUseCaseTest {
     }
 
     @Test
-    fun `a blank chunk summary fails the run rather than dropping that chunk`() = runTest {
+    fun `every chunk summary blank fails the run rather than dropping the transcript`() = runTest {
         coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
         val prompts = mutableListOf<String>()
         coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
@@ -515,6 +516,108 @@ class EpisodicDistillationUseCaseTest {
         assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on a partial transcript")
         coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
         coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    @Test
+    fun `a chunk with no facts is skipped and the run continues with the rest`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        val prompts = mutableListOf<String>()
+        var summaryCall = 0
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            val prompt = firstArg<String>()
+            prompts += prompt
+            if (prompt.contains("Summarise the facts")) {
+                summaryCall++
+                OneShotOutcome.Completed(if (summaryCall == 1) "  " else SHARED_FACT)
+            } else {
+                OneShotOutcome.Completed(SHARED_FACT)
+            }
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(prompts.last().contains("Summarise the key facts"), "the run must reach the normal distillation")
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+    }
+
+    @Test
+    fun `failures from the budget, shrink and cap paths count toward the failed-run limit and the sweep then skips the chat`() = runTest {
+        coEvery { conversationDao.getUndistilledCandidates(any()) } returns listOf(candidate())
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        var calls = 0
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            calls++
+            val prompt = firstArg<String>()
+            OneShotOutcome.Completed(if (prompt.contains("Summarise the facts")) "x".repeat(20_000) else storedSentence)
+        }
+
+        repeat(EpisodicDistillationUseCase.MAX_FAILED_ATTEMPTS) { useCase.sweepPending() }
+        val callsAfterFailures = calls
+        assertTrue(callsAfterFailures > 0, "the failing runs must have reached the engine")
+        assertEquals(0, useCase.sweepPending(), "a chat at the failed-run limit is skipped")
+        assertEquals(callsAfterFailures, calls, "the skipped chat makes no engine call")
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a transcript that needs more than the chunk cap fails before any engine call`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(150)
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } returns OneShotOutcome.Completed(storedSentence)
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
+    }
+
+    @Test
+    fun `an input-too-long engine error retries once at half the budget, with smaller chunks`() = runTest {
+        // Small enough that the half-budget chunks stay within MAX_CHUNKS, so the retry actually runs.
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(12)
+        val summaryPrompts = mutableListOf<String>()
+        var first = true
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            val prompt = firstArg<String>()
+            if (prompt.contains("Summarise the facts")) {
+                summaryPrompts += prompt
+                if (first) {
+                    first = false
+                    throw ContextOverflowException("Input token ids are too long")
+                }
+            }
+            OneShotOutcome.Completed(SHARED_FACT)
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(summaryPrompts.size >= 2, "the failed chunk must be retried; summary calls=${summaryPrompts.size}")
+        assertTrue(
+            summaryPrompts[1].length < summaryPrompts[0].length,
+            "the retry must use smaller chunks than the attempt that overflowed",
+        )
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+    }
+
+    @Test
+    fun `tokenCost pins the digit-heavy chat from #2555 and counts prose, hex, CJK and emoji conservatively`() {
+        val digits = "1".repeat(8286)
+        assertEquals(10358, tokenCost(digits), "8,286 digits must cost at least the 9,746 engine tokens seen on device")
+        assertTrue(tokenCost(digits) >= 9746)
+        assertEquals(7, tokenCost("Hello world")) // 11 ASCII letters and spaces at 4/7 each, rounded up
+        assertTrue(tokenCost("a23985bf-121c-4e51-ac39-894566479a20") >= 25, "a UUID is mostly digits and hex letters")
+        assertEquals(5, tokenCost("日本語です"), "each CJK character costs one token")
+        assertEquals(2, tokenCost("😀"), "one non-BMP emoji costs two tokens")
+        assertEquals(1, tokenCost("é"), "one accented BMP letter costs one token")
+    }
+
+    @Test
+    fun `splitByCost never separates a surrogate pair`() {
+        val emoji = "😀"
+        val pieces = useCase.splitByCost(emoji.repeat(5), maxTokens = 2)
+        assertEquals(5, pieces.size)
+        assertEquals(emoji.repeat(5), pieces.joinToString(""))
+        pieces.forEach { piece -> assertEquals(emoji, piece) }
     }
 
     @Test

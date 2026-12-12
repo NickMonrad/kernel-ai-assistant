@@ -1,6 +1,7 @@
 package com.kernel.ai.core.memory.usecase
 
 import android.util.Log
+import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
@@ -19,24 +20,35 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
 
+/** Units per token in [tokenUnits]. Chosen so every weight below is a whole number of units. */
+private const val UNITS_PER_TOKEN = 28
+
 /**
- * Worst-case token count for budgeting a prompt (#2555). The tokenizer gives each digit and each CJK or other wide character
- * about one token, so the app's chars/3 estimate under-counts digit runs: an 8,286-digit chat reached 9,746 engine tokens
- * against a 7000 window. Other text is counted at 3 characters per token, as [ContextWindowManager.estimateTokens] does.
+ * Conservative cost of [text] in [UNITS_PER_TOKEN]ths of a token (#2555, #2562 review). Weights, per code point:
+ * - ASCII digit: 1.25 tokens. The #2555 chat, 8,286 digits, reached 9,746 engine tokens, about 1.18 each.
+ * - other ASCII (letters, hex, punctuation, spaces): 4/7 token, the same rate as [ContextWindowManager.conservativeTokenEstimate].
+ * - any other BMP code point (accents, Greek, Cyrillic, CJK and the rest): 1 token.
+ * - non-BMP code point, such as most emoji: 2 tokens.
+ * Iterating code points means a surrogate pair is always costed as one character.
  */
-internal fun tokenCost(text: String): Int {
-    var digits = 0
-    var wide = 0
-    var other = 0
-    for (ch in text) {
-        when {
-            ch in '0'..'9' -> digits++
-            ch.code >= 0x2E80 || ch.isSurrogate() -> wide++
-            else -> other++
+internal fun tokenUnits(text: String): Int {
+    var units = 0
+    var i = 0
+    while (i < text.length) {
+        val cp = text.codePointAt(i)
+        units += when {
+            cp in '0'.code..'9'.code -> 35
+            cp < 0x80 -> 16
+            cp <= 0xFFFF -> UNITS_PER_TOKEN
+            else -> 2 * UNITS_PER_TOKEN
         }
+        i += Character.charCount(cp)
     }
-    return digits + wide + (other + 2) / 3
+    return units
 }
+
+/** Token cost of [text], rounded up, so a budget check never under-counts (#2555). */
+internal fun tokenCost(text: String): Int = (tokenUnits(text) + UNITS_PER_TOKEN - 1) / UNITS_PER_TOKEN
 
 /**
  * Distils a conversation into standalone episodic memory sentences on conversation close.
@@ -65,11 +77,15 @@ class EpisodicDistillationUseCase @Inject constructor(
         const val MAX_FAILED_ATTEMPTS = 2
         /** Deepest recursive summary pass for an over-budget transcript before the chat is failed, not truncated (#2555). */
         private const val MAX_CONDENSE_DEPTH = 4
+        /** Most chunks one transcript may be split into before the run fails instead of working through it (#2555). */
+        private const val MAX_CHUNKS = 8
         /**
-         * Wall-clock bound on each distillation call, summary or final (#2555). The engine's own 60 s await does not cover
-         * its native conversation rebuild, which runs under the generation mutex, so this is the caller's guard.
+         * Outer bound on each distillation call, summary or final. It sits above the engine's own 60 s await for one-shots
+         * with a system prompt, so the engine's TimedOut branch fires first in the normal case, plus a 30 s allowance for the
+         * swap and restore. It cannot interrupt a native rebuild that is already blocked and holding the generation mutex;
+         * that case needs a timeout in the engine (#2562).
          */
-        private const val ONE_SHOT_TIMEOUT_MS = 60_000L
+        private const val ONE_SHOT_TIMEOUT_MS = 90_000L
         private val DISTIL_SYSTEM_PROMPT = """
 You are distilling a conversation transcript into episodic memories.
 Use ONLY facts explicitly present in the transcript provided by the user.
@@ -321,19 +337,58 @@ $notes
         return maxTokens - ContextWindowManager.RESPONSE_RESERVE
     }
 
-    /** Lines packed into groups of at most [maxChars] joined by newlines. A line longer than [maxChars] is cut into pieces, so no text is dropped. */
-    private fun packLines(lines: List<String>, maxChars: Int): List<String> {
-        val pieces = lines.flatMap { line -> if (line.length <= maxChars) listOf(line) else line.chunked(maxChars) }
+    /**
+     * Splits [line] into pieces that each cost at most [maxTokens] tokens. Cuts fall only between code points, so no surrogate
+     * pair is split and no text is dropped.
+     */
+    internal fun splitByCost(line: String, maxTokens: Int): List<String> {
+        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val pieces = mutableListOf<String>()
+        var start = 0
+        var units = 0
+        var i = 0
+        while (i < line.length) {
+            val cp = line.codePointAt(i)
+            val next = i + Character.charCount(cp)
+            val cpUnits = tokenUnits(line.substring(i, next))
+            if (units + cpUnits > maxUnits && i > start) {
+                pieces += line.substring(start, i)
+                start = i
+                units = 0
+            }
+            units += cpUnits
+            i = next
+        }
+        if (start < line.length) pieces += line.substring(start)
+        return pieces
+    }
+
+    /**
+     * Groups [lines] into bodies that each cost at most [maxTokens] tokens, joined by newlines. A line that is too large on its
+     * own is split by [splitByCost] first, so no text is dropped.
+     */
+    internal fun packLines(lines: List<String>, maxTokens: Int): List<String> {
+        val maxUnits = maxTokens * UNITS_PER_TOKEN
+        val newlineUnits = tokenUnits("\n")
         val groups = mutableListOf<String>()
         val current = StringBuilder()
-        for (piece in pieces) {
-            val separator = if (current.isEmpty()) 0 else 1
-            if (current.isNotEmpty() && current.length + separator + piece.length > maxChars) {
-                groups += current.toString()
-                current.clear()
+        var currentUnits = 0
+        for (line in lines) {
+            for (piece in splitByCost(line, maxTokens)) {
+                val pieceUnits = tokenUnits(piece)
+                val joined = if (current.isEmpty()) pieceUnits else currentUnits + newlineUnits + pieceUnits
+                if (current.isNotEmpty() && joined > maxUnits) {
+                    groups += current.toString()
+                    current.clear()
+                    currentUnits = 0
+                }
+                if (current.isNotEmpty()) {
+                    current.append('\n')
+                    currentUnits += newlineUnits
+                }
+                current.append(piece)
+                currentUnits += pieceUnits
             }
-            if (current.isNotEmpty()) current.append('\n')
-            current.append(piece)
         }
         if (current.isNotEmpty()) groups += current.toString()
         return groups
@@ -349,37 +404,62 @@ $notes
         lines: List<String>,
         sentenceRange: String,
         depth: Int = 0,
+        halved: Boolean = false,
     ): Reply {
-        val budget = inputBudgetTokens() ?: return Reply.Text(lines.joinToString("\n"))
+        // No known budget means the engine is not ready. Defer rather than send an unbounded transcript.
+        val full = inputBudgetTokens() ?: return Reply.Halted(Step.Deferred)
+        // A retry after the engine reported the input too long works at half the budget.
+        val budget = if (halved) full / 2 else full
         val whole = lines.joinToString("\n")
-        if (tokenCost(distilPrompt(sentenceRange, whole)) + tokenCost(DISTIL_SYSTEM_PROMPT) <= budget) {
+        val wholeCost = tokenCost(distilPrompt(sentenceRange, whole)) + tokenCost(DISTIL_SYSTEM_PROMPT)
+        Log.i(TAG, "Episodic distillation budget $budget tokens, transcript cost $wholeCost tokens for $conversationId (depth $depth)")
+        if (wholeCost <= budget) {
             return Reply.Text(whole)
         }
-        // Every character costs at most one token, so a body of this many characters fits beside the template.
-        val chunkChars = budget - tokenCost(DISTIL_SYSTEM_PROMPT) - tokenCost(summaryPrompt("")) - 1
-        if (depth >= MAX_CONDENSE_DEPTH || chunkChars <= 0) {
-            Log.w(TAG, "Episodic distillation cannot fit transcript for $conversationId: depth $depth, chunk budget $chunkChars chars")
+        val overhead = tokenCost(DISTIL_SYSTEM_PROMPT) + tokenCost(summaryPrompt("")) + 1
+        val chunkTokens = budget - overhead
+        if (depth >= MAX_CONDENSE_DEPTH || chunkTokens <= 0) {
+            Log.w(TAG, "Episodic distillation cannot fit transcript for $conversationId: depth $depth, budget $budget tokens")
+            recordFailure(conversationId)
             return Reply.Halted(Step.Failed)
         }
 
-        val chunks = packLines(lines, chunkChars)
+        val chunks = packLines(lines, chunkTokens)
+        if (chunks.size > MAX_CHUNKS) {
+            Log.w(TAG, "Episodic distillation needs ${chunks.size} chunks for $conversationId, over the $MAX_CHUNKS cap; skipped")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
         Log.i(TAG, "Episodic distillation condensing ${chunks.size} chunks for $conversationId (depth $depth)")
         val notes = mutableListOf<String>()
         for (chunk in chunks) {
-            when (val reply = askOnce(conversationId, summaryPrompt(chunk), DISTIL_SYSTEM_PROMPT)) {
+            val reply = try {
+                askOnce(conversationId, summaryPrompt(chunk), DISTIL_SYSTEM_PROMPT)
+            } catch (e: ContextOverflowException) {
+                if (halved) {
+                    Log.w(TAG, "Episodic distillation input still too long at half budget for $conversationId")
+                    recordFailure(conversationId)
+                    return Reply.Halted(Step.Failed)
+                }
+                Log.w(TAG, "Episodic distillation input too long for $conversationId; retrying at half budget")
+                return fitTranscript(conversationId, lines, sentenceRange, depth, halved = true)
+            }
+            when (reply) {
                 is Reply.Halted -> return reply
                 is Reply.Text -> {
-                    val facts = reply.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                    if (facts.isEmpty()) {
-                        Log.w(TAG, "Episodic distillation chunk summary was blank for $conversationId")
-                        return Reply.Halted(Step.Failed)
-                    }
-                    notes += facts
+                    // A chunk with no facts contributes nothing; the run fails only if every chunk is blank.
+                    notes += reply.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 }
             }
         }
+        if (notes.isEmpty()) {
+            Log.w(TAG, "Episodic distillation found no facts in any chunk for $conversationId")
+            recordFailure(conversationId)
+            return Reply.Halted(Step.Failed)
+        }
         if (notes.joinToString("\n").length >= whole.length) {
             Log.w(TAG, "Episodic distillation summaries did not shrink the transcript for $conversationId")
+            recordFailure(conversationId)
             return Reply.Halted(Step.Failed)
         }
         return fitTranscript(conversationId, notes, sentenceRange, depth + 1)
