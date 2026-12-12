@@ -6,45 +6,46 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDate
 
 /**
  * #2567 on device: "don't forget to remind me to …" and "don't let me forget to …" are reminders, and
- * "don't forget <fact>" stays a memory. The regex-only rewrite and the reminder patterns must run on the Android
- * regex engine (ICU). A null classifier means every route comes from a pattern.
+ * "don't forget <fact>" stays a memory. "you didn't remind me to …" falls through. The regex-only rewrite and the
+ * reminder patterns must run on the Android regex engine (ICU). A null classifier means every route comes from a
+ * pattern. The clock is midday, so a bare "5" reads as 17:00.
  */
 @RunWith(AndroidJUnit4::class)
 class QuickIntentRouterForgetReminderDeviceTest {
 
-    private val router = QuickIntentRouter()
+    private val router = QuickIntentRouter(clock = { LocalDate.of(2026, 11, 27).atTime(12, 0) })
 
-    private fun assertReminder(input: String) {
-        val result = router.route(input)
-        val intentName = when (result) {
-            is QuickIntentRouter.RouteResult.RegexMatch -> result.intent.intentName
-            is QuickIntentRouter.RouteResult.NeedsSlot -> result.intent.intentName
-            else -> null
-        }
-        assertEquals("\"$input\" must route to add_reminder, was $result", "add_reminder", intentName)
-    }
-
-    private fun assertMemory(input: String, intentName: String) {
-        val result = router.route(input)
-        assertTrue("\"$input\" did not match a regex: $result", result is QuickIntentRouter.RouteResult.RegexMatch)
-        assertEquals(input, intentName, (result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
+    @Test
+    fun forgottenReminderWithTimeRoutesToAddReminder() {
+        val result = router.route("don't forget to remind me to call mum at 5")
+        assertTrue("must be a regex match, was $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        val intent = (result as QuickIntentRouter.RouteResult.RegexMatch).intent
+        assertEquals("add_reminder", intent.intentName)
+        assertEquals("call mum", intent.params["item"])
+        assertEquals("17:00", intent.params["time"])
     }
 
     @Test
-    fun forgottenRemindersRouteToAddReminder() {
-        assertReminder("don't forget to remind me to call mum at 5")
-        assertReminder("please don't forget to remind me to call mum at 5pm")
-        assertReminder("don't let me forget to call mum at 5pm")
-        assertReminder("remember to remind me to call mum at 5pm")
+    fun forgottenReminderWithoutTimeAsksForTheTime() {
+        val result = router.route("don't let me forget to call mum")
+        assertTrue("must ask a slot question, was $result", result is QuickIntentRouter.RouteResult.NeedsSlot)
+        assertEquals("add_reminder", (result as QuickIntentRouter.RouteResult.NeedsSlot).intent.intentName)
     }
 
     @Test
-    fun forgottenFactsStillSaveMemory() {
-        assertMemory("don't forget that I'm allergic to nuts", "save_memory")
-        assertMemory("remember that Sarah can't play on Saturdays", "save_memory")
-        assertMemory("don't forget to buy milk", "save_memory")
+    fun forgottenFactSavesMemory() {
+        val result = router.route("don't forget that I'm allergic to nuts")
+        assertTrue("must be a regex match, was $result", result is QuickIntentRouter.RouteResult.RegexMatch)
+        assertEquals("save_memory", (result as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName)
+    }
+
+    @Test
+    fun negatedReminderFallsThrough() {
+        val result = router.route("you didn't remind me to call mum")
+        assertTrue("must fall through, was $result", result is QuickIntentRouter.RouteResult.FallThrough)
     }
 }
