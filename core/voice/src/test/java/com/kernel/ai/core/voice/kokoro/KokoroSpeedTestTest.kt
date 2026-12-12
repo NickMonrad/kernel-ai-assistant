@@ -313,7 +313,7 @@ class KokoroSpeedTestTest {
             memoryDetails = "MemAvailable=1290 MiB availMem=2000 MiB threshold=1280 MiB lowMemory=false",
         )
 
-        val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF)
+        val line = kokoroSpeedCheckLogLine(measured, KOKORO_SELECT_MAX_MEDIAN_RTF, thermalField)
 
         assertTrue(line.contains("passes=[0.800,0.850,0.840]"), line)
         assertTrue(line.contains("median=0.840"), line)
@@ -322,6 +322,7 @@ class KokoroSpeedTestTest {
         assertTrue(line.contains("verdict=too_slow"), line)
         assertTrue(line.contains("warmUp=none"), line)
         assertTrue(line.contains("MemAvailable=1290 MiB"), line)
+        assertTrue(line.contains("thermal="), line)
     }
 
     @Test
@@ -329,16 +330,22 @@ class KokoroSpeedTestTest {
         val passed = kokoroSpeedCheckLogLine(
             KokoroSpeedResult.Measured(1.0, 0.5, 0.5, null, runs = listOf(run(0.5)), medianRealTimeFactor = 0.5, memoryDetails = "MemAvailable=3000 MiB"),
             KOKORO_SELECT_MAX_MEDIAN_RTF,
+            thermalField,
         )
         assertTrue(passed.contains("verdict=pass"), passed)
+        assertTrue(passed.contains("thermal=2"), passed)
 
         val refused = kokoroSpeedCheckLogLine(
             KokoroSpeedResult.Unavailable(KOKORO_LOW_MEMORY_MESSAGE, details = "MemAvailable=1216 MiB", memoryShort = true),
             KOKORO_SELECT_MAX_MEDIAN_RTF,
+            thermalField,
         )
         assertTrue(refused.contains("memoryShort=true"), refused)
+        assertTrue(refused.contains("thermal=2"), refused)
         assertTrue(refused.contains("MemAvailable=1216 MiB"), refused)
     }
+
+    private val thermalField = "thermal=2 tier=2 headroom=0.40"
 
     private fun run(rtf: Double) = KokoroSpeedResult.Measured.Run(
         audioSeconds = 1.0,

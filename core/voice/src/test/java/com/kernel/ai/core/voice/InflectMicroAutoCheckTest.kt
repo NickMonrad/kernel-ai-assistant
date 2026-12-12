@@ -1,6 +1,14 @@
 package com.kernel.ai.core.voice
 
+import android.content.Context
+import com.kernel.ai.core.voice.kokoro.KokoroChatModelState
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -95,5 +103,43 @@ class InflectMicroAutoCheckTest {
 
         assertFalse(decision.selectInflect)
         assertNull(decision.result)
+    }
+
+    /** The auto-check path (#2594): a stored Inflect pass is written only for a real verdict, never for a memory refusal. */
+    private fun runAutoCheck(outcome: KokoroSpeedResult): VoiceOutputPreferences {
+        val preferences = mockk<VoiceOutputPreferences>(relaxed = true)
+        val controller = mockk<InflectMicroVoiceOutputController>(relaxed = true)
+        every { preferences.pendingInflectCheck } returns flowOf(true)
+        every { preferences.selectedEngine } returns flowOf(VoiceOutputEngine.AndroidTts)
+        every { preferences.inflectSpeedPass } returns flowOf(null)
+        coEvery { controller.measureSpeed(any()) } returns outcome
+        val context = mockk<Context>(relaxed = true)
+        runBlocking {
+            InflectMicroAutoCheck(preferences, controller, context).runOnce({ KokoroChatModelState.READY }, flowOf(true))
+        }
+        return preferences
+    }
+
+    @Test
+    fun `a memory-short auto check leaves the stored Inflect pass unchanged`() {
+        val preferences = runAutoCheck(
+            KokoroSpeedResult.Unavailable(message = inflectLowMemoryMessage(), memoryShort = true),
+        )
+
+        coVerify(exactly = 0) { preferences.setInflectSpeedPass(any()) }
+    }
+
+    @Test
+    fun `a real pass from the auto check stores the pass`() {
+        val preferences = runAutoCheck(measured(INFLECT_SELECT_MAX_MEDIAN_RTF - 0.1))
+
+        coVerify(exactly = 1) { preferences.setInflectSpeedPass(match { it != null }) }
+    }
+
+    @Test
+    fun `a real fail from the auto check clears the stored pass`() {
+        val preferences = runAutoCheck(measured(INFLECT_SELECT_MAX_MEDIAN_RTF + 0.2))
+
+        coVerify(exactly = 1) { preferences.setInflectSpeedPass(null) }
     }
 }

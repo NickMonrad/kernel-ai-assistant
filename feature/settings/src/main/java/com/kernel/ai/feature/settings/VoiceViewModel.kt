@@ -26,6 +26,7 @@ import java.util.Locale
 import com.kernel.ai.core.voice.InflectMicroModelSpec
 import com.kernel.ai.core.voice.engineAfterInflectCheck
 import com.kernel.ai.core.voice.inflectCheckPasses
+import com.kernel.ai.core.voice.isInflectMemoryRefusal
 import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.inflectSpeedCheckKey
 import com.kernel.ai.core.voice.inflectTooSlowMessage
@@ -1007,7 +1008,10 @@ class VoiceViewModel @Inject constructor(
 
     private suspend fun applyInflectCheckResult(result: KokoroSpeedResult, previous: VoiceOutputEngine) {
         // The measurement is a fact even if the user changed the engine meanwhile, so the pass is stored either way.
-        voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
+        // A memory refusal is no speed verdict (#2594): the stored pass is left as it is.
+        if (!isInflectMemoryRefusal(result)) {
+            voiceOutputPreferences.setInflectSpeedPass(if (inflectCheckPasses(result)) inflectSpeedCheckKey(context) else null)
+        }
         val current = _uiState.value.selectedOutputEngine
         when {
             result is KokoroSpeedResult.Unavailable && result.memoryShort ->

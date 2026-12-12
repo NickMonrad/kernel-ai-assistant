@@ -16,6 +16,7 @@ import com.kernel.ai.core.voice.AndroidNativeRecognitionLocaleStatus
 import com.kernel.ai.core.voice.AndroidNativeRecognitionSupport
 import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroModelSpec
+import com.kernel.ai.core.voice.inflectLowMemoryMessage
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
 import com.kernel.ai.core.voice.kokoro.KokoroSpeedResult
 import com.kernel.ai.core.voice.kokoro.KokoroAutoCheck
@@ -1839,5 +1840,63 @@ class VoiceViewModelTest {
             viewModel.uiState.value.inflectSpeed,
         )
         coVerify(exactly = 0) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+    }
+
+    /** Inflect's graphs and the chat model's Sherpa voice on disk, so a Settings Inflect check can run (#2594). */
+    private fun inflectReadyForCheck() {
+        modelDownloadStates.value = modelDownloadStates.value.toMutableMap().apply {
+            InflectMicroModelSpec.requiredModels.forEach { required ->
+                put(
+                    KernelModel.entries.first { it.fileName == required.fileName },
+                    DownloadState.Downloaded("/models/${required.fileName}"),
+                )
+            }
+        }
+        sherpaDownloadStates.value = sherpaDownloadStates.value.toMutableMap().apply {
+            put(SherpaPiperVoice.JennyDioco, VoicePackDownloadState.Downloaded("/voices/jenny"))
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun `a memory-short Inflect check leaves the stored Inflect pass unchanged (#2594)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable(
+            message = inflectLowMemoryMessage(),
+            details = "MemAvailable=1000 MiB threshold=1280 MiB",
+            memoryShort = true,
+        )
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { inflectMicroVoiceOutputController.measureSpeed(any()) }
+        coVerify(exactly = 0) { voiceOutputPreferences.setInflectSpeedPass(any()) }
+    }
+
+    @Test
+    fun `a real Inflect pass in Settings stores the pass (#2594)`() = runTest {
+        inflectReadyForCheck()
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(match { it != null }) }
+    }
+
+    @Test
+    fun `a real Inflect fail in Settings clears the stored pass (#2594)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Measured(
+            audioSeconds = 10.0,
+            synthesisSeconds = 10.0,
+            firstChunkSeconds = 0.1,
+            peakMemoryMb = 900L,
+        )
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(null) }
     }
 }

@@ -50,6 +50,13 @@ fun inflectCheckPasses(result: KokoroSpeedResult): Boolean =
     result is KokoroSpeedResult.Measured && result.allowsWithin(INFLECT_SELECT_MAX_MEDIAN_RTF)
 
 /**
+ * True when the check was refused for free memory before any load (#2594). That is no speed verdict, so a stored Inflect
+ * pass is left as it is, as Kokoro's cached pass is (#2586).
+ */
+fun isInflectMemoryRefusal(result: KokoroSpeedResult): Boolean =
+    result is KokoroSpeedResult.Unavailable && result.memoryShort
+
+/**
  * The engine the user ends up on after an Inflect check. A pass selects Inflect; a failed or refused check keeps the
  * engine that was selected before the tap, so the fall-back is the same as today.
  */

@@ -68,15 +68,16 @@ private const val KOKORO_REMEASURE_EDGE_EPSILON = 1e-9
 
 /**
  * One logcat line per speed check (#2460): every timed pass, the median, the threshold, the verdict, and the memory the
- * gate read ([KokoroSpeedResult.Measured.memoryDetails] or [KokoroSpeedResult.Unavailable.details]).
+ * gate read ([KokoroSpeedResult.Measured.memoryDetails] or [KokoroSpeedResult.Unavailable.details]), and the thermal
+ * status [thermal] (`thermalLogFields`, #2594) so a heat slowdown reads apart from a memory one.
  */
-internal fun kokoroSpeedCheckLogLine(result: KokoroSpeedResult, maxRtf: Double): String = when (result) {
+internal fun kokoroSpeedCheckLogLine(result: KokoroSpeedResult, maxRtf: Double, thermal: String): String = when (result) {
     is KokoroSpeedResult.Measured -> {
         val passes = result.runs.joinToString(separator = ",", prefix = "[", postfix = "]") { String.format(Locale.ROOT, "%.3f", it.realTimeFactor) }
         val verdict = if (result.allowsWithin(maxRtf)) "pass" else "too_slow"
         String.format(
             Locale.ROOT,
-            "Kokoro check: warmUp=%s passes=%s median=%.3f threshold=%.2f remeasured=%b stoppedEarly=%b verdict=%s memory=[%s]",
+            "Kokoro check: warmUp=%s passes=%s median=%.3f threshold=%.2f remeasured=%b stoppedEarly=%b verdict=%s memory=[%s] %s",
             result.warmUpRealTimeFactor?.let { String.format(Locale.ROOT, "%.3f", it) } ?: "none",
             passes,
             result.medianRealTimeFactor,
@@ -85,10 +86,11 @@ internal fun kokoroSpeedCheckLogLine(result: KokoroSpeedResult, maxRtf: Double):
             result.stoppedEarly,
             verdict,
             result.memoryDetails.orEmpty(),
+            thermal,
         )
     }
     is KokoroSpeedResult.Unavailable ->
-        "Kokoro check: unavailable memoryShort=${result.memoryShort} message=\"${result.message}\" memory=[${result.details.orEmpty()}]"
+        "Kokoro check: unavailable memoryShort=${result.memoryShort} message=\"${result.message}\" memory=[${result.details.orEmpty()}] $thermal"
 }
 
 internal fun aggregateKokoroSpeedRuns(
