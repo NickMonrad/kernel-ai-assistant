@@ -15,7 +15,7 @@ data class ForgetMemoryCandidate(val id: String, val text: String, val isCore: B
 @Singleton
 class ForgetMemoryPending @Inject constructor() {
     /** Clock for expiry. Tests replace it. */
-    internal var nowMs: () -> Long = { System.currentTimeMillis() }
+    var nowMs: () -> Long = { System.currentTimeMillis() }
 
     private data class Held(val candidates: List<ForgetMemoryCandidate>, val offeredAtMs: Long)
 

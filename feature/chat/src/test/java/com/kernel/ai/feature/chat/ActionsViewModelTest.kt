@@ -175,6 +175,29 @@ class ActionsViewModelTest {
     }
 
     @Test
+    fun `a forget request from Quick Actions hands off to chat and runs nothing here (#2581)`() = runTest(dispatcher) {
+        val input = "forget that I'm allergic to nuts"
+        val runIntentSkill = CapturingRunIntentSkill()
+        every { skillRegistry.get(any()) } answers {
+            if (firstArg<String>() == "run_intent") runIntentSkill else null
+        }
+        val events = mutableListOf<ActionsViewModel.UiEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.events.collect { events += it }
+        }
+
+        viewModel.executeAction(input)
+        advanceUntilIdle()
+
+        assertEquals("forget_memory_handoff", insertedActions.single().skillName)
+        assertEquals(emptyList<Any?>(), runIntentSkill.calls)
+        assertEquals(
+            listOf(ActionsViewModel.UiEvent.NavigateToChat(input, speakResponse = false)),
+            events,
+        )
+    }
+
+    @Test
     fun `missing custom place list hands Quick Actions request to chat`() = runTest(dispatcher) {
         val input = "what do I need from the garden centre"
         val runIntentSkill = object : Skill {

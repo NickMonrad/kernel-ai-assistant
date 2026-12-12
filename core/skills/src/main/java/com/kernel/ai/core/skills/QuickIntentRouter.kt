@@ -5848,6 +5848,11 @@ class QuickIntentRouter(
         """^(?:one|ones|idea|question|answer|day|thing|that|this|it|last|never\s*mind|i\s+asked|i\s+said|i\s+told)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // "forget that song / list / event …" names a thing, not a saved memory: it falls through as before.
+    private val FORGET_GENERIC_OBJECT_RE = Regex(
+        """^(?:(?:last|first)\s+)?(?:songs?|events?|lists?|things?|ones?|stuff|bits?|parts?|questions?|ideas?|appointments?|calendar\s+events?)$""",
+        RegexOption.IGNORE_CASE,
+    )
     private val FORGET_RULE_OBJECT_RE = Regex(
         """\b(?:alarms?|timers?|reminders?|birthdays?|anniversar(?:y|ies)|important\s+(?:dates?|days?))\b""",
         RegexOption.IGNORE_CASE,
@@ -5861,6 +5866,7 @@ class QuickIntentRouter(
         if (FORGET_AND_COMMAND_RE.containsMatchIn(query)) return true
         if (FORGET_CONVERSATIONAL_RE.containsMatchIn(query)) return true
         if (FORGET_RULE_OBJECT_RE.containsMatchIn(query)) return true
+        if (FORGET_GENERIC_OBJECT_RE.containsMatchIn(query.trim())) return true
         // A remainder that is itself a regex command ("play some music", "what's the weather") is a command, not a memory.
         val asCommand = routeUnguarded(query)
         return asCommand is RouteResult.RegexMatch && asCommand.intent.intentName != "forget_memory"

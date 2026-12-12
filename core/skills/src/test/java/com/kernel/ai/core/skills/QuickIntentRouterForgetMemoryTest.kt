@@ -31,6 +31,21 @@ class QuickIntentRouterForgetMemoryTest {
     }
 
     @Test
+    fun genericObjectsFallThroughInsteadOfSearchingMemories() {
+        listOf(
+            "forget that song", "forget that event", "forget that list", "forget that thing",
+            "forget that one", "forget that stuff", "forget that bit", "forget that part",
+            "forget that question", "forget that idea", "forget that last one", "forget that first event",
+            "forget that appointment", "forget that calendar event",
+        ).forEach { isNotForgetMemory(it) }
+    }
+
+    @Test
+    fun genericWordInsideAMemoryPhraseStillRoutes() {
+        assertEquals("my song list is private", forgetQuery("forget that my song list is private"))
+    }
+
+    @Test
     fun commaJoinedCommandAfterForgetIsNotAMemoryRequest() {
         isNotForgetMemory("forget that I wanted pizza, add sushi to the list")
     }
