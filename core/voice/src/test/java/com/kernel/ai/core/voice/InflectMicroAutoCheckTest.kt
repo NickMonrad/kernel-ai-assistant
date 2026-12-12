@@ -137,6 +137,13 @@ class InflectMicroAutoCheckTest {
     }
 
     @Test
+    fun `a non-memory failure from the auto check clears the stored pass`() {
+        val preferences = runAutoCheck(KokoroSpeedResult.Unavailable("Inflect runner is not initialized."))
+
+        coVerify(exactly = 1) { preferences.setInflectSpeedPass(null) }
+    }
+
+    @Test
     fun `a real fail from the auto check clears the stored pass`() {
         val preferences = runAutoCheck(measured(INFLECT_SELECT_MAX_MEDIAN_RTF + 0.2))
 

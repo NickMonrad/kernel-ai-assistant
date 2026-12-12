@@ -1885,6 +1885,17 @@ class VoiceViewModelTest {
     }
 
     @Test
+    fun `a non-memory Inflect failure in Settings clears the stored pass (#2594)`() = runTest {
+        inflectReadyForCheck()
+        coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Unavailable("Inflect runner is not initialized.")
+
+        viewModel.checkInflectSpeedAgain()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { voiceOutputPreferences.setInflectSpeedPass(null) }
+    }
+
+    @Test
     fun `a real Inflect fail in Settings clears the stored pass (#2594)`() = runTest {
         inflectReadyForCheck()
         coEvery { inflectMicroVoiceOutputController.measureSpeed(any()) } returns KokoroSpeedResult.Measured(
