@@ -47,6 +47,7 @@ The agent knows only what the brief says. Include:
 5. Devices: the device lock, battery and heat limits, stay-awake setting and install rules from `.docs/agents/risk-based-evidence-policy.md`, pasted into the brief.
 6. Secrets: never read, print or copy `keystore.properties`, the upload keystore or the Play service-account key.
 7. Scope boundaries: what the agent must not touch.
+   Also: make only the changes the issue asks for. List any other change (an added guard, check, caveat, fallback, scope, or wording in user-facing or legal text) under "Unrequested changes" in the PR body, or leave it out. Never add one silently, and never drop a change the work needs. Not unrequested: tests, imports, migrations and doc updates the change needs, or anything `.omp/AGENTS.md` or the review checklist requires.
 8. Commit and push at each milestone, and keep the PR body current (see Running and steering).
 9. End the brief with: Do not merge — wait for review.
 
@@ -65,13 +66,14 @@ Read-only: do not edit, commit, push, comment on GitHub or start workflow runs. 
 Report three axes separately:
 1. Standards: apply .docs/agents/review-checklist.md and each matching section of .docs/agents/review-gates.md.
 2. Spec: check the diff against the linked issue's acceptance criteria and, on re-review, against each previous finding.
+   Then list every change the issue (or, with no issue, the stated goal) did not ask for (added guards, checks, caveats, fallbacks, wording in user-facing or legal text, wider scope), and say whether the PR body names it; on re-review, only in commits after the previous sha. An unrequested change the PR body does not name is a High finding. Not unrequested: tests, imports, migrations and doc updates the change needs, or anything `.omp/AGENTS.md` or the review checklist requires.
 3. Failure modes: for each risk above, say how it fails in production, on real devices, and with real install sources (Play, adb install -r, sideload).
 
 Output, in this order:
 **Verdict:** merge | fix first | don't merge
 **Findings:** ranked Critical > High > Medium > Low; each with file:line, the problem and the exact fix.
 **Standards:** per-item results.
-**Spec:** per-criterion results.
+**Spec:** per-criterion results, then unrequested changes (each: file:line, named in the PR body yes/no).
 **Failure modes:** per-risk results.
 **Not verified:** what you could not check, and why.
 
