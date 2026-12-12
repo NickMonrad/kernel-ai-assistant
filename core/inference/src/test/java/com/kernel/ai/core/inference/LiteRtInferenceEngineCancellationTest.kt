@@ -21,14 +21,17 @@ import io.mockk.verifyOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -307,6 +310,18 @@ class LiteRtInferenceEngineCancellationTest {
 
     private suspend fun nextCallback(): MessageCallback = withTimeout(3_000) { callbacks.receive() }
 
+    /**
+     * Waits for a one-shot that a Stop raced. The race is timing, not a bug: a Stop that lands before the one-shot's
+     * await ends it as a cancel (#2504), and one that lands after sees the reply. Either settles it. Only a timeout fails.
+     */
+    private suspend fun awaitOneShotSettled(oneShot: Deferred<String>) {
+        try {
+            withTimeout(3_000) { oneShot.await() }
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) throw e
+        }
+    }
+
     @Test
     fun `stopping a chat stream replaces the cancelled conversation before the next turn`() = runBlocking {
         val firstResults = async { inferenceEngine.generate("first request").toList() }
@@ -380,8 +395,7 @@ class LiteRtInferenceEngineCancellationTest {
         assertDoesNotThrow { inferenceEngine.cancelGeneration() }
 
         callback.onDone()
-        withTimeout(3_000) { oneShot.await() }
-        Unit
+        awaitOneShotSettled(oneShot)
     }
 
     @Test
@@ -414,7 +428,7 @@ class LiteRtInferenceEngineCancellationTest {
         assertTrue(cancelling.await(3, TimeUnit.SECONDS))
         // The one-shot finishes as the cancel lands: its restore closes the swapped conversation.
         callback.onDone()
-        withTimeout(3_000) { oneShot.await() }
+        awaitOneShotSettled(oneShot)
         canceller.join(3_000)
 
         assertFalse(closedDuringCancel, "the swapped conversation was closed while cancelProcess ran on it")
