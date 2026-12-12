@@ -1,5 +1,6 @@
 package com.kernel.ai.feature.chat
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -274,6 +275,7 @@ fun ChatScreen(
     onNavigateToList: () -> Unit = {},
     onNavigateToSettings: () -> Unit = {},
     onOpenVoiceSettings: () -> Unit = {},
+    onOpenUserProfile: () -> Unit = {},
     onNavigateToModelManagement: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
@@ -666,6 +668,7 @@ fun ChatScreen(
                 },
                 onNavigateToSettings = onNavigateToSettings,
                 onOpenVoiceSettings = onOpenVoiceSettings,
+                onOpenUserProfile = onOpenUserProfile,
                 showModelSettings = showModelSettings,
                 onShowModelSettingsChange = { showModelSettings = it },
             )
@@ -938,6 +941,7 @@ private fun ChatContent(
     onCopyMessage: (String) -> Unit,
     onNavigateToSettings: () -> Unit,
     onOpenVoiceSettings: () -> Unit,
+    onOpenUserProfile: () -> Unit,
     onCopyAll: () -> Unit,
     showModelSettings: Boolean,
     activeModelName: String,
@@ -1079,6 +1083,7 @@ private fun ChatContent(
                     ) {
                         items(state.messages, key = { it.id }) { message ->
                             MessageBubble(
+                                onOpenUserProfile = onOpenUserProfile,
                                 message = message,
                                 onCopy = { content -> onCopyMessage(content) },
                                 onReport = { content ->
@@ -1321,6 +1326,7 @@ internal fun MessageBubble(
     bubbleThemeAssistantColor: Long? = null,
     onFirstThinkingTextVisible: () -> Unit = {},
     onFirstAnswerTokenVisible: () -> Unit = {},
+    onOpenUserProfile: () -> Unit = {},
 ) {
     // ---- Visual customisation (#906) ----
     val fontSizeStyle = when (fontSize) {
@@ -1538,6 +1544,14 @@ internal fun MessageBubble(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            if (message.profileAction) {
+                                TextButton(
+                                    onClick = onOpenUserProfile,
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("intro_view_profile"),
+                                ) {
+                                    Text("View profile")
+                                }
                             }
                             if (message.isStreaming) {
                                 val generatingMessage = remember { LoadingMessages.randomGenerating() }

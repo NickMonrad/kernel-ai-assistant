@@ -635,6 +635,7 @@ label (e.g. "Generating meal plan", "Generating recipe 2 of 5"). Two tones: `WOR
 - A download queued for Wi-Fi is reported as downloading, so it shows **Waiting for Wi-Fi** with a **Use mobile data** action on the welcome card. The Chats banner reads "Waiting for Wi-Fi to download <model>" and shows no progress bar.
 - The Chats banner covers only the conversation model. Tapping it opens Getting started, not Models.
 - Getting started is reachable from the Chats menu, the download banner, and Settings → About. Its **Start chatting** clears the Getting started entry from the back stack.
+- The welcome shows an optional **Introduce yourself to Jandal** card above **Start chatting** while the profile is empty and the card is not dismissed (#2530). **Introduce yourself** opens an intro chat, enabled only once the conversation model is ready. The reply is appended to the profile, and **Not now** hides the card for good. The User Profile screen offers the same intro again, under the same readiness gate.
 - Scrollable Chats and Actions content clears the three-FAB stack with the shared `FabStackClearance`, so the two lists do not drift apart.
 
 ---
