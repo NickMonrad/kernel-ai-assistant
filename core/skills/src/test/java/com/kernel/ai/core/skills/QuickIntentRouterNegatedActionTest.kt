@@ -40,6 +40,13 @@ class QuickIntentRouterNegatedActionTest {
         assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, regexRouter.route(input), "\"$input\"")
     }
 
+    // Unchanged from base: a bare "no," before a positive command falls through (no veto, no route).
+    @ParameterizedTest(name = "[{index}] \"{0}\" falls through on base")
+    @ValueSource(strings = ["no, set it for 7am"])
+    fun `bare no before a command is unchanged`(input: String) {
+        assertInstanceOf(QuickIntentRouter.RouteResult.FallThrough::class.java, regexRouter.route(input), "\"$input\"")
+    }
+
     @ParameterizedTest(name = "[{index}] \"{0}\" falls through even with a classifier set_timer answer")
     @ValueSource(
         strings = [
@@ -149,6 +156,20 @@ class QuickIntentRouterNegatedActionTest {
             Arguments.of("can't set a timer, set an alarm for 7am"),
             Arguments.of("don't stop the music, set a timer for 5 minutes"),
             Arguments.of("don't turn on the torch"),
+            // M1 — discourse leads, why/how-come forms, still/just, I'm/I've/you've not
+            Arguments.of("why didn't you set my alarm for 7am"),
+            Arguments.of("how come you didn't set my alarm for 7am"),
+            Arguments.of("so you didn't set my alarm for 7am"),
+            Arguments.of("but you didn't set my alarm for 7am"),
+            Arguments.of("oh you didn't set my alarm for 7am"),
+            Arguments.of("um you didn't set my alarm for 7am"),
+            Arguments.of("you still haven't set my alarm for 7am"),
+            Arguments.of("you've not set my alarm for 7am"),
+            Arguments.of("I'm not setting a timer"),
+            Arguments.of("why won't you play music"),
+            Arguments.of("why can't you set a timer for 5 minutes"),
+            Arguments.of("hey, don't set a timer"),
+            Arguments.of("nah, don't set the alarm"),
             // F3
             Arguments.of("don't call mum, text her saying I'm late"),
             Arguments.of("don't text dad, call mum"),
