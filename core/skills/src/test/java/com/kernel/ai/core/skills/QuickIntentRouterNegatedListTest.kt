@@ -1,6 +1,7 @@
 package com.kernel.ai.core.skills
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
@@ -221,6 +222,54 @@ class QuickIntentRouterNegatedListTest {
         fun `other forget, remember and note phrases stay memory writes`(input: String) {
             val match = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, regexOnlyRouter.route(input), "route for '$input'")
             assertEquals("save_memory", match.intent.intentName, "intent for '$input'")
+        }
+
+        @ParameterizedTest(name = "\"{0}\" is not a list add (date, time, task or negation)")
+        @ValueSource(
+            strings = [
+                "don't forget to add Mum's birthday",
+                "don't forget to add the school trip on Friday",
+                "don't forget to add the rubbish day",
+                "don't forget to add the dentist on Tuesday at 3pm",
+                "don't forget to add milk tomorrow",
+                "don't forget to add a call with Sam",
+                "don't forget to add 10 minutes",
+                "don't forget to add an hour",
+                "don't forget to add Sam's party",
+                "don't forget to add Christmas",
+                "don't forget to add the kids to the carpool",
+                "don't forget to add a reminder",
+                "don't forget to add milk, don't add eggs to my list",
+                "don't forget to add no milk to my list",
+                "don't forget to add milk not eggs",
+                "don't forget to add two cartons of milk",
+                "don't forget to add milk to my notes",
+                "don't forget to add milk to jam",
+                "add eggs to my list, not the shopping list",
+                "add eggs to my list, don't clear the shopping list",
+            ],
+        )
+        fun `don't forget to add a non-grocery item does not write the list`(input: String) {
+            val name = intentNameOf(regexOnlyRouter.route(input))
+            assertNotEquals("add_to_list", name, "intent for '$input'")
+            assertNotEquals("get_date_diff", name, "intent for '$input'")
+        }
+
+        @ParameterizedTest(name = "\"{0}\" stays save_memory")
+        @ValueSource(strings = ["don't forget to add the kids to the carpool", "don't forget to add eggs to the carpool"])
+        fun `don't forget to add X to a non-list noun stays save_memory`(input: String) {
+            assertEquals("save_memory", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
+        }
+
+        @Test
+        fun `don't forget to add Dad's birthday on 5 May keeps save_important_date`() {
+            assertEquals("save_important_date", intentNameOf(regexOnlyRouter.route("don't forget to add Dad's birthday on 5 May")))
+        }
+
+        @ParameterizedTest(name = "\"{0}\" routes to add_to_list")
+        @ValueSource(strings = ["do not forget to add milk", "do not forget to add milk to my list", "please do not forget to add eggs to the shopping list"])
+        fun `do not forget and please variants route to add_to_list`(input: String) {
+            assertEquals("add_to_list", intentNameOf(regexOnlyRouter.route(input)), "intent for '$input'")
         }
 
         @Test

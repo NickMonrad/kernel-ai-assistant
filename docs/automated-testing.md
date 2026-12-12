@@ -367,7 +367,9 @@ ANDROID_SERIAL=<S21_SERIAL> python3 scripts/adb_skill_test.py --phases false_pos
 16 false-positive cases + 1 complementary positive test in the `lists` phase
 (*"Don't forget to add milk"* routes to `add_to_list`, not `save_memory`).
 The #2610 decision: "don't forget to add X" and "don't forget to add X to my|the (shopping) list" (straight or curly
-apostrophe) are list adds. Other "don't forget …" phrases ("don't forget I have a dentist appointment", "don't forget that
+apostrophe) are list adds when X is a short grocery-style item (1 to 3 words; a date, time, duration, weekday, birthday,
+person, "with"/"for" phrase, reminder word or negation keeps its usual route: "don't forget to add Dad's birthday on 5 May"
+stays `save_important_date`). Other "don't forget …" phrases ("don't forget I have a dentist appointment", "don't forget that
 my code is 1234") and "don't forget to buy milk" stay `save_memory`. Pinned by `QuickIntentRouterNegatedListTest` and
 the `dontForgetToAddIsAListAdd` androidTest.
 
