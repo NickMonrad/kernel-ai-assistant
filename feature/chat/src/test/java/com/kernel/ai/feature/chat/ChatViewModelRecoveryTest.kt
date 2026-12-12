@@ -214,9 +214,7 @@ class ChatViewModelRecoveryTest {
         thermalGovernor = thermalGovernor,
     )
 
-    @Test
-    fun `at CRITICAL heat a turn that needs the model is refused with the notice and no inference starts`() = runTest(dispatcher) {
-        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+    private fun criticalGovernor(generating: Boolean = false): ThermalGovernor {
         val governor = ThermalGovernor(
             source = object : ThermalStatusSource {
                 override val status: StateFlow<Int> = MutableStateFlow(PowerManager.THERMAL_STATUS_CRITICAL)
@@ -225,7 +223,14 @@ class ChatViewModelRecoveryTest {
             log = {},
         )
         governor.onStatus(PowerManager.THERMAL_STATUS_CRITICAL)
-        val viewModel = createViewModel(thermalGovernor = governor)
+        every { inferenceEngine.isGenerating } returns MutableStateFlow(generating)
+        return governor
+    }
+
+    @Test
+    fun `at CRITICAL heat a fall-through turn is refused at the model commit point, with no inference`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
         advanceUntilIdle()
         viewModel.onInputChanged("tell me a joke")
         viewModel.sendMessage()
@@ -233,8 +238,33 @@ class ChatViewModelRecoveryTest {
 
         verify(exactly = 0) { inferenceEngine.generate(any()) }
         verify(exactly = 0) { inferenceEngine.generateWithoutThinking(any(), any(), any()) }
-        verify(atLeast = 1) { quickIntentRouter.route(any()) }
-        coVerify(exactly = 1) { conversationRepository.addMessage(any(), "assistant", THERMAL_CRITICAL_NOTICE) }
+        verify(atLeast = 1) { Log.w(any<String>(), "Thermal CRITICAL: refusing a model turn") }
+    }
+
+    @Test
+    fun `at CRITICAL heat a classifier confirmation that needs the model is refused`() = runTest(dispatcher) {
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.ClassifierMatch(
+            intent = QuickIntentRouter.MatchedIntent(intentName = "create_calendar_event", params = emptyMap(), source = "classifier"),
+            confidence = 0.8f,
+            needsConfirmation = true,
+        )
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("add a meeting tomorrow")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        verify(atLeast = 1) { Log.w(any<String>(), "Thermal CRITICAL: refusing a model turn") }
+    }
+
+    @Test
+    fun `CRITICAL heat that starts while a generation runs ends it at the engine`() = runTest(dispatcher) {
+        // The generation is already running when the ViewModel starts at CRITICAL: the collector must still end it.
+        createViewModel(thermalGovernor = criticalGovernor(generating = true))
+        advanceUntilIdle()
+
+        verify(atLeast = 1) { inferenceEngine.cancelGeneration() }
     }
 
     @Test

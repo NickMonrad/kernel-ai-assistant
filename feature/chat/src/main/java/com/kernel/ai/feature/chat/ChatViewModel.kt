@@ -169,7 +169,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
@@ -321,13 +323,19 @@ class ChatViewModel @Inject constructor(
         greetingMatchGate.register(this) {
             conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
         }
-        // #2324: at CRITICAL heat an active reply ends, with a short notice. Idle phones are unaffected.
+        // #2324: at CRITICAL heat any generation ends at once. The engine is cancelled for every generation (title, profile and
+        // sweep included). The chat side (reset, notice) runs only for this chat's live turn. combine also catches a generation
+        // that starts while the tier is already CRITICAL.
         viewModelScope.launch {
-            thermalGovernor.tier.collect { tier ->
-                if (tier != ThermalTier.CRITICAL || !inferenceEngine.isGenerating.value) return@collect
-                Log.w(TAG, "Thermal CRITICAL: ending the active reply")
-                cancelGeneration()
-                _error.value = THERMAL_CRITICAL_NOTICE
+            combine(thermalGovernor.tier, inferenceEngine.isGenerating) { tier, generating ->
+                tier == ThermalTier.CRITICAL && generating
+            }.distinctUntilChanged().filter { it }.collect {
+                Log.w(TAG, "Thermal CRITICAL: ending generation")
+                inferenceEngine.cancelGeneration()
+                if (activeStreamingMsgId != null) {
+                    cancelGeneration()
+                    _error.value = THERMAL_CRITICAL_NOTICE
+                }
             }
         }
     }
@@ -1375,16 +1383,27 @@ class ChatViewModel @Inject constructor(
         continuationProbe: Boolean,
         thinkingOff: Boolean,
         finalRetry: Boolean,
-    ): Flow<GenerationResult> = when {
-        abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
-        continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
-        thinkingOff -> inferenceEngine.generateWithoutThinking(
-            prompt,
-            debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
-            finalRetry = finalRetry,
-        )
-        BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
-        else -> inferenceEngine.generate(prompt)
+    ): Flow<GenerationResult> {
+        // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
+        if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
+        return when {
+            abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
+            continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
+            thinkingOff -> inferenceEngine.generateWithoutThinking(
+                prompt,
+                debugTraceId = if (BuildConfig.DEBUG) debugGenerationId else null,
+                finalRetry = finalRetry,
+            )
+            BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
+            else -> inferenceEngine.generate(prompt)
+        }
+    }
+
+    /** True at CRITICAL heat, where a turn must not load or run the model (#2324). Logs each refusal. */
+    private fun thermalRefusesModelTurn(): Boolean {
+        if (thermalGovernor.tier.value != ThermalTier.CRITICAL) return false
+        Log.w(TAG, "Thermal CRITICAL: refusing a model turn")
+        return true
     }
 
     /** The blank-response fallback line: after a retry, or with no retry because a tool already ran (#2419). */
@@ -1891,24 +1910,6 @@ class ChatViewModel @Inject constructor(
      * [shouldIndex] — set false for device action responses, slot-fill prompts, and error
      * messages that should not surface in future RAG retrievals.
      */
-    /**
-     * True, with the notice shown, when a turn that needs the model arrives at CRITICAL heat (#2324). [needsPlanner] covers
-     * an active or explicitly started meal plan, which also runs the model. [exempt] covers the DEBUG probe turns.
-     */
-    private suspend fun refuseModelTurnForHeat(
-        convId: String,
-        route: QuickIntentRouter.RouteResult,
-        needsPlanner: Boolean,
-        exempt: Boolean,
-    ): Boolean {
-        val needsModel = route is QuickIntentRouter.RouteResult.FallThrough || needsPlanner
-        if (!needsModel || exempt || thermalGovernor.tier.value != ThermalTier.CRITICAL) return false
-        Log.w(TAG, "Thermal CRITICAL: refusing a model turn")
-        pendingVoiceReply = false
-        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
-        return true
-    }
-
     private suspend fun appendAssistantMessage(
         convId: String,
         content: String,
@@ -3165,13 +3166,17 @@ class ChatViewModel @Inject constructor(
             val hasActiveMealPlanSession = !safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 mealPlanSessionRepository.hasActiveSessionForConversation(convId)
-            // #2324: at CRITICAL heat a model turn is refused before any load or generation (routes without the model still run).
-            if (refuseModelTurnForHeat(convId, mealPlannerRoute, hasActiveMealPlanSession || explicitMealPlannerStart, safeRunIntentTest || isLoadSkillAbortProbeFollowUp)) return@launch
             if (!safeRunIntentTest &&
                 !isLoadSkillAbortProbeFollowUp &&
                 (hasActiveMealPlanSession || explicitMealPlannerStart)
             ) {
                 if (!inferenceEngine.isReady.value) {
+                    // #2324: no model load at CRITICAL heat.
+                    if (thermalRefusesModelTurn()) {
+                        pendingVoiceReply = false
+                        appendAssistantMessage(convId, THERMAL_CRITICAL_NOTICE, shouldIndex = false)
+                        return@launch
+                    }
                     initGemma4()
                     if (!inferenceEngine.isReady.value) {
                         appendAssistantMessage(convId, "Still loading the AI model, please try again in a moment.", shouldIndex = false)
@@ -5274,14 +5279,19 @@ class ChatViewModel @Inject constructor(
                             pendingVoiceReply = false
                             _voiceCaptureState.value = VoiceCaptureState.Idle
                             stopVoicePlayback()
+                            // #2324: a heat refusal shows the notice in the bubble, not the generic error.
+                            val heatRefusal = result.message == THERMAL_CRITICAL_NOTICE
                             _messages.update { msgs ->
                                 msgs.map { msg ->
                                     if (msg.id == assistantMsgId) {
-                                        msg.copy(content = "Sorry, I ran into an error.", isStreaming = false)
+                                        msg.copy(
+                                            content = if (heatRefusal) THERMAL_CRITICAL_NOTICE else "Sorry, I ran into an error.",
+                                            isStreaming = false,
+                                        )
                                     } else msg
                                 }
                             }
-                            _error.value = result.message
+                            _error.value = if (heatRefusal) null else result.message
                             activeStreamingMsgId = null
                             activeStreamingPersistenceDisabled = false
                             activeStreamingContent = StringBuilder()
@@ -5859,7 +5869,8 @@ class ChatViewModel @Inject constructor(
         }
         liveTurns.clear()
         // Fire-and-forget episodic distillation on conversation close.
-        if (convId != null && !suppressCloseDistillationForSafeProbe) {
+        // #2324: not at SEVERE heat or above. The idle sweep catches up later.
+        if (convId != null && !suppressCloseDistillationForSafeProbe && thermalGovernor.tier.value < ThermalTier.SEVERE) {
             val lastDistilled = lastDistilledAt
             val hasMealPlannerHistory = runBlocking {
                 mealPlanSessionRepository.hasAnySessionForConversation(convId)

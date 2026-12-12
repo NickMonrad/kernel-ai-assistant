@@ -2,6 +2,11 @@ package com.kernel.ai.core.inference.thermal
 
 import android.os.PowerManager
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -74,6 +79,33 @@ class ThermalGovernorTest {
             ),
             logs,
         )
+    }
+
+    @Test
+    fun `observe drops the tier after the cool-down with no further status event`() = runTest {
+        val status = MutableStateFlow(PowerManager.THERMAL_STATUS_SEVERE)
+        val observed = ThermalGovernor(
+            source = object : ThermalStatusSource {
+                override val status: StateFlow<Int> = status
+            },
+            clockMs = { testScheduler.currentTime },
+            coolDownMs = COOL_DOWN,
+            log = {},
+        )
+        val job = launch { observed.observe() }
+        runCurrent()
+        assertEquals(ThermalTier.SEVERE, observed.tier.value)
+
+        advanceTimeBy(1_000)
+        status.value = PowerManager.THERMAL_STATUS_NONE
+        runCurrent()
+        assertEquals(ThermalTier.SEVERE, observed.tier.value)
+
+        // No further status change arrives: only the cool-down timer can lower the tier.
+        advanceTimeBy(COOL_DOWN)
+        runCurrent()
+        assertEquals(ThermalTier.NORMAL, observed.tier.value)
+        job.cancel()
     }
 
     private companion object {

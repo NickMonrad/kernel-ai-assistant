@@ -45,6 +45,7 @@ import com.kernel.ai.core.voice.InflectMicroAutoCheck
 import com.kernel.ai.core.voice.InflectMicroSetup
 import com.kernel.ai.core.memory.usecase.EpisodicDistillationUseCase
 import com.kernel.ai.core.memory.usecase.EpisodicSweepActivity
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
 import com.kernel.ai.core.inference.thermal.ThermalTier
 import com.kernel.ai.core.memory.usecase.episodicSweepAllowed
 import com.kernel.ai.core.memory.usecase.launchIdleSweep
@@ -100,7 +101,7 @@ class KernelAIApplication : Application(), Configuration.Provider {
     @Inject lateinit var sherpaOnnxVoiceOutput: dagger.Lazy<SherpaOnnxVoiceOutputController>
     @Inject lateinit var chatModelLoader: ChatModelLoader
     @Inject lateinit var episodicDistillationUseCase: EpisodicDistillationUseCase
-    @Inject lateinit var thermalGovernor: com.kernel.ai.core.inference.thermal.ThermalGovernor
+    @Inject lateinit var thermalGovernor: ThermalGovernor
 
     /** True while the sweep's own generation runs. That generation is excluded from user-activity gating (#2499). */
     private val episodicSweepRunning = MutableStateFlow(false)

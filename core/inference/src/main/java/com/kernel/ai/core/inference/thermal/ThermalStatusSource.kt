@@ -2,6 +2,7 @@ package com.kernel.ai.core.inference.thermal
 
 import android.content.Context
 import android.os.PowerManager
+import java.util.Locale
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,7 +30,7 @@ fun thermalLogFields(context: Context): String = runCatching {
     val power = context.getSystemService(PowerManager::class.java)
     val status = power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE
     val headroom = power?.getThermalHeadroom(HEADROOM_FORECAST_SECONDS) ?: Float.NaN
-    "thermal=$status tier=${thermalTierFor(status)} headroom=${"%.2f".format(headroom)}"
+    "thermal=$status tier=${thermalTierFor(status)} headroom=${String.format(Locale.ROOT, "%.2f", headroom)}"
 }.getOrDefault("thermal=unknown")
 
 /** Reads `PowerManager` thermal status and listens for changes. Process-lifetime, so it is never unregistered (#2324). */
@@ -43,6 +44,9 @@ class PowerManagerThermalStatusSource @Inject constructor(
     init {
         val power = context.getSystemService(PowerManager::class.java)
         current = MutableStateFlow(power?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE)
-        power?.addThermalStatusListener(context.mainExecutor) { status -> current.value = status }
+        // A listener that cannot register leaves the status at its first reading; the app keeps running.
+        runCatching {
+            power?.addThermalStatusListener(context.mainExecutor) { status -> current.value = status }
+        }
     }
 }
