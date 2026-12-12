@@ -909,7 +909,7 @@ internal val PRONOUNCE_QUERY = Regex(
 )
 
 internal val HOW_IS_PRONOUNCED_QUERY = Regex(
-    """^$NZ_SPACE*how$NZ_SPACE+is$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE+pronounced$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
+    """^$NZ_SPACE*how$NZ_SPACE+is$NZ_SPACE+(?:the$NZ_SPACE+(?:word|name)$NZ_SPACE+)?(.+?)$NZ_SPACE+pronounced(?:$NZ_SPACE+(?:please|for$NZ_SPACE+me|correctly|properly|again))*$NZ_SPACE*[?.!]*$NZ_SPACE*$""",
     RegexOption.IGNORE_CASE,
 )
 

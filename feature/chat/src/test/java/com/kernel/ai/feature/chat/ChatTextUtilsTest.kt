@@ -1903,6 +1903,23 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `how is X pronounced and NBSP forms route with polite words stripped`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", teReoEntries))
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce whanau correctly", teReoEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you pronounce\u00A0whanau\u00A0correctly", teReoEntries),
+            )
+            assertEquals(
+                "Here's how I say it: Whānau. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("can you pronounce whanau\u00A0please", teReoEntries),
+            )
+        }
+
+        @Test
         fun `English words still go to the model with the new single-token and polite-word forms`() {
             assertNull(pronunciationReply("how do you say hello", teReoEntries))
             assertNull(pronunciationReply("how do you say chur", teReoEntries))

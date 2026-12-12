@@ -23,7 +23,9 @@ class PronunciationRouteDeviceTest {
         assertEquals("whanau", subjectOf(PRONOUNCE_QUERY, "can you please pronounce whanau"))
         assertEquals("whanau correctly", subjectOf(PRONOUNCE_QUERY, "how do you pronounce whanau correctly"))
         assertEquals("tangihanga", subjectOf(PRONOUNCE_QUERY, "pronunciation of tangihanga"))
-        assertEquals("tangihanga", subjectOf(PRONOUNCE_QUERY, "how is tangihanga pronounced"))
+        assertEquals("tangihanga", subjectOf(HOW_IS_PRONOUNCED_QUERY, "how is tangihanga pronounced"))
+        assertEquals("tangihanga", subjectOf(HOW_IS_PRONOUNCED_QUERY, "how is tangihanga pronounced please"))
+        assertEquals("whanau", subjectOf(PRONOUNCE_QUERY, "how do you pronounce whanau\u00A0correctly"))
     }
 
     @Test
@@ -46,6 +48,8 @@ class PronunciationRouteDeviceTest {
     @Test
     fun pronunciation_reply_routes_on_android_regex() {
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tangihanga", emptyList()))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how is tangihanga pronounced please", emptyList()))
+        assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce whanau\u00A0correctly", emptyList()))
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say Matariki", emptyList()))
         assertNull(pronunciationReply("how do you say hello", emptyList()))
         assertNull(pronunciationReply("say hi", emptyList()))
