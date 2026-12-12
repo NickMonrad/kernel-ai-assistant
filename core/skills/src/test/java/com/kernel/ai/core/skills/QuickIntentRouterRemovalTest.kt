@@ -250,7 +250,7 @@ class QuickIntentRouterRemovalTest {
             route("thanks, remove the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
             route("no, remove the 5 minute timer", "cancel_timer_named", mapOf("name" to "5 minute")),
             // A comma also ends the name: "stop the music, set a timer" is a set, not a cancel of "music, set a".
-            route("don't stop the music, set a timer for 5 minutes", "set_timer", mapOf("duration_seconds" to "300")),
+            route("stop the music, set a timer for 5 minutes", "set_timer", mapOf("duration_seconds" to "300")),
             route("Remove the timer for 5 minutes", "cancel_timer"),
             route("Remove all timers", "cancel_timer", mapOf("all" to "true")),
             route("Cancel my timers", "cancel_timer", mapOf("all" to "true")),
