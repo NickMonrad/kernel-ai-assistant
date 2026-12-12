@@ -25,13 +25,20 @@ import java.util.regex.Pattern
  * `"piper"` entry with an accent is rejected. For the same word, an accent entry overrides an engine entry,
  * which overrides an untagged entry.
  *
- * `"phonemes"` (Kokoro only, #2226) is an optional IPA override for one word. Kokoro speaks the phonemes in place of
- * the word and keeps the written word in the text, so phonemis still locates it. Piper and any scope the entry does
+ * `"phonemes"` (Kokoro only, #2226) is an optional IPA override for one word, or (#2498) for a phrase with one
+ * space-separated token per word. Kokoro speaks the phonemes in place of the word or phrase and keeps the written
+ * text, so phonemis still locates it. Piper and any scope the entry does
  * not cover use `say`. For Kokoro, an entry with `phonemes` ranks with the engine entries; for Piper it ranks as untagged.
  */
 internal object PronunciationLexicon {
     private const val TAG = "KernelAI"
     const val ASSET_NAME = "pronunciation_lexicon.json"
+
+    /**
+     * In a phrase's `phonemes` (#2498), a token that keeps phonemis's own phonemes for that word. Kokoro then speaks
+     * the word as it would without the entry; only the other words of the phrase take the override.
+     */
+    const val KEEP_PHONEME = "_"
 
     /** Which voice reads the text. Piper and Kokoro keep separate respellings where they differ. */
     enum class Engine(val wire: String) { PIPER("piper"), KOKORO("kokoro") }
@@ -123,25 +130,32 @@ internal object PronunciationLexicon {
     }
 
     /**
-     * A phoneme override is one written word of Kokoro phoneme symbols. Kokoro's tokeniser drops any other symbol
-     * silently, so a symbol outside the phoneme set fails the file, as an unknown engine does. Punctuation, spaces,
-     * stand-alone combining marks and intonation arrows are not sounds of a word: a punctuation symbol would insert
-     * a pause inside it. The word itself must be one token, because phonemis splits any other word and the override
-     * would never match it.
+     * A phoneme override is Kokoro phoneme symbols, one space-separated token for each written word (#2498). A
+     * one-word entry has one token. Punctuation, stand-alone combining marks and intonation arrows are not sounds of
+     * a word: a punctuation symbol would insert a pause inside it. Each word must be one token, because phonemis
+     * splits any other word and the override would never match it. A phrase's words are spliced in as one run
+     * ([phonemeRuns]).
      */
     private fun parsePhonemes(word: String, wire: String): String {
         val phonemes = wire.trim()
         require(phonemes.isNotEmpty()) { "lexicon entry \"$word\": phonemes must not be blank" }
-        require(!WHITESPACE.containsMatchIn(phonemes)) {
-            "lexicon entry \"$word\": phonemes are one word, with no spaces"
-        }
-        require(WORD_TOKEN.matches(word)) {
+        val words = word.split(WHITESPACE)
+        require(words.all { WORD_TOKEN.matches(it) }) {
             "lexicon entry \"$word\": phonemes need a word of letters, marks and digits only"
         }
-        require(phonemes.codePoints().allMatch { KokoroTts.isPhonemeSymbol(it) }) {
+        val tokens = phonemes.split(WHITESPACE)
+        require(tokens.size == words.size) {
+            "lexicon entry \"$word\": phonemes need one token for each of its ${words.size} words"
+        }
+        require(words.size > 1 || KEEP_PHONEME !in tokens) {
+            "lexicon entry \"$word\": the keep token is for a word of a phrase"
+        }
+        require(tokens.all { token ->
+            token == KEEP_PHONEME || token.codePoints().allMatch { KokoroTts.isPhonemeSymbol(it) }
+        }) {
             "lexicon entry \"$word\": phonemes use a symbol that is not a sound"
         }
-        return phonemes
+        return tokens.joinToString(" ")
     }
 
     /** Loads the bundled asset once. A missing or malformed file leaves the lexicon empty. */
@@ -280,6 +294,35 @@ internal object PronunciationLexicon {
      * the word has none. Whole words, case and macrons fold as in [apply]. A short all-capitals acronym has none (#2274).
      */
     fun phonemesFor(word: String, engine: Engine, accent: Accent?): String? =
-        if (isAcronym(word, 0, word.length)) null
+        if (isAcronym(word, 0, word.length) || WHITESPACE.containsMatchIn(word)) null
         else tables[Scope(engine, accent)]?.phonemes?.get(key(fold(word)))
+
+    /**
+     * A multi-word phrase whose Kokoro phonemes replace the phrase's words (#2498). [start] and [end] are code point
+     * indices into the text; [phonemes] has one token for each word of the phrase.
+     */
+    data class PhonemeRun(val start: Int, val end: Int, val phonemes: List<String>)
+
+    /**
+     * The phrase phoneme overrides in [text] for this scope, in order. Only multi-word entries are returned: a
+     * single word is spliced in by [phonemesFor]. [text] is read as NFC, the form the phonemiser sees.
+     */
+    fun phonemeRuns(text: String, engine: Engine, accent: Accent?): List<PhonemeRun> {
+        val current = tables[Scope(engine, accent)] ?: return emptyList()
+        val pattern = current.pattern ?: return emptyList()
+        val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
+        val matcher = pattern.matcher(fold(nfc))
+        val runs = mutableListOf<PhonemeRun>()
+        while (matcher.find()) {
+            val folded = key(matcher.group())
+            if (!folded.contains(' ')) continue
+            val phonemes = current.phonemes[folded] ?: continue
+            runs += PhonemeRun(
+                start = nfc.codePointCount(0, matcher.start()),
+                end = nfc.codePointCount(0, matcher.end()),
+                phonemes = phonemes.split(' '),
+            )
+        }
+        return runs
+    }
 }
