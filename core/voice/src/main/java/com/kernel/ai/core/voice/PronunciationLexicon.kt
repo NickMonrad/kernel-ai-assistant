@@ -193,6 +193,23 @@ internal object PronunciationLexicon {
     internal fun installed(): List<Entry> = entries
 
     /**
+     * The lexicon's own spelling of [term] (case, macrons and spacing ignored), or null when no entry names it.
+     * Read-only; used by text routing to answer "how do you pronounce X" for a lexicon word.
+     */
+    /** Test hook: forgets the loaded lexicon so the next [ensureLoaded] reads the asset again. */
+    internal fun unloadForTest() = synchronized(this) {
+        loaded = false
+        entries = emptyList()
+        tables = emptyMap()
+    }
+
+    internal fun spokenWordFor(term: String): String? {
+        val wanted = key(fold(term))
+        if (wanted.isEmpty()) return null
+        return entries.firstOrNull { key(fold(it.word)) == wanted }?.word
+    }
+
+    /**
      * Ranks entries by [rank]. Within one rank, file order is
      * kept. The first [putIfAbsent] wins, so the most specific entry for a word overrides the others.
      */

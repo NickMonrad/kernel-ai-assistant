@@ -174,17 +174,8 @@ class QuickIntentRouter(
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * #2551 — the app-name lead ("Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "jandal "), stripped once before every
-     * pattern. A bare "list" right after the name ("Jandal list ...") is not a lead: it reads as a list name.
-     */
-    private val WAKE_LEAD_RE = Regex(
-        """^(?:hey[,\s]++)?jandal(?:,\s*+|\s++(?!list\b))""",
-        RegexOption.IGNORE_CASE,
-    )
-
     /** #2551 — [input] without its leading app-name lead. Internal so the JVM tests can pin the rule directly. */
-    internal fun stripWakeLead(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
+    internal fun stripWakeLead(input: String): String = stripAppNameLead(input)
 
     private val IMPORTANT_DATE_ALIAS_RE = Regex(
         """(?:favourite|favorite|special)\s+(?:date|day)(?=\s+for\b|\s+\d|\s+[A-Za-z]{3,}\s+\d|\s*$)""",
@@ -6197,6 +6188,21 @@ class QuickIntentRouter(
     // ── Parameter parsing helpers ─────────────────────────────────────────────
 
     companion object {
+        /**
+         * #2551 — the app-name lead ("Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "jandal "), stripped once before every
+         * pattern. A bare "list" right after the name ("Jandal list ...") is not a lead: it reads as a list name.
+         */
+        private val WAKE_LEAD_RE = Regex(
+            """^(?:hey[,\s]++)?jandal(?:,\s*+|\s++(?!list\b))""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        /**
+         * #2574 — [input] without its leading app-name lead. Public so feature:chat strips the same lead before its
+         * deterministic replies (pronunciation, NZ terms) that the router never sees.
+         */
+        fun stripAppNameLead(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
+
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""
 
