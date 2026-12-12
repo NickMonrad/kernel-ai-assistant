@@ -474,6 +474,8 @@ class PronunciationLexiconTest {
                 "tēnā kōrua", "tēnā koutou", "ata mārie", "pō mārie", "ka kite anō", "haere rā", "e noho rā", "ka pai",
                 "mā te wā", "kia kaha", "kaitiaki", "whenua", "tamariki", "kōrero", "tautoko", "waiata", "haka", "marae",
                 "iwi", "tapu", "koha", "kaupapa",
+                // #2558: Piper and Kokoro entries for the Te Anau phrase.
+                "te anau",
             ),
             several.keys,
         )
@@ -1171,5 +1173,41 @@ class PronunciationLexiconTest {
         assertEquals("_ ɾˈɑː", kokoroPhonemes("haere rā", Accent.GB))
         assertEquals("hˈIɾɛ", PronunciationLexicon.phonemesFor("haere", Engine.KOKORO, Accent.GB))
         assertEquals("haere rā", kokoroGb("haere rā"))
+    }
+
+    @Test
+    fun `te anau takes the owner pick for Cori and both Kokoro voices, as a phrase`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Welcome to tee ar-no.", piper("Welcome to Te Anau."))
+        assertEquals("tee ar-no", piper("te anau"))
+        assertEquals("tˈiː ˈɑːnO", kokoroPhonemes("te anau", Accent.US))
+        assertEquals("tˈiː ˈɑːnQ", kokoroPhonemes("Te Anau", Accent.GB))
+        assertEquals(
+            listOf(PronunciationLexicon.PhonemeRun(11, 18, listOf("tˈiː", "ˈɑːnO"))),
+            PronunciationLexicon.phonemeRuns("Welcome to Te Anau.", Engine.KOKORO, Accent.US),
+        )
+        assertEquals("Welcome to Te Anau.", kokoroUs("Welcome to Te Anau."))
+    }
+
+    @Test
+    fun `bare te and other Te place names are unchanged by the te anau phrase`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("te", piper("te"))
+        assertEquals("Te reo", piper("Te reo"))
+        assertEquals("Te reo", kokoroUs("Te reo"))
+        assertEquals("Te Anaum", piper("Te Anaum"))
+        assertEquals(null, PronunciationLexicon.phonemesFor("te", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te reo", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Anaum", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `Te Awamutu stays unchanged by the te anau entries`() {
+        PronunciationLexicon.install(PronunciationLexicon.parse(shippedAsset()))
+        assertEquals("Tee Ah-wa-moo-too", piper("Te Awamutu"))
+        assertEquals("Tee Ah-wah-moo-too", kokoroGb("Te Awamutu"))
+        assertEquals("Tee Ah-wah-moo-too", kokoroUs("Te Awamutu"))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.US))
+        assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.GB))
     }
 }
