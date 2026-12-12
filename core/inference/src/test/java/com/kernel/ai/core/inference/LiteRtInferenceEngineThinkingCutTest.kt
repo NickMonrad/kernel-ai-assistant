@@ -522,6 +522,74 @@ class LiteRtInferenceEngineThinkingCutTest {
         assertFalse(warned("watchdog_cut"), warnings.toString())
     }
 
+    @Test
+    fun `thought after visible text keeps the pass alive while every gap stays under the idle bound (#2603, L1)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 10
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("hi").toList() }
+        val callback = withTimeout(3_000) { callbacks.receive() }
+        callback.onMessage(Message.model("Partial answer"))
+        // Thought arrives every 30 ms for about 450 ms: past the 100 ms bound from the last visible token, with every callback gap under it.
+        repeat(15) {
+            callback.onMessage(thought(10))
+            delay(TICK_MS * 3)
+        }
+        callback.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertTrue(emitted.last() is GenerationResult.Complete && !(emitted.last() as GenerationResult.Complete).interruptedAfterText, "not cut: $emitted")
+        verify(exactly = 0) { conversation.cancelProcess() }
+        assertFalse(warned("watchdog_cut"), warnings.toString())
+    }
+
+    @Test
+    fun `the first token after a tool with a large response gets the prefill allowance, so a slow prefill is not cut (#2603, M2)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 10
+        // 120 chars of tool response is about 2 s of prefill allowance at 20 tokens/s: far past the 100 ms bound.
+        every { toolManager.execute(any(), any()) } returns JsonPrimitive("x".repeat(120))
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(Message.model("Setting it now."))
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        val continuation = withTimeout(3_000) { callbacks.receive() }
+        // The first token comes 500 ms after the tool ended: past the bound, inside bound plus allowance.
+        delay(TICK_MS * 50)
+        continuation.onMessage(Message.model(" Alarm set."))
+        continuation.onDone()
+
+        val emitted = withTimeout(3_000) { results.await() }
+
+        assertEquals("Setting it now. Alarm set.", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        verify(exactly = 0) { conversation.cancelProcess() }
+        assertFalse(warned("watchdog_cut"), warnings.toString())
+    }
+
+    @Test
+    fun `an idle cut refused during a tool is retried after the tool, so a stalled continuation is still cut (#2603)`() = runBlocking {
+        inferenceEngine.idleAfterTextOverrideMs = TICK_MS * 10
+        every { toolManager.execute(any(), any()) } answers {
+            Thread.sleep(400)
+            JsonPrimitive("ok")
+        }
+        val results = async(Dispatchers.Default) { inferenceEngine.generate("set an alarm").toList() }
+        val first = withTimeout(3_000) { callbacks.receive() }
+        first.onMessage(Message.model("Setting it now."))
+        // The tool runs past the idle bound: the cut is refused while toolInFlight is set (#2603, H2).
+        first.onMessage(toolCall("run_intent"))
+        first.onDone()
+        // The continuation after the tool never answers.
+        withTimeout(3_000) { callbacks.receive() }
+
+        val emitted = withTimeout(6_000) { results.await() }
+
+        assertEquals("Setting it now.", emitted.filterIsInstance<GenerationResult.Token>().joinToString("") { it.text })
+        val complete = emitted.last()
+        assertTrue(complete is GenerationResult.Complete && complete.interruptedAfterText, "stalled continuation is cut after text: $emitted")
+        verify(exactly = 1) { conversation.cancelProcess() }
+        assertTrue(warned("watchdog_cut reason=pass_idle_after_text"), warnings.toString())
+    }
+
     private fun warned(text: String): Boolean = synchronized(warnings) { warnings.any { it.contains(text) } }
 
     private fun thought(chars: Int): Message =

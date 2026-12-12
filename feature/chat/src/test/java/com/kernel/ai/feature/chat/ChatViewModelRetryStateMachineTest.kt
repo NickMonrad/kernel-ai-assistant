@@ -2511,7 +2511,7 @@ class ChatViewModelRetryStateMachineTest {
     private suspend fun TestScope.sendBlankRetryTurns(
         firstTurnPrompt: String = "Remember this list: apple, banana, kiwi.",
         probePrompt: String = "What is the third item?",
-    ) {
+    ): ChatViewModel {
         val viewModel = createViewModel()
         viewModel.uiState.launchIn(backgroundScope)
         advanceUntilIdle()
@@ -2521,6 +2521,7 @@ class ChatViewModelRetryStateMachineTest {
         viewModel.onInputChanged(probePrompt)
         viewModel.sendMessage()
         advanceUntilIdle()
+        return viewModel
     }
 
     @Test
@@ -2875,6 +2876,61 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `a voice read tool pass cut before its reply is spoken as the summary only, never the source line (#2603, H1)`() = runTest(dispatcher) {
+        setUpBlankRetryScenario()
+        setupSkill(
+            "query_wikipedia",
+            SkillResult.Success(
+                "Ada Lovelace was an English mathematician.\n\nSource: https://en.wikipedia.org/wiki/Ada_Lovelace\n\n" +
+                    "Answer the user from this article in your own words; do not paste it back verbatim. Do not write out the URL.",
+            ),
+        )
+        val voiceEvents = kotlinx.coroutines.flow.MutableSharedFlow<com.kernel.ai.core.voice.VoiceInputEvent>()
+        every { voiceInputController.events } returns voiceEvents
+        every { voiceInputController.notices } returns kotlinx.coroutines.flow.MutableSharedFlow(replay = 1)
+        coEvery { voiceInputController.startListening(any()) } returns
+            com.kernel.ai.core.voice.VoiceInputStartResult.Started(1L)
+        every { voiceInputController.stopListening() } just runs
+        every { voiceOutputController.events } returns kotlinx.coroutines.flow.MutableSharedFlow()
+        coEvery { voiceOutputController.warmUp() } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        coEvery { voiceOutputController.speak(any()) } returns com.kernel.ai.core.voice.VoiceOutputResult.Spoken
+        every { voiceOutputPreferences.autoSpeak } returns MutableStateFlow(true)
+        every { voiceOutputPreferences.spokenResponsesEnabled } returns MutableStateFlow(true)
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "look up Ada Lovelace on Wikipedia",
+        )
+        // The only pass runs the read tool and then answers with nothing: the blank path shows and speaks the read result.
+        coEvery { inferenceEngine.generate(any()) } returns flow {
+            realToolSet.queryWikipedia("Ada Lovelace")
+            emit(GenerationResult.Complete(durationMs = 0))
+        }
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        advanceUntilIdle()
+        voiceEvents.emit(
+            com.kernel.ai.core.voice.VoiceInputEvent.Transcript(
+                com.kernel.ai.core.voice.VoiceCaptureMode.Dictation,
+                "look up Ada Lovelace on Wikipedia",
+                captureSessionId = 1L,
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals("Ada Lovelace was an English mathematician.\n\nSource: https://en.wikipedia.org/wiki/Ada_Lovelace", savedContents.last())
+        // Speech gets the summary alone: no source line and no URL, unlike the shown text.
+        coVerify {
+            voiceOutputController.openStreamingSession(
+                match<com.kernel.ai.core.voice.VoiceSpeakRequest> {
+                    it.text.contains("Ada Lovelace was an English mathematician.") &&
+                        !it.text.contains("Source") && !it.text.contains("wikipedia.org")
+                },
+            )
+        }
+    }
+
+    @Test
     fun `a read tool pass cut before its reply shows the clarifying line, never the model-only instruction (#2603)`() = runTest(dispatcher) {
         setUpBlankRetryScenario()
         setupSkill(
@@ -2911,11 +2967,13 @@ class ChatViewModelRetryStateMachineTest {
             ),
         )
 
-        sendBlankRetryTurns()
+        val viewModel = sendBlankRetryTurns()
 
         coVerify(exactly = 2) { inferenceEngine.generate(any()) }
         // The retry note is a UI-only flag: it is not saved, so it is not indexed, replayed or spoken.
         assertEquals("The third item is", savedContents.last())
+        val shown = (viewModel.uiState.value as ChatUiState.Ready).messages.last { it.content == "The third item is" }
+        assertTrue(shown.interruptedNotice, "the cut reply shows the retry note in the UI")
         assertFalse(savedContents.last().contains("Send your message again"), savedContents.last())
         assertFalse(savedContents.last().contains("lost my train of thought"), savedContents.last())
     }
