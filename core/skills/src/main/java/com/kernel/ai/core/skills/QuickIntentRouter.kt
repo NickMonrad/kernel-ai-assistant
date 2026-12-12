@@ -261,6 +261,16 @@ class QuickIntentRouter(
         """^(?:(?:remember|(?:don't|do\s+not)\s+forget)\s+to\s+)?remind\s+(?:me|us)\b.*\b(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b.*\b(?:alarms?|timers?)\b""",
         RegexOption.IGNORE_CASE,
     )
+    // #2607 — the same guard for the "set a reminder to", "remember to" and "remember that" leads: "set a reminder to
+    // cancel the alarm for 7" and "remember to stop the timer" never run an alarm or timer command. "remember …" still
+    // reaches its save_memory pattern, the same as any other "remember to X".
+    private val REMEMBER_CANCEL_TASK_RE = Regex(
+        // The stop verb must act directly on the alarm or timer: between the verb and the noun there is no comma, no
+        // full stop, no semicolon and no "and" ("remember to clear the table and set a timer" is not a stop). A split
+        // form ("switch the timer off", "turn the alarm off") puts the noun before "off", so it has its own branch.
+        """^(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:(?:set|add|create|make)\s+(?:me\s+)?(?:an?\s+)?reminders?\b|remember\s+(?:to|that)\b).*?(?:(?:cancel|stop|clear|dismiss|delete|remove|turn\s+off|switch\s+off)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b|(?:turn|switch)\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b(?:(?!\band\b)[^,;.])*?\boff\b|(?:turn|switch)\s+(?:[^\s,;.]+\s+){1,3}?off\b(?:(?!\band\b)[^,;.])*?\b(?:alarms?|timers?)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
     private val REMIND_CANCEL_BLOCKED_INTENTS =
         setOf("set_alarm", "cancel_alarm", "cancel_timer", "cancel_timer_named", "set_timer")
 
@@ -275,6 +285,34 @@ class QuickIntentRouter(
             return if (isAlarmOrTimerCancel(task)) text else it.groupValues[1] + "remind me to " + task
         }
         return text
+    }
+
+    // #2610 — "don't forget to add milk" and "don't forget to add milk to my|the (shopping) list" are list adds (owner,
+    // 13 Dec). Rewritten to the plain "add X to my|the … list" form so the existing add_to_list patterns route it. Only
+    // "add" is covered: "buy", "get" and other "don't forget …" phrases stay memory saves. A short grocery-style item only:
+    // 1 to 3 words, no reminder/alarm/timer/note/calendar word, no date, time, duration or weekday cue, no person or
+    // "with"/"for" phrase, no negation. Anything else stays unchanged and takes its usual route.
+    private val FORGET_TO_ADD_RE = Regex(
+        """^(?:please\s+)?(?:don['’]t|do\s+not)\s+forget\s+to\s+add\s+((?:(?!\s+to\s).)+?)(?:\s+to\s+((?:my|the)\s+(?:[\w'’-]+\s+)?list))?\s*[.!?]*$""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADD_ITEM_NOT_LIST_RE = Regex(
+        """\b(?:reminders?|alarms?|timers?|notes?|calendar|appointments?|meetings?|events?|birthdays?|anniversar(?:y|ies)|parties|party|christmas|easter|today|tonight|tomorrow|yesterday|weekend|weeks?|days?|nights?|mornings?|afternoons?|evenings?|hours?|minutes?|mins?|seconds?|hrs?|months?|years?|trips?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|january|february|march|april|may|june|july|august|september|october|november|december|on|at|with|for|by|before|after|until|next|last|this|every|call|calls|ring|text|email|kids?|mum|mom|dad|sam|am|pm)\b|\d+\s*(?:am|pm|a\.m\.|p\.m\.|minutes?|mins?|hours?|hrs?|seconds?|days?|weeks?|months?|years?)\b|\d{1,2}:\d{2}|\b\d+(?:st|nd|rd|th)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NEGATION_IN_ITEM_RE = Regex(
+        """\b(?:don['’]t|do\s+not|never|no|not|can['’]?t|won['’]?t|didn['’]?t|isn['’]?t|shouldn['’]?t)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADD_ITEM_MAX_WORDS = 3
+
+    private fun forgetToAddRewrite(text: String): String {
+        val match = FORGET_TO_ADD_RE.matchEntire(text) ?: return text
+        val item = match.groupValues[1].trim()
+        if (item.isEmpty() || item.split(Regex("\\s+")).size > ADD_ITEM_MAX_WORDS) return text
+        if (ADD_ITEM_NOT_LIST_RE.containsMatchIn(item) || NEGATION_IN_ITEM_RE.containsMatchIn(item)) return text
+        val list = match.groupValues[2].takeIf { it.isNotEmpty() } ?: "my list"
+        return "add $item to $list"
     }
 
     private fun isAlarmOrTimerCancel(task: String): Boolean =
@@ -5974,6 +6012,8 @@ class QuickIntentRouter(
         val listTailFixed = LIST_NAME_TAIL_MISHEAR_RE.replace(arithmeticNormalized) { match ->
             match.groupValues[1].takeIf { it.equals("list", ignoreCase = true) } ?: "list"
         }
+        // #2610 — one string for the forgotten-add rewrite and for the negated-list veto exemption below.
+        val forgetAddRewritten = forgetToAddRewrite(listTailFixed)
 
 
         // Written-out fractional cooking quantities are rewritten to decimals (regex-only, like
@@ -5981,7 +6021,7 @@ class QuickIntentRouter(
         // Numeric slash fractions ("2/3 of a cup", "1 1/2 cups") are handled too, since STT often
         // transcribes spoken fractions as glyphs.
         val fractionNormalized = normalizeNumericCookingFractions(
-            normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(listTailFixed))),
+            normalizeWrittenCookingFractions(normalizeAndFractions(forgetToReminderRewrite(forgetAddRewritten))),
         )
 
         // Stage 1: Regex — two-pass to prevent catch-all patterns from stealing matches.
@@ -5996,7 +6036,9 @@ class QuickIntentRouter(
         // is consistent with the daypart qualifier, see IntentPattern.exemptFromDaypartVeto.
         val longInput = trimmed.length > LONG_INPUT_CHARS
         val daypartWeatherBlocked = weatherUnsupportedDaypart.containsMatchIn(trimmed)
-        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized)
+        // #2610 — a rewritten "don't forget to add X" is a list add, not a negated list mention.
+        val negatedListMention = NEGATED_LIST_MENTION_RE.containsMatchIn(regexNormalized) &&
+            forgetAddRewritten == listTailFixed
         // #2205 — a removal request is never a timer, alarm or reminder create. Its list-removal patterns run
         // first, so a list name such as "alarms" or "10 minute timer" cannot be claimed by cancel or set intents.
         val removalRequest = REMOVAL_LEAD_RE.containsMatchIn(regexNormalized)
@@ -6004,7 +6046,8 @@ class QuickIntentRouter(
         val alarmText = DOTTED_MERIDIEM_RE.replace(fractionNormalized) { it.groupValues[1] + "m" }
         // #2582 — a remind-me about stopping an alarm or timer keeps only its reminder patterns: no cancel or set claims it.
         // Checked on the normalised text so a curly apostrophe ("Don’t forget to …") matches the same as a straight one.
-        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
+        val remindCancel = REMIND_CANCEL_TASK_RE.containsMatchIn(regexNormalized) ||
+            REMEMBER_CANCEL_TASK_RE.containsMatchIn(regexNormalized)
         if (!longInput && !remindCancel) alarmCancelByTime(alarmText, trimmed)?.let { return it }
         // A cancel of an alarm or timer is never a timer, alarm or reminder create (#2205, #2217).
         val alarmCancelWord = alarmCancelClause(alarmText) != null
