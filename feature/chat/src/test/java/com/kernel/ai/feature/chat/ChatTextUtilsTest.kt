@@ -1224,6 +1224,51 @@ class ChatTextUtilsTest {
             assertTrue(looksLikeRawToolCall("convert_currency(amount=10, from=\"NZD\", to=\"USD\")"))
         }
 
+        // #2583 shape probe: query_wikipedia in each non-standard shape the model can emit.
+        @Test
+        fun `returns true for query_wikipedia with a brace and JSON body`() {
+            assertTrue(looksLikeRawToolCall("query_wikipedia{\"query\": \"Wellington weather\"}"))
+        }
+
+        @Test
+        fun `returns true for query_wikipedia call followed by prose`() {
+            assertTrue(
+                looksLikeRawToolCall(
+                    "query_wikipedia(query=\"Wellington weather\")\nWellington is the capital of New Zealand.",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a json-tagged fence holding query_wikipedia`() {
+            assertTrue(
+                looksLikeRawToolCall(
+                    "```json\n{\"name\": \"query_wikipedia\", \"arguments\": {\"query\": \"Wellington weather\"}}\n```",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a bare JSON tool call naming query_wikipedia`() {
+            assertTrue(
+                looksLikeRawToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {\"query\": \"Wellington weather\"}}"),
+            )
+        }
+
+        @Test
+        fun `returns true for tool_call tags around a JSON body naming query_wikipedia`() {
+            assertTrue(
+                looksLikeRawToolCall(
+                    "<tool_call>\n{\"name\": \"query_wikipedia\", \"arguments\": {\"query\": \"Wellington weather\"}}\n</tool_call>",
+                ),
+            )
+        }
+
+        @Test
+        fun `returns true for a Gemma call prefix naming query_wikipedia`() {
+            assertTrue(looksLikeRawToolCall("call:query_wikipedia{query:\"Wellington weather\"}"))
+        }
+
         @Test
         fun `returns true for leaked skill instructions`() {
             assertTrue(
