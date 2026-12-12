@@ -40,6 +40,7 @@ class ChatPreferences @Inject constructor(
     // ---- First-run welcome (#1849) ----
     private val chatsWelcomeDismissedKey = booleanPreferencesKey("chats_welcome_dismissed")
     private val tabHintsDismissedKey = booleanPreferencesKey("tab_hints_dismissed")
+    private val aboutYouDismissedKey = booleanPreferencesKey("about_you_dismissed")
 
     /** True once the Chats welcome is hidden: after the first conversation, or when the user hides it. Default false. */
     val chatsWelcomeDismissed: Flow<Boolean> = context.chatPrefsDataStore.data
@@ -48,6 +49,16 @@ class ChatPreferences @Inject constructor(
     suspend fun setChatsWelcomeDismissed(dismissed: Boolean) {
         context.chatPrefsDataStore.edit { prefs ->
             prefs[chatsWelcomeDismissedKey] = dismissed
+        }
+    }
+
+    /** True once the user skips the "Introduce yourself" card on the Chats welcome (#2530). Default false. */
+    val aboutYouDismissed: Flow<Boolean> = context.chatPrefsDataStore.data
+        .map { prefs -> prefs[aboutYouDismissedKey] ?: false }
+
+    suspend fun setAboutYouDismissed(dismissed: Boolean) {
+        context.chatPrefsDataStore.edit { prefs ->
+            prefs[aboutYouDismissedKey] = dismissed
         }
     }
 
