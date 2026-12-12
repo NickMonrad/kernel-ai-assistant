@@ -1270,6 +1270,32 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `returns true for a JSON name with no spaces`() {
+            assertTrue(looksLikeRawToolCall("{\"name\":\"query_wikipedia\"}"))
+        }
+
+        @Test
+        fun `returns true for a JSON name after a newline following the brace`() {
+            assertTrue(looksLikeRawToolCall("{\n\"name\": \"query_wikipedia\"}"))
+        }
+
+        @Test
+        fun `returns true for a camelCase JSON tool name`() {
+            assertTrue(looksLikeRawToolCall("{\"name\": \"queryWikipedia\"}"))
+        }
+
+        @Test
+        fun `returns false for a JSON name that only starts with a skill name`() {
+            assertFalse(looksLikeRawToolCall("{\"name\": \"run_jsx\"}"))
+            assertFalse(looksLikeRawToolCall("{\"name\": \"load_skills\"}"))
+        }
+
+        @Test
+        fun `returns false for a name field with no brace in prose`() {
+            assertFalse(looksLikeRawToolCall("The \"name\": \"get_weather\" field is set."))
+        }
+
+        @Test
         fun `returns true for leaked skill instructions`() {
             assertTrue(
                 looksLikeRawToolCall(
