@@ -60,4 +60,14 @@ class QuickIntentWhenDateDiffDeviceTest {
         assertDateDiff("how many days until August 22")
         assertDateDiff("how long until my birthday")
     }
+
+    @Test
+    fun nzHolidayYearQuestions_routeToDateDiff() {
+        // #2447: the "this year" / "next year" holiday pattern compiles and matches under ICU.
+        assertDateDiff("when's King's Birthday this year")
+        assertDateDiff("when’s King’s Birthday this year")
+        assertDateDiff("when is Matariki next year")
+        assertDateDiff("when is the labour day this year")
+        assertDateDiff("when is Labour Day")
+    }
 }

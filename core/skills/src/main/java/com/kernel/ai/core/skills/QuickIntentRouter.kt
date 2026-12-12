@@ -4298,6 +4298,21 @@ class QuickIntentRouter(
             ),
             paramExtractor = { match, _ -> mapOf("target_date" to cleanTargetDate(match.groupValues[1])) }
         ),
+        // #2447: "when's King's Birthday this year" / "when is Matariki next year". Only the NZ public holidays with
+        // an offline date rule route here; other "this year" questions still fall to the model.
+        IntentPattern(
+            intentName = "get_date_diff",
+            regex = Regex(
+                """when(?:\s+is|'s|’s)\s+(?:the\s+)?(king['’]?s\s+birthday|queen['’]?s\s+birthday|labou?r\s+day|matariki)\s+(this|next)\s+year\b""",
+                RegexOption.IGNORE_CASE,
+            ),
+            paramExtractor = { match, _ ->
+                mapOf(
+                    "target_date" to cleanTargetDate(match.groupValues[1]),
+                    "year" to match.groupValues[2].lowercase(),
+                )
+            },
+        ),
         // "when is ANZAC Day" / "when is Easter"  (not "when is X this year" — that falls to E4B)
         // #2436: general questions ("when's the best time to visit") are blocked by WHEN_GENERAL_QUESTION_START.
         IntentPattern(
