@@ -41,10 +41,12 @@ Immediately pull the generated file from the debug app's external files director
 adb -s "$ANDROID_SERIAL" pull /sdcard/Android/data/ai.jandal.assistant.debug/files/intent_phrase_vectors.bin \
   app/src/main/assets/intent_phrase_vectors.bin
 sha256sum app/src/main/assets/minilm-l6-v2-int8.tflite \
-  app/src/main/assets/vocab.txt app/src/main/assets/intent_phrases.json \
+  core/voice/src/lexicon/assets/vocab.txt app/src/main/assets/intent_phrases.json \
   app/src/main/assets/intent_phrase_vectors.bin
 ./gradlew :app:testDebugUnitTest
 ```
+
+`vocab.txt` now lives in `core/voice/src/lexicon/assets` (#2602) and is shared with `EnglishVocabulary`; the merged APK still serves it under the same name.
 
 `MiniLMPhraseVectorAssetFreshnessTest` fails when the generated asset is absent, its payload is damaged, its shape changes, or any source file changes without regenerating the vectors. Keep the bounded numeric, top-one, threshold, classification, and routing assertions enabled when regenerating; the host test validates staleness and format, not Interpreter output.
 
