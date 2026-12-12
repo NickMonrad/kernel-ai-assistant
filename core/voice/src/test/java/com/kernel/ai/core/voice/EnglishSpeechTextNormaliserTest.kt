@@ -430,6 +430,27 @@ class EnglishSpeechTextNormaliserTest {
     }
 
     @Test
+    fun function_words_after_a_code_number_do_not_make_it_a_quantity() {
+        assertEquals(
+            "Your PIN is four four one seven but you can change it.",
+            kokoroText("Your PIN is 4417 but you can change it."),
+        )
+        assertEquals("The code is four four one seven for the gym.", kokoroText("The code is 4417 for the gym."))
+        assertEquals("Your PIN is four four one seven so keep it safe.", kokoroText("Your PIN is 4417 so keep it safe."))
+    }
+
+    @Test
+    fun amount_nouns_between_a_code_word_and_its_verb_block_the_code_reading() {
+        assertEquals("Your account balance is two hundred and fifty.", kokoroText("Your account balance is 250."))
+        assertEquals("The booking total is four hundred and fifty.", kokoroText("The booking total is 450."))
+        assertEquals("the price is one hundred and twenty", kokoroText("the price is 120"))
+        assertEquals(
+            "Your order number is ready and the total is eighty nine.",
+            kokoroText("Your order number is ready and the total is 89."),
+        )
+    }
+
+    @Test
     fun codes_do_not_cross_a_sentence_end() {
         assertEquals(
             "Check your account. two thousand and twenty five brings new rules.",

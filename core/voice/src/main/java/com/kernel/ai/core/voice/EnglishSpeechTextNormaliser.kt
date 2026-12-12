@@ -315,7 +315,9 @@ object EnglishSpeechTextNormaliser {
         """(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})[\s:#-]*(?:(?:is|was|are|of|the|my|your|a|an|no\.?|number|for)[\s:#-]+){0,2}(?:\p{L}+-)?\z""",
     )
     /** A code word and up to 60 characters, then a verb just before the number: "the test code for locker 7 is 1475". */
-    private val codeIsBefore = Regex("""(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})[^.!?;,\n]{0,60}?\s(?:is|was|are)\s*\z""")
+    private val codeIsBefore = Regex(
+        """(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})(?:(?!(?<!\p{L})(?:balance|total|price|cost|amount|fee|charge|sum|count|age)(?!\p{L}))[^.!?;,\n]){0,60}?\s(?:is|was|are)\s*\z""",
+    )
     private val codeAfter = Regex("""(?i)\A[\s:#-]*(?:(?:is|was|are|the|my|your|a|an|for)\s+){0,2}(?:$codeWords)(?!\p{L})""")
     /** Year-shaped numbers only (#2621): the code word directly before the number, with at most two linking words. */
     private val codeDirectBefore = Regex(
@@ -328,8 +330,13 @@ object EnglishSpeechTextNormaliser {
     /** "2023 account summary": the code word directly after the number. */
     private val codeNextAfter = Regex("""(?i)\A[ \t]*(?:$codeWords)(?!\p{L})""")
     private val yearShapedRun = Regex("""(?<![\p{L}0-9.,:/$])((?:10|1[1-9]|20)[0-9]{2})(?![0-9]|[.,/:][0-9])""")
-    /** A word right after a number that makes it a quantity: "12 months", "45 days", "12345 NZD". Not is/was/and/or or a code word. */
-    private val quantityAfter = Regex("""(?i)\A[ \t]*(?!(?:is|was|and|or|$codeWords)(?!\p{L}))\p{L}""")
+    /**
+     * A unit or plural-looking noun right after a number makes it a quantity: "12 months", "45 days", "14 days", "25 people",
+     * "15000 lines", "12345 NZD". Function words ("but", "so", "for", "now", "to", "if", "and", "or", "is", "was") never count.
+     */
+    private val quantityAfter = Regex(
+        """(?i)\A[ \t]*(?:(?!(?:this|was|has|does|its|yes|plus|less|unless|across|gas|bus|always|perhaps|thus|besides|whereas|his|hers|ours|yours|towards|sometimes|process|access|class|address|status|bonus|focus|canvas|is|as|us)(?!\p{L}))\p{L}{3,}s|(?:(?:day|week|month|year|hour|minute|character|digit|letter|person|gram|metre|litre|dollar|cent|buck)s?|kgs?|kms?|gs?|ms?|mls?|people|persons|NZD|USD|AUD|EUR|GBP))(?!\p{L})""",
+    )
     private val amountBefore = Regex("""(?i)(?<!\p{L})(?:about|over|around|nearly|almost|approximately|worth|costs?|paid|price|total|than)\s+\z""")
     private val amountAfter = Regex(
         """(?i)\A[ \t]*(?:people|persons|dollars|euros|pounds|cents|bucks|users|views|followers|visitors|downloads|students|members|votes|kilometres|kilometers|km|metres|meters|kg|grams|litres)(?!\p{L})""",
