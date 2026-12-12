@@ -5557,8 +5557,9 @@ class ChatViewModel @Inject constructor(
             voiceOutputController.stop()
             _voiceCaptureState.value = VoiceCaptureState.Idle
             _voicePlaybackState.value = VoicePlaybackState.Idle
-            val id = conversationRepository.createConversation()
-            conversationId = id
+            // No conversation is created here: the chat route that the header "+" navigates to
+            // creates the one new conversation in initializeConversation(). Creating one here too
+            // doubled every tap (#2548).
             clearPendingCalendarPermission()
             _messages.value = emptyList()
             _conversationTitle.value = null
