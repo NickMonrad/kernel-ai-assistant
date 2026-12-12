@@ -3238,7 +3238,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             }
-            if (!safeRunIntentTest && slotFillerManager.hasPendingFor(convId)) {
+            // #2543 — a remember save_memory sentence drops an open "Which list?" question (see consumesReplyOrDropsQuestion).
+            if (!safeRunIntentTest && slotFillerManager.consumesReplyOrDropsQuestion(convId, text)) {
                 if (handleSlotFillReply(slotFillerManager.onUserReply(convId, text))) return@launch
             }
 
