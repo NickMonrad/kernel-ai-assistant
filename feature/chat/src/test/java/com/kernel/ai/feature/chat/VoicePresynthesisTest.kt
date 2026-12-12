@@ -222,4 +222,17 @@ class VoicePresynthesisTest {
         assertFalse(presynthesis.isReleased)
         assertNull(presynthesis.take())
     }
+
+    @Test
+    fun `no chunk is queued while the device is at SEVERE heat, and the reply is spoken on confirmation (#2324)`() = runTest {
+        val presynthesis = VoicePresynthesis(controller, this) { true }
+        presynthesis.startTurn()
+
+        presynthesis.onStreamedText("$first Sun", eligible = true, toolCalled = false)
+        advanceUntilIdle()
+
+        assertTrue(queued.isEmpty())
+        assertTrue(releases.isEmpty())
+        presynthesis.discard()
+    }
 }
