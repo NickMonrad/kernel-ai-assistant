@@ -231,7 +231,34 @@ class QuickIntentCalendarYearDeviceTest {
 
     @Test
     fun addToTheListIsNotACreateList() {
+        // Falls through to the model (no regex takes a trailing time), never create_list named "eggs to the list".
         assertEquals(false, router.route("add eggs to the list tonight at 3").intentIs("create_list"))
+        assertEquals(true, router.route("add eggs to the list").intentIs("add_to_list"))
+    }
+
+    @Test
+    fun createListStillRoutesWithAToThePhraseAfterTheListNoun() {
+        assertEquals(true, router.route("make a packing list for the trip to the beach").intentIs("create_list"))
+        assertEquals(true, router.route("create a shopping list to take to the bach").intentIs("create_list"))
+    }
+
+    @Test
+    fun dayAndMonthInTheTitleDoesNotReplaceTonight() {
+        assertEquals("tonight", calendarParams("add football tonight at 7 may be cancelled to my calendar")["date"])
+        assertEquals("tonight", calendarParams("add 4th of July party tonight at 8 to my calendar")["date"])
+        assertEquals("tonight", calendarParams("add June 5 reunion planning tonight at 8 to my calendar")["date"])
+    }
+
+    @Test
+    fun decimalAndShortDurationsAreNotTimes() {
+        assertEquals("15:00", calendarParams("add dentist on June 5 3 for 1.5 hours to my calendar")["time"])
+        assertEquals("15:00", calendarParams("add dentist on June 5 3 for 2h to my calendar")["time"])
+        assertEquals("15:00", calendarParams("add stay on June 5 3 for 3 nights to my calendar")["time"])
+    }
+
+    @Test
+    fun pmWithoutAFinalDotIsPm() {
+        assertEquals("3 p.m", calendarParams("add dentist on June 5 at 3 p.m to my calendar")["time"])
     }
 
     private fun QuickIntentRouter.RouteResult.intentIs(name: String): Boolean = when (this) {

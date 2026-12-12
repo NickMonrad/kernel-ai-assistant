@@ -29,10 +29,28 @@ class QuickIntentRouterCalendarListSlotsTest {
     }
 
     @Test
-    fun `add to the list with a time is not a create_list named to the list (#2536)`() {
+    fun `add to the list with no time asks which list, as before (#2536)`() {
+        val needs = assertInstanceOf(
+            QuickIntentRouter.RouteResult.NeedsSlot::class.java,
+            router.route("add eggs to the list"),
+        )
+        assertEquals("add_to_list", needs.intent.intentName)
+        assertEquals("eggs", needs.intent.params["item"])
+    }
+
+    @Test
+    fun `add to the list with a time is not a create_list named to the list, and falls through to the model (#2536)`() {
+        // Not routed by regex: no add_to_list pattern takes a trailing time, and adding one would drop the time.
+        // The model handles it (FallThrough), so the phrase never becomes create_list.
         val input = "add eggs to the list tonight at 3"
-        assertFalse(intentOf(input) == "create_list", "create_list for '$input'")
+        assertEquals(null, intentOf(input), "regex route for '$input'")
         assertFalse(paramsOf(input).values.any { it.contains("to the") }, "list name from 'to the' for '$input'")
+    }
+
+    @Test
+    fun `create_list still routes when a to the phrase follows the list noun (#2536)`() {
+        assertEquals("create_list", intentOf("make a packing list for the trip to the beach"))
+        assertEquals("create_list", intentOf("create a shopping list to take to the bach"))
     }
 
     @Test
@@ -75,11 +93,8 @@ class QuickIntentRouterCalendarListSlotsTest {
 
     @Test
     fun `great 8 at 3 is a 3pm event, not an 8am one (#2536)`() {
-        val params = assertInstanceOf(
-            QuickIntentRouter.RouteResult.RegexMatch::class.java,
-            router.route("create an event called great 8 at 3 tomorrow"),
-        ).intent.params
-        assertEquals("create_calendar_event", router.route("create an event called great 8 at 3 tomorrow").let { (it as QuickIntentRouter.RouteResult.RegexMatch).intent.intentName })
+        val result = router.route("create an event called great 8 at 3 tomorrow")
+        val params = assertInstanceOf(QuickIntentRouter.RouteResult.RegexMatch::class.java, result).intent.params
         assertEquals("15:00", params["time"])
     }
 }

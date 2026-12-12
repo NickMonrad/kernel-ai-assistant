@@ -264,6 +264,29 @@ class CalendarSlotExtractorTest {
     }
 
     @Test
+    fun `a day and month in the title does not replace tonight (#2536)`() {
+        assertEquals("tonight", extractParams("add football tonight at 7 may be cancelled to my calendar")["date"])
+        assertEquals("19:00", extractParams("add football tonight at 7 may be cancelled to my calendar")["time"])
+        assertEquals("tonight", extractParams("add 4th of July party tonight at 8")["date"])
+        assertEquals("tonight", extractParams("add June 5 reunion planning tonight at 8")["date"])
+    }
+
+    @Test
+    fun `decimal and short duration units are not times (#2536)`() {
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 1.5 hours")["time"])
+        assertEquals("5 June", extractParams("add dentist on June 5 3 for 1.5 hours")["date"])
+        assertEquals("15:00", extractParams("add dentist on June 5 3 for 2h")["time"])
+        assertEquals("15:00", extractParams("add stay on June 5 3 for 3 nights")["time"])
+    }
+
+    @Test
+    fun `p m with no final dot is read as pm (#2536)`() {
+        assertEquals("3 p.m", extractParams("add dentist on June 5 at 3 p.m")["time"])
+        assertEquals("3 p.m", extractParams("add dentist on June 5 3 p.m")["time"])
+        assertEquals("3 p.m.", extractParams("add dentist on June 5 at 3 p.m.")["time"])
+    }
+
+    @Test
     fun `a for head count is not a time (#2536)`() {
         assertEquals("19:00", extractParams("book a table for 4 people at 7")["time"])
         assertEquals(null, extractParams("book a table for 4 people")["time"])
