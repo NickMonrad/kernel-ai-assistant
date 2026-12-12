@@ -178,6 +178,10 @@ internal fun ChatsWelcome(
     onUseMobileData: () -> Unit,
     onDismissTabHints: () -> Unit,
     onHideWelcome: () -> Unit,
+    /** The optional "Introduce yourself" card (#2530). Null hides it; only the first-run welcome passes it. */
+    aboutYou: AboutYouPromptState? = null,
+    onIntroduceYourself: () -> Unit = {},
+    onDismissAboutYou: () -> Unit = {},
     /**
      * Shown on the Getting started screen (from the Chats menu, the download banner, or Settings → About), not as the
      * first-run welcome. That screen has no FAB column to clear, and the hide and "Got it" controls are first run only.
@@ -211,6 +215,14 @@ internal fun ChatsWelcome(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
+        aboutYou?.let { prompt ->
+            AboutYouCard(
+                prompt = prompt,
+                onIntroduce = onIntroduceYourself,
+                onDismiss = onDismissAboutYou,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        }
         Button(
             onClick = onStartChatting,
             modifier = Modifier

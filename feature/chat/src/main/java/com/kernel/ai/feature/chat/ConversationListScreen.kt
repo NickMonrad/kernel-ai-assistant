@@ -97,6 +97,8 @@ fun ConversationListScreen(
     onNavigateToSettings: () -> Unit = {},
     onOpenExamplePrompt: (String) -> Unit = {},
     onNavigateToGettingStarted: () -> Unit = {},
+    /** Opens a new chat in intro mode from the welcome card (#2530). */
+    onIntroduceYourself: () -> Unit = onNewConversation,
     viewModel: ConversationListViewModel = hiltViewModel(),
 ) {
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
@@ -110,6 +112,8 @@ fun ConversationListScreen(
     val chatsWelcomeDismissed by viewModel.chatsWelcomeDismissed.collectAsStateWithLifecycle()
     val tabHintsDismissed by viewModel.tabHintsDismissed.collectAsStateWithLifecycle()
     val assistantReadiness by viewModel.assistantReadiness.collectAsStateWithLifecycle()
+    val aboutYouViewModel: AboutYouViewModel = hiltViewModel()
+    val aboutYouPrompt by aboutYouViewModel.prompt.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val waitingForWifi by viewModel.waitingForWifi.collectAsStateWithLifecycle()
     val setupWizardPending by viewModel.setupWizardPending.collectAsStateWithLifecycle()
@@ -395,6 +399,9 @@ fun ConversationListScreen(
                             onUseMobileData = viewModel::useMobileData,
                             onDismissTabHints = viewModel::dismissTabHints,
                             onHideWelcome = viewModel::hideWelcome,
+                            aboutYou = aboutYouPrompt,
+                            onIntroduceYourself = onIntroduceYourself,
+                            onDismissAboutYou = aboutYouViewModel::dismiss,
                             modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
                         )
                     } else if (welcomeState == ChatsEmptyState.SetupWizardResume) {
