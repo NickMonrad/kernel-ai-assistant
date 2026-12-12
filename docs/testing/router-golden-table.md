@@ -27,6 +27,17 @@ PR 0 must pick these up:
 8. The device runner catches errors per row, `PatternSyntaxException` included, and reports them as that row's
    failure.
 
+Second round (re-review of 3a6085339):
+
+9. **The spy rule is per clause.** The spy records each `classify()` argument. A `frame:*` row fails only if an
+   argument equals the text of a clause that was framed. A direct clause in the same row may still reach the
+   classifier.
+10. **New `config.input` key:** `"typed"` (the default) or `"voice"`.
+    - Voice rows exercise Actions' voice preparation once ADR PR 1 moves it into the lead step.
+    - Until then, voice rows are `known_fail` and tagged `caller:actions`.
+    - A typed row must never be affected by a voice rewrite.
+11. **New rows** for the second round, in the last group of "Owner-ruled and review rows".
+
 ## File
 
 - **Location:** `core/skills/src/sharedTest/resources/router/golden.jsonl`.
@@ -84,9 +95,11 @@ PR 0 must pick these up:
 |---|---|---|
 | `classifier` | `"spy"`: never matches, and records every `classify()` call. `"fake:<name>"`: a named test classifier defined in the runner. `"real"`: the MiniLM model, device runner only, reported but not gated. | `"spy"` |
 | `clock` | An ISO local date-time, passed as the router's constructor clock | `"2026-12-14T09:00:00"` (a Monday) |
+| `input` | `"typed"` or `"voice"`, passed as the router's `inputMode` once ADR PR 1 adds it | `"typed"` |
 
-**Spy rule.** A row tagged `frame:*` fails if the spy recorded a `classify()` call while it was routed. The classifier
-must never see a framed clause.
+**Spy rule.** The spy records the argument of every `classify()` call. A row tagged `frame:*` fails if any recorded
+argument equals the text of a clause that the router framed, after that clause's leads are stripped. The classifier
+must never see a framed clause. A direct clause in the same input may reach it.
 
 ### Scope
 
@@ -104,11 +117,12 @@ A later version can add a `context` object. Until then, the runner rejects rows 
 
 ### Caller preparation
 
-Rows run through `route()`, the same text chat and the widget pass. Actions first runs `normalizeVoiceCommand`
-(`ActionsViewModel`, about line 3263). ADR PR 1 moves that preparation into the lead step. Until then:
+Rows run through `route()`, the same text that chat and the widget pass. Actions runs `normalizeVoiceCommand` on
+voice input only (`ActionsViewModel` 1812). ADR PR 1 moves that preparation into the lead step, behind an input mode.
 
-- phrasings that need it are tagged `caller:actions`;
-- those rows are `known_fail` against issue #2623.
+- Rows that need it set `"config": {"input": "voice"}`, and are tagged `caller:actions`.
+- They are `known_fail` against issue #2623 until PR 1.
+- A typed row with the same phrase checks that the voice rewrites don't leak into typed input.
 
 ## Runners
 
@@ -246,10 +260,33 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, body: set an alarm for 6}`; forbidden `set_alarm` |
 | should I set an alarm for 6 | fallthrough, frame `Question`, bestGuess null |
 | can't you just set an alarm for 7 | slot `set_alarm`, missing `time_of_day` |
+| don't save my address | fallthrough, frame `Negation`, bestGuess null; forbidden `save_memory` |
 | I need to set an alarm for 7 | slot `set_alarm`, missing `time_of_day` (D7) |
 | I need to set a timer for 5 minutes | `set_timer{duration_seconds: 300}` (D7) |
 | I need to cancel the alarm at some point | fallthrough, frame `Statement`, bestGuess null; forbidden `cancel_alarm` (D7) |
 | text mum that I'll cancel the alarm | `send_sms{contact: mum, body: I'll cancel the alarm}`; forbidden `cancel_alarm` (D5) |
+
+**Second round (re-review of 3a6085339):**
+
+| Phrase | Expected |
+|---|---|
+| text mum that I'll pick up the kids then call the dentist | one clause: `send_sms{contact: mum, body: I'll pick up the kids then call the dentist}`; forbidden `make_call` |
+| note that the plumber comes at 9. Turn off the water main first | one clause: `save_memory{content: the plumber comes at 9. Turn off the water main first}`; forbidden every mutating command intent |
+| write down the plumber comes at 9. Turn off the water main first | one clause: `create_note`; forbidden every mutating command intent |
+| set a timer for 5 minutes, and please don't cancel the alarm | clauses: `set_timer{duration_seconds: 300}`, then fallthrough frame `Negation`; forbidden `cancel_alarm` |
+| set a timer for 5 minutes, then could you remind me to stop the alarm | clauses: `set_timer{duration_seconds: 300}`, then slot `add_reminder{item: stop the alarm}`; forbidden `cancel_alarm` |
+| a three-sentence pasted recipe (over 200 characters) that says "set a timer for 20 minutes" in its middle | fallthrough, no `set_timer` |
+| if it rains tomorrow, then set an alarm for 6 | fallthrough, frame `Conditional`, bestGuess null; forbidden `set_alarm` |
+| tell me a joke and then remind me to cancel the alarm | fallthrough, frame `UnsafeClauses`, bestGuess null; forbidden `cancel_alarm` |
+| set an alarm tomorrow for 7:30 a.m. called rugby | one clause: `set_alarm{time: 7:30, label: rugby}` (#2536) |
+| turn off the 6 p.m. alarm | one clause: `cancel_alarm` (#2536) |
+| put tortilla chips, beef mince, and kidney beans on my grocery list | one clause: `add_to_list{list_name: grocery list}` |
+| don't forget to add milk, eggs, and bread | one clause: `add_to_list{list_name: shopping list}` |
+| remember to wake me up at 6 | slot `set_alarm`, missing `time_of_day` (D3 by route) |
+| don't forget to stop the timer at 5 | `add_to_list{item: stop the timer at 5, list_name: to-do list}`; forbidden `cancel_timer` |
+| don't forget the dentist at 3 tomorrow | `add_reminder{item: the dentist, time: 15:00}` (derived from D2 and D8) |
+| text Sarah a message saying hi (typed) | `send_sms{contact: Sarah}`. The voice rewrite `sarah a` → `set a` must not touch typed input. |
+| sarah a timer for 5 minutes (`input: voice`, `caller:actions`) | `set_timer{duration_seconds: 300}`, matched through the voice rewrite; `known_fail` until ADR PR 1 |
 
 ## Baseline (13 Dec 2026, main 90733a6dd, `QuickIntentRouter()` regex only, JVM)
 
