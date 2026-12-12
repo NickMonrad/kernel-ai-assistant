@@ -201,6 +201,7 @@ class ChatViewModelRecoveryTest {
         startListeningCuePlayer = startListeningCuePlayer,
         chatPreferences = chatPreferences,
         voiceInputPreferences = voiceInputPreferences,
+        kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
     )
 
     @Test

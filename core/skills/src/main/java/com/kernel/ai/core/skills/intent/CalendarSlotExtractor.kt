@@ -117,6 +117,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // A number after a day and month is a year or a bare hour (#2478), read by trailingYear and trailingHour.
         // The bare hour only applies when no "at/for <time>" phrase is also present.
         var trailingTime: String? = null
+        var trailingHour: String? = null
         val nowYear = LocalDate.now(clock).year
         if (!params.containsKey("date")) {
             REGEX_DATE_ORDINAL.find(input)?.let { match ->
@@ -126,6 +127,7 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 val trailing = readTrailingNumber(match.groupValues[3], nowYear)
                 params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
                 trailingTime = trailing.time
+                trailingHour = trailingBareHourToken(match.groupValues[3], trailing)
             }
         }
         if (!params.containsKey("date")) {
@@ -136,11 +138,19 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 val trailing = readTrailingNumber(match.groupValues[3], nowYear)
                 params["date"] = listOfNotNull(day, month, trailing.year).joinToString(" ")
                 trailingTime = trailing.time
+                trailingHour = trailingBareHourToken(match.groupValues[3], trailing)
             }
         }
 
         // ── Time ──
-        REGEX_TIME.find(lower)?.groupValues?.get(1)?.trim()
+        // An "at <time>" wins over a bare "for <number>" before it: "book a table for 4 tonight at 7" is 19:00, and
+        // "schedule a meeting for 30 minutes at 3" is 15:00. An explicit "for 7pm" or "for noon" keeps priority (#2521 review).
+        run {
+            val first = REGEX_TIME.find(lower)
+            val atTime = REGEX_TIME_AT.find(lower)
+            val chosen = if (first != null && atTime != null && BARE_CLOCK.matches(first.groupValues[1].trim())) atTime else first
+            chosen?.groupValues?.get(1)?.trim()
+        }
             ?.takeIf { it.isNotBlank() }
             ?.let { t ->
                 // A day part next to the hour decides a bare hour (#2479, #2510). A day part in the title does not.
@@ -158,7 +168,20 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                     }
                 }
             }
-        if (!params.containsKey("time")) trailingTime?.let { params["time"] = it }
+        // A trailing bare hour ("June 5 3") reads like "at 3" with the same day-part cue (#2514), so both give 15:00.
+        // A number that is not a bare hour ("1530", "23") keeps its clock reading.
+        if (!params.containsKey("time")) {
+            val hour = trailingHour
+            val bare = hour?.let { calendarBareHour(it, dayPartNearTime(lower, it)) }
+            if (hour != null && bare is CalendarHour.Time) {
+                params["time"] = bare.hhmm
+            } else if (hour != null && bare == CalendarHour.Ask) {
+                params[AMBIGUOUS_TIME_KEY] = "true"
+                params[CALENDAR_HOUR_KEY] = hour
+            } else {
+                trailingTime?.let { params["time"] = it }
+            }
+        }
         // A bare hour asked for next to "tonight" or "tomorrow night" keeps a resolved day, so the router asks the
         // am/pm question next and does not ask for the day again (#2510).
         if (params.containsKey(AMBIGUOUS_TIME_KEY)) {
@@ -221,10 +244,14 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
         // Supports `at/for/@ <time>` (e.g. "for 3pm", "at 10:30am").
         // The bare-digit alternative guards against ordinals ("for 9th" → time=09:00)
         // by rejecting numbers followed by st/nd/rd/th or additional digits.
-        private val REGEX_TIME = Regex(
-            """(?:at|@|for)\s+(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))""",
-        )
+        private const val TIME_CLOCK_GROUP =
+            """(noon|midnight|\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}(?::\d{2})?(?!\s*(?:st|nd|rd|th|\d)))(?!\s*(?:am|pm|a\.m\.|p\.m\.))"""
+        private val REGEX_TIME = Regex("""(?:at|@|for)\s+$TIME_CLOCK_GROUP""")
+        /** The "at <time>" form alone, which [extract] reads before a "for <time>" (#2521 review). */
+        private val REGEX_TIME_AT = Regex("""(?:at|@)\s+$TIME_CLOCK_GROUP""")
         private val REGEX_BARE_HOUR = Regex("""\d{1,2}""")
+        /** A clock time with no am, pm or day part ("3", "30", "7:30"), which an "at <time>" may replace (#2521 review). */
+        private val BARE_CLOCK = Regex("""\d{1,2}(?::\d{2})?""")
         /** am and pm as written after an hour ("3 pm", "3am", "3 a.m."). Read by hand, not by regex (see [calendarBareHour]). */
         private val AM_PM_WORDS = listOf("am", "pm", "a.m", "p.m")
 
@@ -404,6 +431,14 @@ class CalendarSlotExtractor @Inject constructor() : IntentSlotExtractor {
                 else -> TrailingNumber(null, null)
             }
         }
+
+        /**
+         * The digits of a trailing number that may be a bare hour (#2514): a number that [readTrailingNumber] read as a
+         * clock time and not as a year ("3" in "June 5 3", not "2027" or "'27"). Null otherwise. [calendarBareHour]
+         * decides whether it is an hour with a day-part cue; a number it does not take keeps [TrailingNumber.time].
+         */
+        internal fun trailingBareHourToken(token: String, trailing: TrailingNumber): String? =
+            if (trailing.year == null && trailing.time != null) token.dropWhile { isApostrophe(it) } else null
 
         private val DATE_WORDS = setOf(
             "today", "tomorrow", "next", "this",

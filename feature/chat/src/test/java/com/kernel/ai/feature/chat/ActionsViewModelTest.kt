@@ -96,6 +96,7 @@ class ActionsViewModelTest {
             voiceOutputPreferences = voiceOutputPreferences,
             startListeningCuePlayer = startListeningCuePlayer,
             voiceInputPreferences = voiceInputPreferences,
+            kokoroBackgroundWarmUp = io.mockk.mockk(relaxed = true),
         )
     }
 
