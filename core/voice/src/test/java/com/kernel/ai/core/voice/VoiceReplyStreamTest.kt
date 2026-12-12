@@ -166,6 +166,31 @@ class VoiceReplyStreamTest {
     }
 
     @Test
+    fun `a second finish of the same reply returns false (rs_finish_twice)`() = runBlocking {
+        val sink = FakeSink()
+        sink.blockFirstWrite = CountDownLatch(1)
+        val h = harness(sink)
+        val appending = scope.launch { h.stream.append(longReply, isFinal = false) }
+        assertTrue(sink.firstWriteEntered.await(5, TimeUnit.SECONDS))
+
+        assertTrue(h.stream.finishCurrentChunk())
+        assertFalse(h.stream.finishCurrentChunk())
+        sink.blockFirstWrite!!.countDown()
+        appending.join()
+        h.stream.awaitPlayback()
+    }
+
+    @Test
+    fun `finishing a reply whose playback has already ended returns false (rs_finish_ignores_completed)`() = runBlocking {
+        val sink = FakeSink()
+        val h = harness(sink)
+        h.stream.append(longReply, isFinal = true)
+        h.stream.awaitPlayback()
+
+        assertFalse(h.stream.finishCurrentChunk())
+    }
+
+    @Test
     fun `chunks play in order on one track and the track drains on the final append`() = runBlocking {
         val sink = FakeSink()
         val hooks = FakeHooks()

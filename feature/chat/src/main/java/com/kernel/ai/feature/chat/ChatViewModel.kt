@@ -343,7 +343,8 @@ class ChatViewModel @Inject constructor(
             }.distinctUntilChanged().filter { it }.collect {
                 Log.w(TAG, "Thermal CRITICAL: ending generation")
                 // #2579: the chunk now playing finishes and queued chunks are dropped. The stops below must not cut it.
-                val draining = voiceOutputController.stopAfterCurrentChunk()
+                val draining = if (heatSpeechHandled) false else voiceOutputController.stopAfterCurrentChunk()
+                heatSpeechHandled = true
                 inferenceEngine.cancelGeneration()
                 val convId = conversationId
                 if (activeStreamingMsgId != null) {
@@ -847,19 +848,38 @@ class ChatViewModel @Inject constructor(
 
     private var pendingVoiceReply = false
 
+    /** True once this CRITICAL episode has finished its speech chunk, so the generation and speech paths do not both do it (#2579). */
+    private var heatSpeechHandled = false
+
     init {
-        // #2579: speech that plays after generation (Kokoro, Sherpa) is not covered above. At CRITICAL it finishes its chunk too.
+        // #2579: speech that plays after generation (Kokoro, Sherpa) is not covered by the generation collector. At CRITICAL it
+        // finishes its chunk too. The tier flag resets when the heat falls, so each CRITICAL episode is handled once.
         viewModelScope.launch {
-            thermalGovernor.tier.map { it == ThermalTier.CRITICAL }.distinctUntilChanged().filter { it }.collect {
-                if (inferenceEngine.isGenerating.value || !_isSpeakingResponse.value) return@collect
-                Log.w(TAG, "Thermal CRITICAL: finishing the speech chunk in progress")
-                val voiceTurn = pendingVoiceReply
-                pendingVoiceReply = false
-                val draining = voiceOutputController.stopAfterCurrentChunk()
-                val convId = conversationId
-                if (draining && convId != null) launchThermalNotice(convId, voiceTurn, awaitPlayback = true)
+            thermalGovernor.tier.collect { tier ->
+                if (tier != ThermalTier.CRITICAL) {
+                    heatSpeechHandled = false
+                    return@collect
+                }
+                if (heatSpeechHandled || thermalSpeechDrain || inferenceEngine.isGenerating.value || !_isSpeakingResponse.value) {
+                    return@collect
+                }
+                finishSpeechAfterGeneration()
             }
         }
+    }
+
+    /**
+     * Finishes the speech chunk in progress at CRITICAL heat when no generation is running (#2579). The notice then follows
+     * the reply rule: a voice reply whose speech was awaited (speech on) is the only case that speaks it.
+     */
+    private fun finishSpeechAfterGeneration() {
+        Log.w(TAG, "Thermal CRITICAL: finishing the speech chunk in progress")
+        heatSpeechHandled = true
+        val voiceTurn = awaitingVoicePlaybackCompletion && autoSpeakEnabled
+        pendingVoiceReply = false
+        val draining = voiceOutputController.stopAfterCurrentChunk()
+        val convId = conversationId ?: return
+        launchThermalNotice(convId, voiceTurn, awaitPlayback = draining)
     }
     /**
     * Tracks automatic voice retries for the in-chat mic session (#790).
