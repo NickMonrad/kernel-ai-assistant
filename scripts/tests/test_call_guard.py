@@ -2,8 +2,9 @@
 """Guard tests: the ADB harness must never place a real call by default.
 
 make_call cases dial immediately on a device, so they are only selected when
---allow-real-calls is passed. Covers every make_call case being tagged, the
-default exclusion, and the explicit flag.
+--allow-real-calls is passed. Covers case tagging, the default exclusion, the
+device-side hang-up (boundary-aware, once per case, before any tap), the clock
+teardown (driven by real ADB_TOOL_COMPLETE lines) and the misroute guard.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from adb_harness.cases import PHASES  # noqa: E402
 from adb_harness.models import TestCase  # noqa: E402
 from adb_harness.selectors import PLACES_CALL_TAG, _select_tests, places_real_call  # noqa: E402
+import adb_harness.device as device  # noqa: E402
 import adb_harness.runners as runners  # noqa: E402
 
 # sha256 of the sorted deterministic_core case ids on origin/main (97 cases), with
@@ -31,10 +33,17 @@ import adb_harness.runners as runners  # noqa: E402
 EXPECTED_DETERMINISTIC_CORE_SHA = "f6273affc36926bcb7aa46b14895ed643c22f0e3fe23d748dc34939ab8b97b4d"
 _SHORT_SECONDS = re.compile(r"^\s*([1-9]|10)\s*seconds?\s*$", re.IGNORECASE)
 
+MAKE_CALL = "NativeIntentHandler.handle: intent=make_call"
+
 
 def _all_selected(**kwargs) -> list:
     with contextlib.redirect_stdout(io.StringIO()):
         return [tc for _, _, tc in _select_tests(PHASES, **kwargs)]
+
+
+def _adb_tool_complete(intent: str, result: str) -> str:
+    """A real ADB_TOOL_COMPLETE line, as ChatViewModel logs it."""
+    return f"ADB_TOOL_COMPLETE commandId=42 intent={intent} result={result}"
 
 
 class CallGuardTests(unittest.TestCase):
@@ -51,16 +60,14 @@ class CallGuardTests(unittest.TestCase):
                     self.assertTrue(places_real_call(tc), tc.message)
 
     def test_make_call_excluded_by_default(self) -> None:
-        selected = _all_selected()
-        self.assertFalse([tc for tc in selected if places_real_call(tc)])
+        self.assertFalse([tc for tc in _all_selected() if places_real_call(tc)])
 
     def test_make_call_included_only_with_flag(self) -> None:
         selected = _all_selected(allow_real_calls=True)
         self.assertTrue([tc for tc in selected if tc.expect_intent == "make_call"])
 
     def test_tag_filter_cannot_reintroduce_calls(self) -> None:
-        selected = _all_selected(tags=["fixture_required"])
-        self.assertFalse([tc for tc in selected if places_real_call(tc)])
+        self.assertFalse([tc for tc in _all_selected(tags=["fixture_required"]) if places_real_call(tc)])
 
     def test_skipped_cases_are_reported(self) -> None:
         buf = io.StringIO()
@@ -129,16 +136,29 @@ class TeardownAndMisrouteTests(unittest.TestCase):
         teardown.assert_not_called()
 
     def test_no_alarm_cancel_when_no_set_alarm_route_ran(self) -> None:
-        with patch.object(runners, "_teardown_send", return_value="intent=cancel_timer") as send:
+        with patch.object(runners, "_teardown_send",
+                          return_value=_adb_tool_complete("cancel_timer", "success")) as send:
             runners._clock_teardown()
         self.assertEqual([c.args[0] for c in send.call_args_list], ["cancel all timers"])
 
-    def test_alarm_cancels_bounded_by_routes_and_stop_on_no_alarms(self) -> None:
+    def test_teardown_waits_for_the_result_line_not_the_handle_line(self) -> None:
+        captured: dict = {}
+
+        def fake_capture(action, timeout, expected, keep_foreground):
+            captured["expected"] = expected
+            return _adb_tool_complete("cancel_alarm", "success")
+
+        with patch.object(runners, "capture_fresh_logcat", side_effect=fake_capture), \
+                patch.object(runners, "send_text"):
+            runners._teardown_send("cancel my alarm", "cancel_alarm")
+        self.assertEqual(captured["expected"], "intent=cancel_alarm result=")
+
+    def test_alarm_cancels_bounded_by_routes_and_stop_on_failure_no_llm(self) -> None:
         runners._alarm_routes_run = 3
         replies = iter([
-            "intent=cancel_timer",           # timers
-            "intent=cancel_alarm",           # first alarm cancel
-            "No app alarms to cancel intent=cancel_alarm",  # stop early
+            _adb_tool_complete("cancel_timer", "success"),
+            _adb_tool_complete("cancel_alarm", "success"),
+            _adb_tool_complete("cancel_alarm", "failure_no_llm"),  # none left: stop
         ])
         with patch.object(runners, "_teardown_send", side_effect=lambda m, i: next(replies)) as send:
             runners._clock_teardown()
@@ -146,37 +166,49 @@ class TeardownAndMisrouteTests(unittest.TestCase):
         self.assertEqual(msgs, ["cancel all timers", "cancel my alarm", "cancel my alarm"])
         self.assertNotIn("turn off all my alarms", msgs)
 
+    def test_missing_result_line_warns_and_stops(self) -> None:
+        runners._alarm_routes_run = 2
+        with patch.object(runners, "_teardown_send", side_effect=[
+            _adb_tool_complete("cancel_timer", "success"),
+            "NativeIntentHandler.handle: intent=cancel_alarm",  # no result line captured
+        ]) as send:
+            runners._clock_teardown()
+        self.assertEqual(send.call_count, 2)
+
     def test_misroute_fails_non_call_case_but_allowed_case_passes(self) -> None:
         tc = TestCase("remind me to call the dentist", "add_reminder")
-        log = "NativeIntentHandler.handle: intent=make_call"
-        self.assertTrue(runners._misroute_call_detected(tc, log, allow_real_calls=False))
+        with patch.object(runners, "run_adb") as adb:
+            self.assertTrue(runners._misroute_call_detected(tc, MAKE_CALL, allow_real_calls=False))
+        adb.assert_not_called()  # the device guard hangs up, not the runner
         allowed = TestCase("call voicemail", "make_call", tags=[PLACES_CALL_TAG])
-        self.assertFalse(runners._misroute_call_detected(allowed, log, allow_real_calls=True))
+        self.assertFalse(runners._misroute_call_detected(allowed, MAKE_CALL, allow_real_calls=True))
 
 
 class CallGuardDeviceTests(unittest.TestCase):
-    """ENDCALL must be sent before any keep-alive tap when a make_call is dispatched."""
+    BOUNDARY = "__ADB_HARNESS_BOUNDARY_test__"
 
-    MAKE_CALL = "NativeIntentHandler.handle: intent=make_call"
+    def setUp(self) -> None:
+        device.set_real_call_case_allowed(False)
 
-    def _run(self, fn) -> list[tuple]:
-        import adb_harness.device as device
+    def tearDown(self) -> None:
+        device.set_real_call_case_allowed(False)
+
+    def _patched(self, logcat_text_for):
+        """Patch run_adb and the keep-alive tap; record every adb call and tap in order."""
         calls: list[tuple] = []
-        state = {"boundary": ""}
 
         def fake_run_adb(*args, **_kw):
             calls.append(args)
             if args[:2] == ("logcat", "-d"):
-                return f"{state['boundary']}\n{self.MAKE_CALL}" if state["boundary"] else self.MAKE_CALL
-            if args and str(args[-1]).startswith("__ADB_HARNESS_BOUNDARY_"):
-                state["boundary"] = args[-1]
+                return logcat_text_for(calls)
             return ""
 
-        with patch.object(device, "run_adb", side_effect=fake_run_adb), \
-                patch.object(device.time, "sleep", lambda *_a, **_k: None), \
-                patch.object(device, "_tap_keepalive", side_effect=lambda: calls.append(("TAP",))):
-            fn(device)
-        return calls
+        return (
+            patch.object(device, "run_adb", side_effect=fake_run_adb),
+            patch.object(device.time, "sleep", lambda *_a, **_k: None),
+            patch.object(device, "_tap_keepalive", side_effect=lambda: calls.append(("TAP",))),
+            calls,
+        )
 
     def _assert_hangup_before_taps(self, calls: list[tuple]) -> None:
         endcall = [i for i, c in enumerate(calls) if c[-1:] == ("KEYCODE_ENDCALL",)]
@@ -186,23 +218,53 @@ class CallGuardDeviceTests(unittest.TestCase):
             self.assertLess(endcall[0], taps[0], "a tap happened before ENDCALL")
 
     def test_capture_loop_hangs_up_before_tapping(self) -> None:
-        import adb_harness.device as device
-        device.set_real_call_case_allowed(False)
-        try:
-            calls = self._run(lambda d: d.capture_fresh_logcat(
-                lambda: None, timeout=5, expected="never", keep_foreground=True))
-        finally:
-            device.set_real_call_case_allowed(False)
+        state = {"boundary": ""}
+
+        def logcat(calls):
+            # The boundary is the last argument of the "shell log -t KernelAI -p i <boundary>" call.
+            for c in calls:
+                if c[:2] == ("shell", "log"):
+                    state["boundary"] = c[-1]
+            return f"{state['boundary']}\n{MAKE_CALL}" if state["boundary"] else MAKE_CALL
+
+        p_run, p_sleep, p_tap, calls = self._patched(logcat)
+        with p_run, p_sleep, p_tap:
+            device.capture_fresh_logcat(lambda: None, timeout=5, expected="never", keep_foreground=True)
         self._assert_hangup_before_taps(calls)
 
-    def test_keep_foreground_loop_hangs_up_before_tapping(self) -> None:
-        import adb_harness.device as device
-        device.set_real_call_case_allowed(True)
-        try:
-            calls = self._run(lambda d: d._keep_foreground_until_inference_starts(timeout=5))
-        finally:
-            device.set_real_call_case_allowed(False)
+    def test_keep_foreground_post_boundary_make_call_hangs_up(self) -> None:
+        device.set_real_call_case_allowed(True)  # allowed case: still hangs up at once
+        p_run, p_sleep, p_tap, calls = self._patched(
+            lambda _calls: f"{self.BOUNDARY}\n{MAKE_CALL}")
+        with p_run, p_sleep, p_tap:
+            device._keep_foreground_until_inference_starts(timeout=5, boundary=self.BOUNDARY)
         self._assert_hangup_before_taps(calls)
+
+    def test_keep_foreground_stale_pre_boundary_make_call_is_ignored(self) -> None:
+        p_run, p_sleep, p_tap, calls = self._patched(
+            lambda _calls: f"{MAKE_CALL}\n{self.BOUNDARY}\nInferenceGenerationService started")
+        with p_run, p_sleep, p_tap:
+            device._keep_foreground_until_inference_starts(timeout=5, boundary=self.BOUNDARY)
+        self.assertFalse([c for c in calls if c[-1:] == ("KEYCODE_ENDCALL",)])
+
+    def test_no_boundary_skips_the_guard(self) -> None:
+        p_run, p_sleep, p_tap, calls = self._patched(
+            lambda _calls: f"{MAKE_CALL}\nInferenceGenerationService started")
+        with p_run, p_sleep, p_tap:
+            device._keep_foreground_until_inference_starts(timeout=5, boundary=None)
+        self.assertFalse([c for c in calls if c[-1:] == ("KEYCODE_ENDCALL",)])
+
+    def test_endcall_sent_once_per_case(self) -> None:
+        with patch.object(device, "run_adb") as adb:
+            device.set_real_call_case_allowed(False)
+            self.assertTrue(device.hang_up_if_call_dialled(MAKE_CALL))
+            self.assertTrue(device.hang_up_if_call_dialled(MAKE_CALL))
+        endcalls = [c for c in adb.call_args_list if c.args[-1:] == ("KEYCODE_ENDCALL",)]
+        self.assertEqual(len(endcalls), 1)
+        with patch.object(device, "run_adb") as adb:
+            device.set_real_call_case_allowed(False)  # new case re-arms
+            device.hang_up_if_call_dialled(MAKE_CALL)
+        self.assertEqual(len([c for c in adb.call_args_list if c.args[-1:] == ("KEYCODE_ENDCALL",)]), 1)
 
 
 if __name__ == "__main__":
