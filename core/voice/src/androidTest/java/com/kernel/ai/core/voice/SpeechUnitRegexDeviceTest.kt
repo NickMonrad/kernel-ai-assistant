@@ -49,6 +49,8 @@ class SpeechUnitRegexDeviceTest {
             EnglishSpeechTextNormaliser.normalize("4000123456789012", false),
         )
         assertEquals("She moved in twenty twenty seven.", EnglishSpeechTextNormaliser.normalize("She moved in 2027.", false))
+        assertEquals("Your locker one four seven five is free.", EnglishSpeechTextNormaliser.normalize("Your locker 1475 is free.", false))
+        assertEquals("The password is twelve characters long.", EnglishSpeechTextNormaliser.normalize("The password is 12 characters long.", false))
     }
 
     @Test
