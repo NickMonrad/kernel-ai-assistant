@@ -41,9 +41,18 @@ class PronunciationRouteDeviceTest {
     }
 
     @Test
-    fun te_reo_mention_and_unlisted_spellings_run_on_android() {
-        // #2602: the "te reo" / "Maori" mention regex runs on ICU here. The English vocabulary is not read in this test
-        // APK (its target context has no app assets), so English-word cases are covered by the JVM tests only.
+    fun english_vocabulary_and_te_reo_mention_run_on_android() {
+        // #2602: the bundled vocab.txt is read through the app's AssetManager, and the "te reo" mention regex runs here.
+        PronunciationWords.ensureLoaded(InstrumentationRegistry.getInstrumentation().targetContext)
+        assertTrue(PronunciationWords.isEnglishWord("tomato"))
+        assertTrue(PronunciationWords.isEnglishWord("karate"))
+        assertTrue(PronunciationWords.isEnglishWord("tea"))
+        assertTrue(PronunciationWords.isEnglishWord("pie"))
+        assertNull(pronunciationReply("how do you say tea", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertNull(pronunciationReply("how do you say pie", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertFalse(PronunciationWords.isEnglishWord("wairua"))
+        assertNull(pronunciationReply("how do you say tomato", emptyList(), noLexicon, lexiconWords = { emptyList() }))
+        assertNull(pronunciationReply("how do you pronounce karate", emptyList(), noLexicon, lexiconWords = { emptyList() }))
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say wairua", emptyList(), noLexicon, lexiconWords = { emptyList() }))
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tomato te reo", emptyList(), noLexicon, lexiconWords = { emptyList() }))
         assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you pronounce tomato Maori", emptyList(), noLexicon, lexiconWords = { emptyList() }))
