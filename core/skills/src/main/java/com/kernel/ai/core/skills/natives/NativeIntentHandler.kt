@@ -3560,7 +3560,9 @@ internal fun resolveTime(timeStr: String): LocalTime? {
 
     // 0. Expand compact and dotted formats before any other normalisation.
     //    "630am" → "6:30am", "930am" → "9:30am", "9.30 pm" → "9:30pm", "630" → "6:30", "0630" → "06:30"
-    val expanded = Regex("""^(\d{1,2})[:.]?(\d{2})\s*(am|pm|AM|PM)?$""").replace(raw) { m ->
+    // A dotted clock time before a meridiem ("7.30 p.m.") is read with a colon first, so "7:30 p.m." parses (#2536).
+    val colonised = Regex("""^(\d{1,2})\.(\d{2})(?!\d)""").replace(raw) { m -> "${m.groupValues[1]}:${m.groupValues[2]}" }
+    val expanded = Regex("""^(\d{1,2})[:.]?(\d{2})\s*(am|pm|AM|PM)?$""").replace(colonised) { m ->
         val meridiem = m.groupValues[3]
         "${m.groupValues[1]}:${m.groupValues[2]}${meridiem}"
     }
@@ -3582,7 +3584,7 @@ internal fun resolveTime(timeStr: String): LocalTime? {
     // 3. Normalize dotted meridiem and insert ":00" for bare hour+meridiem — only for valid 12h range (1-12).
     //    Reject "13pm" / "0am" here so we don't produce a string that silently fails later.
     val input = padded
-        .replace(Regex("""a\.m\.|p\.m\.""", RegexOption.IGNORE_CASE)) {
+        .replace(Regex("""a\.m\.?|p\.m\.?""", RegexOption.IGNORE_CASE)) {
             it.value.replace(".", "")
         }
         .let { normalized ->
