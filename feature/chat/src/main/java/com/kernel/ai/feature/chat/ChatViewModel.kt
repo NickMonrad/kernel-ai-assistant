@@ -19,6 +19,9 @@ import com.kernel.ai.core.inference.BackgroundStartRefusedException
 import com.kernel.ai.core.inference.BackendType
 import com.kernel.ai.core.inference.BORING_AI_SYSTEM_PROMPT
 import com.kernel.ai.core.inference.BORING_MINIMAL_SYSTEM_PROMPT
+import com.kernel.ai.core.inference.thermal.IdleThermalStatusSource
+import com.kernel.ai.core.inference.thermal.ThermalGovernor
+import com.kernel.ai.core.inference.thermal.ThermalTier
 import com.kernel.ai.core.inference.ContextOverflowException
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.GenerationResult
@@ -191,6 +194,9 @@ import javax.inject.Inject
 private const val TAG = "KernelAI"
 // Covers the 60s GPU attempt, CPU fallback, and cleanup; foreground and lock waits are excluded.
 internal const val MODEL_INITIALIZATION_WATCHDOG_MS = 150_000L
+
+/** Shown when heat ends a reply (#2324). */
+internal const val THERMAL_CRITICAL_NOTICE = "Your phone is hot, so Jandal stopped the reply. Try again once it has cooled."
 private const val SAFE_RUN_INTENT_TEST_PREFIX = "__orchtest:safe_run_intent:"
 private const val LOAD_SKILL_ABORT_REPLAY_PROBE_COMMAND = "__orchtest:load_skill_abort_replay"
 private const val LOAD_SKILL_NATIVE_CONTINUATION_PROBE_COMMAND = "__orchtest:load_skill_native_continuation"
@@ -306,6 +312,7 @@ class ChatViewModel @Inject constructor(
     private val voiceInputPreferences: com.kernel.ai.core.voice.VoiceInputPreferences,
     private val kokoroBackgroundWarmUp: com.kernel.ai.core.voice.kokoro.KokoroBackgroundWarmUp,
     private val greetingMatchGate: com.kernel.ai.core.voice.GreetingMatchGate = com.kernel.ai.core.voice.GreetingMatchGate(),
+    private val thermalGovernor: ThermalGovernor = ThermalGovernor(IdleThermalStatusSource),
 ) : ViewModel() {
     private enum class SubmitMode { Text, Voice }
 
@@ -313,6 +320,15 @@ class ChatViewModel @Inject constructor(
         // #2285: the te reo greeting matcher stays off while a slot or did-you-mean question is pending.
         greetingMatchGate.register(this) {
             conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null || pendingPlaceDidYouMean != null
+        }
+        // #2324: at CRITICAL heat an active reply ends, with a short notice. Idle phones are unaffected.
+        viewModelScope.launch {
+            thermalGovernor.tier.collect { tier ->
+                if (tier != ThermalTier.CRITICAL || !inferenceEngine.isGenerating.value) return@collect
+                Log.w(TAG, "Thermal CRITICAL: ending the active reply")
+                cancelGeneration()
+                _error.value = THERMAL_CRITICAL_NOTICE
+            }
         }
     }
 
@@ -518,7 +534,9 @@ class ChatViewModel @Inject constructor(
     private var activeStreamingThinking = StringBuilder()
     private var assistantSpeechJob: Job? = null
     private var suppressVoiceOutputForCurrentResponse = false
-    private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope)
+    private val voicePresynthesis = VoicePresynthesis(voiceOutputController, viewModelScope) {
+        thermalGovernor.tier.value >= ThermalTier.SEVERE
+    }
     private var spokenResponsesEnabled = true
     private var autoSpeakEnabled = true
     /** The auto-speak preference once it has loaded; null until then (#2530 opening). */
