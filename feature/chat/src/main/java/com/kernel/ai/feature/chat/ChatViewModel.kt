@@ -6539,7 +6539,7 @@ private fun formatBytes(bytes: Long): String = when {
  * timer rules run. Any other pending slot is free text (a message body, a note, a list item), so it is SlotReply and
  * the timer rules never rewrite it.
  */
-internal val TIMER_REPLY_SLOTS: Set<String> = setOf("time", "duration_seconds")
+internal val TIMER_REPLY_SLOTS: Set<String> = setOf("time", "time_of_day", "duration", "duration_seconds")
 
 /**
  * The capture mode for a chat mic press (#2167). A pending timer or duration slot is Command, a free-text slot is

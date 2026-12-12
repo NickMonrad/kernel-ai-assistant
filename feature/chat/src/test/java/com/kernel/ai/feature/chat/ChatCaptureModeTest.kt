@@ -20,6 +20,12 @@ class ChatCaptureModeTest {
     }
 
     @Test
+    fun `a pending time-of-day or plain duration slot is a Command`() {
+        assertEquals(VoiceCaptureMode.Command, chatCaptureModeFor("time_of_day", placeDidYouMeanPending = false))
+        assertEquals(VoiceCaptureMode.Command, chatCaptureModeFor("duration", placeDidYouMeanPending = false))
+    }
+
+    @Test
     fun `a pending free-text slot is a SlotReply and the timer rules do not run`() {
         for (slot in listOf("body", "content", "title", "subject", "item")) {
             val mode = chatCaptureModeFor(slot, placeDidYouMeanPending = false)
