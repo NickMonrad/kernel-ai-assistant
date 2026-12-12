@@ -36,7 +36,7 @@ Review output follows the review brief template in `.docs/agents/delegation.md` 
 - [ ] Native, model and bitmap resources released after use; Room cursors closed; coroutine scopes cancelled when a ViewModel clears
 - [ ] No Context captured in Compose code or ViewModels
 - [ ] Arctic Embed M v1.5 and Gemma-4 not held in memory together unless verified on device (OOM risk on 8 GB)
-- [ ] Quantised (INT4/INT8) model loaded, never FP32; `libOpenCL.so` declared for the GPU delegate (`app/src/main/AndroidManifest.xml`)
+- [ ] Quantised (INT4/INT8) model weights loaded, never FP32 weights (GPU activation precision is a separate choice, see [ADR-0022](../../docs/adr/0022-gpu-activation-precision.md)); `libOpenCL.so` declared for the GPU delegate (`app/src/main/AndroidManifest.xml`)
 - [ ] Native skills check permissions before acting
 
 ## Docs
