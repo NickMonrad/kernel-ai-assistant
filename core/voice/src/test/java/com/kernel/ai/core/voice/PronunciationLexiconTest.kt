@@ -6,6 +6,8 @@ import com.kernel.ai.core.voice.PronunciationLexicon.Engine
 import com.kernel.ai.core.voice.PronunciationLexicon.Entry
 import com.kernel.ai.core.voice.kokoro.KokoroTextFrontend
 import com.kernel.ai.core.voice.kokoro.KokoroVoice
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -1209,5 +1211,30 @@ class PronunciationLexiconTest {
         assertEquals("Tee Ah-wah-moo-too", kokoroUs("Te Awamutu"))
         assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.US))
         assertEquals(emptyList<PronunciationLexicon.PhonemeRun>(), PronunciationLexicon.phonemeRuns("Te Awamutu", Engine.KOKORO, Accent.GB))
+    }
+
+    @Test
+    fun `ensureLoaded from the app context fills the spoken-word lookup that text routing reads`() {
+        PronunciationLexicon.unloadForTest()
+        val assets = mockk<android.content.res.AssetManager>()
+        every { assets.open(PronunciationLexicon.ASSET_NAME) } answers {
+            File("src/lexicon/assets/${PronunciationLexicon.ASSET_NAME}").inputStream()
+        }
+        val context = mockk<android.content.Context>()
+        every { context.assets } returns assets
+        PronunciationWords.ensureLoaded(context)
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals("Aotearoa", PronunciationWords.spokenWordFor("AOTEAROA"))
+        assertEquals(null, PronunciationWords.spokenWordFor("Jandal ever"))
+    }
+
+    @Test
+    fun `spoken word lookup returns the lexicon spelling ignoring case, macrons and spacing`() {
+        install("Tauranga" to "Tow-ran-ga", "Whakatāne" to "Fah-kah-tah-nay")
+        assertEquals("Tauranga", PronunciationWords.spokenWordFor("tauranga"))
+        assertEquals("Whakatāne", PronunciationWords.spokenWordFor("whakatane"))
+        assertEquals("Whakatāne", PronunciationWords.spokenWordFor("  Whakatāne  "))
+        assertEquals(null, PronunciationWords.spokenWordFor("Hamilton"))
+        assertEquals(null, PronunciationWords.spokenWordFor(""))
     }
 }
