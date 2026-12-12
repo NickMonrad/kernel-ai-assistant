@@ -376,9 +376,11 @@ class KokoroVoiceOutputControllerTest {
         assertTrue(engine.blockEntered.await(5, TimeUnit.SECONDS), "the old reply's second chunk did not reach synthesis")
         val writesBeforeNewReply = sink.writes.get()
 
-        // The new open stops the old reply at once, then waits for the old chunk in flight on synthesisLock.
+        // The new open stops the old reply at once (stop() silences the sink), then waits for the old chunk in flight
+        // on synthesisLock. Release the chunk only after that silence is recorded, so the order does not depend on timing.
+        val silencedBefore = sink.silenceCalls.get()
         val opening = launch(Dispatchers.Default) { controller.openStreamingSession(VoiceSpeakRequest(text = "Other.")) }
-        delay(300)
+        withTimeout(5_000) { while (sink.silenceCalls.get() == silencedBefore) delay(10) }
         engine.blockRelease.countDown()
         withTimeout(5_000) { opening.join(); appending.join(); oldReply.awaitPlayback() }
 
