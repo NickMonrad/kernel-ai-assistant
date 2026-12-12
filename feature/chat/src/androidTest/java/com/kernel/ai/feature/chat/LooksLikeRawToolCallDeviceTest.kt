@@ -31,6 +31,12 @@ class LooksLikeRawToolCallDeviceTest {
     }
 
     @Test
+    fun tool_code_and_plain_single_call_fences_are_detected_on_android_regex() {
+        assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        assertTrue(looksLikeRawToolCall("```\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+    }
+
+    @Test
     fun code_samples_and_prose_with_tool_names_are_not_detected_on_android_regex() {
         assertFalse(looksLikeRawToolCall("Example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it."))
         assertFalse(looksLikeToolCallShape("Wellington is the capital of New Zealand.\n\nSource: Wikipedia"))

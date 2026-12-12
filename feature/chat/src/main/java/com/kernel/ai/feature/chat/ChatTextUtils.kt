@@ -813,7 +813,10 @@ private fun isToolCallFence(text: String, range: IntRange): Boolean {
     val code = text.substring(range.first, range.last + 1).trimStart()
     if (!code.startsWith("```")) return false
     val afterTicks = code.removePrefix("```")
-    if (afterTicks.substringBefore('\n').trim().lowercase() in TOOL_CALL_FENCE_INFO) return true
+    val info = afterTicks.substringBefore('\n').trim().lowercase()
+    if (info in TOOL_CALL_FENCE_INFO) return true
+    // A single call counts only in a fence with no language tag or a python tag, not in another language's sample.
+    if (info.isNotEmpty() && info != "python") return false
     val body = afterTicks.substringAfter('\n', "").trimEnd().removeSuffix("```").trim()
     return SINGLE_TOOL_CALL_BODY_REGEX.matches(body)
 }

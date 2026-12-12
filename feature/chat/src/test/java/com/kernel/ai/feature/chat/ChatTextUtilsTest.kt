@@ -1149,6 +1149,16 @@ class ChatTextUtilsTest {
         }
 
         @Test
+        fun `returns false for a single call in a fence tagged with another language`() {
+            assertFalse(looksLikeRawToolCall("```javascript\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
+        fun `returns true for a single call in a python fence`() {
+            assertTrue(looksLikeRawToolCall("```python\nquery_wikipedia(query=\"Wellington weather\")\n```"))
+        }
+
+        @Test
         fun `returns true for an unclosed tool_code fence`() {
             assertTrue(looksLikeRawToolCall("```tool_code\nquery_wikipedia(query=\"Wellington weather\")"))
         }

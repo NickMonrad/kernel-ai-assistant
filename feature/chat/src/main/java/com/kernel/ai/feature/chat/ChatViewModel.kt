@@ -5246,7 +5246,10 @@ class ChatViewModel @Inject constructor(
                                     msgs.map { if (it.id == assistantMsgId) it.copy(content = displayContent, isStreaming = false, contextLimitNotice = cutAtWindow) else it }
                                 }
                                 // Speak before persisting: displayContent is final here, so speech does not wait on the database write.
-                                finalizeVoicePlaybackForResponse(withModelCalendarReply(displayContent))
+                                finalizeVoicePlaybackForResponse(
+                                    withModelCalendarReply(displayContent, shapeOnly = true),
+                                    shapeOnly = true,
+                                )
                                 val savedAssistantMsgId = if (safeRunIntentTest) {
                                     null
                                 } else {

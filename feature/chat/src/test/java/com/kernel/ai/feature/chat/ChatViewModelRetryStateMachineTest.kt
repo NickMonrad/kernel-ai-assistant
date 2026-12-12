@@ -373,6 +373,33 @@ class ChatViewModelRetryStateMachineTest {
     }
 
     @Test
+    fun `#2589 raw call shape after a native tool is replaced with the visible result`() = runTest(dispatcher) {
+        val wikipediaSkill = mockk<Skill>()
+        every { wikipediaSkill.name } returns "query_wikipedia"
+        coEvery { wikipediaSkill.execute(any()) } returns SkillResult.Success("Wellington is the capital of New Zealand.")
+        every { skillRegistry.get("query_wikipedia") } returns wikipediaSkill
+
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(
+            input = "look up Wellington on Wikipedia",
+        )
+        coEvery { conversationRepository.addMessage(any(), eq("user"), any(), any(), any()) } returns "user-msg-id"
+        coEvery { inferenceEngine.generate(any()) } returns toolChainFlow(
+            tokens = listOf("query_wikipedia(query=\"Wellington\")"),
+            chain = { realToolSet.queryWikipedia("Wellington") },
+        )
+
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        viewModel.onInputChanged("look up Wellington on Wikipedia")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        assertEquals("Wellington is the capital of New Zealand.", savedContents.last())
+        assertFalse(savedContents.last().contains("query_wikipedia"))
+    }
+
+    @Test
     fun `#2589 native query_wikipedia reply ending in a Source line stays visible and saved`() = runTest(dispatcher) {
         val wikipediaSkill = mockk<Skill>()
         every { wikipediaSkill.name } returns "query_wikipedia"
