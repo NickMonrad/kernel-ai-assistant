@@ -7,6 +7,7 @@ and ``annotate_phases()`` that applies phase-level metadata defaults.
 
 from __future__ import annotations
 
+import re
 from dataclasses import field
 
 from adb_harness.models import TestCase
@@ -20,11 +21,42 @@ def _parse_arg_list(val: str | None) -> list[str] | None:
 
 
 PLACES_CALL_TAG = "places_call"
+SETS_CLOCK_TAG = "sets_clock"
+# A timer at or under this many seconds is short enough to run by default: it expires
+# during the run and the teardown cancels it.
+SHORT_TIMER_MAX_SECONDS = 10
+
+_DURATION_IN_MESSAGE = re.compile(r"(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\b", re.IGNORECASE)
+_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600}  # keyed by the unit's first letter
+_SLOT_DURATION = re.compile(r"^\s*(\d+)\s*seconds?\s*$", re.IGNORECASE)
 
 
 def places_real_call(tc: TestCase) -> bool:
     """True if running *tc* on a device would dial a real phone call."""
     return tc.expect_intent == "make_call" or PLACES_CALL_TAG in tc.tags
+
+
+def _short_timer(tc: TestCase) -> bool:
+    """True if *tc* sets a timer of at most SHORT_TIMER_MAX_SECONDS, from its message or slot replies."""
+    if tc.expect_intent != "set_timer":
+        return False
+    replies = tc.effective_slot_replies
+    if replies is not None:
+        durations = [_SLOT_DURATION.match(r) for r in replies]
+        return bool(durations) and all(m and int(m.group(1)) <= SHORT_TIMER_MAX_SECONDS for m in durations)
+    m = _DURATION_IN_MESSAGE.search(tc.message)
+    if m is None:
+        return False
+    seconds = int(m.group(1)) * _UNIT_SECONDS[m.group(2)[0].lower()]
+    return seconds <= SHORT_TIMER_MAX_SECONDS
+
+
+def sets_long_clock(tc: TestCase) -> bool:
+    """True if *tc* creates an alarm or reminder, or a timer longer than SHORT_TIMER_MAX_SECONDS.
+
+    These are excluded unless --allow-long-clock is passed: the run may not cancel them.
+    """
+    return SETS_CLOCK_TAG in tc.tags and not _short_timer(tc)
 
 
 def _select_tests(
@@ -35,6 +67,7 @@ def _select_tests(
     exclude_tags: list[str] | None = None,
     case_ids: list[str] | None = None,
     allow_real_calls: bool = False,
+    allow_long_clock: bool = False,
 ) -> list[tuple[int, int, TestCase]]:
     """Filter *phases* by name and metadata selectors.
 
@@ -43,10 +76,13 @@ def _select_tests(
 
     Cases that would place a real call are dropped unless *allow_real_calls*
     is True; each dropped case is reported and counted as skipped, not failed.
+    Cases that set a long timer, an alarm or a reminder are dropped unless
+    *allow_long_clock* is True.
     """
     phase_names = [name for name, _ in phases]
     result: list[tuple[int, int, TestCase]] = []
     skipped_calls = 0
+    skipped_clock = 0
 
     for phase_idx, (phase_name, cases) in enumerate(phases):
         if phase_filter is not None and phase_name not in phase_filter:
@@ -64,11 +100,19 @@ def _select_tests(
                 print(f"  skipped: places a real call — {tc.id}: \"{tc.message}\"")
                 skipped_calls += 1
                 continue
+            if not allow_long_clock and sets_long_clock(tc):
+                skipped_clock += 1
+                continue
             result.append((phase_idx, case_idx, tc))
 
     if skipped_calls:
         print(f"  skipped {skipped_calls} case(s) that place a real call "
               f"(pass --allow-real-calls to include them; never on owner or test phones)")
+        print()
+    if skipped_clock:
+        print(f"  skipped {skipped_clock} case(s) that set an alarm, a reminder or a timer over "
+              f"{SHORT_TIMER_MAX_SECONDS} s (pass --allow-long-clock to include them; "
+              f"the run may not cancel them)")
         print()
     return result
 
