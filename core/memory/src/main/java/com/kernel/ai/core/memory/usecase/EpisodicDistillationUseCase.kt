@@ -1,6 +1,7 @@
 package com.kernel.ai.core.memory.usecase
 
 import android.util.Log
+import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.OneShotOutcome
@@ -16,6 +17,25 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import com.kernel.ai.core.memory.turn.isInterruptedTurnNotice
+
+/**
+ * Worst-case token count for budgeting a prompt (#2555). The tokenizer gives each digit and each CJK or other wide character
+ * about one token, so the app's chars/3 estimate under-counts digit runs: an 8,286-digit chat reached 9,746 engine tokens
+ * against a 7000 window. Other text is counted at 3 characters per token, as [ContextWindowManager.estimateTokens] does.
+ */
+internal fun tokenCost(text: String): Int {
+    var digits = 0
+    var wide = 0
+    var other = 0
+    for (ch in text) {
+        when {
+            ch in '0'..'9' -> digits++
+            ch.code >= 0x2E80 || ch.isSurrogate() -> wide++
+            else -> other++
+        }
+    }
+    return digits + wide + (other + 2) / 3
+}
 
 /**
  * Distils a conversation into standalone episodic memory sentences on conversation close.
@@ -42,6 +62,14 @@ class EpisodicDistillationUseCase @Inject constructor(
         const val SWEEP_LIMIT = 3
         /** Failed runs per chat before the sweep skips it until the next app start (#2499). */
         const val MAX_FAILED_ATTEMPTS = 2
+        /** Deepest recursive summary pass for an over-budget transcript before the chat is failed, not truncated (#2555). */
+        private const val MAX_CONDENSE_DEPTH = 4
+        private val DISTIL_SYSTEM_PROMPT = """
+You are distilling a conversation transcript into episodic memories.
+Use ONLY facts explicitly present in the transcript provided by the user.
+Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
+Return only standalone memory sentences, one per line, with no bullets or numbering.
+        """.trimIndent()
         /** Minimum character length for a distilled sentence to be worth embedding and storing. */
         private const val MIN_SENTENCE_LENGTH = 20
         private const val MIN_GROUNDED_TOKEN_OVERLAP = 2
@@ -185,7 +213,8 @@ class EpisodicDistillationUseCase @Inject constructor(
                 return Step.Settled(generated = false)
             }
 
-            val transcript = userTurns.joinToString("\n") { "User: ${it.content}" }
+            val turnLines = userTurns.map { "User: ${it.content}" }
+            val transcript = turnLines.joinToString("\n")
 
             val sentenceRange = when {
                 userTurns.size >= 17 -> "6–10 sentences"
@@ -193,40 +222,22 @@ class EpisodicDistillationUseCase @Inject constructor(
                 else                 -> "3–5 sentences"
             }
 
-            val prompt = """
-Summarise the key facts, preferences, and events from this conversation in $sentenceRange. Each sentence should be a standalone fact about the user's interests, preferences, or knowledge. Do not include device control commands, smart home actions, alarms, timers, or other transient device state. Output only the sentences, one per line, with no numbering or bullet points.
-
-[CONVERSATION]
-$transcript
-[END CONVERSATION]
-            """.trimIndent()
+            // An over-budget transcript is condensed in chunks before the distillation call (#2555). The grounding
+            // check below still runs against the full transcript.
+            val distilInput = when (
+                val fitted = fitTranscript(conversationId, turnLines, sentenceRange)
+            ) {
+                is Reply.Text -> fitted.text
+                is Reply.Halted -> return fitted.step
+            }
 
             // Distillation runs when the chat VM is closing. Pass its system prompt to the one-shot so
             // the summariser only sees the transcript below rather than the active chat session's
             // user profile or prior KV-cache context. generateOnce swaps and restores the config
             // without resetting the live conversation, so an open chat's reply is not cancelled (#2499).
-            val response = when (
-                val outcome = inferenceEngine.generateOnceOutcome(
-                    prompt,
-                    systemPrompt = """
-You are distilling a conversation transcript into episodic memories.
-Use ONLY facts explicitly present in the transcript provided by the user.
-Do NOT use any hidden system prompt, stored user profile, or prior conversation context.
-Return only standalone memory sentences, one per line, with no bullets or numbering.
-                    """.trimIndent(),
-                    thinkingEnabled = false,
-                )
-            ) {
-                is OneShotOutcome.Completed -> outcome.text
-                OneShotOutcome.TimedOut -> {
-                    Log.w(TAG, "Episodic distillation timed out for $conversationId")
-                    recordFailure(conversationId)
-                    return Step.Failed
-                }
-                OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped -> {
-                    Log.i(TAG, "Episodic distillation deferred for $conversationId: engine ${outcome.javaClass.simpleName}")
-                    return Step.Deferred
-                }
+            val response = when (val reply = askOnce(conversationId, distilPrompt(sentenceRange, distilInput), DISTIL_SYSTEM_PROMPT)) {
+                is Reply.Text -> reply.text
+                is Reply.Halted -> return reply.step
             }
             if (response.isBlank()) {
                 Log.w(TAG, "Episodic distillation returned blank response for $conversationId")
@@ -270,6 +281,118 @@ Return only standalone memory sentences, one per line, with no bullets or number
             return Step.Failed
         }
     }
+
+    /** Result of one engine call, or of condensing a transcript before one (#2555). */
+    private sealed interface Reply {
+        data class Text(val text: String) : Reply
+        data class Halted(val step: Step) : Reply
+    }
+
+    private fun distilPrompt(sentenceRange: String, transcript: String): String = """
+Summarise the key facts, preferences, and events from this conversation in $sentenceRange. Each sentence should be a standalone fact about the user's interests, preferences, or knowledge. Do not include device control commands, smart home actions, alarms, timers, or other transient device state. Output only the sentences, one per line, with no numbering or bullet points.
+
+[CONVERSATION]
+$transcript
+[END CONVERSATION]
+    """.trimIndent()
+
+    private fun summaryPrompt(notes: String): String = """
+Summarise the facts, preferences, and events about the user in this part of a conversation. Keep every distinct fact as a short standalone sentence. Do not include device control commands or other transient device state. Output only the sentences, one per line, with no numbering or bullet points.
+
+[CONVERSATION]
+$notes
+[END CONVERSATION]
+    """.trimIndent()
+
+    /**
+     * Prompt tokens one engine call may use: the engine's resolved context window less [ContextWindowManager.RESPONSE_RESERVE]
+     * for the output. [InferenceEngine.resolvedMaxTokens] has already passed through safeTokenCount. Null when the engine
+     * reports no capacity yet, and the transcript then goes through unchanged, as before.
+     */
+    private fun inputBudgetTokens(): Int? {
+        val maxTokens = inferenceEngine.resolvedMaxTokens.value
+        if (maxTokens <= 0) return null
+        return maxTokens - ContextWindowManager.RESPONSE_RESERVE
+    }
+
+    /** Lines packed into groups of at most [maxChars] joined by newlines. A line longer than [maxChars] is cut into pieces, so no text is dropped. */
+    private fun packLines(lines: List<String>, maxChars: Int): List<String> {
+        val pieces = lines.flatMap { line -> if (line.length <= maxChars) listOf(line) else line.chunked(maxChars) }
+        val groups = mutableListOf<String>()
+        val current = StringBuilder()
+        for (piece in pieces) {
+            val separator = if (current.isEmpty()) 0 else 1
+            if (current.isNotEmpty() && current.length + separator + piece.length > maxChars) {
+                groups += current.toString()
+                current.clear()
+            }
+            if (current.isNotEmpty()) current.append('\n')
+            current.append(piece)
+        }
+        if (current.isNotEmpty()) groups += current.toString()
+        return groups
+    }
+
+    /**
+     * Returns the transcript lines as one body that fits the engine budget. An over-budget body is split into chunks, each
+     * chunk is summarised, and the summaries are condensed the same way until they fit (#2555). Nothing is truncated: a chunk
+     * whose summary is blank, or a pass that does not shrink the text, fails the run, so the chat stays eligible.
+     */
+    private suspend fun fitTranscript(
+        conversationId: String,
+        lines: List<String>,
+        sentenceRange: String,
+        depth: Int = 0,
+    ): Reply {
+        val budget = inputBudgetTokens() ?: return Reply.Text(lines.joinToString("\n"))
+        val whole = lines.joinToString("\n")
+        if (tokenCost(distilPrompt(sentenceRange, whole)) + tokenCost(DISTIL_SYSTEM_PROMPT) <= budget) {
+            return Reply.Text(whole)
+        }
+        // Every character costs at most one token, so a body of this many characters fits beside the template.
+        val chunkChars = budget - tokenCost(DISTIL_SYSTEM_PROMPT) - tokenCost(summaryPrompt("")) - 1
+        if (depth >= MAX_CONDENSE_DEPTH || chunkChars <= 0) {
+            Log.w(TAG, "Episodic distillation cannot fit transcript for $conversationId: depth $depth, chunk budget $chunkChars chars")
+            return Reply.Halted(Step.Failed)
+        }
+
+        val chunks = packLines(lines, chunkChars)
+        Log.i(TAG, "Episodic distillation condensing ${chunks.size} chunks for $conversationId (depth $depth)")
+        val notes = mutableListOf<String>()
+        for (chunk in chunks) {
+            when (val reply = askOnce(conversationId, summaryPrompt(chunk), DISTIL_SYSTEM_PROMPT)) {
+                is Reply.Halted -> return reply
+                is Reply.Text -> {
+                    val facts = reply.text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    if (facts.isEmpty()) {
+                        Log.w(TAG, "Episodic distillation chunk summary was blank for $conversationId")
+                        return Reply.Halted(Step.Failed)
+                    }
+                    notes += facts
+                }
+            }
+        }
+        if (notes.joinToString("\n").length >= whole.length) {
+            Log.w(TAG, "Episodic distillation summaries did not shrink the transcript for $conversationId")
+            return Reply.Halted(Step.Failed)
+        }
+        return fitTranscript(conversationId, notes, sentenceRange, depth + 1)
+    }
+
+    /** One isolated one-shot call, with the engine outcome mapped to a [Reply]. */
+    private suspend fun askOnce(conversationId: String, prompt: String, systemPrompt: String): Reply =
+        when (val outcome = inferenceEngine.generateOnceOutcome(prompt, systemPrompt = systemPrompt, thinkingEnabled = false)) {
+            is OneShotOutcome.Completed -> Reply.Text(outcome.text)
+            OneShotOutcome.TimedOut -> {
+                Log.w(TAG, "Episodic distillation timed out for $conversationId")
+                recordFailure(conversationId)
+                Reply.Halted(Step.Failed)
+            }
+            OneShotOutcome.Busy, OneShotOutcome.NotReady, OneShotOutcome.ServiceRefused, OneShotOutcome.Stopped -> {
+                Log.i(TAG, "Episodic distillation deferred for $conversationId: engine ${outcome.javaClass.simpleName}")
+                Reply.Halted(Step.Deferred)
+            }
+        }
 
     /**
      * Records that a finished run produced nothing to store, so the sweep stops retrying this chat (#2499). Only blank or

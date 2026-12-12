@@ -1,5 +1,6 @@
 package com.kernel.ai.core.memory.usecase
 
+import com.kernel.ai.core.inference.ContextWindowManager
 import com.kernel.ai.core.inference.EmbeddingEngine
 import com.kernel.ai.core.inference.InferenceEngine
 import com.kernel.ai.core.inference.OneShotOutcome
@@ -12,11 +13,13 @@ import com.kernel.ai.core.memory.repository.MemoryRepository
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.just
 import io.mockk.junit5.MockKExtension
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -40,6 +43,18 @@ class EpisodicDistillationUseCaseTest {
     private val conversationId = "conv-1"
     private val storedSentence = "My sister lives in Nelson and she loves hiking."
 
+    private companion object {
+        /** E-2B context window the engine reports (#2555). */
+        const val MAX_TOKENS = 7000
+        /** Grounded in the long-conversation transcript, so the distillation keeps it. */
+        const val SHARED_FACT = "The user's favourite topic is number 7."
+        /**
+         * A summary big enough that a level of summaries cannot fit the budget, yet shorter than the transcript it condenses,
+         * so the progress check passes. Its text is not grounded and is never stored.
+         */
+        val LONG_SUMMARY = "Long fact. ".repeat(360)
+    }
+
     @BeforeEach
     fun setUp() {
         useCase = EpisodicDistillationUseCase(
@@ -50,6 +65,7 @@ class EpisodicDistillationUseCaseTest {
         coEvery { embeddingEngine.embedDocument(any()) } returns floatArrayOf(0.1f, 0.2f)
         coEvery { memoryRepository.addEpisodicMemory(any(), any(), any()) } returns "mem-id"
         coEvery { conversationDao.updateLastDistilledAt(any(), any()) } just Runs
+        every { inferenceEngine.resolvedMaxTokens } returns MutableStateFlow(MAX_TOKENS)
     }
 
     private fun msg(
@@ -340,6 +356,130 @@ class EpisodicDistillationUseCaseTest {
 
         coVerify(exactly = 0) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
         coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+    }
+
+    /** Long user turns whose transcript is far over the 7000-token E-2B window (#2555). */
+    private fun longTurns(count: Int) = (1..count).map { i ->
+        msg("u$i", "user", "Turn $i: my favourite topic is number $i. ".repeat(30))
+    }
+
+    /** Prompt plus system prompt, in the same conservative units the use case budgets with. */
+    private fun promptCost(prompt: String, system: String?) = tokenCost(prompt) + tokenCost(system.orEmpty())
+
+    @Test
+    fun `over-budget conversation is chunked, summarised and condensed before the distillation call`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            prompts += firstArg<String>()
+            OneShotOutcome.Completed(SHARED_FACT)
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        val summaryCalls = prompts.count { it.contains("Summarise the facts") }
+        assertTrue(summaryCalls >= 2, "an over-budget transcript must be summarised in several chunks, got $summaryCalls")
+        val finalPrompt = prompts.last()
+        assertTrue(finalPrompt.contains("Summarise the key facts"), "the last call must be the normal distillation")
+        assertTrue(finalPrompt.contains(SHARED_FACT), "the distillation must see the condensed summaries")
+        assertFalse(finalPrompt.contains("Turn 1:"), "the distillation must not receive the raw transcript")
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+    }
+
+    @Test
+    fun `no single engine call exceeds the budget, even when summaries must be condensed again`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        val prompts = mutableListOf<String>()
+        val systems = mutableListOf<String?>()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            val prompt = firstArg<String>()
+            prompts += prompt
+            systems += secondArg<String?>()
+            when {
+                // Chunks of the raw transcript come back large, so the summaries must be condensed again.
+                prompt.contains("Summarise the facts") && prompt.contains("Turn ") ->
+                    OneShotOutcome.Completed(LONG_SUMMARY)
+                else -> OneShotOutcome.Completed(SHARED_FACT)
+            }
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(
+            prompts.any { it.contains("Summarise the facts") && it.contains("Long fact.") },
+            "the large first-wave summaries must be condensed a second time",
+        )
+        val budget = MAX_TOKENS - ContextWindowManager.RESPONSE_RESERVE
+        prompts.indices.forEach { i ->
+            val cost = promptCost(prompts[i], systems[i])
+            assertTrue(cost <= budget, "call $i costs $cost tokens, over the $budget budget")
+        }
+        assertTrue(prompts.last().contains("Summarise the key facts"), "the chain must end in the normal distillation")
+        coVerify(exactly = 1) { memoryRepository.addEpisodicMemory(conversationId, SHARED_FACT, any()) }
+    }
+
+    @Test
+    fun `digit-heavy conversation is chunked, since digits cost about a token each`() = runTest {
+        // The chars/3 estimate put this under budget (#2555), but the tokenizer counts about one token per digit.
+        val digits = (1..8000).joinToString("") { (it % 10).toString() }
+        coEvery { messageDao.getByConversation(conversationId) } returns listOf(
+            msg("u1", "user", "Reply with one sentence about this number: $digits"),
+            msg("a1", "assistant", "Kia ora."),
+            msg("u2", "user", "My sister lives in Nelson and she loves hiking."),
+            msg("a2", "assistant", "Nice."),
+            msg("u3", "user", "I prefer tea over coffee in the mornings."),
+            msg("a3", "assistant", "Good."),
+        )
+        val prompts = mutableListOf<String>()
+        val systems = mutableListOf<String?>()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            prompts += firstArg<String>()
+            systems += secondArg<String?>()
+            OneShotOutcome.Completed(SHARED_FACT)
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(prompts.size > 1, "a digit-heavy transcript must not go to the engine in one call")
+        val budget = MAX_TOKENS - ContextWindowManager.RESPONSE_RESERVE
+        prompts.indices.forEach { i ->
+            val cost = promptCost(prompts[i], systems[i])
+            assertTrue(cost <= budget, "call $i costs $cost tokens, over the $budget budget")
+        }
+        assertTrue(prompts.last().contains("Summarise the key facts"), "the chain must end in the normal distillation")
+    }
+
+    @Test
+    fun `in-budget conversation keeps a single distillation call with the full transcript`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns mixedTranscript()
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(capture(prompts), any(), any(), any()) } returns
+            OneShotOutcome.Completed(storedSentence)
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        coVerify(exactly = 1) { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) }
+        assertEquals(1, prompts.size)
+        assertTrue(prompts.single().contains("User: My sister lives in Nelson and she loves hiking."))
+        assertTrue(prompts.single().contains("User: I prefer tea over coffee in the mornings."))
+        assertFalse(prompts.single().contains("Summarise the facts"), "no chunk summary in the in-budget path")
+    }
+
+    @Test
+    fun `a blank chunk summary fails the run rather than dropping that chunk`() = runTest {
+        coEvery { messageDao.getByConversation(conversationId) } returns longTurns(30)
+        val prompts = mutableListOf<String>()
+        coEvery { inferenceEngine.generateOnceOutcome(any(), any(), any(), any()) } answers {
+            val prompt = firstArg<String>()
+            prompts += prompt
+            OneShotOutcome.Completed(if (prompt.contains("Summarise the facts")) "  " else storedSentence)
+        }
+
+        useCase.distil(conversationId, lastDistilledAt = null)
+
+        assertTrue(prompts.none { it.contains("Summarise the key facts") }, "no distillation may run on a partial transcript")
+        coVerify(exactly = 0) { memoryRepository.addEpisodicMemory(any(), any(), any()) }
+        coVerify(exactly = 0) { conversationDao.updateLastDistilledAt(any(), any()) }
     }
 
     @Test
