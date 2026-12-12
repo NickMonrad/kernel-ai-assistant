@@ -47,6 +47,14 @@ Outside the router:
 
 - **Callers.** There are three: `ChatViewModel.sendMessage` (3386), `ActionsViewModel` (1853) and the widget
   `VoiceCommandHandler` (33). The new steps must live inside `route()`, or the Actions screen and the widget miss them.
+  This applies to steps that block or replace a router match: leads, frames, clause splits and guards.
+- **Chat-level answers stay in chat.** Some answers run only after a fall-through, such as stored-value recall
+  (`StoredValueRecall`, #968 / PR #2611). These stay in `ChatViewModel`. On a `FallThrough`, Actions and the widget
+  hand the text to chat:
+  - Actions emits `NavigateToChat`, which auto-submits `initialQuery` to `sendMessage`.
+  - The widget opens chat with the transcript.
+
+  So these turns reach chat-level answers anyway.
 - **Pending slot.** `ChatViewModel` routes first. Then `SlotFillerManager.consumesReplyOrDropsQuestion` (3511) decides
   whether the text answers an open slot question.
 - **Recovery orchestrator.** A `FallThrough` with a `bestGuess` goes to `IntentRecoveryOrchestrator.recover`
