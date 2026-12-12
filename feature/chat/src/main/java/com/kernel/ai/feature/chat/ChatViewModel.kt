@@ -4951,7 +4951,11 @@ class ChatViewModel @Inject constructor(
                                     // Read-only tools never reach here, so their instructions are never shown.
                                     val actionConfirmation = kernelAIToolSet.actionSuccessTextInCurrentAttempt()?.takeIf { it.isNotBlank() }
                                     // A read tool's visible result (#2595): shown instead of the fallback when the pass is cut after it ran.
-                                    val readResult = if (actionConfirmation == null) kernelAIToolSet.readToolVisibleResultInTurn() else null
+                                    val readResult = if (actionConfirmation == null) {
+                                        kernelAIToolSet.readToolVisibleResultInTurn()?.takeIf { it.isNotBlank() }
+                                    } else {
+                                        null
+                                    }
                                     val toolConfirmation = actionConfirmation ?: readResult
                                     logBlankFallback(afterToolWithoutRetry = !blankResponseRetryAttempted, toolConfirmationShown = toolConfirmation != null)
                                     val fallback = toolConfirmation ?: "I lost my train of thought there — could you say that again?"
