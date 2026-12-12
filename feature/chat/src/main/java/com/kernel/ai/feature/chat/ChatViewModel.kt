@@ -1410,8 +1410,8 @@ class ChatViewModel @Inject constructor(
      * the heat notice at CRITICAL (#2324), or a still-loading message when the model is absent.
      */
     private suspend fun ensureModelForTurn(convId: String, safeRunIntentTest: Boolean, wikipediaFallbackText: String?): Boolean {
-        if (inferenceEngine.isReady.value) return true
         if (refuseModelTurnForHeat(convId)) return false
+        if (inferenceEngine.isReady.value) return true
         initGemma4(safeModelTest = safeRunIntentTest)
         if (inferenceEngine.isReady.value) return true
         // Model still not ready (e.g. file absent) — tell the user and bail.

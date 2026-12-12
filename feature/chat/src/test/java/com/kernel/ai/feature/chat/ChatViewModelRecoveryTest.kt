@@ -261,6 +261,21 @@ class ChatViewModelRecoveryTest {
     }
 
     @Test
+    fun `at CRITICAL heat a fall-through turn is refused before RAG when the model is already loaded`() = runTest(dispatcher) {
+        // isReady is true (setUp), so the refusal must come before the RAG context and history rebuild.
+        every { quickIntentRouter.route(any()) } returns QuickIntentRouter.RouteResult.FallThrough(input = "tell me a joke")
+        val viewModel = createViewModel(thermalGovernor = criticalGovernor())
+        advanceUntilIdle()
+        viewModel.onInputChanged("tell me a joke")
+        viewModel.sendMessage()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { ragRepository.getRelevantContext(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { inferenceEngine.generate(any()) }
+        verify(atLeast = 1) { Log.w(any<String>(), "Thermal CRITICAL: refusing a model turn") }
+    }
+
+    @Test
     fun `CRITICAL heat that starts while a generation runs ends it at the engine`() = runTest(dispatcher) {
         // The generation is already running when the ViewModel starts at CRITICAL: the collector must still end it.
         createViewModel(thermalGovernor = criticalGovernor(generating = true))
