@@ -5,13 +5,20 @@ import com.kernel.ai.core.voice.kokoro.KokoroMemorySnapshot
 import com.kernel.ai.core.voice.kokoro.KokoroWarmUpMemoryGate
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -63,16 +70,79 @@ class InflectMicroPrimeOnLoadTest {
 
     @Test
     fun a_failed_priming_synthesis_does_not_fail_the_load() = runBlocking {
-        val controller = controllerWithRunner(synthesisReturns = false)
+        val failure = CompletableDeferred<Exception>()
+        val controller = controllerWithRunner(synthesisReturns = false).apply {
+            primeFailureHook = { failure.complete(it) }
+        }
+
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        // Awaits the background prime itself: the failure is caught and reported, not thrown into the load.
+        val error = withTimeout(5_000) { failure.await() }
+        assertTrue(error is IllegalStateException)
+        assertEquals(1, synthesisCalls.get())
+    }
+
+    @Test
+    fun a_reply_triggered_load_does_not_prime() = runBlocking {
+        val controller = controllerWithRunner(synthesisReturns = true)
+
+        assertEquals(VoiceOutputResult.Spoken, controller.prepareForReply())
+        delay(300)
+        assertEquals(0, synthesisCalls.get())
+    }
+
+    @Test
+    fun a_reply_arriving_mid_prime_waits_no_longer_than_that_prime() = runBlocking {
+        val releasePrime = CountDownLatch(1)
+        val controller = controllerWithRunner(synthesisReturns = true, blockFirstSynthesisUntil = releasePrime)
 
         assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
         awaitSynthesisCalls(1)
+        val reply = async(Dispatchers.IO) { controller.prepareForReply() }
+        delay(300)
+        assertFalse(reply.isCompleted, "the reply finished while the prime still held the lock")
+
+        releasePrime.countDown()
+        assertEquals(VoiceOutputResult.Spoken, withTimeout(2_000) { reply.await() })
+        assertEquals(1, synthesisCalls.get(), "the reply added a second prime")
     }
 
-    private fun controllerWithRunner(synthesisReturns: Boolean): InflectMicroVoiceOutputController {
+    @Test
+    fun priming_resets_cancellation_before_it_synthesizes() = runBlocking {
         val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
         every { runner.synthesize(any(), any(), any(), any()) } answers {
             synthesisCalls.incrementAndGet()
+            mockk(relaxed = true)
+        }
+        val controller = InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {
+            runnerFactory = { runner }
+            phonemizer = { _, _ -> "həlˈoʊ." }
+        }
+
+        assertEquals(VoiceOutputResult.Spoken, controller.warmUp())
+        awaitSynthesisCalls(1)
+        verify(atLeast = 1) { runner.resetCancellation() }
+    }
+
+    @Test
+    fun priming_is_skipped_for_a_runner_that_is_no_longer_live_or_is_wedged() {
+        val live = mockk<InflectMicroOnnxRunner>()
+        val replaced = mockk<InflectMicroOnnxRunner>()
+        assertTrue(primeShouldRun(live, live, runnerWedged = false, phonemizerWedged = false))
+        assertFalse(primeShouldRun(live, replaced, runnerWedged = false, phonemizerWedged = false))
+        assertFalse(primeShouldRun(live, null, runnerWedged = false, phonemizerWedged = false))
+        assertFalse(primeShouldRun(live, live, runnerWedged = true, phonemizerWedged = false))
+        assertFalse(primeShouldRun(live, live, runnerWedged = false, phonemizerWedged = true))
+    }
+
+    private fun controllerWithRunner(
+        synthesisReturns: Boolean,
+        blockFirstSynthesisUntil: CountDownLatch? = null,
+    ): InflectMicroVoiceOutputController {
+        val runner = mockk<InflectMicroOnnxRunner>(relaxed = true)
+        every { runner.synthesize(any(), any(), any(), any()) } answers {
+            val call = synthesisCalls.incrementAndGet()
+            if (call == 1 && blockFirstSynthesisUntil != null) blockFirstSynthesisUntil.await(5, TimeUnit.SECONDS)
             if (synthesisReturns) mockk(relaxed = true) else throw IllegalStateException("priming failed in test")
         }
         return InflectMicroVoiceOutputController(context, voiceOutputPreferences, memoryGate).apply {

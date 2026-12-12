@@ -69,6 +69,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     internal var runnerFactory: (File) -> InflectMicroOnnxRunner = { InflectMicroOnnxRunner(it) }
     /** Test seam (#2501): the eSpeak phonemiser used by the load check and the priming synthesis. */
     internal var phonemizer: (String, File) -> String = { text, dataDirectory -> InflectPhonemizer.phonemize(text, dataDirectory) }
+    /** Test seam (#2501 review): called with the exception a failed background prime throws. Production does nothing. */
+    internal var primeFailureHook: (Exception) -> Unit = {}
     @Volatile private var audioFocusRequest: AudioFocusRequest? = null
     private val speakingStopGate = SpeakingStopGate { eventsFlow.tryEmit(it) }
     private val activeReply = AtomicReference<VoiceReplyStream<InflectMicroTextFrontend.PhonemizedChunk>?>(null)
@@ -76,7 +78,16 @@ class InflectMicroVoiceOutputController @Inject constructor(
     private val sink = AudioTrackVoicePcmSink()
     private val hooks = ControllerHooks()
 
+    /** Idle warm-up (chat open): loads Inflect and primes it once per fresh load (#2501). */
     override suspend fun warmUp(): VoiceOutputResult = withContext(Dispatchers.IO) {
+        synthesisLock.withLock { prepare(primeOnLoad = true) }
+    }
+
+    /**
+     * Loads Inflect for a reply without priming (#2501 review M1). A reply-triggered load must not queue a prime
+     * ahead of the reply's own synthesis.
+     */
+    suspend fun prepareForReply(): VoiceOutputResult = withContext(Dispatchers.IO) {
         synthesisLock.withLock { prepare() }
     }
 
@@ -130,11 +141,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 isCurrent = { isCurrent(generation) },
                 unavailable = unavailable,
                 chunker = { text, onSkip ->
-                    val firstChunkMaxChars = if (firstTextPending.getAndSet(false)) {
-                        InflectMicroTextFrontend.MAX_FIRST_SPEECH_CHUNK_CHARS
-                    } else {
-                        null
-                    }
+                    val firstChunkMaxChars = InflectMicroTextFrontend.firstSpeechChunkCap(firstTextPending, text)
                     InflectMicroTextFrontend.speechPieces(
                         text,
                         DateTimeDisplaySettings.current().twentyFourHour,
@@ -272,7 +279,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
         frontendDataDirectory = null
     }
 
-    private suspend fun prepare(): VoiceOutputResult {
+    private suspend fun prepare(primeOnLoad: Boolean = false): VoiceOutputResult {
         if (runnerWedged || phonemizerWedged) return VoiceOutputResult.Unavailable(INFLECT_WEDGED_MESSAGE)
         val models = InflectMicroModelSpec.requiredModels
         val missingModel = models.firstOrNull { model ->
@@ -334,7 +341,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
             }
             frontendDataDirectory = dataDirectory
         }
-        freshRunner?.let { primeAfterLoad(it, dataDirectory) }
+        if (primeOnLoad) freshRunner?.let { primeAfterLoad(it, dataDirectory) }
         return VoiceOutputResult.Spoken
     }
 
@@ -350,6 +357,7 @@ class InflectMicroVoiceOutputController @Inject constructor(
                 throw error
             } catch (error: Exception) {
                 Log.w(TAG, "Inflect priming failed; the first reply pays the cold cost", error)
+                primeFailureHook(error)
             }
         }
     }
@@ -357,8 +365,8 @@ class InflectMicroVoiceOutputController @Inject constructor(
     /** Synthesises [PRIME_TEXT] under the synthesis lock and watchdog, as a reply does; the audio is discarded. */
     private suspend fun primeRunner(loaded: InflectMicroOnnxRunner, dataDirectory: File) {
         synthesisLock.withLock {
-            // Unloaded or replaced before the lock was free: nothing to prime.
-            if (runner !== loaded || runnerWedged) return@withLock
+            // Unloaded, replaced, or wedged before the lock was free: nothing to prime.
+            if (!primeShouldRun(loaded, runner, runnerWedged, phonemizerWedged)) return@withLock
             val started = System.currentTimeMillis()
             val phonemes = InflectMicroTextFrontend.applyPhonemeOverrides(
                 withNativeSynthesisWatchdog("Inflect", nativeSynthesisBudgetMs(PRIME_TEXT.length), onStuck = { markPhonemizerWedged() }) {
@@ -420,6 +428,14 @@ class InflectMicroVoiceOutputController @Inject constructor(
         const val PRIME_TEXT = "Hello."
     }
 }
+
+/** True only when the runner primed is still the live one and neither native path has wedged (#2501 review L1). */
+internal fun primeShouldRun(
+    loaded: InflectMicroOnnxRunner,
+    current: InflectMicroOnnxRunner?,
+    runnerWedged: Boolean,
+    phonemizerWedged: Boolean,
+): Boolean = current === loaded && !runnerWedged && !phonemizerWedged
 
 /** Pairs a reply's runner with its eSpeak data directory; exists only once prepare() has succeeded. */
 private class PreparedSynthesis(val runner: InflectMicroOnnxRunner, val dataDirectory: File)

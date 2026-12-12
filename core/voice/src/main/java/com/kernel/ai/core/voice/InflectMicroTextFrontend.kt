@@ -2,6 +2,7 @@ package com.kernel.ai.core.voice
 
 import java.text.Normalizer
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
@@ -29,6 +30,14 @@ object InflectMicroTextFrontend {
     private val numberScaleWords = setOf("hundred", "thousand", "million", "billion", "trillion")
     /** Punctuation that ends a sentence or clause; a first-chunk cut may follow it (#2505). */
     private const val FIRST_CHUNK_PUNCTUATION = ".!?,;:"
+    /** A number phrase: digit groups, number words (incl. respelled teens), "point", ordinals. */
+    private const val NUMBER_TOKEN = "(?:\\d+(?:[.,:]\\d+)*|$NUMBER_WORD_ALTERNATION|teen|point|first|second|third|fourth|fifth|" +
+        "sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|thirtieth|fortieth|fiftieth|hundredth|thousandth|millionth)"
+    /** A run of two or more number tokens joined by spaces, "and" or hyphens; a first-chunk cut never falls inside one (H1). */
+    private val numberRunRegex = Regex(
+        "(?<![\\w])$NUMBER_TOKEN(?:(?:\\s+(?:and\\s+)?|\\s*-\\s*)$NUMBER_TOKEN)+(?![\\w])",
+        RegexOption.IGNORE_CASE,
+    )
 
     private val teenSplitPatterns = listOf(
         "thirteen" to "thir teen", "fourteen" to "four teen", "fifteen" to "fif teen", "sixteen" to "six teen",
@@ -129,6 +138,25 @@ object InflectMicroTextFrontend {
     const val MIN_FIRST_SPEECH_CHUNK_CHARS = 40
 
     /**
+     * A punctuated first cut is used only from this many characters (#2501 review M2). A shorter sentence such as
+     * "Sure, I can help you plan that trip today." (42) leaves the next chunk too little time, so the cut falls back
+     * to a word boundary near the cap.
+     */
+    const val MIN_PUNCTUATED_FIRST_CHUNK_CHARS = 60
+
+    /**
+     * The character cap for this append's first chunk (#2505). Only the first text of a reply that has something
+     * speakable consumes the flag; an append of only markup or whitespace does not, so the real first text still
+     * gets the short first chunk (#2501 review L3).
+     */
+    internal fun firstSpeechChunkCap(firstTextPending: AtomicBoolean, text: String): Int? =
+        if (SpeechCardText.speakable(text).isNotBlank() && firstTextPending.getAndSet(false)) {
+            MAX_FIRST_SPEECH_CHUNK_CHARS
+        } else {
+            null
+        }
+
+    /**
      * Splits normalized text into speech chunks of at most [maxChunkChars] characters, greedily packing whole
      * sentences and falling back to clause, then word, boundaries only for pieces that are still too long.
      * Chunks are joined in order with single spaces, so no text is dropped or reordered.
@@ -146,7 +174,13 @@ object InflectMicroTextFrontend {
         val text = normalizedText.trim()
         if (text.isEmpty()) return emptyList()
         if (firstChunkMaxChars != null && text.length > firstChunkMaxChars) {
-            splitFirstChunk(text, minOf(firstChunkMaxChars, maxChunkChars), minOf(MIN_FIRST_SPEECH_CHUNK_CHARS, firstChunkMaxChars))?.let { (first, rest) ->
+            val maxChars = minOf(firstChunkMaxChars, maxChunkChars)
+            splitFirstChunk(
+                text,
+                maxChars,
+                minChars = minOf(MIN_FIRST_SPEECH_CHUNK_CHARS, maxChars),
+                punctuatedMinChars = minOf(MIN_PUNCTUATED_FIRST_CHUNK_CHARS, maxChars),
+            )?.let { (first, rest) ->
                 return listOf(first) + speechChunks(rest, maxChunkChars)
             }
         }
@@ -226,7 +260,9 @@ object InflectMicroTextFrontend {
      * rest (#2505). The cut goes at the longest sentence or clause boundary that fits; a word boundary is used only when
      * no punctuation fits. Cuts never fall inside a number ([splitsNumber]). Returns null when no allowed cut fits.
      */
-    private fun splitFirstChunk(text: String, maxChars: Int, minChars: Int): Pair<String, String>? {
+    private fun splitFirstChunk(text: String, maxChars: Int, minChars: Int, punctuatedMinChars: Int): Pair<String, String>? {
+        val numberRuns = numberRunRegex.findAll(text).map { it.range }.toList()
+        // The loop ascends, so the last qualifying punctuated cut is the longest one that fits.
         var punctuatedCut: Int? = null
         var wordCut: Int? = null
         for (index in text.indices) {
@@ -236,7 +272,12 @@ object InflectMicroTextFrontend {
             if (head.length > maxChars) break
             val rest = text.substring(index).trimStart()
             if (rest.isEmpty() || splitsNumber(head, rest)) continue
-            if (head.last() in FIRST_CHUNK_PUNCTUATION) punctuatedCut = index else wordCut = index
+            if (numberRuns.any { index > it.first && index <= it.last }) continue
+            if (head.last() in FIRST_CHUNK_PUNCTUATION) {
+                if (head.length >= punctuatedMinChars) punctuatedCut = index
+            } else {
+                wordCut = index
+            }
         }
         val cut = punctuatedCut ?: wordCut ?: return null
         return text.substring(0, cut).trimEnd() to text.substring(cut).trimStart()
