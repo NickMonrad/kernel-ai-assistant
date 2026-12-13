@@ -357,6 +357,119 @@ class EnglishSpeechTextNormaliserTest {
     }
 
     @Test
+    fun numbers_next_to_a_code_word_read_digit_by_digit() {
+        assertEquals("My PIN is two oh one nine.", kokoroText("My PIN is 2019."))
+        assertEquals("The code is four four one seven.", kokoroText("The code is 4417."))
+        assertEquals("four four one seven is the code.", kokoroText("4417 is the code."))
+        assertEquals("Your locker combination is oh oh four two.", kokoroText("Your locker combination is 0042."))
+        assertEquals("order number four four one seven", kokoroText("order number 4417"))
+        assertEquals("The password is nine nine oh oh.", kokoroText("The password is 9900."))
+        assertEquals("Your booking reference is one two three four five six.", kokoroText("Your booking reference is 123456."))
+        assertEquals("the extension is two oh four", kokoroText("the extension is 204"))
+    }
+
+    @Test
+    fun mixed_tokens_read_digit_by_digit_only_with_a_code_word() {
+        assertEquals("Kiwi-two thousand and twenty four!", kokoroText("Kiwi-2024!"))
+        assertEquals("The code is Kiwi-two oh two four!", kokoroText("The code is Kiwi-2024!"))
+    }
+
+    @Test
+    fun long_digit_runs_without_separators_read_digit_by_digit_unless_an_amount() {
+        assertEquals(
+            "four oh oh oh one two three four five six seven eight nine oh one two",
+            kokoroText("4000123456789012"),
+        )
+        assertEquals("twelve thousand three hundred and forty five people", kokoroText("12345 people"))
+    }
+
+    @Test
+    fun years_amounts_decimals_minus_and_plain_quantities_keep_their_readings() {
+        assertEquals("She moved in twenty twenty seven.", kokoroText("She moved in 2027."))
+        assertEquals("born in nineteen ninety", kokoroText("born in 1990"))
+        assertEquals("one thousand four hundred and seventy five dollars", kokoroText("\$1,475"))
+        assertEquals("one thousand four hundred and seventy five people", kokoroText("1,475 people"))
+        assertEquals("sixteen point six", kokoroText("16.6"))
+        assertEquals("It is minus five today.", kokoroText("It is -5 today."))
+        assertEquals("There are three people with an account.", kokoroText("There are 3 people with an account."))
+    }
+
+    @Test
+    fun year_shaped_codes_read_digit_by_digit_next_to_a_code_word() {
+        assertEquals("Your locker one four seven five is free.", kokoroText("Your locker 1475 is free."))
+        assertEquals("one four seven five is my locker code.", kokoroText("1475 is my locker code."))
+        assertEquals("a combination of one nine nine nine.", kokoroText("a combination of 1999."))
+        assertEquals("My PIN is two oh one nine.", kokoroText("My PIN is 2019."))
+    }
+
+    @Test
+    fun year_shaped_words_after_a_code_word_or_a_year_cue_stay_years() {
+        assertEquals("Your twenty twenty three account summary.", kokoroText("Your 2023 account summary."))
+        assertEquals("booking for twenty twenty six has been confirmed.", kokoroText("booking for 2026 has been confirmed."))
+        assertEquals("She moved in twenty twenty seven.", kokoroText("She moved in 2027."))
+    }
+
+    @Test
+    fun quantities_after_a_code_word_stay_cardinal() {
+        assertEquals("The password is twelve characters long.", kokoroText("The password is 12 characters long."))
+        assertEquals("Your account is twelve months old.", kokoroText("Your account is 12 months old."))
+        assertEquals("an extension of fourteen days", kokoroText("an extension of 14 days"))
+        assertEquals("The account for twenty five people", kokoroText("The account for 25 people"))
+    }
+
+    @Test
+    fun long_quantities_stay_cardinal_but_seven_digit_runs_read_digit_by_digit() {
+        assertEquals("I took ten thousand steps.", kokoroText("I took 10000 steps."))
+        assertEquals("There were fifty thousand fans.", kokoroText("There were 50000 fans."))
+        assertEquals("It cost about twelve thousand three hundred and forty five.", kokoroText("It cost about 12345."))
+        assertEquals("The number is one two three four five.", kokoroText("The number is 12345."))
+        assertEquals("It is worth twelve thousand three hundred and forty five.", kokoroText("It is worth 12345."))
+        assertEquals("It paid twelve thousand three hundred and forty five NZD.", kokoroText("It paid 12345 NZD."))
+        assertEquals("There are fifteen thousand lines of code.", kokoroText("There are 15000 lines of code."))
+        assertEquals("The number is one two three four five six seven.", kokoroText("The number is 1234567."))
+    }
+
+    @Test
+    fun function_words_after_a_code_number_do_not_make_it_a_quantity() {
+        assertEquals(
+            "Your PIN is four four one seven but you can change it.",
+            kokoroText("Your PIN is 4417 but you can change it."),
+        )
+        assertEquals("The code is four four one seven for the gym.", kokoroText("The code is 4417 for the gym."))
+        assertEquals("Your PIN is four four one seven so keep it safe.", kokoroText("Your PIN is 4417 so keep it safe."))
+    }
+
+    @Test
+    fun amount_nouns_between_a_code_word_and_its_verb_block_the_code_reading() {
+        assertEquals("Your account balance is two hundred and fifty.", kokoroText("Your account balance is 250."))
+        assertEquals("The booking total is four hundred and fifty.", kokoroText("The booking total is 450."))
+        assertEquals("the price is one hundred and twenty", kokoroText("the price is 120"))
+        assertEquals(
+            "Your order number is ready and the total is eighty nine.",
+            kokoroText("Your order number is ready and the total is 89."),
+        )
+    }
+
+    @Test
+    fun codes_do_not_cross_a_sentence_end() {
+        assertEquals(
+            "Check your account. two thousand and twenty five brings new rules.",
+            kokoroText("Check your account. 2025 brings new rules."),
+        )
+    }
+
+    @Test
+    fun a_code_is_still_found_after_a_longer_phrase_before_its_number() {
+        assertEquals("The test code for locker seven is one four seven five.", kokoroText("The test code for locker 7 is 1475."))
+    }
+
+    @Test
+    fun two_linking_words_keep_the_code_context_and_a_hyphenated_run_stays_cardinal() {
+        assertEquals("The code is my four four one seven.", kokoroText("The code is my 4417."))
+        assertEquals("Kiwi-twenty thousand two hundred and forty five.", kokoroText("Kiwi-20245."))
+    }
+
+    @Test
     fun very_long_digit_runs_are_read_digit_by_digit_without_overflow() {
         assertEquals(
             "one two three four five six seven eight nine oh one two three four five six seven eight nine oh one two three",

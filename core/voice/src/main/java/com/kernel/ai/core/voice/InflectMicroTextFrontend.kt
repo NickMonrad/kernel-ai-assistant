@@ -80,6 +80,9 @@ object InflectMicroTextFrontend {
      */
     private val millionCentsClause = Regex("""\b(million|billion) ((?:(?:$NUMBER_WORD_ALTERNATION|and|teen) )+dollars) and ((?:[a-z]+ )*?[a-z]+) cents\b""")
 
+    /** Identifier words whose digits are always read digit by digit (#2621): "locker 7" and "extension 204". */
+    private val codeIdentifierWords = setOf("locker", "extension", "order")
+
     fun normalize(text: String, twentyFourHour: Boolean): String {
         // "(09) 123 4567" → "09 123 4567" before brackets become commas, so the shared normaliser reads grouped digits.
         var value = text.replace(Regex("""\((0\d{1,2})\)\s*""")) { match -> "${match.groupValues[1]} " }
@@ -109,7 +112,15 @@ object InflectMicroTextFrontend {
         value = value.replace(
             // "Unit 3/45" is a flat address read by EnglishSpeechTextNormaliser; a slash form is not spelled as an identifier.
             Regex("\\b(apartment|apt\\.?|suite|unit|room|flight|extension|order|invoice|locker|aisle|gate)\\s+([A-Za-z]?\\d{1,4}[A-Za-z]?)(?!/)\\b", RegexOption.IGNORE_CASE),
-        ) { match -> "${match.groupValues[1]} ${expandIdentifierToken(match.groupValues[2])}" }
+        ) { match ->
+            // #2621: a digits-only code ("locker 1475", "extension 204", "order 12") is read digit by digit, as the shared
+            // normaliser reads codes. Four or more digits after any of these words are read the same way.
+            val keyword = match.groupValues[1]
+            val token = match.groupValues[2]
+            val digitsOnly = token.all { it in '0'..'9' }
+            val digitByDigit = digitsOnly && (token.length >= 4 || keyword.lowercase() in codeIdentifierWords)
+            "$keyword ${if (digitByDigit) EnglishSpeechTextNormaliser.expandDigits(token) else expandIdentifierToken(token)}"
+        }
         value = value.replace(
             Regex("\\b(\\d{3})(?=\\s+(?:North|South|East|West)\\b)", RegexOption.IGNORE_CASE),
         ) { match -> EnglishSpeechTextNormaliser.expandDigits(match.groupValues[1]) }
