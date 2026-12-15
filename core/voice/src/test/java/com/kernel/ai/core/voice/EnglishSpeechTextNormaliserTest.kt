@@ -1,6 +1,7 @@
 package com.kernel.ai.core.voice
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -358,7 +359,7 @@ class EnglishSpeechTextNormaliserTest {
 
     @Test
     fun numbers_next_to_a_code_word_read_digit_by_digit() {
-        assertEquals("My PIN is two oh one nine.", kokoroText("My PIN is 2019."))
+        assertEquals("My pin is two oh one nine.", kokoroText("My PIN is 2019."))
         assertEquals("The code is four four one seven.", kokoroText("The code is 4417."))
         assertEquals("four four one seven is the code.", kokoroText("4417 is the code."))
         assertEquals("Your locker combination is oh oh four two.", kokoroText("Your locker combination is 0042."))
@@ -399,7 +400,7 @@ class EnglishSpeechTextNormaliserTest {
         assertEquals("Your locker one four seven five is free.", kokoroText("Your locker 1475 is free."))
         assertEquals("one four seven five is my locker code.", kokoroText("1475 is my locker code."))
         assertEquals("a combination of one nine nine nine.", kokoroText("a combination of 1999."))
-        assertEquals("My PIN is two oh one nine.", kokoroText("My PIN is 2019."))
+        assertEquals("My pin is two oh one nine.", kokoroText("My PIN is 2019."))
     }
 
     @Test
@@ -432,11 +433,11 @@ class EnglishSpeechTextNormaliserTest {
     @Test
     fun function_words_after_a_code_number_do_not_make_it_a_quantity() {
         assertEquals(
-            "Your PIN is four four one seven but you can change it.",
+            "Your pin is four four one seven but you can change it.",
             kokoroText("Your PIN is 4417 but you can change it."),
         )
         assertEquals("The code is four four one seven for the gym.", kokoroText("The code is 4417 for the gym."))
-        assertEquals("Your PIN is four four one seven so keep it safe.", kokoroText("Your PIN is 4417 so keep it safe."))
+        assertEquals("Your pin is four four one seven so keep it safe.", kokoroText("Your PIN is 4417 so keep it safe."))
     }
 
     @Test
@@ -754,5 +755,15 @@ class EnglishSpeechTextNormaliserTest {
         assertEquals("\u0663", EnglishSpeechTextNormaliser.integerWords("\u0663"))
         assertEquals("\uFF13", EnglishSpeechTextNormaliser.integerWords("\uFF13"))
         assertEquals("", EnglishSpeechTextNormaliser.integerWords(""))
+    }
+
+    @Test
+    fun pin_is_read_as_the_word_on_the_kokoro_lane() {
+        val spoken = kokoroText("Your PIN is 0042.")
+        assertTrue(spoken.startsWith("Your pin is "), spoken)
+        assertFalse(spoken.contains("pee"), spoken)
+        assertEquals("Your pins are safe.", kokoroText("Your PINs are safe."))
+        assertEquals("Enter your pin.", kokoroText("Enter your pin."))
+        assertEquals("Pin codes are set.", kokoroText("Pin codes are set."))
     }
 }
