@@ -4422,14 +4422,21 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> conversationMessages(dropLast = 2)
                 }
-                // A trailing user message with no reply is an interrupted turn (its notice is filtered out above). extractTurns
-                // drops it, so carry the question with a neutral placeholder; otherwise a follow-up like "Retry" has no referent.
-                val interruptedQuestion = allMessages.lastOrNull()
-                    ?.takeIf { it.role == ChatMessage.Role.USER }
-                    ?.content
-                val rawTurns = contextWindowManager.extractTurns(
-                    allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
-                ) + listOfNotNull(interruptedQuestion?.let { it to UNANSWERED_TURN_PLACEHOLDER })
+                // A user message with no reply is an interrupted turn (its notice is filtered out above). extractTurns
+                // drops a user message that is not followed by an assistant message, so normalise first: give every
+                // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
+                // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
+                // replay once a later turn pairs past it.
+                val messagePairs = allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
+                val normalisedPairs = buildList<Pair<String, Boolean>> {
+                    messagePairs.forEachIndexed { index, (content, isUser) ->
+                        add(content to isUser)
+                        if (isUser && (index == messagePairs.lastIndex || messagePairs[index + 1].second)) {
+                            add(UNANSWERED_TURN_PLACEHOLDER to false)
+                        }
+                    }
+                }
+                val rawTurns = contextWindowManager.extractTurns(normalisedPairs)
                 // Apply turn-count cap before token-budget selection so both limits are enforced.
                 val turns = rawTurns.takeLast(maxTurns)
                 if (turns.size < rawTurns.size) {
