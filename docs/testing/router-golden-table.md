@@ -64,8 +64,9 @@ Round 4 (approval notes on 417565548):
 18. **Voice rows are `decision` rows** until ADR PR 1 adds voice input. They are not scored, not in the gate and
     not in the ratchet (owner ruling, 16 Dec; M4). `caller:actions` marks them.
 19. **Unpunctuated twins** (H1b). Every row whose phrase has a comma, a semicolon or "then" gets a `.unpunct` twin with
-    the punctuation removed. With no punctuation "then" stays inside a reminder or payload frame (owner ruling, 16 Dec).
-    A joined request whose join the ruling does not settle is a `known_fail` row pending owner ruling.
+    the punctuation removed. With no punctuation, "then" inside a reminder or payload frame stays one item, and "and"
+    after "remember to" splits like the comma form (owner ruling D1, 16 Dec). A joined request whose join the ruling
+    does not settle is a `known_fail` row pending owner ruling.
 20. **Fall-through and direct rows** (H1c, H1d). The runners report the fall-through count and rate. Plain direct
     commands carry the `direct` tag; the runners report the direct rows that fall through or are blocked.
 21. **Hold-out set** (H1a). `holdout` tags about 20% of scored rows, seeded (see README).
