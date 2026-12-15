@@ -1323,7 +1323,8 @@ private fun stripPoliteWords(subject: String): String =
  * It never prints a respelling. A curated te reo word gets "Here's how I say it: <word>." and the TTS
  * lexicon (PronunciationLexicon) supplies the sound. An uncurated word gets the Te Aka pointer only when
  * it passes the te reo spelling gate: any word for the pronounce forms, and a single-token word for
- * "how do you say X". Bare "say X" and "can you say X" answer curated terms only. Everything else
+ * "how do you say X" (#2602: and only when it is not plain English: no macron, te reo lexicon match, Māori or te reo
+ * mention, or a token outside the English vocabulary). Bare "say X" and "can you say X" answer curated terms only. Everything else
  * returns null so normal chat answers.
  * Returns null when the text is not a pronunciation question or names another language.
  */
@@ -1331,6 +1332,7 @@ internal fun pronunciationReply(
     text: String,
     nzTruths: List<JandalPersona.NzTruthEntry>,
     spokenWordFor: (String) -> String? = { term -> PronunciationWords.spokenWordFor(term) },
+    isEnglishWord: (String) -> Boolean = { word -> PronunciationWords.isEnglishWord(word) },
     lexiconWords: () -> List<String> = { PronunciationWords.words() },
 ): String? {
     val query = stripPronounceLeads(text)
@@ -1356,9 +1358,11 @@ internal fun pronunciationReply(
     }
     // #2587: only the "how do you say / pronounce X" frame, and only for a recogniser mangle of a known te reo word
     // ("Tangy Hanger" for tangihanga, "Wakatane" for Whakatāne). The sound-alike rules keep ordinary words out.
-    if ((pronounceFrame || howDoSubject != null) && spellingTokens(bare).size <= SOUND_MATCH_MAX_TOKENS) {
-        val teReoWords = nzTruths.filter(::isCuratedTeReoEntry)
+    val teReoWords: List<String> by lazy {
+        nzTruths.filter(::isCuratedTeReoEntry)
             .map { stripLeadingThe(PARENTHETICAL_NOTE.replace(it.term, "")) } + lexiconWords().filter(::isTeReoSpelling)
+    }
+    if ((pronounceFrame || howDoSubject != null) && spellingTokens(bare).size <= SOUND_MATCH_MAX_TOKENS) {
         // A spelled subject only takes an exact spelling match; anything else keeps the pointer below (#2587 H1).
         val match = if (isTeReoSpelling(bare)) teReoExactSpellingMatch(bare, teReoWords) else teReoSoundAlikeMatch(bare, teReoWords)
         match?.let { word ->
@@ -1366,8 +1370,28 @@ internal fun pronunciationReply(
         }
     }
     val gateApplies = pronounceSubject != null || (howDoSubject != null && spellingTokens(bare).size == 1)
-    return if (gateApplies && isTeReoSpelling(bare)) TE_AKA_PRONUNCIATION_POINTER else null
+    if (!gateApplies || !isTeReoSpelling(bare)) return null
+    // #2602: the gate's phonotactics alone also admit "tea", "tomato" and "karate". The pointer needs a te reo signal:
+    // a macron, a name the te reo lexicon or NZ truths know, a Māori or te reo mention in the question, a token on the
+    // te reo allow-list, or a token that is not a common English word. Plain English words fall through to the model.
+    val teReoSignal = bare.any { it in MACRON_VOWELS } ||
+        TE_REO_MENTION.containsMatchIn(stripMacrons(query)) ||
+        // Backstop: a fold match against the lexicon or NZ truths. Those words are curated or spelled te reo, so this
+        // holds even when the vocabulary also lists the word.
+        teReoWords.any { foldTeReoSpelling(it) == foldTeReoSpelling(bare) } ||
+        spellingTokens(bare).any { token -> token.lowercase() in TE_REO_ALLOW_LIST || !isEnglishWord(token) }
+    return if (teReoSignal) TE_AKA_PRONUNCIATION_POINTER else null
 }
+
+private const val MACRON_VOWELS = "āēīōūĀĒĪŌŪ"
+
+// #2602 (Opus review): clearly te reo words that the English vocabulary also lists. Checked before the vocabulary, so
+// these keep the pointer. Ambiguous words (tuna, papa, pa, mere, tau, hue, te, ka, ki, ra, aka) are not here: they go
+// to the model.
+private val TE_REO_ALLOW_LIST = setOf("hui", "maui", "wai", "kia", "ao")
+
+// #2602: "Māori" or "te reo" named in the question keeps the te reo pointer for any word that passes the gate.
+private val TE_REO_MENTION = Regex("""(?:^|$NZ_SPACE)(?:maori|te$NZ_SPACE+reo)(?=$NZ_SPACE|[?.!,]|$)""", RegexOption.IGNORE_CASE)
 
 /** Local answer for a typed turn: a pronunciation reply first, then a known NZ term definition. */
 internal fun deterministicNzReply(
