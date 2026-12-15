@@ -652,6 +652,9 @@ class ChatViewModel @Inject constructor(
     private val _microphoneState = MutableStateFlow<MicrophoneState?>(null)
     private val _weatherLocationState = MutableStateFlow<WeatherLocationState?>(null)
     companion object {
+        /** Stands in for a user message with no saved reply (interrupted, stopped before any text, or cancelled) when replaying history; deliberately not the user-facing notice. */
+        internal const val UNANSWERED_TURN_PLACEHOLDER = "(no answer was given)"
+
         /** Set once the Kokoro memory notice is delivered, for the whole app process (#2522). Internal for tests. */
         internal val memoryNoticeShown = AtomicBoolean(false)
     }
@@ -4419,9 +4422,22 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> conversationMessages(dropLast = 2)
                 }
-                val rawTurns = contextWindowManager.extractTurns(
-                    allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
-                )
+                // A user message with no saved reply is an unanswered turn (interrupted, stopped before any text, or
+                // cancelled; the interrupted notice is filtered out above). extractTurns
+                // drops a user message that is not followed by an assistant message, so normalise first: give every
+                // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
+                // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
+                // replay once a later turn pairs past it.
+                val messagePairs = allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
+                val normalisedPairs = buildList<Pair<String, Boolean>> {
+                    messagePairs.forEachIndexed { index, (content, isUser) ->
+                        add(content to isUser)
+                        if (isUser && (index == messagePairs.lastIndex || messagePairs[index + 1].second)) {
+                            add(UNANSWERED_TURN_PLACEHOLDER to false)
+                        }
+                    }
+                }
+                val rawTurns = contextWindowManager.extractTurns(normalisedPairs)
                 // Apply turn-count cap before token-budget selection so both limits are enforced.
                 val turns = rawTurns.takeLast(maxTurns)
                 if (turns.size < rawTurns.size) {
