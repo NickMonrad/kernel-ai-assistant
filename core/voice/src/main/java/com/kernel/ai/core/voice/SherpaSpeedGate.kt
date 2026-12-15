@@ -140,8 +140,8 @@ internal fun sherpaVoiceFor(
  *
  * [voiceForSpeech] never measures and never waits on a measurement. [measureIfUndecided] is the only measuring entry point.
  * It waits until the engine and the reply path have been idle for [settleMs], checks the device is not hot, runs the warm-up,
- * and discards the result if anything became busy while it ran: a contended RTF is not a device speed. A fast result is
- * stored at once; a slow or failed one is stored only once a second, separate measurement agrees.
+ * and discards the result if anything became busy while it ran: a contended RTF is not a device speed. A decision, fast or
+ * slow, is stored only when two consecutive idle measurements agree; on disagreement the newer result replaces the candidate.
  */
 @Singleton
 class SherpaSpeedGate(
@@ -313,26 +313,23 @@ class SherpaSpeedGate(
     }
 
     /**
-     * Stores a fast result at once. A slow or failed result is held as a candidate and stored only when a second, separate
-     * measurement of the same version and pack is also slow, so one loaded or hot window cannot pick the medium voice (#2267).
+     * Stores a decision only when two consecutive idle measurements of the same version and pack agree, fast or slow, so one
+     * loaded or hot window cannot pick a voice (#2267). On disagreement the newer result replaces the candidate. A confirmed
+     * slow decision keeps the minimum of the two medians; a confirmed fast decision keeps the maximum.
      */
     private suspend fun record(result: SherpaSpeedGateResult): SherpaSpeedGateResult? {
-        if (!result.slow) {
-            saveCandidate(null)
-            saveDecision(result)
-            return result
-        }
         val earlier = readCandidate()?.takeIf {
-            it.versionCode == result.versionCode && it.packStamp == result.packStamp && it.slow
+            it.versionCode == result.versionCode && it.packStamp == result.packStamp
         }
-        if (earlier == null) {
+        if (earlier == null || earlier.slow != result.slow) {
             saveCandidate(result)
-            Log.i(SPEED_GATE_TAG, "Speed gate: slow result held; the next idle measurement decides")
+            Log.i(SPEED_GATE_TAG, "Speed gate: result held (slow=${result.slow}); the next idle measurement decides")
             return null
         }
+        val medians = listOfNotNull(earlier.medianRtf, result.medianRtf)
         val confirmed = SherpaSpeedGateResult(
             versionCode = result.versionCode,
-            medianRtf = listOfNotNull(earlier.medianRtf, result.medianRtf).minOrNull(),
+            medianRtf = if (result.slow) medians.minOrNull() else medians.maxOrNull(),
             packStamp = result.packStamp,
         )
         saveCandidate(null)
