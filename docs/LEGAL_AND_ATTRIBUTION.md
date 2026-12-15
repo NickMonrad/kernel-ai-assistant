@@ -4,7 +4,7 @@ This document supports #868 and the Play Store launch gate. It is a practical en
 
 ## Current position
 
-PR #1793 generates release-variant AboutLibraries data and CycloneDX SBOMs. On the last verified release build (`9edad299`), all 249 resolved release modules had licence metadata, the nine packaged native library names were mapped, the six pinned notices matched the unsigned AAB, and `:app:verifyReleaseAttributionMetadata` passed. The build excludes Sherpa, Vosk, JNA, Piper, Inflect and wake-word payloads. Final acceptance still requires successful checks on the updated PR head and release-build device validation.
+PR #1793 generates release-variant AboutLibraries data and CycloneDX SBOMs. On the last verified release build (`9edad299`), all 249 resolved release modules had licence metadata, the nine packaged native library names were mapped, the six pinned notices matched the unsigned AAB, and `:app:verifyReleaseAttributionMetadata` passed. The build now ships the custom Sherpa-ONNX Inflect AAR and `libsherpa-onnx-jni.so` with third-party notices (`app/src/main/assets/legal/sherpa-onnx-1.13.0-inflect-third-party-notices.txt`), and the release-visible Piper voices are Cori, Northern English Male and Jenny (Dioco) by owner decision (#2024; 12 and 13 Dec 2026 - see `docs/legal/piper-voice-review.md`). Vosk and JNA were removed under #1008, and the wake-word assets are bundled under their reviewed CC-BY-NC-SA-4.0 terms. Final acceptance still requires successful checks on the updated PR head and release-build device validation.
 
 The current release-attribution snapshot for #1263 is [`RELEASE_ATTRIBUTION_SIGNOFF.md`](RELEASE_ATTRIBUTION_SIGNOFF.md). Use that document as the short-form launch sign-off view, and use this document as the detailed inventory.
 
@@ -69,7 +69,7 @@ These direct dependencies are declared in `gradle/libs.versions.toml`. Release n
 |---|---|---|---|
 | sqlite-vec | Local vector search extension in `core/memory/src/main/cpp` | Dual MIT OR Apache-2.0 upstream | Include chosen licence text/notice if source/native library is bundled. |
 | SQLite amalgamation | SQLite C source referenced by native build | Public domain / blessing text upstream | Confirm bundling; include SQLite public-domain notice/blessing if bundled. |
-| Sherpa-ONNX AAR/runtime | Local STT/TTS development runtime described in `scripts/sherpa-onnx-v1.13.0-inflect-build.md` | Sherpa's project licence does not establish the complete custom AAR's component terms; the build reuses Piper/eSpeak functionality | Debug/internal only. The custom AAR and its Sherpa/Piper/eSpeak runtime path are excluded from v0.1 release under the #1263 owner rule. |
+| Sherpa-ONNX AAR/runtime | Local STT/TTS runtime described in `scripts/sherpa-onnx-v1.13.0-inflect-build.md` | Sherpa's project licence does not establish the complete custom AAR's component terms; the build reuses Piper/eSpeak functionality | Release-visible. The custom AAR (`sherpa-onnx-1.13.0-noort-inflect.aar`) and `libsherpa-onnx-jni.so` ship in release with third-party notices at `app/src/main/assets/legal/sherpa-onnx-1.13.0-inflect-third-party-notices.txt`; the #1263 debug-only rule was superseded by #2024. |
 | Wake-word ONNX model assets | Debug wake-word detector/verifier development assets | Stage 1/2 export terms unresolved; Stage 3 is Jandal-generated from local training data in `training/wakeword/README.md` | All three wake-word assets are excluded from v0.1 release; debug-only while upstream model terms remain unresolved. |
 | Local model binaries under `models/` | Dev/test local model cache | Not committed / not shipped from source | Keep gitignored; release artefact still needs audit. |
 
@@ -98,9 +98,9 @@ These direct dependencies are declared in `gradle/libs.versions.toml`. Release n
 | Engine/voice asset | Role | Licence / terms | Launch treatment |
 |---|---|---|---|
 | Android TTS | Platform speech-output fallback | Android platform/system service | Available as a fallback; voice availability depends on the installed Android engine. |
-| Piper runtime/project | Debug-only Piper voice playback | MIT | Not shipped or selectable in v0.1 release. Per-voice dataset provenance remains separate from the project licence. |
+| Piper runtime/project | Piper voice playback through the Sherpa runtime | MIT | Ships in release with the Sherpa runtime; the release-visible voices are Cori, Northern English Male and Jenny (Dioco) by owner decision. Per-voice dataset provenance remains separate from the project licence. |
 | rhasspy/piper-voices repository | Source of the Piper ONNX voices | Hugging Face page lists `mit` for the repository, but upstream states it makes no licence grant over voice models | Cori (high), Northern English Male (medium) and Jenny (Dioco, medium) are release-visible by owner decision; the other Piper voices are not. The `mit` tag is not a per-voice clearance; the catalogue was reviewed in `docs/legal/piper-voice-review.md`. |
-| en_GB-cori-high Piper voice | British English female voice | Upstream model card: trained from scratch on LibriVox (public domain); the trainer lists the voice as public domain | Release-visible again under #2024; the other Piper voice packs and the Sherpa runtime remain excluded from release. Source details are recorded for development, not release clearance. |
+| en_GB-cori-high Piper voice | British English female voice | Upstream model card: trained from scratch on LibriVox (public domain); the trainer lists the voice as public domain | Release-visible under #2024; Piper voices other than Cori, Northern English Male and Jenny (Dioco) remain debug-only. Source details are recorded for development, not release clearance. |
 | Kokoro (experimental) voice pack | Optional on-demand TTS pack (#2117) | Hugging Face card for `software-mansion/Kokoro-82M-ExecuTorch` at `v0.11.0` lists Apache-2.0; the source export, model, phonemiser, lexicons, and native components have separate licences recorded in `NOTICE` and the attribution catalogue | Release-visible as an optional on-demand download, not bundled in the APK. The optional Brown Corpus-derived part-of-speech tagger is non-commercial only and is not cleared for commercial use; Phonemis treats it as optional. |
 
 ### Bundled place-name data (#2079)
@@ -129,7 +129,7 @@ These are not all OSS attribution items, but they must be reflected in Play Stor
 
 ### #1258 / #1268 - Semaine voice pack
 
-The earlier #1268 voice allowlist substituted en_GB-cori-high for Semaine. PR #1793 applies the stricter #1263 v0.1 release rule: **all Piper voices, including CoriHigh and Semaine, and their Sherpa runtime are debug/internal only and excluded from release**. Android TTS is the release speech-output path. This does not delete the development assets or resolve their future distribution terms.
+The earlier #1268 voice allowlist substituted en_GB-cori-high for Semaine. PR #1793 applied the stricter #1263 v0.1 release rule: **all Piper voices, including CoriHigh and Semaine, and their Sherpa runtime were debug/internal only and excluded from release**. That rule has been superseded: #2024 restored Cori, and owner decisions on 12 and 13 Dec 2026 made Northern English Male and Jenny (Dioco) release-visible (see `docs/legal/piper-voice-review.md`); the custom Sherpa-ONNX runtime ships in release with its third-party notices. Android TTS remains the platform speech-output fallback. This does not delete the development assets or resolve their future distribution terms.
 
 ### asr4all (#1979, #1980, #1987) - open blocker
 
