@@ -281,6 +281,9 @@ object RouterGolden {
         is RouteResult.FallThrough -> "FallThrough(bestGuess=${result.bestGuess?.intentName})"
     }
 
+    /** True when the router handed the phrase to the model (no route): the cost the fall-through rate measures. */
+    fun isFallThrough(got: String): Boolean = got.startsWith("FallThrough")
+
     /** True when a failure is a forbidden intent or a thrown error: the router now does something it must not. */
     fun isForbiddenOrThrown(failure: String): Boolean =
         failure.startsWith("route threw") || failure.startsWith("forbidden intent")

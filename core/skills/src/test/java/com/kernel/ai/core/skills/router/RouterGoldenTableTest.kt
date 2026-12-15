@@ -79,8 +79,17 @@ class RouterGoldenTableTest {
         val line = "golden: pass $passing/${scored.size}, known_fail $knownFail, decision $decision"
         val rate = if (scored.isEmpty()) 0.0 else passing * 100.0 / scored.size
         val gate = "golden: $passing/${scored.size} (${"%.1f".format(rate)}%), +${fixed.size} -${regressed.size}"
+        val fallThroughs = scored.count { RouterGolden.isFallThrough(it.observed) }
+        val fallThroughLine = "golden: fall-through $fallThroughs/${scored.size} (${"%.1f".format(pct(fallThroughs, scored.size))}%)"
+        val direct = scored.filter { "direct" in it.row.tags }
+        val directFallThrough = direct.count { RouterGolden.isFallThrough(it.observed) }
+        val directBlocked = direct.count { it.failure != null }
+        val directLine = "golden: direct rows that fall through or are blocked $directBlocked/${direct.size}" +
+            " (fall through $directFallThrough)"
         println(line)
         println(gate)
+        println(fallThroughLine)
+        println(directLine)
 
         val rowsJson = JSONArray()
         observed.forEach { o ->
@@ -111,6 +120,10 @@ class RouterGoldenTableTest {
             .put("fixed", fixed.size)
             .put("regressed", regressed.size)
             .put("changed", changed)
+            .put("fallThrough", JSONObject().put("count", fallThroughs).put("scored", scored.size)
+                .put("rate", pct(fallThroughs, scored.size)))
+            .put("direct", JSONObject().put("scored", direct.size).put("blocked", directBlocked)
+                .put("fallThrough", directFallThrough))
             .put("bySource", rateMap(scored) { it.row.source.substringBefore(':') })
             .put("byReview", rateMap(scored) { it.row.review })
             .put("byTag", tagRates(scored))
@@ -118,6 +131,8 @@ class RouterGoldenTableTest {
         val dir = File("build/reports/router-golden").apply { mkdirs() }
         File(dir, "summary.json").writeText(summary.toString(2))
     }
+
+    private fun pct(part: Int, whole: Int): Double = if (whole == 0) 0.0 else part * 100.0 / whole
 
     private fun rateMap(scored: List<Observed>, key: (Observed) -> String): JSONObject {
         val out = JSONObject()
