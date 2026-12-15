@@ -164,34 +164,36 @@ object RouterGolden {
         if (this == null) emptyList() else (0 until length()).map { getString(it) }
 
     /**
-     * Returns null when [result] satisfies [expect] (and the spy rule holds), otherwise a one-line reason.
+     * Returns null when [result] satisfies [expect] (and the spy rule holds), otherwise a one-line reason that names
+     * the result the router gave ("got ...").
      * [spyArgs] are the arguments the spy classifier received while routing the row.
      *
-     * Spy rule (per clause): a `frame:*` row fails only if a classify() argument equals a framed clause's text. The
-     * router does not expose its framed clauses yet (ADR PR 2a), so the framed text is approximated as the whole
-     * phrase with its wake lead removed. Multi-clause rows are not checked per clause until then.
+     * Spy rule. A single-clause `frame:*` row fails if the router called classify() at all: a framed clause must never
+     * reach the classifier. A `clauses` row fails only if an argument equals the text of a framed clause, approximated
+     * as the phrase with its wake lead and frame head removed (the router does not expose its clauses until ADR PR 2a).
      */
     fun check(row: GoldenRow, result: RouteResult, spyArgs: List<String>): String? {
         if (row.tags.any { it.startsWith("frame:") }) {
-            val framed = framedText(row.phrase)
-            val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed || it.trim().lowercase() == row.phrase.trim().lowercase() }
-            if (hit != null) return "classify() received framed clause \"$hit\""
+            if (row.expect.route != "clauses") {
+                if (spyArgs.isNotEmpty()) {
+                    return "classify() was called ${spyArgs.size} time(s) on a single-clause frame row, first \"${spyArgs.first()}\""
+                }
+            } else {
+                val framed = framedText(row.phrase)
+                val hit = spyArgs.firstOrNull { it.trim().lowercase() == framed }
+                if (hit != null) return "classify() received framed clause \"$hit\""
+            }
         }
         return checkExpect(row.expect, result)
     }
 
     /**
-     * The text a spy argument must not equal: the phrase with its wake lead removed, and (approximating the router's
-     * payload reading, frame 7 / D7 / frame 5) with its frame head removed too.
+     * The text of a clause once its wake lead and frame head are removed. The wake lead is the router's own
+     * [QuickIntentRouter.stripWakeLead], so the harness keeps no second list of leads.
      */
     private fun framedText(phrase: String): String {
-        var text = phrase.trim().lowercase()
-        for (lead in listOf("kia ora jandal,", "hey jandal,", "jandal,", "kia ora jandal", "hey jandal", "jandal")) {
-            if (text.startsWith(lead)) {
-                text = text.removePrefix(lead).trim()
-                break
-            }
-        }
+        var text = QuickIntentRouter(clock = { LocalDateTime.parse(DEFAULT_CLOCK) })
+            .stripWakeLead(phrase.trim()).trim().lowercase()
         for (head in FRAME_HEADS) {
             if (text.startsWith(head)) {
                 text = text.removePrefix(head).trim()
@@ -201,18 +203,25 @@ object RouterGolden {
         return text
     }
 
+    /** Frame heads that begin a framed clause. "tell me" and "text X that" are not framing heads (M3). */
     private val FRAME_HEADS = listOf(
         "remember to ", "don't forget to ", "i need to ", "remember that ", "don't forget that ", "note that ",
-        "write down ", "text mum that ", "tell me ", "remind me to ",
+        "write down ", "remind me to ",
     )
 
     private fun checkExpect(expect: Expect, result: RouteResult): String? {
         val got = describe(result)
         val seen = intentOf(result)
         if (seen != null && seen in expect.forbidden) return "forbidden intent $seen, got $got"
+        checkRoute(expect, result, got, seen)?.let { return it }
+        // The frame verdict is checked after the route, so a wrong route is reported with the route it got.
         if (expect.framePresent && expect.frame != null) {
-            return "FallThrough.frame is not available in this router (ADR PR 2a), expected ${expect.frame}"
+            return "FallThrough.frame is not available in this router (ADR PR 2a), expected ${expect.frame}, got $got"
         }
+        return null
+    }
+
+    private fun checkRoute(expect: Expect, result: RouteResult, got: String, seen: String?): String? {
         return when (expect.route) {
             "intent" -> {
                 if (result !is RouteResult.RegexMatch || result.intent.intentName != expect.intent) {
@@ -239,7 +248,7 @@ object RouterGolden {
                 } else "expected FallThrough, got $got"
             }
             "not" -> null
-            "clauses" -> "clause results are not available in this router (ADR PR 6), expected ${expect.clauses.size} clauses"
+            "clauses" -> "clause results are not available in this router (ADR PR 6), expected ${expect.clauses.size} clauses, got $got"
             else -> "unknown route kind '${expect.route}'"
         }
     }
@@ -264,6 +273,25 @@ object RouterGolden {
         is RouteResult.ClassifierMatch -> "ClassifierMatch(${result.intent.intentName})"
         is RouteResult.NeedsSlot -> "NeedsSlot(${result.intent.intentName}, missing=${result.missingSlot.name})"
         is RouteResult.FallThrough -> "FallThrough(bestGuess=${result.bestGuess?.intentName})"
+    }
+
+    /** A failure that makes a known_fail row worse: the route threw, or it hit a forbidden intent. */
+    fun isWorse(failure: String): Boolean = failure.startsWith("route threw") || failure.startsWith("forbidden intent")
+
+    /**
+     * The gate's verdict on one routed row, or null when the row is fine. Shared by both runners.
+     * - pass: must pass;
+     * - known_fail: must still fail (ratchet), and must not get worse (see [isWorse]);
+     * - decision: not scored.
+     */
+    fun problem(row: GoldenRow, failure: String?): String? = when (row.status) {
+        "pass" -> failure?.let { "pass row regressed: ${row.id}: $it" }
+        "known_fail" -> when {
+            failure == null -> "known_fail row now passes, change its status to pass: ${row.id}"
+            isWorse(failure) -> "known_fail row got worse (#2623 gate): ${row.id}: $failure"
+            else -> null
+        }
+        else -> null
     }
 
     /**
