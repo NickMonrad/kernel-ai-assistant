@@ -2260,17 +2260,6 @@ class NativeIntentHandler @Inject constructor(
         return ITEM_FILLER_RE.matches(normalized)
     }
 
-    /**
-     * Leading "a" / "an" / "some" spoken before an item ("add a bottle brush" → "bottle brush"). Kept when it starts a
-     * quantity ("a dozen eggs", "a few apples") or when nothing would remain.
-     */
-    private val ITEM_LEADING_ARTICLE_RE = Regex(
-        """^(?:an?|some)\s+(?!(?:dozen|few|couple|lot|bit|little|half|pair)\b)(?=\S)""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    private fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
-
     private data class ListResolution(
         val match: ListNameEntity? = null,
         val ambiguous: List<ListNameEntity> = emptyList(),
@@ -2410,8 +2399,9 @@ class NativeIntentHandler @Inject constructor(
             if (split.size > 1) return bulkAddToList(params + ("items" to jsonStringArray(split)))
         }
 
-        // Guard against filler phrases like "an item", "something", "it", etc.
-        if (isFillerItem(item)) {
+        // Guard against filler phrases like "an item", "something", "it", etc. #2645: also after the article is
+        // stripped, so "a something" still gets the follow-up question instead of being stored as "something".
+        if (isFillerItem(item) || isFillerItem(stripLeadingArticle(item))) {
             val targetList = params["list_name_for_creation"]?.trim()
                 ?.let { normalizeListName(it) }
                 ?: params["list_name"]?.trim()?.let { normalizeListName(it) }
@@ -2472,7 +2462,8 @@ class NativeIntentHandler @Inject constructor(
             ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
         val parsedItems: List<String> = parseBulkItems(itemsParam)
         if (parsedItems.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
-        val unresolvedItem = parsedItems.firstOrNull(::isFillerItem)
+        // #2645: an item can be filler only after the leading article is stripped ("a something" → "something").
+        val unresolvedItem = parsedItems.firstOrNull { isFillerItem(it) || isFillerItem(stripLeadingArticle(it)) }
         if (unresolvedItem != null) {
             return SkillResult.DirectReply("What would you like me to add instead of \"$unresolvedItem\"?")
         }
@@ -2587,14 +2578,20 @@ class NativeIntentHandler @Inject constructor(
     private fun removeFromList(params: Map<String, String>): SkillResult {
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
+        // #2645 — adds store items without a leading spoken article ("add a bottle brush" → "bottle brush"),
+        // so a spoken "remove a bottle brush" must also try the article-stripped form.
+        val strippedItem = stripLeadingArticle(item)
+        val searchTerms = if (strippedItem != item.trim()) listOf(item, strippedItem) else listOf(item)
         val primary = runBlocking { resolveActiveList(raw) }
         if (primary.isAmbiguous) return ambiguousListReply()
         val list = primary.match
         val listItems = list?.let { runBlocking { listItemDao.getByList(it.id) } }.orEmpty()
         // 1. Exact match in the requested list.
         if (list != null) {
-            listItems.firstOrNull { it.text.equals(item, ignoreCase = true) }
-                ?.let { return removeListItem(list, it) }
+            for (term in searchTerms) {
+                listItems.firstOrNull { it.text.equals(term, ignoreCase = true) }
+                    ?.let { return removeListItem(list, it) }
+            }
         }
         // 2. Exact match among reminders in the fallback list (to-do items made by "remind me to …").
         //    The fallback is resolved only here, so its ambiguity matters only when the search reaches it.
@@ -2608,8 +2605,10 @@ class NativeIntentHandler @Inject constructor(
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
         if (list != null) {
-            listItems.firstOrNull { it.text.contains(item, ignoreCase = true) }
-                ?.let { return removeListItem(list, it) }
+            for (term in searchTerms) {
+                listItems.firstOrNull { it.text.contains(term, ignoreCase = true) }
+                    ?.let { return removeListItem(list, it) }
+            }
         }
         val listName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
         return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
@@ -4112,6 +4111,19 @@ fun resolveCalendarDateReplyOnDevice(dateStr: String, clock: Clock = Clock.syste
 @androidx.annotation.VisibleForTesting
 fun calendarAmPmAnswerOnDevice(reply: String, hour: String): String? =
     CalendarSlotExtractor.calendarAmPmAnswer(reply, hour)
+
+/**
+ * Leading "a" / "an" / "some" spoken before a list item ("add a bottle brush" → "bottle brush"). Kept when it starts a
+ * quantity ("a dozen eggs", "a few apples", "a hundred grams of flour") or when nothing would remain. Internal so the
+ * module's androidTest can run the pattern on the Android regex engine (ICU) — see #1968.
+ */
+internal val ITEM_LEADING_ARTICLE_RE = Regex(
+    """^(?:an?|some)\s+(?!(?:dozen|few|couple|lot|bit|little|half|pair|hundred|thousand|quarter|third)\b)(?=\S)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The item text as list adds store it: the leading spoken article removed (#2645). */
+internal fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
 
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)

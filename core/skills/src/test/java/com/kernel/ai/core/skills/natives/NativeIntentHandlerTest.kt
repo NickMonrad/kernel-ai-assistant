@@ -1450,15 +1450,67 @@ class NativeIntentHandlerTest {
         val single = handleIntent("add_to_list", mapOf("item" to "a bottle brush", "list_name" to "shopping"))
         assertEquals("Added bottle brush to your shopping.", (single as SkillResult.DirectReply).content)
         handleIntent("add_to_list", mapOf("item" to "a dozen eggs", "list_name" to "shopping"))
+        handleIntent("add_to_list", mapOf("item" to "a hundred grams of flour", "list_name" to "shopping"))
+        handleIntent("add_to_list", mapOf("item" to "a quarter pound of mince", "list_name" to "shopping"))
         handleIntent(
             "bulk_add_to_list",
             mapOf("items" to """["an apple","some milk","bread"]""", "list_name" to "shopping"),
         )
 
         assertEquals(
-            listOf("bottle brush", "a dozen eggs", "apple", "milk", "bread"),
+            listOf(
+                "bottle brush", "a dozen eggs", "a hundred grams of flour", "a quarter pound of mince",
+                "apple", "milk", "bread",
+            ),
             inserted.map { it.text },
         )
+    }
+
+    @Test
+    fun `remove_from_list removes an item added with a spoken leading article`() {
+        val existingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+            id = 7L, name = "shopping", createdAt = 0L, updatedAt = 0L,
+        )
+        val inserted = mutableListOf<ListItemEntity>()
+        coEvery { listNameDao.getByName("shopping") } returns existingList
+        coEvery { listItemDao.insert(capture(inserted)) } just Runs
+        coEvery { listItemDao.getByList(7L) } answers { inserted.toList() }
+
+        handleIntent("add_to_list", mapOf("item" to "a bottle brush", "list_name" to "shopping"))
+        assertEquals(listOf("bottle brush"), inserted.map { it.text })
+
+        val result = handleIntent(
+            "remove_from_list",
+            mapOf("item" to "a bottle brush", "list_name" to "shopping"),
+        )
+
+        assertEquals("Removed bottle brush from your shopping.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { listItemDao.deleteItem(any()) }
+    }
+
+    @Test
+    fun `add to list asks clarification when the item is filler only after the article is stripped`() {
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        val single = handleIntent(
+            handlerWithListMutations(mutations),
+            "add_to_list",
+            mapOf("item" to "a something", "list_name" to "shopping list"),
+        )
+        val clarification = assertInstanceOf(SkillResult.DirectReply::class.java, single)
+        assertTrue(clarification.content.trim().endsWith("?"))
+
+        val bulk = handleIntent(
+            handlerWithListMutations(mutations),
+            "bulk_add_to_list",
+            mapOf("items" to """["a something"]""", "list_name" to "shopping list"),
+        )
+        assertEquals(
+            "What would you like me to add instead of \"a something\"?",
+            (bulk as SkillResult.DirectReply).content,
+        )
+
+        coVerify(exactly = 0) { mutations.createCollection(any()) }
+        coVerify(exactly = 0) { listItemDao.insert(any()) }
     }
 
     @Test
