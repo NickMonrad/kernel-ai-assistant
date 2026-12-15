@@ -28,7 +28,7 @@ One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape
 |---|---|
 | `expect.route` | `intent`, `slot`, `classifier`, `fallthrough`, `not` or `clauses` (see below) |
 | `expect.intent`, `expect.slots` | the intent, and slot values (trimmed, lower-cased); unlisted slots are not checked |
-| `expect.missing` | `slot` only, optional: the missing slot. Asserted only when given |
+| `expect.missing` | `slot` only: the missing slot that `NeedsSlot` asks for |
 | `expect.forbidden` | intents that must not be the result, on any route |
 | `expect.allowed` | `fallthrough` only: intents that are also acceptable |
 | `expect.frame` | the frame verdict; `null` asserts none. Fails until ADR PR 2a adds `FallThrough.frame` |

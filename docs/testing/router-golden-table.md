@@ -96,7 +96,7 @@ Round 4 (approval notes on 417565548):
 | `expect.route` | yes | One of the route kinds below. |
 | `expect.intent` | for `intent`, `slot`, `classifier` | The intent name. |
 | `expect.slots` | no | The slots that must match. Values are compared after trimming and lower-casing. Slots not listed are not checked. |
-| `expect.missing` | no, for `slot` | The missing slot that `NeedsSlot` asks for. Asserted only when given. |
+| `expect.missing` | for `slot` | The missing slot that `NeedsSlot` asks for. |
 | `expect.forbidden` | for `not` | Intents that must not be the result. |
 | `expect.allowed` | no | For `fallthrough`: intents that are also acceptable (the harness's `allowed_intents`). |
 | `expect.frame` | no | The frame verdict on a `FallThrough`: `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`. `"frame": null` asserts that there is no verdict. Until ADR PR 2a adds `FallThrough.frame`, a row that asserts a verdict fails. |
