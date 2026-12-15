@@ -2243,23 +2243,6 @@ class NativeIntentHandler @Inject constructor(
 
     // ── List Management (#315 / #476 / #477 / #887) ───────────────────────────
 
-    /** Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. */
-    private val ITEM_FILLER_RE = Regex(
-        """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some)$""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /**
-     * Returns true when the item text looks like a generic placeholder (e.g. "an item",
-     * "something") rather than a real item the user wants to add.
-     * Length check is intentionally omitted — short real items ("egg", "tea", "oil") must
-     * not be blocked.
-     */
-    private fun isFillerItem(item: String): Boolean {
-        val normalized = item.trim().lowercase()
-        return ITEM_FILLER_RE.matches(normalized)
-    }
-
     private data class ListResolution(
         val match: ListNameEntity? = null,
         val ambiguous: List<ListNameEntity> = emptyList(),
@@ -2399,14 +2382,16 @@ class NativeIntentHandler @Inject constructor(
             if (split.size > 1) return bulkAddToList(params + ("items" to jsonStringArray(split)))
         }
 
-        // Guard against filler phrases like "an item", "something", "it", etc.
-        if (isFillerItem(item)) {
+        // Guard against filler phrases like "an item", "something", "it", etc. #2645: also after the article is
+        // stripped, so "a something" still gets the follow-up question instead of being stored as "something".
+        if (isFillerItem(item) || isFillerItem(stripLeadingArticle(item))) {
             val targetList = params["list_name_for_creation"]?.trim()
                 ?.let { normalizeListName(it) }
                 ?: params["list_name"]?.trim()?.let { normalizeListName(it) }
                 ?: "the list"
             return SkillResult.DirectReply("What would you like to add to $targetList?")
         }
+        val itemText = stripLeadingArticle(item)
 
         val raw = params["list_name"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_to_list", "No list name specified")
@@ -2426,16 +2411,16 @@ class NativeIntentHandler @Inject constructor(
                 listNameDao.insert(ListNameEntity(name = resolvedName, createdAt = now, updatedAt = now))
                 listNameDao.getByName(resolvedName)?.id ?: return@runBlocking resolvedName to emptyList()
             }
-            listMutations?.addItem(listId, item) ?: run {
-                listItemDao.insert(ListItemEntity(listId = listId, text = item, createdAt = now, updatedAt = now))
+            listMutations?.addItem(listId, itemText) ?: run {
+                listItemDao.insert(ListItemEntity(listId = listId, text = itemText, createdAt = now, updatedAt = now))
             }
             resolvedName to listItemDao.getByList(listId)
         }
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            ListConfirmationText.added(listOf(item), listName),
+            ListConfirmationText.added(listOf(itemText), listName),
             presentation = buildListPreview(listName, items),
-            spokenSummary = ListConfirmationText.spokenAdded(listOf(item), listName),
+            spokenSummary = ListConfirmationText.spokenAdded(listOf(itemText), listName),
         )
     }
 
@@ -2458,12 +2443,14 @@ class NativeIntentHandler @Inject constructor(
         val raw = params["list_name"] ?: "shopping list"
         val itemsParam = params["items"]
             ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
-        val items: List<String> = parseBulkItems(itemsParam)
-        if (items.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
-        val unresolvedItem = items.firstOrNull(::isFillerItem)
+        val parsedItems: List<String> = parseBulkItems(itemsParam)
+        if (parsedItems.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
+        // #2645: an item can be filler only after the leading article is stripped ("a something" → "something").
+        val unresolvedItem = parsedItems.firstOrNull { isFillerItem(it) || isFillerItem(stripLeadingArticle(it)) }
         if (unresolvedItem != null) {
             return SkillResult.DirectReply("What would you like me to add instead of \"$unresolvedItem\"?")
         }
+        val items = parsedItems.map(::stripLeadingArticle)
         if (INVALID_LIST_NAME_RE.containsMatchIn(raw) ||
             params["list_name_for_creation"]?.let(INVALID_LIST_NAME_RE::containsMatchIn) == true
         ) {
@@ -2574,14 +2561,20 @@ class NativeIntentHandler @Inject constructor(
     private fun removeFromList(params: Map<String, String>): SkillResult {
         val item = params["item"] ?: return SkillResult.Failure("remove_from_list", "No item specified")
         val raw = params["list_name"] ?: "shopping list"
+        // #2645 — adds store items without a leading spoken article ("add a bottle brush" → "bottle brush"),
+        // so a spoken "remove a bottle brush" must also try the article-stripped form.
+        val strippedItem = stripLeadingArticle(item)
+        val searchTerms = if (strippedItem != item.trim()) listOf(item, strippedItem) else listOf(item)
         val primary = runBlocking { resolveActiveList(raw) }
         if (primary.isAmbiguous) return ambiguousListReply()
         val list = primary.match
         val listItems = list?.let { runBlocking { listItemDao.getByList(it.id) } }.orEmpty()
         // 1. Exact match in the requested list.
         if (list != null) {
-            listItems.firstOrNull { it.text.equals(item, ignoreCase = true) }
-                ?.let { return removeListItem(list, it) }
+            for (term in searchTerms) {
+                listItems.firstOrNull { it.text.equals(term, ignoreCase = true) }
+                    ?.let { return removeListItem(list, it) }
+            }
         }
         // 2. Exact match among reminders in the fallback list (to-do items made by "remind me to …").
         //    The fallback is resolved only here, so its ambiguity matters only when the search reaches it.
@@ -2595,8 +2588,10 @@ class NativeIntentHandler @Inject constructor(
         }
         // 3. Substring match, requested list only. Substring matching never reaches the fallback list.
         if (list != null) {
-            listItems.firstOrNull { it.text.contains(item, ignoreCase = true) }
-                ?.let { return removeListItem(list, it) }
+            for (term in searchTerms) {
+                listItems.firstOrNull { it.text.contains(term, ignoreCase = true) }
+                    ?.let { return removeListItem(list, it) }
+            }
         }
         val listName = list?.name ?: normalizeListName(params["list_name_for_creation"] ?: raw)
         return SkillResult.DirectReply(ListConfirmationText.notFound(item, listName))
@@ -4099,6 +4094,40 @@ fun resolveCalendarDateReplyOnDevice(dateStr: String, clock: Clock = Clock.syste
 @androidx.annotation.VisibleForTesting
 fun calendarAmPmAnswerOnDevice(reply: String, hour: String): String? =
     CalendarSlotExtractor.calendarAmPmAnswer(reply, hour)
+
+/**
+ * Leading "a" / "an" / "some" spoken before a list item ("add a bottle brush" → "bottle brush"). Kept when it starts a
+ * quantity ("a dozen eggs", "a few apples", "a hundred grams of flour") or when nothing would remain. Internal so the
+ * module's androidTest can run the pattern on the Android regex engine (ICU) — see #1968.
+ */
+internal val ITEM_LEADING_ARTICLE_RE = Regex(
+    """^(?:an?|some)\s+(?!(?:dozen|few|couple|lot|bit|little|half|pair|hundred|thousand|quarter|third)\b)(?=\S)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The item text as list adds store it: the leading spoken article removed (#2645). */
+internal fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
+
+/**
+ * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the
+ * post-strip forms "of them/these/those" and "more", so "some of them" and "some more" are caught after the
+ * leading article is removed (#2645).
+ */
+private val ITEM_FILLER_RE = Regex(
+    """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some|of\s+(them|these|those)|more)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Returns true when the item text looks like a generic placeholder (e.g. "an item", "something") rather than a
+ * real item the user wants to add. Length check is intentionally omitted — short real items ("egg", "tea",
+ * "oil") must not be blocked. Internal so the module's androidTest can run the pattern on the Android regex
+ * engine (ICU) — see #1968.
+ */
+internal fun isFillerItem(item: String): Boolean {
+    val normalized = item.trim().lowercase()
+    return ITEM_FILLER_RE.matches(normalized)
+}
 
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)
