@@ -55,6 +55,15 @@ class RouterGoldenGateTest(unittest.TestCase):
             body.write_text("Downgrades a.one with the owner's OK.\n", encoding="utf-8")
             self.assertEqual(0, gate.main(args))
 
+    def test_missing_base_table_skips_the_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            head = pathlib.Path(tmp, "head.jsonl")
+            body = pathlib.Path(tmp, "body.md")
+            head.write_text(json.dumps(row("a.one")) + "\n", encoding="utf-8")
+            body.write_text("", encoding="utf-8")
+            args = ["--base", str(pathlib.Path(tmp, "absent.jsonl")), "--head", str(head), "--pr-body", str(body)]
+            self.assertEqual(0, gate.main(args))
+
 
 if __name__ == "__main__":
     unittest.main()

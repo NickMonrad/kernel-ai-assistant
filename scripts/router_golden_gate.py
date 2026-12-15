@@ -14,6 +14,7 @@ A line "names" a row when the row id appears in it as a whole token (so `lead.te
 
 import argparse
 import json
+import os
 import re
 import sys
 
@@ -56,6 +57,9 @@ def main(argv=None):
     parser.add_argument("--pr-body", required=True, help="file holding the PR body")
     args = parser.parse_args(argv)
 
+    if not os.path.exists(args.base):
+        print("router golden gate: the PR base has no golden table yet; nothing to compare")
+        return 0
     base = load_rows(args.base)
     head = load_rows(args.head)
     with open(args.pr_body, encoding="utf-8") as f:
