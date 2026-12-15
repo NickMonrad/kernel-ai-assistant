@@ -90,6 +90,13 @@ class RouterGoldenTableTest {
         println(gate)
         println(fallThroughLine)
         println(directLine)
+        val holdout = scored.filter { "holdout" in it.row.tags }
+        val holdoutPass = holdout.count { it.failure == null }
+        val tuned = scored.filter { "holdout" !in it.row.tags }
+        val tunedPass = tuned.count { it.failure == null }
+        val holdoutLine = "golden: hold-out pass $holdoutPass/${holdout.size} (${"%.1f".format(pct(holdoutPass, holdout.size))}%)," +
+            " tuned pass $tunedPass/${tuned.size} (${"%.1f".format(pct(tunedPass, tuned.size))}%)"
+        println(holdoutLine)
 
         val rowsJson = JSONArray()
         observed.forEach { o ->
@@ -122,6 +129,10 @@ class RouterGoldenTableTest {
             .put("changed", changed)
             .put("fallThrough", JSONObject().put("count", fallThroughs).put("scored", scored.size)
                 .put("rate", pct(fallThroughs, scored.size)))
+            .put("holdout", JSONObject().put("scored", holdout.size).put("pass", holdoutPass)
+                .put("rate", pct(holdoutPass, holdout.size)))
+            .put("tuned", JSONObject().put("scored", tuned.size).put("pass", tunedPass)
+                .put("rate", pct(tunedPass, tuned.size)))
             .put("direct", JSONObject().put("scored", direct.size).put("blocked", directBlocked)
                 .put("fallThrough", directFallThrough))
             .put("bySource", rateMap(scored) { it.row.source.substringBefore(':') })
