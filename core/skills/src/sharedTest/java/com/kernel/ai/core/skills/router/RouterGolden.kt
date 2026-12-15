@@ -194,12 +194,18 @@ object RouterGolden {
     }
 
     /**
-     * The text of a clause once its wake lead and frame head are removed. The wake lead is the router's own
-     * [QuickIntentRouter.stripWakeLead], so the harness keeps no second list of leads.
+     * The text of a clause once its wake lead and frame head are removed. The leads mirror the router's app-name lead
+     * (#2551, #2543: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "kia ora Jandal, "). `stripWakeLead` is internal to
+     * :core:skills, so the device runner in :app cannot call it.
      */
     private fun framedText(phrase: String): String {
-        var text = QuickIntentRouter(clock = { LocalDateTime.parse(DEFAULT_CLOCK) })
-            .stripWakeLead(phrase.trim()).trim().lowercase()
+        var text = phrase.trim().lowercase()
+        for (lead in WAKE_LEADS) {
+            if (text.startsWith(lead)) {
+                text = text.removePrefix(lead).trimStart(' ', ',').trim()
+                break
+            }
+        }
         for (head in FRAME_HEADS) {
             if (text.startsWith(head)) {
                 text = text.removePrefix(head).trim()
@@ -208,6 +214,10 @@ object RouterGolden {
         }
         return text
     }
+
+    private val WAKE_LEADS = listOf(
+        "kia ora jandal", "hey, jandal", "hey jandal", "morena jandal", "gidday jandal", "hi jandal", "jandal",
+    )
 
     /** Frame heads that begin a framed clause. "tell me" and "text X that" are not framing heads (M3). */
     private val FRAME_HEADS = listOf(
