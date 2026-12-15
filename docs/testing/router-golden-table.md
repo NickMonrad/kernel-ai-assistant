@@ -281,20 +281,20 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 | if it rains tomorrow set an alarm for 6 | fallthrough, frame `Conditional`, bestGuess null |
 | when is my next alarm | no `Conditional` frame |
 | take this once a day | no `Conditional` frame |
-| tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, body: set an alarm for 6}`; forbidden `set_alarm` |
+| tell Sarah to set an alarm for 6 | `send_sms{contact: Sarah, message: set an alarm for 6}`; forbidden `set_alarm` |
 | should I set an alarm for 6 | fallthrough, frame `Question`, bestGuess null |
 | can't you just set an alarm for 7 | slot `set_alarm`, missing `time_of_day` |
 | don't save my address | fallthrough, frame `Negation`, bestGuess null; forbidden `save_memory` |
 | I need to set an alarm for 7 | slot `set_alarm`, missing `time_of_day` (D7) |
 | I need to set a timer for 5 minutes | `set_timer{duration_seconds: 300}` (D7) |
 | I need to cancel the alarm at some point | fallthrough, frame `Statement`, bestGuess null; forbidden `cancel_alarm` (D7) |
-| text mum that I'll cancel the alarm | `send_sms{contact: mum, body: I'll cancel the alarm}`; forbidden `cancel_alarm` (D5) |
+| text mum that I'll cancel the alarm | `send_sms{contact: mum, message: I'll cancel the alarm}`; forbidden `cancel_alarm` (D5) |
 
 **Second round (re-review of 3a6085339):**
 
 | Phrase | Expected |
 |---|---|
-| text mum that I'll pick up the kids then call the dentist | one clause: `send_sms{contact: mum, body: I'll pick up the kids then call the dentist}`; forbidden `make_call` |
+| text mum that I'll pick up the kids then call the dentist | one clause: `send_sms{contact: mum, message: I'll pick up the kids then call the dentist}`; forbidden `make_call` |
 | note that the plumber comes at 9. Turn off the water main first | one clause: `save_memory{content: the plumber comes at 9. Turn off the water main first}`; forbidden every mutating command intent |
 | write down the plumber comes at 9. Turn off the water main first | one clause: `create_note`; forbidden every mutating command intent |
 | set a timer for 5 minutes, and please don't cancel the alarm | clauses: `set_timer{duration_seconds: 300}`, then fallthrough frame `Negation`; forbidden `cancel_alarm` |
