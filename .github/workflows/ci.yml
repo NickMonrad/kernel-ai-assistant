@@ -206,6 +206,8 @@ jobs:
           s = json.load(open(sys.argv[1]))
           print(s["line"])
           print(s["gate"])
+          ch = s["changed"]
+          print(f"golden: known_fail changed {len(ch['knownFailChanged'])}, worse {len(ch['knownFailWorse'])}")
           ft, ho, di = s["fallThrough"], s["holdout"], s["direct"]
           print(f"golden: fall-through {ft['count']}/{ft['scored']} ({ft['rate']:.1f}%)")
           print(f"golden: hold-out pass {ho['pass']}/{ho['scored']} ({ho['rate']:.1f}%)")

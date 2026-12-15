@@ -81,6 +81,28 @@ class RouterGoldenRulesTest {
     }
 
     @Test
+    fun `spy rule fixture - a single-clause frame row fails when classify() was called`() {
+        val frameRow = row(
+            """{"id":"t.spy","phrase":"don't cancel the alarm","expect":{"route":"not","forbidden":[]},"status":"pass","source":"owner","review":"reviewed","tags":["frame:negation"]}""",
+        )
+        val result = RouteResult.FallThrough("don't cancel the alarm")
+        val reason = RouterGolden.check(frameRow, result, listOf("don't cancel the alarm"))
+        assertNotNull(reason)
+        assertTrue(reason!!.startsWith("classify() was called"), reason)
+        assertNull(RouterGolden.check(frameRow, result, emptyList()))
+    }
+
+    @Test
+    fun `spy rule fixture - a clauses row fails when the spy received a framed clause`() {
+        val clausesRow = row(
+            """{"id":"t.spy2","phrase":"remember to cancel the alarm","expect":{"route":"clauses","clauses":[{"route":"intent","intent":"add_to_list"}]},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":["clause:multi","frame:remember_to"]}""",
+        )
+        val reason = RouterGolden.check(clausesRow, RouteResult.FallThrough("remember to cancel the alarm"), listOf("cancel the alarm"))
+        assertNotNull(reason)
+        assertTrue(reason!!.contains("classify() received framed clause"), reason)
+    }
+
+    @Test
     fun `known_fail gate - a change to a different intent fails even without a forbidden list`() {
         val kf = row("""{"id":"t.kf4","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":[]}""")
         val got = "RegexMatch(cancel_alarm, {})"

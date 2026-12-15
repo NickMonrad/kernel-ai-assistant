@@ -75,8 +75,11 @@ wrongly blocked. The runners report the direct rows that fall through as the hea
 
 Rows tagged `holdout` are a fixed sample (about 20%) that no fix is tuned against. The runners report the hold-out
 pass rate apart from the tuned pass rate. The sample is seeded: `random.Random(2631)`, and for each source prefix
-in sorted order, `round(0.2 × rows)` of that prefix's scored rows, sampled from the id-sorted list. Do not move rows
-into or out of it to change the rate.
+in sorted order, `round(0.2 × rows)` of that prefix's scored rows, sampled from the id-sorted list. The selection
+reproduces only against the table at 018fecda4; later table edits do not re-run it. New rows join by the same
+seeded rule applied to the new rows alone: for each source prefix, `round(0.2 × new rows)` of that prefix's new
+rows, sampled from the id-sorted list with `random.Random(2631)`. Existing rows are never re-sampled and no row
+leaves the set. Do not move rows into or out of it to change the rate.
 
 ## Output
 
