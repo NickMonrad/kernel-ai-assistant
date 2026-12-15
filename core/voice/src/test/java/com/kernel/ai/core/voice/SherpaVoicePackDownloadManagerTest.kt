@@ -35,7 +35,7 @@ class SherpaVoicePackDownloadManagerTest {
         assertFalse(
             SherpaVoicePackDownloadManager.canDownloadVoice(
                 isReleaseBuild = true,
-                voice = SherpaPiperVoice.JennyDioco,
+                voice = SherpaPiperVoice.SemaineMedium,
             ),
         )
     }
