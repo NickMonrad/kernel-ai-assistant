@@ -46,7 +46,22 @@ object RouterGolden {
         val review: String,
         val tags: List<String>,
         val config: Config,
+        /** Why a known_fail row fails, or any note. Optional. */
+        val reason: String? = null,
     )
+
+    /** Top-level keys a row may carry. Any other key fails parsing (a typo must not be silently ignored). */
+    private val ROW_KEYS = setOf(
+        "id", "phrase", "expect", "status", "issue", "source", "review", "tags", "config", "reason",
+    )
+
+    /** Keys an `expect` object may carry. */
+    private val EXPECT_KEYS = setOf(
+        "route", "intent", "slots", "missing", "forbidden", "allowed", "frame", "bestGuess", "clauses",
+    )
+
+    private val ROUTE_KINDS = setOf("intent", "slot", "classifier", "fallthrough", "not", "clauses")
+    private val FRAME_VERDICTS = setOf("Negation", "Statement", "Question", "Message", "Conditional", "UnsafeClauses")
 
     /** Spy classifier: never matches; records the argument of every [classify] call. */
     class SpyClassifier : IntentClassifier {
@@ -68,6 +83,7 @@ object RouterGolden {
         val json = JSONObject(line)
         val id = json.getString("id")
         require(!json.has("context")) { "$id: 'context' is reserved and not supported in v1" }
+        rejectUnknownKeys(json, ROW_KEYS, "$id")
         val status = json.getString("status")
         require(status in setOf("pass", "known_fail", "decision")) { "$id: bad status '$status'" }
         val tags = json.optJSONArray("tags").toStringList()
@@ -87,7 +103,16 @@ object RouterGolden {
             review = review,
             tags = tags,
             config = config,
+            reason = if (json.has("reason")) json.getString("reason") else null,
         )
+    }
+
+    private fun rejectUnknownKeys(obj: JSONObject, allowed: Set<String>, where: String) {
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            require(key in allowed) { "$where: unknown key '$key'" }
+        }
     }
 
     private fun parseConfig(obj: JSONObject?, id: String): Config {
@@ -102,7 +127,13 @@ object RouterGolden {
     }
 
     private fun parseExpect(obj: JSONObject, id: String): Expect {
+        rejectUnknownKeys(obj, EXPECT_KEYS, "$id: expect")
         val route = obj.getString("route")
+        require(route in ROUTE_KINDS) { "$id: unknown route kind '$route'" }
+        if (obj.has("frame") && !obj.isNull("frame")) {
+            val frame = obj.getString("frame")
+            require(frame in FRAME_VERDICTS) { "$id: unknown frame verdict '$frame'" }
+        }
         val slots = LinkedHashMap<String, String>()
         obj.optJSONObject("slots")?.let { s ->
             val keys = s.keys()
