@@ -71,6 +71,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
 
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
@@ -168,7 +169,7 @@ jobs:
       - name: Router golden gate (status and expectation changes need a PR-body line)
         if: github.event_name == 'pull_request'
         env:
-          PR_BODY: ${{ github.event.pull_request.body }}
+          GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
@@ -179,7 +180,9 @@ jobs:
             exit 0
           fi
           git show "$BASE_SHA:$GOLDEN" > "$RUNNER_TEMP/golden-base.jsonl"
-          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          # Fetch the live PR body: body edits do not re-run CI, so the event payload can be stale.
+          # The body never enters the shell; gh api writes it straight to the file.
+          gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}" --jq .body > "$RUNNER_TEMP/pr-body.md"
           python3 scripts/router_golden_gate.py --base "$RUNNER_TEMP/golden-base.jsonl" --head "$GOLDEN" --pr-body "$RUNNER_TEMP/pr-body.md"
 
       - name: Upload test results
