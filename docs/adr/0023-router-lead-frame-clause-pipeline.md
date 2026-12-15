@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-13
 decided-by: owner direction, 13 Dec 2026 (#2623: stop one-phrase routing guards, release may slip); owner rulings D1–D8, 13 Dec 2026 (see "Owner decisions"); the design waits on owner review
 ---

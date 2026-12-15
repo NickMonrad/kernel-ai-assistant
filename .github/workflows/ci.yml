@@ -186,6 +186,32 @@ jobs:
           path: '**/build/reports/tests/'
           retention-days: 14
 
+      - name: Router golden summary (#2631)
+        if: always()
+        run: |
+          f=core/skills/build/reports/router-golden/summary.json
+          if [ ! -f "$f" ]; then
+            echo "router golden summary missing: the unit tests did not write it"
+            exit 0
+          fi
+          python3 - "$f" <<'PY' | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          import json, sys
+          s = json.load(open(sys.argv[1]))
+          print(s["line"])
+          print(s["gate"])
+          ft, ho, di = s["fallThrough"], s["holdout"], s["direct"]
+          print(f"golden: fall-through {ft['count']}/{ft['scored']} ({ft['rate']:.1f}%)")
+          print(f"golden: hold-out pass {ho['pass']}/{ho['scored']} ({ho['rate']:.1f}%)")
+          print(f"golden: direct rows that fall through or are blocked {di['blocked']}/{di['scored']} (fall through {di['fallThrough']})")
+          PY
+      - name: Upload router golden reports
+        if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: router-golden-${{ github.sha }}
+          path: core/skills/build/reports/router-golden/
+          retention-days: 14
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
