@@ -2513,14 +2513,25 @@ class ChatViewModelInitTest {
         restored.onInputChanged("Retry")
         restored.sendMessage()
         advanceUntilIdle()
-        // Second follow-up forces another rebuild; the interrupted question must still be replayed,
-        // not dropped because a later user message now follows it.
+        // Second follow-up completes a full turn after the retry.
         restored.onInputChanged("And where does he live now")
         restored.sendMessage()
         advanceUntilIdle()
 
-        val replayed = systemPrompts.filter { it.contains("Where is Tom Holland from") }
-        assertTrue(replayed.isNotEmpty(), systemPrompts.joinToString(separator = "\n---\n"))
+        // Force a fresh replay the way the next process death or restart would: the interrupted
+        // question must still be carried, not dropped because a later user message now follows it.
+        val promptsBeforeLater = systemPrompts.size
+        val later = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        later.onInputChanged("Thanks")
+        later.sendMessage()
+        advanceUntilIdle()
+
+        val laterPrompts = systemPrompts.drop(promptsBeforeLater)
+        assertTrue(
+            laterPrompts.any { it.contains("User: Where is Tom Holland from\nAssistant: (no answer was given)") },
+            laterPrompts.joinToString(separator = "\n---\n"),
+        )
         assertTrue(systemPrompts.none { it.contains(INTERRUPTED_TURN_NOTICE) })
     }
 
