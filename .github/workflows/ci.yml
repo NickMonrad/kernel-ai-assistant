@@ -95,6 +95,8 @@ jobs:
         run: |
           python3 -m py_compile scripts/stt_word_capture.py
           python3 -m unittest scripts.tests.test_stt_word_capture
+      - name: Router golden gate tests
+        run: python3 -m unittest scripts.tests.test_router_golden_gate
       - name: Owner recording splitter tests
         run: |
           python3 -m py_compile scripts/split_owner_recordings.py
@@ -162,6 +164,19 @@ jobs:
 
       - name: Unit tests
         run: ./gradlew :core:memory:testDebugUnitTest :core:skills:testDebugUnitTest :core:voice:testDebugUnitTest :core:executorch:testDebugUnitTest :core:inference:testDebugUnitTest :core:permissions:testDebugUnitTest :feature:chat:testDebugUnitTest :feature:widget:testDebugUnitTest :app:testDebugUnitTest :feature:settings:testDebugUnitTest
+
+      - name: Router golden gate (status and expectation changes need a PR-body line)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          GOLDEN=core/skills/src/sharedTest/resources/router/golden.jsonl
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git show "$BASE_SHA:$GOLDEN" > "$RUNNER_TEMP/golden-base.jsonl"
+          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          python3 scripts/router_golden_gate.py --base "$RUNNER_TEMP/golden-base.jsonl" --head "$GOLDEN" --pr-body "$RUNNER_TEMP/pr-body.md"
 
       - name: Upload test results
         if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))
