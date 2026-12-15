@@ -49,8 +49,10 @@ One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape
   (slot-only changes and fall-throughs stay green).
 - `decision`: reported, not scored. Voice rows are `decision` until ADR PR 1 adds voice input (owner ruling, 16 Dec).
 - Spy rule: a single-clause `frame:*` row fails if the router calls `classify()` at all.
-- CI: `scripts/router_golden_gate.py` compares `golden.jsonl` with the PR base. A `pass` row that changes status, an
-  `expect` change and a deleted row each need a PR-body line naming the row id.
+- CI: `scripts/router_golden_gate.py` compares `golden.jsonl` with the PR base. Every status change except
+  `known_fail` → `pass`, and every change to `expect`, `observed`, `phrase`, `config` or the tag set, must be named
+  inside the PR body's `## Unrequested changes` section; a deleted row must be named there too. The section must
+  exist while any change exists.
 
 ## Config
 
