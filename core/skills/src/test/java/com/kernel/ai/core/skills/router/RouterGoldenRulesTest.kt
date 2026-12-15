@@ -57,10 +57,33 @@ class RouterGoldenRulesTest {
     @Test
     fun `fail fixture - a frame expectation fails with the got result even when the route is right`() {
         val frameRow = row(
-            """{"id":"t.frame","phrase":"if it rains","expect":{"route":"fallthrough","frame":"Conditional","bestGuess":null},"status":"known_fail","issue":2623,"source":"owner","review":"reviewed","tags":[]}""",
+            """{"id":"t.frame","phrase":"if it rains","expect":{"route":"fallthrough","frame":"Conditional","bestGuess":null},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":[]}""",
         )
         val reason = RouterGolden.check(frameRow, RouteResult.FallThrough("if it rains"), emptyList())
         assertTrue(reason!!.contains("got FallThrough"), reason)
+    }
+
+    @Test
+    fun `known_fail gate - a recorded result that is unchanged is not a regression`() {
+        val kf = row("""{"id":"t.kf","phrase":"set a timer for 5 minutes and cancel the alarm","expect":{"route":"intent","intent":"set_timer"},"status":"known_fail","issue":2623,"observed":"RegexMatch(cancel_alarm, {})","source":"owner","review":"reviewed","tags":[]}""")
+        val got = "RegexMatch(cancel_alarm, {})"
+        assertNull(RouterGolden.problem(kf, "forbidden intent cancel_alarm, got $got", got))
+    }
+
+    @Test
+    fun `known_fail gate - a change to a forbidden or throwing result fails the build`() {
+        val kf = row("""{"id":"t.kf2","phrase":"set a timer for 5 minutes and cancel the alarm","expect":{"route":"intent","intent":"set_timer"},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":[]}""")
+        val got = "RegexMatch(cancel_alarm, {})"
+        val problem = RouterGolden.problem(kf, "forbidden intent cancel_alarm, got $got", got)
+        assertNotNull(problem)
+        assertTrue(problem!!.contains("recorded FallThrough(bestGuess=null), got RegexMatch(cancel_alarm"), problem)
+        assertNotNull(RouterGolden.problem(kf, "route threw IllegalStateException: x", "threw IllegalStateException"))
+    }
+
+    @Test
+    fun `known_fail gate - a known_fail row that now passes asks for the status change`() {
+        val kf = row("""{"id":"t.kf3","phrase":"x","expect":{"route":"intent","intent":"set_timer"},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":[]}""")
+        assertTrue(RouterGolden.problem(kf, null, "RegexMatch(set_timer, {})")!!.contains("now passes"))
     }
 
     @Test
@@ -87,7 +110,7 @@ class RouterGoldenRulesTest {
 
     @Test
     fun `parse reads the optional reason and the default config`() {
-        val withReason = """{"id":"t.r","phrase":"x","expect":{"route":"not","forbidden":[]},"status":"known_fail","issue":2623,"reason":"measured","source":"owner","review":"reviewed","tags":[]}"""
+        val withReason = """{"id":"t.r","phrase":"x","expect":{"route":"not","forbidden":[]},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","reason":"measured","source":"owner","review":"reviewed","tags":[]}"""
         val parsed = row(withReason)
         assertEquals("measured", parsed.reason)
         assertEquals("spy", parsed.config.classifier)

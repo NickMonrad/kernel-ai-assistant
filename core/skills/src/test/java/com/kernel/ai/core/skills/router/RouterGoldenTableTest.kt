@@ -57,27 +57,13 @@ class RouterGoldenTableTest {
             DynamicTest.dynamicTest("${o.row.status} ${o.row.id}") {
                 when (o.row.status) {
                     "pass" -> assertTrue(o.failure == null, "pass row regressed: \"${o.row.phrase}\": ${o.failure}")
-                    "known_fail" -> {
-                        if (isWorse(o)) {
-                            throw AssertionError("known_fail row got worse (#2623 gate): \"${o.row.phrase}\": ${o.failure}")
-                        }
-                        assertTrue(
-                            o.failure != null,
-                            "known_fail row now passes: change its status to \"pass\" in golden.jsonl (issue ${o.row.issue})",
-                        )
-                    }
+                    "known_fail" -> RouterGolden.problem(o.row, o.failure, o.observed)?.let { throw AssertionError(it) }
                     else -> Assumptions.assumeTrue(false, "decision row: reported, not scored")
                 }
             }
         }
         val summary: DynamicTest = DynamicTest.dynamicTest("summary") { writeSummary(observed) }
         return (tests + listOf(summary)).stream()
-    }
-
-    /** A known_fail row that throws, or that now hits one of its forbidden intents. */
-    private fun isWorse(o: Observed): Boolean {
-        val f = o.failure ?: return false
-        return f.startsWith("route threw") || f.startsWith("forbidden intent")
     }
 
     private fun writeSummary(observed: List<Observed>) {
@@ -87,7 +73,9 @@ class RouterGoldenTableTest {
         val decision = observed.count { it.row.status == "decision" }
         val fixed = observed.filter { it.row.status == "known_fail" && it.failure == null }
         val regressed = observed.filter { it.row.status == "pass" && it.failure != null }
-        val worse = observed.filter { it.row.status == "known_fail" && isWorse(it) }
+        val knownFails = observed.filter { it.row.status == "known_fail" }
+        val worse = knownFails.filter { o -> o.failure != null && RouterGolden.isForbiddenOrThrown(o.failure) && o.observed != o.row.observed }
+        val changedKnownFail = knownFails.filter { it.observed != it.row.observed }
         val line = "golden: pass $passing/${scored.size}, known_fail $knownFail, decision $decision"
         val rate = if (scored.isEmpty()) 0.0 else passing * 100.0 / scored.size
         val gate = "golden: $passing/${scored.size} (${"%.1f".format(rate)}%), +${fixed.size} -${regressed.size}"
@@ -112,6 +100,7 @@ class RouterGoldenTableTest {
             .put("fixed", JSONArray(fixed.map { it.row.id }))
             .put("regressed", JSONArray(regressed.map { it.row.id }))
             .put("knownFailWorse", JSONArray(worse.map { it.row.id }))
+            .put("knownFailChanged", JSONArray(changedKnownFail.map { it.row.id }))
         val summary = JSONObject()
             .put("line", line)
             .put("gate", gate)

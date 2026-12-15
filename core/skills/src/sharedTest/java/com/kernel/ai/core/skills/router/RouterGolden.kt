@@ -48,11 +48,13 @@ object RouterGolden {
         val config: Config,
         /** Why a known_fail row fails, or any note. Optional. */
         val reason: String? = null,
+        /** The result the router gave when the row was recorded (known_fail rows only; see [problem]). */
+        val observed: String? = null,
     )
 
     /** Top-level keys a row may carry. Any other key fails parsing (a typo must not be silently ignored). */
     private val ROW_KEYS = setOf(
-        "id", "phrase", "expect", "status", "issue", "source", "review", "tags", "config", "reason",
+        "id", "phrase", "expect", "status", "issue", "source", "review", "tags", "config", "reason", "observed",
     )
 
     /** Keys an `expect` object may carry. */
@@ -88,9 +90,12 @@ object RouterGolden {
         require(status in setOf("pass", "known_fail", "decision")) { "$id: bad status '$status'" }
         val tags = json.optJSONArray("tags").toStringList()
         require(status != "known_fail" || json.has("issue")) { "$id: known_fail needs an issue" }
-        require(!("caller:actions" in tags) || status == "known_fail") { "$id: caller:actions rows must be known_fail" }
+        require(status != "known_fail" || json.has("observed")) { "$id: known_fail needs observed (the recorded result)" }
         val config = parseConfig(json.optJSONObject("config"), id)
+        // #2631 owner ruling: voice rows are unscored (reported like decision rows) until router PR 1 adds voice input.
+        require(config.input == "typed" || status == "decision") { "$id: voice rows must be decision until ADR PR 1" }
         require(config.input == "typed" || "caller:actions" in tags) { "$id: voice rows must be tagged caller:actions" }
+        require(!("caller:actions" in tags) || config.input == "voice") { "$id: caller:actions rows must be voice rows" }
         val review = json.getString("review")
         require(review == "seeded" || review == "reviewed") { "$id: bad review '$review'" }
         return GoldenRow(
@@ -104,6 +109,7 @@ object RouterGolden {
             tags = tags,
             config = config,
             reason = if (json.has("reason")) json.getString("reason") else null,
+            observed = if (json.has("observed")) json.getString("observed") else null,
         )
     }
 
@@ -275,20 +281,25 @@ object RouterGolden {
         is RouteResult.FallThrough -> "FallThrough(bestGuess=${result.bestGuess?.intentName})"
     }
 
-    /** A failure that makes a known_fail row worse: the route threw, or it hit a forbidden intent. */
-    fun isWorse(failure: String): Boolean = failure.startsWith("route threw") || failure.startsWith("forbidden intent")
+    /** True when a failure is a forbidden intent or a thrown error: the router now does something it must not. */
+    fun isForbiddenOrThrown(failure: String): Boolean =
+        failure.startsWith("route threw") || failure.startsWith("forbidden intent")
 
     /**
      * The gate's verdict on one routed row, or null when the row is fine. Shared by both runners.
-     * - pass: must pass;
-     * - known_fail: must still fail (ratchet), and must not get worse (see [isWorse]);
+     * - pass: must pass; a thrown error fails it;
+     * - known_fail: must still fail (ratchet). It fails only when it gets worse: its result changed from the recorded
+     *   [GoldenRow.observed] to a forbidden intent or an error. A known_fail row that still gives its recorded result
+     *   is a known failure, not a regression;
      * - decision: not scored.
+     * [got] is the router's result for the row (see [describe]), or the error it threw.
      */
-    fun problem(row: GoldenRow, failure: String?): String? = when (row.status) {
+    fun problem(row: GoldenRow, failure: String?, got: String): String? = when (row.status) {
         "pass" -> failure?.let { "pass row regressed: ${row.id}: $it" }
         "known_fail" -> when {
             failure == null -> "known_fail row now passes, change its status to pass: ${row.id}"
-            isWorse(failure) -> "known_fail row got worse (#2623 gate): ${row.id}: $failure"
+            isForbiddenOrThrown(failure) && got != row.observed ->
+                "known_fail row changed to a forbidden or failing result (#2623 gate): ${row.id}: recorded ${row.observed}, got $got"
             else -> null
         }
         else -> null
@@ -297,7 +308,7 @@ object RouterGolden {
     /**
      * Routes one row through `route()` with the row's configuration. "fake:" and "real" classifiers are not wired
      * yet, so a row that needs one fails with that reason (the runners record it per row). A "voice" row goes through
-     * `route()` unchanged: Actions' voice preparation is not in the router until ADR PR 1, so those rows stay known_fail.
+     * `route()` unchanged: Actions' voice preparation is not in the router until ADR PR 1, so those rows are decision rows (unscored).
      */
     fun routeRow(row: GoldenRow): Pair<RouteResult, List<String>> {
         require(row.config.classifier == "spy") { "classifier ${row.config.classifier} is not wired yet" }

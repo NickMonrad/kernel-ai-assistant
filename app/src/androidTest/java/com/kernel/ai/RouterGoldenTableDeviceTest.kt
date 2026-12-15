@@ -41,10 +41,13 @@ class RouterGoldenTableDeviceTest {
                 continue
             }
             val start = System.nanoTime()
+            var got = ""
             val failure: String? = try {
                 val (result, spyCalls) = RouterGolden.routeRow(row)
+                got = RouterGolden.describe(result)
                 RouterGolden.check(row, result, spyCalls)
             } catch (e: Throwable) {
+                got = "threw ${e::class.java.simpleName}"
                 "route threw ${e::class.java.simpleName}: ${e.message}"
             }
             val ms = (System.nanoTime() - start) / 1_000_000.0
@@ -52,7 +55,7 @@ class RouterGoldenTableDeviceTest {
             scored++
             if (row.status == "known_fail") knownFail++
             if (failure == null) passing++
-            record(row, failure, problems)
+            record(row, failure, got, problems)
         }
         val line = "golden: pass $passing/$scored, known_fail $knownFail, decision $decision"
         Log.i(TAG, line)
@@ -60,8 +63,8 @@ class RouterGoldenTableDeviceTest {
         assertTrue("$line; ${problems.size} problem(s): ${problems.joinToString(" | ")}", problems.isEmpty())
     }
 
-    private fun record(row: GoldenRow, failure: String?, problems: MutableList<String>) {
-        RouterGolden.problem(row, failure)?.let { problems += it }
+    private fun record(row: GoldenRow, failure: String?, got: String, problems: MutableList<String>) {
+        RouterGolden.problem(row, failure, got)?.let { problems += it }
     }
 
     private companion object {
