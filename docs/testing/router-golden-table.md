@@ -65,7 +65,7 @@ Round 4 (approval notes on 417565548):
     not in the ratchet (owner ruling, 16 Dec; M4). `caller:actions` marks them.
 19. **Unpunctuated twins** (H1b). Every row whose phrase has a comma, a semicolon or "then" gets a `.unpunct` twin with
     the punctuation removed. With no punctuation "then" stays inside a reminder or payload frame (owner ruling, 16 Dec).
-    A joined request whose join the ruling does not settle is a `decision` row.
+    A joined request whose join the ruling does not settle is a `known_fail` row pending owner ruling.
 20. **Fall-through and direct rows** (H1c, H1d). The runners report the fall-through count and rate. Plain direct
     commands carry the `direct` tag; the runners report the direct rows that fall through or are blocked.
 21. **Hold-out set** (H1a). `holdout` tags about 20% of scored rows, seeded (see README).
