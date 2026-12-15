@@ -20,6 +20,23 @@ class InflectMicroTextFrontendTest {
     }
 
     @Test
+    fun codes_read_digit_by_digit_on_inflect_as_on_kokoro() {
+        assertEquals("Your locker one four seven five is free.", InflectMicroTextFrontend.normalize("Your locker 1475 is free.", false))
+        assertEquals("one four seven five is my locker code.", InflectMicroTextFrontend.normalize("1475 is my locker code.", false))
+        // All-caps "PIN" is spelled letter by letter on Inflect (existing acronym rule); the digits are the code reading.
+        assertEquals("My pee eye en is two oh one nine.", InflectMicroTextFrontend.normalize("My PIN is 2019.", false))
+        assertEquals("The extension is two oh four.", InflectMicroTextFrontend.normalize("The extension is 204.", false))
+        assertEquals("The password is twelve characters long.", InflectMicroTextFrontend.normalize("The password is 12 characters long.", false))
+        assertEquals("I took ten thousand steps.", InflectMicroTextFrontend.normalize("I took 10000 steps.", false))
+    }
+
+    @Test
+    fun year_cues_and_amounts_are_unchanged_on_inflect() {
+        assertEquals("She moved in twenty twenty seven.", InflectMicroTextFrontend.normalize("She moved in 2027.", false))
+        assertEquals("one thousand four hundred and seventy five dollars", InflectMicroTextFrontend.normalize("\$1,475", false))
+    }
+
+    @Test
     fun normalize_expands_bare_hour_identifiers_and_street_numbers() {
         val normalized = InflectMicroTextFrontend.normalize(
             "Meet me at 8 pm in Apt 4B, on 101 North.",

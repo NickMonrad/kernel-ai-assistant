@@ -25,7 +25,7 @@ import numpy as np
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ASSETS = REPO_ROOT / "app/src/main/assets"
 MODEL = ASSETS / "minilm-l6-v2-int8.tflite"
-VOCAB = ASSETS / "vocab.txt"
+VOCAB = REPO_ROOT / "core/voice/src/lexicon/assets/vocab.txt"
 PHRASES = ASSETS / "intent_phrases.json"
 VECTORS = ASSETS / "intent_phrase_vectors.bin"
 NON_CALENDAR_CORPUS = REPO_ROOT / "core/skills/src/test/resources/non_calendar_corpus.json"

@@ -296,13 +296,52 @@ object EnglishSpeechTextNormaliser {
     )
     private val decimal = Regex("""(?<![\p{N}.,])(\d{1,3}(?:,\d{3})+|\d+)\.(\d+)(?![\p{N}]|\.\p{N})""")
     private val yearAfterCue = Regex(
-        """\b(in|since|from|until|till|by|during|circa|around|before|after|of|founded|established|built|renamed|updated|released|copyright|season|born|died|edition|year|January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\s+((?:10|1[1-9]|20)\d{2})(?!\p{N})(?![.,]\p{N})""",
+        """\b(in|for|since|from|until|till|by|during|circa|around|before|after|of|founded|established|built|renamed|updated|released|copyright|season|born|died|edition|year|January|February|March|April|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\s+((?:10|1[1-9]|20)\d{2})(?!\p{N})(?![.,]\p{N})""",
         RegexOption.IGNORE_CASE,
     )
     /** A token with letters and digits, split into letter runs and digit runs: "A1B2", "Qwen3", "H2O". */
     private val mixedToken = Regex("""(?<![\p{L}0-9])(?=[\p{L}0-9]*\p{L})(?=[\p{L}0-9]*[0-9])[\p{L}0-9]+(?![\p{L}0-9])""")
     private val alnumParts = Regex("""\p{L}+|[0-9]+""")
     private val plainNumber = Regex("""(?<![\p{L}\p{N}])(\d{1,3}(?:,\d{3})+|\d+)(?![\p{L}\p{N}])""")
+    /**
+     * Codes read digit by digit (#2621): a number with a code word in the same short phrase ("PIN 4417", "your code is
+     * 4417", "4417 is the code", "order number 4417"), and a run of five or more digits with no separators, unless an
+     * amount word is near it ("12345 people", "worth 12345"). "0" reads "oh", as in phone numbers.
+     */
+    private val codeWords =
+        "code|PIN|password|passcode|locker|combination|account|reference|ref\\.?|order number|booking|confirmation|extension"
+    /** A code word, up to two linking words, then the number, with no sentence end between: "your code is 4417". */
+    private val codeBefore = Regex(
+        """(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})[\s:#-]*(?:(?:is|was|are|of|the|my|your|a|an|no\.?|number|for)[\s:#-]+){0,2}(?:\p{L}+-)?\z""",
+    )
+    /** A code word and up to 60 characters, then a verb just before the number: "the test code for locker 7 is 1475". */
+    private val codeIsBefore = Regex(
+        """(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})(?:(?!(?<!\p{L})(?:balance|total|price|cost|amount|fee|charge|sum|count|age)(?!\p{L}))[^.!?;,\n]){0,60}?\s(?:is|was|are)\s*\z""",
+    )
+    private val codeAfter = Regex("""(?i)\A[\s:#-]*(?:(?:is|was|are|the|my|your|a|an|for)\s+){0,2}(?:$codeWords)(?!\p{L})""")
+    /** Year-shaped numbers only (#2621): the code word directly before the number, with at most two linking words. */
+    private val codeDirectBefore = Regex(
+        """(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})[\s:#-]*(?:(?:number|no\.?|is|was|are|the|my|your|a|an)[\s:#-]+){0,2}(?:\p{L}+-)?\z""",
+    )
+    /** "combination of 1999": a code word, "of", then the number. */
+    private val codeOfBefore = Regex("""(?i)(?<!\p{L})(?:$codeWords)(?!\p{L})\s+of\s+\z""")
+    /** "1475 is my locker code": the number, a verb, then the code word. */
+    private val codeIsAfter = Regex("""(?i)\A\s*(?:is|was|are)\s+(?:(?:the|my|your|a|an|for)\s+){0,2}(?:$codeWords)(?!\p{L})""")
+    /** "2023 account summary": the code word directly after the number. */
+    private val codeNextAfter = Regex("""(?i)\A[ \t]*(?:$codeWords)(?!\p{L})""")
+    private val yearShapedRun = Regex("""(?<![\p{L}0-9.,:/$])((?:10|1[1-9]|20)[0-9]{2})(?![0-9]|[.,/:][0-9])""")
+    /**
+     * A unit or plural-looking noun right after a number makes it a quantity: "12 months", "45 days", "14 days", "25 people",
+     * "15000 lines", "12345 NZD". Function words ("but", "so", "for", "now", "to", "if", "and", "or", "is", "was") never count.
+     */
+    private val quantityAfter = Regex(
+        """(?i)\A[ \t]*(?:(?!(?:this|was|has|does|its|yes|plus|less|unless|across|gas|bus|always|perhaps|thus|besides|whereas|his|hers|ours|yours|towards|sometimes|process|access|class|address|status|bonus|focus|canvas|is|as|us)(?!\p{L}))\p{L}{3,}s|(?:(?:day|week|month|year|hour|minute|character|digit|letter|person|gram|metre|litre|dollar|cent|buck)s?|kgs?|kms?|gs?|ms?|mls?|people|persons|NZD|USD|AUD|EUR|GBP))(?!\p{L})""",
+    )
+    private val amountBefore = Regex("""(?i)(?<!\p{L})(?:about|over|around|nearly|almost|approximately|worth|costs?|paid|price|total|than)\s+\z""")
+    private val amountAfter = Regex(
+        """(?i)\A[ \t]*(?:people|persons|dollars|euros|pounds|cents|bucks|users|views|followers|visitors|downloads|students|members|votes|kilometres|kilometers|km|metres|meters|kg|grams|litres)(?!\p{L})""",
+    )
+    private val digitRun = Regex("""(?<![\p{L}0-9.,:/$])([0-9]+)(?![0-9]|[.,/:][0-9])""")
 
     /** Letter name for spelled letters ("B" → "bee"). Non-letters are returned unchanged. */
     fun letterName(letter: Char): String = letterNames[letter.uppercaseChar()] ?: letter.toString()
@@ -424,6 +463,8 @@ object EnglishSpeechTextNormaliser {
         value = digitGroups.replace(value) { match ->
             match.value.split(Regex("\\s+")).joinToString(", ") { group -> expandDigits(group) }
         }
+        val beforeYears = value
+        value = yearShapedRun.replace(beforeYears) { match -> expandYearShapedCode(beforeYears, match) }
         value = yearRange.replace(value) { match ->
             "${yearWords(match.groupValues[1].toInt())} to ${yearWords(match.groupValues[2].toInt())}"
         }
@@ -449,8 +490,51 @@ object EnglishSpeechTextNormaliser {
             "${match.groupValues[1]} ${yearWords(match.groupValues[2].toInt())}"
         }
         value = mixedToken.replace(value) { match -> expandMixedToken(match) }
+        val digitSource = value
+        value = digitRun.replace(digitSource) { match -> expandCodeOrLongDigits(digitSource, match) }
         value = plainNumber.replace(value) { match -> integerWords(match.groupValues[1].replace(",", "")) }
         return value
+    }
+
+    /**
+     * Year-shaped numbers (#2621), before the year rules: a code word directly before, "of" after a code word, or a
+     * verb then a code word after ("1475 is my locker code") is a code, read digit by digit. A code word directly after
+     * ("2023 account summary") is a year. Anything else is left for the year cues and [expandCodeOrLongDigits].
+     */
+    private fun expandYearShapedCode(source: String, match: MatchResult): String {
+        val digits = match.groupValues[1]
+        val before = source.substring(0, match.range.first).takeLast(80)
+        val after = source.substring(match.range.last + 1).take(80)
+        if (codeDirectBefore.containsMatchIn(before) || codeOfBefore.containsMatchIn(before) || codeIsAfter.containsMatchIn(after)) {
+            return expandDigits(digits)
+        }
+        if (codeNextAfter.containsMatchIn(after)) return yearWords(digits.toInt())
+        return match.value
+    }
+
+    /**
+     * Digit by digit (#2621). Runs of seven or more digits, and runs with a leading zero, always are, except after a
+     * hyphen with no code word (a mixed token). A number near a code word is digit by digit, unless a quantity word
+     * follows it ("account is 12 months old"). Other runs of five or more digits are digit by digit unless an amount
+     * word or a quantity word is near. Everything else keeps its cardinal reading.
+     */
+    private fun expandCodeOrLongDigits(source: String, match: MatchResult): String {
+        val digits = match.groupValues[1]
+        val start = match.range.first
+        val end = match.range.last + 1
+        val before = source.substring(0, start).takeLast(80)
+        val after = source.substring(end).take(80)
+        val afterHyphen = start > 0 && source[start - 1] in "-−–"
+        val coded = codeBefore.containsMatchIn(before) || codeIsBefore.containsMatchIn(before) || codeAfter.containsMatchIn(after)
+        val quantity = quantityAfter.containsMatchIn(after)
+        if (digits.length >= 7 || (digits.length > 1 && digits[0] == '0')) {
+            return if (coded || !afterHyphen) expandDigits(digits) else integerWords(digits)
+        }
+        if (coded) return if (quantity) integerWords(digits) else expandDigits(digits)
+        val amount = amountBefore.containsMatchIn(source.substring(0, start).takeLast(40)) ||
+            amountAfter.containsMatchIn(after.take(40))
+        val longRun = digits.length >= 5 && !afterHyphen && !amount && !quantity
+        return if (longRun) expandDigits(digits) else integerWords(digits)
     }
 
     /**
