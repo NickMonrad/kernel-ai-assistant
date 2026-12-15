@@ -2243,27 +2243,6 @@ class NativeIntentHandler @Inject constructor(
 
     // ── List Management (#315 / #476 / #477 / #887) ───────────────────────────
 
-    /**
-     * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the
-     * post-strip forms "of them/these/those" and "more", so "some of them" and "some more" are caught after the
-     * leading article is removed (#2645).
-     */
-    private val ITEM_FILLER_RE = Regex(
-        """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some|of\s+(them|these|those)|more)$""",
-        RegexOption.IGNORE_CASE,
-    )
-
-    /**
-     * Returns true when the item text looks like a generic placeholder (e.g. "an item",
-     * "something") rather than a real item the user wants to add.
-     * Length check is intentionally omitted — short real items ("egg", "tea", "oil") must
-     * not be blocked.
-     */
-    private fun isFillerItem(item: String): Boolean {
-        val normalized = item.trim().lowercase()
-        return ITEM_FILLER_RE.matches(normalized)
-    }
-
     private data class ListResolution(
         val match: ListNameEntity? = null,
         val ambiguous: List<ListNameEntity> = emptyList(),
@@ -4128,6 +4107,27 @@ internal val ITEM_LEADING_ARTICLE_RE = Regex(
 
 /** The item text as list adds store it: the leading spoken article removed (#2645). */
 internal fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
+
+/**
+ * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the
+ * post-strip forms "of them/these/those" and "more", so "some of them" and "some more" are caught after the
+ * leading article is removed (#2645).
+ */
+private val ITEM_FILLER_RE = Regex(
+    """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some|of\s+(them|these|those)|more)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Returns true when the item text looks like a generic placeholder (e.g. "an item", "something") rather than a
+ * real item the user wants to add. Length check is intentionally omitted — short real items ("egg", "tea",
+ * "oil") must not be blocked. Internal so the module's androidTest can run the pattern on the Android regex
+ * engine (ICU) — see #1968.
+ */
+internal fun isFillerItem(item: String): Boolean {
+    val normalized = item.trim().lowercase()
+    return ITEM_FILLER_RE.matches(normalized)
+}
 
 /** A create_calendar_event date reply read as a date, and as a time ("HH:mm") when the reply also names one (#2470). */
 internal data class CalendarDateReply(val date: LocalDate, val time: String?)
