@@ -2454,6 +2454,35 @@ class ChatViewModelInitTest {
     }
 
     @Test
+    fun `follow-up after process death replays the interrupted question but not the notice`() = runTest(dispatcher) {
+        val store = backConversationStore("conv-existing")
+        routeEverythingToLlm()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Tom Holland is"))
+            awaitCancellation()
+        }
+        val chat = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        chat.submitInitialQueryIfNeeded("Where is Tom Holland from")
+        advanceUntilIdle()
+
+        store.simulateProcessDeath()
+        val systemPrompts = mutableListOf<String>()
+        coEvery { inferenceEngine.updateSystemPrompt(any()) } answers { systemPrompts += firstArg<String>() }
+        every { inferenceEngine.generate(any()) } returns
+            flowOf(GenerationResult.Token("Ok."), GenerationResult.Complete(durationMs = 1L))
+        val restored = chatViewModel(SavedStateHandle(mapOf("conversationId" to "conv-existing")))
+        advanceUntilIdle()
+        restored.onInputChanged("Retry")
+        restored.sendMessage()
+        advanceUntilIdle()
+
+        val replayed = systemPrompts.filter { it.contains("Where is Tom Holland from") }
+        assertTrue(replayed.isNotEmpty(), systemPrompts.joinToString(separator = "\n---\n"))
+        assertTrue(systemPrompts.none { it.contains(INTERRUPTED_TURN_NOTICE) })
+    }
+
+    @Test
     fun `completed turn clears the marker and leaves no notice after restart`() = runTest(dispatcher) {
         val store = backConversationStore("conv-existing")
         routeEverythingToLlm()

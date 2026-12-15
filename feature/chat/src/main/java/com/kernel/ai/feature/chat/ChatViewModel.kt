@@ -652,6 +652,9 @@ class ChatViewModel @Inject constructor(
     private val _microphoneState = MutableStateFlow<MicrophoneState?>(null)
     private val _weatherLocationState = MutableStateFlow<WeatherLocationState?>(null)
     companion object {
+        /** Stands in for the reply of an interrupted turn when replaying history; deliberately not the user-facing notice. */
+        internal const val UNANSWERED_TURN_PLACEHOLDER = "(no answer was given)"
+
         /** Set once the Kokoro memory notice is delivered, for the whole app process (#2522). Internal for tests. */
         internal val memoryNoticeShown = AtomicBoolean(false)
     }
@@ -4419,9 +4422,14 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> conversationMessages(dropLast = 2)
                 }
+                // A trailing user message with no reply is an interrupted turn (its notice is filtered out above). extractTurns
+                // drops it, so carry the question with a neutral placeholder; otherwise a follow-up like "Retry" has no referent.
+                val interruptedQuestion = allMessages.lastOrNull()
+                    ?.takeIf { it.role == ChatMessage.Role.USER }
+                    ?.content
                 val rawTurns = contextWindowManager.extractTurns(
                     allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
-                )
+                ) + listOfNotNull(interruptedQuestion?.let { it to UNANSWERED_TURN_PLACEHOLDER })
                 // Apply turn-count cap before token-budget selection so both limits are enforced.
                 val turns = rawTurns.takeLast(maxTurns)
                 if (turns.size < rawTurns.size) {
