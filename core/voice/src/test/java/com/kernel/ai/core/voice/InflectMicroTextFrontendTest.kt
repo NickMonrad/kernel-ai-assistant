@@ -23,8 +23,8 @@ class InflectMicroTextFrontendTest {
     fun codes_read_digit_by_digit_on_inflect_as_on_kokoro() {
         assertEquals("Your locker one four seven five is free.", InflectMicroTextFrontend.normalize("Your locker 1475 is free.", false))
         assertEquals("one four seven five is my locker code.", InflectMicroTextFrontend.normalize("1475 is my locker code.", false))
-        // All-caps "PIN" is spelled letter by letter on Inflect (existing acronym rule); the digits are the code reading.
-        assertEquals("My pee eye en is two oh one nine.", InflectMicroTextFrontend.normalize("My PIN is 2019.", false))
+        // "PIN" is read as the word "pin" (#2629); the digits are the code reading (#2621).
+        assertEquals("My pin is two oh one nine.", InflectMicroTextFrontend.normalize("My PIN is 2019.", false))
         assertEquals("The extension is two oh four.", InflectMicroTextFrontend.normalize("The extension is 204.", false))
         assertEquals("The password is twelve characters long.", InflectMicroTextFrontend.normalize("The password is 12 characters long.", false))
         assertEquals("I took ten thousand steps.", InflectMicroTextFrontend.normalize("I took 10000 steps.", false))
