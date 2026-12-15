@@ -23,8 +23,8 @@ class InflectMicroTextFrontendTest {
     fun codes_read_digit_by_digit_on_inflect_as_on_kokoro() {
         assertEquals("Your locker one four seven five is free.", InflectMicroTextFrontend.normalize("Your locker 1475 is free.", false))
         assertEquals("one four seven five is my locker code.", InflectMicroTextFrontend.normalize("1475 is my locker code.", false))
-        // All-caps "PIN" is spelled letter by letter on Inflect (existing acronym rule); the digits are the code reading.
-        assertEquals("My pee eye en is two oh one nine.", InflectMicroTextFrontend.normalize("My PIN is 2019.", false))
+        // "PIN" is read as the word "pin" (#2629); the digits are the code reading (#2621).
+        assertEquals("My pin is two oh one nine.", InflectMicroTextFrontend.normalize("My PIN is 2019.", false))
         assertEquals("The extension is two oh four.", InflectMicroTextFrontend.normalize("The extension is 204.", false))
         assertEquals("The password is twelve characters long.", InflectMicroTextFrontend.normalize("The password is 12 characters long.", false))
         assertEquals("I took ten thousand steps.", InflectMicroTextFrontend.normalize("I took 10000 steps.", false))
@@ -207,6 +207,20 @@ class InflectMicroTextFrontendTest {
     fun normalize_keeps_punctuation_following_time() {
         assertEquals("four o clock,", InflectMicroTextFrontend.normalize("4:00,", false))
         assertEquals("seven o clock.", InflectMicroTextFrontend.normalize("7:00.", false))
+    }
+
+    @Test
+    fun pin_is_read_as_the_word_and_other_acronyms_are_still_spelled() {
+        val spoken = InflectMicroTextFrontend.normalize("Your PIN is 0042.", false)
+        assertTrue(spoken.startsWith("Your pin is "), spoken)
+        assertFalse(spoken.contains("pee"), spoken)
+        assertEquals("Your pins are safe.", InflectMicroTextFrontend.normalize("Your PINs are safe.", false))
+        assertEquals("Check the pin.", InflectMicroTextFrontend.normalize("Check the pin.", false))
+        assertEquals("ess em ess", InflectMicroTextFrontend.normalize("SMS", false))
+        assertEquals("tee vee", InflectMicroTextFrontend.normalize("TV", false))
+        assertEquals("en zed", InflectMicroTextFrontend.normalize("NZ", false))
+        assertEquals("gee pee ess", InflectMicroTextFrontend.normalize("GPS", false))
+        assertEquals("eh tee em", InflectMicroTextFrontend.normalize("ATM", false))
     }
 
     @Test
