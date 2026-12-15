@@ -1438,6 +1438,30 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `add to list drops a spoken leading article but keeps quantities`() {
+        val existingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+            id = 7L, name = "shopping", createdAt = 0L, updatedAt = 0L,
+        )
+        val inserted = mutableListOf<ListItemEntity>()
+        coEvery { listNameDao.getByName("shopping") } returns existingList
+        coEvery { listItemDao.getByList(7L) } returns emptyList()
+        coEvery { listItemDao.insert(capture(inserted)) } just Runs
+
+        val single = handleIntent("add_to_list", mapOf("item" to "a bottle brush", "list_name" to "shopping"))
+        assertEquals("Added bottle brush to your shopping.", (single as SkillResult.DirectReply).content)
+        handleIntent("add_to_list", mapOf("item" to "a dozen eggs", "list_name" to "shopping"))
+        handleIntent(
+            "bulk_add_to_list",
+            mapOf("items" to """["an apple","some milk","bread"]""", "list_name" to "shopping"),
+        )
+
+        assertEquals(
+            listOf("bottle brush", "a dozen eggs", "apple", "milk", "bread"),
+            inserted.map { it.text },
+        )
+    }
+
+    @Test
     fun `get_list_items resolves mixed-case custom list and returns active unchecked items`() {
         stubMixedCaseMealPlan()
         coEvery { listItemDao.getByList(42L) } returns listOf(

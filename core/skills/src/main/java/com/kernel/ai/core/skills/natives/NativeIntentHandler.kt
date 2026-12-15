@@ -2260,6 +2260,17 @@ class NativeIntentHandler @Inject constructor(
         return ITEM_FILLER_RE.matches(normalized)
     }
 
+    /**
+     * Leading "a" / "an" / "some" spoken before an item ("add a bottle brush" → "bottle brush"). Kept when it starts a
+     * quantity ("a dozen eggs", "a few apples") or when nothing would remain.
+     */
+    private val ITEM_LEADING_ARTICLE_RE = Regex(
+        """^(?:an?|some)\s+(?!(?:dozen|few|couple|lot|bit|little|half|pair)\b)(?=\S)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun stripLeadingArticle(item: String): String = ITEM_LEADING_ARTICLE_RE.replace(item.trim(), "")
+
     private data class ListResolution(
         val match: ListNameEntity? = null,
         val ambiguous: List<ListNameEntity> = emptyList(),
@@ -2407,6 +2418,7 @@ class NativeIntentHandler @Inject constructor(
                 ?: "the list"
             return SkillResult.DirectReply("What would you like to add to $targetList?")
         }
+        val itemText = stripLeadingArticle(item)
 
         val raw = params["list_name"]?.trim()?.takeIf { it.isNotBlank() }
             ?: return SkillResult.Failure("add_to_list", "No list name specified")
@@ -2426,16 +2438,16 @@ class NativeIntentHandler @Inject constructor(
                 listNameDao.insert(ListNameEntity(name = resolvedName, createdAt = now, updatedAt = now))
                 listNameDao.getByName(resolvedName)?.id ?: return@runBlocking resolvedName to emptyList()
             }
-            listMutations?.addItem(listId, item) ?: run {
-                listItemDao.insert(ListItemEntity(listId = listId, text = item, createdAt = now, updatedAt = now))
+            listMutations?.addItem(listId, itemText) ?: run {
+                listItemDao.insert(ListItemEntity(listId = listId, text = itemText, createdAt = now, updatedAt = now))
             }
             resolvedName to listItemDao.getByList(listId)
         }
         ListsDataChanged.broadcast(context)
         return SkillResult.DirectReply(
-            ListConfirmationText.added(listOf(item), listName),
+            ListConfirmationText.added(listOf(itemText), listName),
             presentation = buildListPreview(listName, items),
-            spokenSummary = ListConfirmationText.spokenAdded(listOf(item), listName),
+            spokenSummary = ListConfirmationText.spokenAdded(listOf(itemText), listName),
         )
     }
 
@@ -2458,12 +2470,13 @@ class NativeIntentHandler @Inject constructor(
         val raw = params["list_name"] ?: "shopping list"
         val itemsParam = params["items"]
             ?: return SkillResult.Failure("bulk_add_to_list", "No items specified")
-        val items: List<String> = parseBulkItems(itemsParam)
-        if (items.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
-        val unresolvedItem = items.firstOrNull(::isFillerItem)
+        val parsedItems: List<String> = parseBulkItems(itemsParam)
+        if (parsedItems.isEmpty()) return SkillResult.Failure("bulk_add_to_list", "No valid items to add")
+        val unresolvedItem = parsedItems.firstOrNull(::isFillerItem)
         if (unresolvedItem != null) {
             return SkillResult.DirectReply("What would you like me to add instead of \"$unresolvedItem\"?")
         }
+        val items = parsedItems.map(::stripLeadingArticle)
         if (INVALID_LIST_NAME_RE.containsMatchIn(raw) ||
             params["list_name_for_creation"]?.let(INVALID_LIST_NAME_RE::containsMatchIn) == true
         ) {
