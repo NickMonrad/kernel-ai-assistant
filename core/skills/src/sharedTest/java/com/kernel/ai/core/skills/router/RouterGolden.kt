@@ -299,11 +299,23 @@ object RouterGolden {
         failure.startsWith("route threw") || failure.startsWith("forbidden intent")
 
     /**
+     * The intent named in a [describe] result ("RegexMatch(x, ...)", "ClassifierMatch(x)", "NeedsSlot(x, ...)"), or
+     * null when the result carries no intent (a fall-through, a thrown error).
+     */
+    private fun intentOfGot(got: String): String? {
+        if (!got.startsWith("RegexMatch(") && !got.startsWith("ClassifierMatch(") && !got.startsWith("NeedsSlot(")) {
+            return null
+        }
+        return got.substringAfter('(').substringBefore(',').substringBefore(')')
+    }
+
+    /**
      * The gate's verdict on one routed row, or null when the row is fine. Shared by both runners.
      * - pass: must pass; a thrown error fails it;
      * - known_fail: must still fail (ratchet). It fails only when it gets worse: its result changed from the recorded
-     *   [GoldenRow.observed] to a forbidden intent or an error. A known_fail row that still gives its recorded result
-     *   is a known failure, not a regression;
+     *   [GoldenRow.observed] to a forbidden intent, an error, or a different intent. Slot-only changes and
+     *   fall-throughs stay green; a known_fail row that still gives its recorded result is a known failure, not a
+     *   regression;
      * - decision: not scored.
      * [got] is the router's result for the row (see [describe]), or the error it threw.
      */
@@ -313,6 +325,8 @@ object RouterGolden {
             failure == null -> "known_fail row now passes, change its status to pass: ${row.id}"
             isForbiddenOrThrown(failure) && got != row.observed ->
                 "known_fail row changed to a forbidden or failing result (#2623 gate): ${row.id}: recorded ${row.observed}, got $got"
+            intentOfGot(got) != intentOfGot(row.observed.orEmpty()) ->
+                "known_fail row changed to a different intent (#2623 gate): ${row.id}: recorded ${row.observed}, got $got"
             else -> null
         }
         else -> null

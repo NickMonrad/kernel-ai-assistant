@@ -45,7 +45,8 @@ One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape
 
 - `pass`: must route as expected. A failure, or a thrown error, fails the build.
 - `known_fail`: must still fail, so a fix shows up as a ratchet failure (change it to `pass`). It fails the build only
-  if it gets worse: its result changes from `observed` to a forbidden intent or to an error.
+  if it gets worse: its result changes from `observed` to a forbidden intent, to an error, or to a different intent
+  (slot-only changes and fall-throughs stay green).
 - `decision`: reported, not scored. Voice rows are `decision` until ADR PR 1 adds voice input (owner ruling, 16 Dec).
 - Spy rule: a single-clause `frame:*` row fails if the router calls `classify()` at all.
 - CI: `scripts/router_golden_gate.py` compares `golden.jsonl` with the PR base. A `pass` row that changes status, an

@@ -84,7 +84,7 @@ Round 4 (approval notes on 417565548):
 ```json
 {"id":"remind.time_first.5pm_call_mum","phrase":"set a reminder for 5pm to call mum","expect":{"route":"intent","intent":"add_reminder","slots":{"item":"call mum","time":"17:00"}},"status":"known_fail","issue":2615,"source":"issue:2615","review":"reviewed","tags":["frame:remind"]}
 {"id":"frame.remember_that.alarm_statement","phrase":"remember that I set an alarm for 7","expect":{"route":"intent","intent":"save_memory","slots":{"content":"I set an alarm for 7"}},"status":"known_fail","issue":2622,"source":"issue:2622","review":"reviewed","tags":["frame:remember_that"]}
-{"id":"frame.negation.cancel_alarm","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null},"status":"known_fail","issue":2623,"source":"router-test:QuickIntentRouterNegatedActionTest","review":"reviewed","tags":["frame:negation"]}
+{"id":"frame.negation.cancel_alarm","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null,"forbidden":["cancel_alarm"]},"status":"known_fail","issue":2623,"source":"router-test:QuickIntentRouterNegatedActionTest","review":"reviewed","tags":["frame:negation"]}
 ```
 
 ### Fields
@@ -283,7 +283,7 @@ result on main: rows that already pass are `pass`, and the rest are `known_fail`
 |---|---|
 | add milk to my list and set a timer for 5 minutes | clauses: `add_to_list{item: milk}`, then `set_timer{duration_seconds: 300}` |
 | remember to buy milk, and stop the timer | clauses: `add_to_list{item: milk, list_name: shopping list}`, then `cancel_timer` |
-| set a timer for 10 minutes then remind me to stop the alarm | clauses: `set_timer{duration_seconds: 600}`, then slot `add_reminder{item: stop the alarm}` |
+| set a timer for 10 minutes then remind me to stop the alarm | clauses: `set_timer{duration_seconds: 600}`, then slot `add_reminder{item: stop the alarm}`; forbidden `cancel_alarm` |
 | remind me to turn off the oven and call mum | one clause: slot `add_reminder{item: turn off the oven and call mum}` |
 | play Stop and Stare | one clause: the play intent, title "Stop and Stare" |
 | navigate to St. Heliers | one clause: `navigate_to{destination: St. Heliers}` |

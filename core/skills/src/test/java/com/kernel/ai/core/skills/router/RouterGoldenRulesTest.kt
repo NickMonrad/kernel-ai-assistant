@@ -81,6 +81,23 @@ class RouterGoldenRulesTest {
     }
 
     @Test
+    fun `known_fail gate - a change to a different intent fails even without a forbidden list`() {
+        val kf = row("""{"id":"t.kf4","phrase":"don't cancel the alarm","expect":{"route":"fallthrough","frame":"Negation","bestGuess":null},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":[]}""")
+        val got = "RegexMatch(cancel_alarm, {})"
+        val problem = RouterGolden.problem(kf, "expected FallThrough, got $got", got)
+        assertNotNull(problem)
+        assertTrue(problem!!.contains("changed to a different intent"), problem)
+        assertTrue(problem!!.contains("recorded FallThrough(bestGuess=null), got RegexMatch(cancel_alarm"), problem)
+    }
+
+    @Test
+    fun `known_fail gate - a slot-only change stays green`() {
+        val kf = row("""{"id":"t.kf5","phrase":"set an alarm for 7","expect":{"route":"slot","intent":"set_alarm","missing":"time_of_day"},"status":"known_fail","issue":2623,"observed":"NeedsSlot(set_alarm, missing=time_of_day)","source":"owner","review":"reviewed","tags":[]}""")
+        val got = "NeedsSlot(set_alarm, missing=label)"
+        assertNull(RouterGolden.problem(kf, "expected missing time_of_day, got $got", got))
+    }
+
+    @Test
     fun `known_fail gate - a known_fail row that now passes asks for the status change`() {
         val kf = row("""{"id":"t.kf3","phrase":"x","expect":{"route":"intent","intent":"set_timer"},"status":"known_fail","issue":2623,"observed":"FallThrough(bestGuess=null)","source":"owner","review":"reviewed","tags":[]}""")
         assertTrue(RouterGolden.problem(kf, null, "RegexMatch(set_timer, {})")!!.contains("now passes"))
