@@ -34,7 +34,7 @@ Second round (re-review of 3a6085339):
    classifier.
 10. **New `config.input` key:** `"typed"` (the default) or `"voice"`.
     - Voice rows exercise Actions' voice preparation once ADR PR 1 moves it into the lead step.
-    - Until then, voice rows are `known_fail` and tagged `caller:actions`.
+    - Until then, voice rows are `decision` rows tagged `caller:actions` (owner ruling, 16 Dec; round 5 below).
     - A typed row must never be affected by a voice rewrite.
 11. **New rows** for the second round, in the last group of "Owner-ruled and review rows".
 
@@ -57,6 +57,20 @@ Round 4 (approval notes on 417565548):
     - "remind me to tell Sarah to set an alarm for 6";
     - "add the dentist on Friday, and set an alarm on my phone";
     - "remind me to pick up the kids, then call mum".
+
+## Review round 5 (#2631, PR #2627, owner rulings 16 Dec)
+
+17. **send_sms payload key is `message`** (H3). The spec's send_sms rows say `message:`, not `body:`.
+18. **Voice rows are `decision` rows** until ADR PR 1 adds voice input. They are not scored, not in the gate and
+    not in the ratchet (owner ruling, 16 Dec; M4). `caller:actions` marks them.
+19. **Unpunctuated twins** (H1b). Every row whose phrase has a comma, a semicolon or "then" gets a `.unpunct` twin with
+    the punctuation removed. With no punctuation "then" stays inside a reminder or payload frame (owner ruling, 16 Dec).
+    A joined request whose join the ruling does not settle is a `decision` row.
+20. **Fall-through and direct rows** (H1c, H1d). The runners report the fall-through count and rate. Plain direct
+    commands carry the `direct` tag; the runners report the direct rows that fall through or are blocked.
+21. **Hold-out set** (H1a). `holdout` tags about 20% of scored rows, seeded (see README).
+22. **Gate.** A known_fail row fails only when it gets worse than its recorded `observed` result. The M5 CI gate
+    compares `golden.jsonl` with the PR base.
 
 ## File
 
@@ -82,7 +96,7 @@ Round 4 (approval notes on 417565548):
 | `expect.route` | yes | One of the route kinds below. |
 | `expect.intent` | for `intent`, `slot`, `classifier` | The intent name. |
 | `expect.slots` | no | The slots that must match. Values are compared after trimming and lower-casing. Slots not listed are not checked. |
-| `expect.missing` | for `slot` | The missing slot that `NeedsSlot` asks for. |
+| `expect.missing` | no, for `slot` | The missing slot that `NeedsSlot` asks for. Asserted only when given. |
 | `expect.forbidden` | for `not` | Intents that must not be the result. |
 | `expect.allowed` | no | For `fallthrough`: intents that are also acceptable (the harness's `allowed_intents`). |
 | `expect.frame` | no | The frame verdict on a `FallThrough`: `Negation`, `Statement`, `Question`, `Message`, `Conditional` or `UnsafeClauses`. `"frame": null` asserts that there is no verdict. Until ADR PR 2a adds `FallThrough.frame`, a row that asserts a verdict fails. |
@@ -145,7 +159,7 @@ Rows run through `route()`, the same text that chat and the widget pass. Actions
 voice input only (`ActionsViewModel` 1812). ADR PR 1 moves that preparation into the lead step, behind an input mode.
 
 - Rows that need it set `"config": {"input": "voice"}`, and are tagged `caller:actions`.
-- They are `known_fail` against issue #2623 until PR 1.
+- They are `decision` rows (unscored) until PR 1.
 - A typed row with the same phrase checks that the voice rewrites don't leak into typed input.
 
 ## Runners

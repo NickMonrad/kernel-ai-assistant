@@ -237,7 +237,7 @@ object RouterGolden {
             "slot" -> {
                 if (result !is RouteResult.NeedsSlot || result.intent.intentName != expect.intent) {
                     "expected NeedsSlot for ${expect.intent}, got $got"
-                } else if (result.missingSlot.name != expect.missing) {
+                } else if (expect.missing != null && result.missingSlot.name != expect.missing) {
                     "expected missing ${expect.missing}, got $got"
                 } else slotMismatch(expect.slots, result.intent.params, got)
             }

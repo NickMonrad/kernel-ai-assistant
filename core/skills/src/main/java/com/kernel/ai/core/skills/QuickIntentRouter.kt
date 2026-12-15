@@ -87,17 +87,17 @@ class QuickIntentRouter(
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
 ) {
 
-    /**
-     * Day and time params for a reminder time phrase (#2132), resolved by [reminderScheduleParams].
-     * [dayToken] is the day word in the utterance, if any; [input] is the whole utterance, read only
-     * for "tonight at <time>" and "this evening by <time>" so "watch tonight's game at 7" is not a cue.
-     */
     /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
     private fun calendarClock(): java.time.Clock {
         val zone = java.time.ZoneId.systemDefault()
         return java.time.Clock.fixed(clock().atZone(zone).toInstant(), zone)
     }
 
+    /**
+     * Day and time params for a reminder time phrase (#2132), resolved by [reminderScheduleParams].
+     * [dayToken] is the day word in the utterance, if any; [input] is the whole utterance, read only
+     * for "tonight at <time>" and "this evening by <time>" so "watch tonight's game at 7" is not a cue.
+     */
     private fun reminderTimeParams(timePhrase: String, dayToken: String?, input: String): Map<String, String> {
         val day = dayToken?.let(::normalizeDayName)
         val eveningCue = day == "tonight" || hasEveningCue(timePhrase) || eveningCueBeforeTime(input, timePhrase)
