@@ -2243,9 +2243,13 @@ class NativeIntentHandler @Inject constructor(
 
     // ── List Management (#315 / #476 / #477 / #887) ───────────────────────────
 
-    /** Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. */
+    /**
+     * Bare placeholder phrases that should trigger slot-fill rather than being added verbatim. Includes the
+     * post-strip forms "of them/these/those" and "more", so "some of them" and "some more" are caught after the
+     * leading article is removed (#2645).
+     */
     private val ITEM_FILLER_RE = Regex(
-        """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some)$""",
+        """^(an?\s+item|something|a\s+thing|it|that|this|them|these|those|one|some|of\s+(them|these|those)|more)$""",
         RegexOption.IGNORE_CASE,
     )
 

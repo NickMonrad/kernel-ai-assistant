@@ -1489,15 +1489,42 @@ class NativeIntentHandlerTest {
     }
 
     @Test
+    fun `remove_from_list prefers an exact match over a substring decoy`() {
+        val existingList = com.kernel.ai.core.memory.entity.ListNameEntity(
+            id = 7L, name = "shopping", createdAt = 0L, updatedAt = 0L,
+        )
+        val pear = ListItemEntity(id = 3L, listId = 7L, text = "pear", createdAt = 0L, updatedAt = 0L)
+        val pearDrops = ListItemEntity(id = 4L, listId = 7L, text = "pear drops", createdAt = 0L, updatedAt = 0L)
+        coEvery { listNameDao.getByName("shopping") } returns existingList
+        coEvery { listItemDao.getByList(7L) } returnsMany listOf(listOf(pearDrops, pear), emptyList())
+        val mutations = mockk<ListMutationRepository>(relaxed = true)
+        coEvery { mutations.deleteItem(3L) } returns com.kernel.ai.core.memory.lists.CheckedStateMutation()
+
+        val result = handleIntent(
+            handlerWithListMutations(mutations),
+            "remove_from_list",
+            mapOf("item" to "a pear", "list_name" to "shopping"),
+        )
+
+        assertEquals("Removed pear from your shopping.", (result as SkillResult.DirectReply).content)
+        coVerify(exactly = 1) { mutations.deleteItem(3L) }
+        coVerify(exactly = 0) { mutations.deleteItem(4L) }
+    }
+
+    @Test
     fun `add to list asks clarification when the item is filler only after the article is stripped`() {
         val mutations = mockk<ListMutationRepository>(relaxed = true)
-        val single = handleIntent(
-            handlerWithListMutations(mutations),
-            "add_to_list",
-            mapOf("item" to "a something", "list_name" to "shopping list"),
-        )
-        val clarification = assertInstanceOf(SkillResult.DirectReply::class.java, single)
-        assertTrue(clarification.content.trim().endsWith("?"))
+        // "some of them" strips to "of them" and "some more" to "more"; both are filler after stripping.
+        val fillerCases = listOf("a something", "some of them", "some of these", "some of those", "some more")
+        fillerCases.forEach { filler ->
+            val single = handleIntent(
+                handlerWithListMutations(mutations),
+                "add_to_list",
+                mapOf("item" to filler, "list_name" to "shopping list"),
+            )
+            val clarification = assertInstanceOf(SkillResult.DirectReply::class.java, single, filler)
+            assertTrue(clarification.content.trim().endsWith("?"), filler)
+        }
 
         val bulk = handleIntent(
             handlerWithListMutations(mutations),
@@ -1510,6 +1537,7 @@ class NativeIntentHandlerTest {
         )
 
         coVerify(exactly = 0) { mutations.createCollection(any()) }
+        coVerify(exactly = 0) { mutations.addItem(any(), any()); mutations.addItems(any(), any()) }
         coVerify(exactly = 0) { listItemDao.insert(any()) }
     }
 
