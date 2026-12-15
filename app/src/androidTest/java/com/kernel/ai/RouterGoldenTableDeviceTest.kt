@@ -36,7 +36,7 @@ class RouterGoldenTableDeviceTest {
         var decision = 0
         var fallThrough = 0
         var directScored = 0
-        var directBlocked = 0
+        var directFallThrough = 0
         var holdoutScored = 0
         var holdoutPassing = 0
         val problems = mutableListOf<String>()
@@ -67,14 +67,14 @@ class RouterGoldenTableDeviceTest {
             }
             if ("direct" in row.tags) {
                 directScored++
-                if (failure != null) directBlocked++
+                if (RouterGolden.isFallThrough(got)) directFallThrough++
             }
             record(row, failure, got, problems)
         }
         val line = "golden: pass $passing/$scored, known_fail $knownFail, decision $decision"
         Log.i(TAG, line)
         Log.i(TAG, "golden: fall-through $fallThrough/$scored (${"%.1f".format(fallThrough * 100.0 / scored)}%)")
-        Log.i(TAG, "golden: direct rows that fall through or are blocked $directBlocked/$directScored")
+        Log.i(TAG, "golden: direct rows that fall through $directFallThrough/$directScored")
         Log.i(TAG, "golden: hold-out pass $holdoutPassing/$holdoutScored")
         problems.forEach { Log.e(TAG, it) }
         assertTrue("$line; ${problems.size} problem(s): ${problems.joinToString(" | ")}", problems.isEmpty())

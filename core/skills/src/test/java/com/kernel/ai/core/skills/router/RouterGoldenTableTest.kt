@@ -83,9 +83,8 @@ class RouterGoldenTableTest {
         val fallThroughLine = "golden: fall-through $fallThroughs/${scored.size} (${"%.1f".format(pct(fallThroughs, scored.size))}%)"
         val direct = scored.filter { "direct" in it.row.tags }
         val directFallThrough = direct.count { RouterGolden.isFallThrough(it.observed) }
-        val directBlocked = direct.count { it.failure != null }
-        val directLine = "golden: direct rows that fall through or are blocked $directBlocked/${direct.size}" +
-            " (fall through $directFallThrough)"
+        val directLine = "golden: direct rows that fall through $directFallThrough/${direct.size}" +
+            " (${"%.1f".format(pct(directFallThrough, direct.size))}%)"
         println(line)
         println(gate)
         println(fallThroughLine)
@@ -133,8 +132,8 @@ class RouterGoldenTableTest {
                 .put("rate", pct(holdoutPass, holdout.size)))
             .put("tuned", JSONObject().put("scored", tuned.size).put("pass", tunedPass)
                 .put("rate", pct(tunedPass, tuned.size)))
-            .put("direct", JSONObject().put("scored", direct.size).put("blocked", directBlocked)
-                .put("fallThrough", directFallThrough))
+            .put("direct", JSONObject().put("scored", direct.size).put("fallThrough", directFallThrough)
+                .put("rate", pct(directFallThrough, direct.size)))
             .put("bySource", rateMap(scored) { it.row.source.substringBefore(':') })
             .put("byReview", rateMap(scored) { it.row.review })
             .put("byTag", tagRates(scored))

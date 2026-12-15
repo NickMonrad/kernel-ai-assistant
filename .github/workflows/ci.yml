@@ -209,7 +209,7 @@ jobs:
           ft, ho, di = s["fallThrough"], s["holdout"], s["direct"]
           print(f"golden: fall-through {ft['count']}/{ft['scored']} ({ft['rate']:.1f}%)")
           print(f"golden: hold-out pass {ho['pass']}/{ho['scored']} ({ho['rate']:.1f}%)")
-          print(f"golden: direct rows that fall through or are blocked {di['blocked']}/{di['scored']} (fall through {di['fallThrough']})")
+          print(f"golden: direct rows that fall through {di['fallThrough']}/{di['scored']} ({di['rate']:.1f}%)")
           PY
       - name: Upload router golden reports
         if: always() && (github.event_name != 'pull_request' || !contains(github.event.pull_request.labels.*.name, 'ci-validation-only'))

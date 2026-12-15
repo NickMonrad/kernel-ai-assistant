@@ -62,6 +62,15 @@ One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape
 | `clock` | ISO local date-time, the router's constructor clock | `2026-12-14T09:00:00` |
 | `input` | `typed` or `voice` | `typed` |
 
+## Direct commands
+
+The `direct` tag marks single-clause direct commands: `intent` or `slot` route, no frame, clause, lead or
+caller tag, and no framing word (remember, don't forget, remind me, note that, write down, need to, if,
+when, should, can't you, text ... that, tell ... to). Tag the riskiest ones in particular: single-clause
+direct commands with a time adjunct ("tomorrow at 9am", "7:30 a.m.", "for 10 minutes") or an "and"-joined
+list item ("add bread and butter", "add eggs, milk, and bread") — those are the commands most likely to be
+wrongly blocked. The runners report the direct rows that fall through as the headline number.
+
 ## Hold-out set
 
 Rows tagged `holdout` are a fixed sample (about 20%) that no fix is tuned against. The runners report the hold-out
@@ -72,5 +81,6 @@ into or out of it to change the rate.
 ## Output
 
 The JVM run prints, and `summary.json` holds: pass and known_fail counts, the gate line
-`golden: X/Y (R%), +fixed -regressed`, the fall-through count and rate, the direct-command block count, the hold-out
-and tuned pass rates, and the changed rows. The device run logs the same numbers under the `RouterGolden` tag.
+`golden: X/Y (R%), +fixed -regressed`, the fall-through count and rate, the direct-command fall-through count
+and rate, the hold-out and tuned pass rates, and the changed rows. The device run logs the same numbers under
+the `RouterGolden` tag.
