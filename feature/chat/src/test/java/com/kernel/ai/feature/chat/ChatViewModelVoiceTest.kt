@@ -1469,7 +1469,7 @@ class ChatViewModelVoiceTest {
     }
 
     @Test
-    fun `raw tool-call reply on a non-tool query speaks nothing and ends voice mode instead of stalling`() = runTest(dispatcher) {
+    fun `raw tool-call reply on a non-tool query never speaks the call and ends voice mode instead of stalling`() = runTest(dispatcher) {
         every { quickIntentRouter.route("Tell me about Apia") } returns
             QuickIntentRouter.RouteResult.FallThrough(input = "Tell me about Apia")
         every { inferenceEngine.generate(any()) } returns flowOf(
@@ -1484,7 +1484,13 @@ class ChatViewModelVoiceTest {
         voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Dictation, "Tell me about Apia", captureSessionId = 1L))
         advanceUntilIdle()
 
-        assertTrue(streamedChunks.isEmpty(), "raw tool-call text was spoken: $streamedChunks")
+        // #2609: the retry is replaced by the honest fallback, which is spoken; the raw call must not be.
+        assertFalse(spokenText().contains("get_weather"), "raw tool-call text was spoken: $streamedChunks")
+        assertFalse(spokenText().contains("tool_call"), "raw tool-call text was spoken: $streamedChunks")
+        assertNotNull(viewModel.voiceMode.value, "voice mode ended before the fallback line finished playing")
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStarted(spokenText()))
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
         assertNull(viewModel.voiceMode.value, "voice mode stayed armed after a raw tool-call reply")
         assertEquals(ChatViewModel.VoiceCaptureState.Idle, viewModel.voiceCaptureState.value)
     }

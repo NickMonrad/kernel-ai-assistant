@@ -1325,6 +1325,67 @@ class ChatTextUtilsTest {
                 ),
             )
         }
+
+        // #2609: the shape-only check runs on every turn, so its negatives must hold on ordinary prose and code.
+        @Test
+        fun `shape-only check is false for ordinary prose and code negatives`() {
+            val negatives = listOf(
+                "You can ask me to use the \"query_wikipedia\" skill for facts.",
+                "Jandal uses `query_wikipedia` for factual lookups.",
+                "Type `query_wikipedia(query=\"x\")` to look it up.",
+                "The <function_call> tag is only used in developer docs.",
+                "Search_memory (notes) is where I keep your notes.",
+                "get_weather (Wellington) is the lookup.",
+                "I tried get_weather… but it did not answer.",
+                "Ask query_wikipedia: it can look things up.",
+                "myquery_wikipedia(query=\"x\") is a variable in my notes.",
+                "Here are the three meals I came up with.",
+                "On Wikipedia: the week is a unit of time equal to seven days.",
+                "The \"name\": \"get_weather\" field is set.",
+                "Here is an example:\n```\nx = 1\nquery_wikipedia(query=\"Wellington weather\")\n```\nRun it to test.",
+            )
+            negatives.forEach { assertFalse(looksLikeToolCallShape(it), it) }
+        }
+
+        // #2609 M1: a non-tool turn takes only the unambiguous shapes, so call-like prose and code are not caught.
+        @Test
+        fun `unambiguous check is false for mid-sentence calls and name colon lines`() {
+            val prose = listOf(
+                "You can call getWeather(city) from your component.",
+                "The method saveMemory() stores the note.",
+                "In Kotlin: fun navigateTo(place: String) {\n    println(place)\n}",
+                "search_memory: nothing found.",
+                "search_memory(query) is a function that looks up notes.",
+                "getWeather(city) returns the forecast for a city.",
+                "```kotlin\nfun main() {\n    navigateTo(\"home\")\n}\n```",
+            )
+            prose.forEach { assertFalse(looksLikeUnambiguousToolCall(it), it) }
+        }
+
+        @Test
+        fun `unambiguous check is true for a bare call line, JSON, call prefix and wrapper`() {
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("Here you go.\nquery_wikipedia(query=\"Wellington\")"))
+            assertTrue(looksLikeUnambiguousToolCall("{\"name\": \"query_wikipedia\", \"arguments\": {}}"))
+            assertTrue(looksLikeUnambiguousToolCall("call:query_wikipedia{query:<|\"|>Wellington<|\"|>}"))
+            assertTrue(looksLikeUnambiguousToolCall("<|tool_call>query_wikipedia(query=\"x\")"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia{\"query\": \"x\"}"))
+            assertTrue(looksLikeUnambiguousToolCall("query_wikipedia..."))
+            assertTrue(looksLikeUnambiguousToolCall("Sure. <tool_call>query_wikipedia(query=\"x\")"))
+        }
+
+        // #2609: a streamed call whose line is still open, before its argument has arrived.
+        @Test
+        fun `unfinished call line is caught while streaming, and finished prose is not`() {
+            assertTrue(looksLikeUnfinishedCallLine("query_wikipedia("))
+            assertTrue(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"Wel"))
+            assertTrue(looksLikeUnfinishedCallLine("call:query_wikipedia{query:"))
+            assertFalse(looksLikeUnfinishedCallLine("You can call getWeather("))
+            assertFalse(looksLikeUnfinishedCallLine("Here.\nquery_wikipedia(query=\"x\")\nDone."))
+            assertFalse(looksLikeUnfinishedCallLine(""))
+            assertFalse(looksLikeUnfinishedCallLine("navigateTo is the router helper"))
+            assertTrue(looksLikeUnfinishedCallLine("    query_wikipedia("))
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -2056,7 +2117,8 @@ class ChatTextUtilsTest {
                 pronunciationReply("how do you say hi", teReoEntries),
                 pronunciationReply("Jandal, how do you say hi", teReoEntries),
             )
-            assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("Jandal, how do you say hi", teReoEntries))
+            // #2602: "hi" is a common English word, so it goes to the model rather than the Te Aka pointer.
+            assertNull(pronunciationReply("Jandal, how do you say hi", teReoEntries, isEnglishWord = isCommonEnglish))
             assertNull(pronunciationReply("Jandal, how do you say hello", teReoEntries))
             assertNull(pronunciationReply("Hey Jandal, say hi", teReoEntries))
             assertNull(pronunciationReply("Jandal, can you pronounce hello", teReoEntries))
@@ -2386,6 +2448,83 @@ class ChatTextUtilsTest {
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do you say tangihanga", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how would you say Matariki?", teReoEntries))
             assertEquals(TE_AKA_PRONUNCIATION_POINTER, pronunciationReply("how do I say tangihanga", teReoEntries))
+        }
+
+        // #2602: a stand-in for the bundled English vocabulary (whole words), injected so the JVM test is deterministic.
+        private val commonEnglish = setOf(
+            "tea", "pie", "tomato", "karate", "kiwi", "necessary", "nike", "hawaii", "mario", "tango", "mango",
+            "hi", "hello", "sauce", "tomato", "hanger", "tangy", "hangar", "monkey", "kai", "mana",
+            // Te reo words the vocabulary also lists: hui, maui, wai, kia, ao are allow-listed; the rest go to the model.
+            "hui", "maui", "wai", "kia", "ao", "tuna", "pa", "papa", "mere", "aka", "ka", "ki", "ra", "tau", "hue",
+            // The mention branch needs these to be English-shaped, or the mention tests prove nothing.
+            "maori", "te",
+        )
+
+        private val isCommonEnglish: (String) -> Boolean = { word -> commonEnglish.contains(word.lowercase()) }
+
+        private fun englishGateReply(text: String): String? =
+            pronunciationReply(text, teReoEntries, isEnglishWord = isCommonEnglish)
+
+        @Test
+        fun `english words that pass the phonotactic gate get no te reo pointer`() {
+            listOf(
+                "how do you say tea", "how do you pronounce pie", "how do you say tomato", "how do you pronounce karate",
+                "how do you say kiwi", "how do you pronounce Nike", "how do you say Hawaii", "how do you pronounce Mario",
+                "how do you say Tango", "how do you say mango", "can you pronounce tomato", "how is tomato pronounced",
+                "how do you pronounce tomato sauce", "how do you say Tango Hanger", "how do you pronounce hi",
+                "Kia ora Jandal, how do you say tomato", "how do you say tomato please",
+            ).forEach { question ->
+                assertNull(englishGateReply(question), question)
+            }
+        }
+
+        @Test
+        fun `allow-listed te reo words that the vocabulary also lists keep the pointer`() {
+            listOf("how do you say hui", "how do you say Maui", "how do you say wai", "how do you say kia", "how do you say ao")
+                .forEach { question ->
+                    assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply(question), question)
+                }
+        }
+
+        @Test
+        fun `ambiguous te reo words the vocabulary lists go to the model`() {
+            assertNull(englishGateReply("how do you say tuna"))
+            assertNull(englishGateReply("how do you pronounce papa"))
+        }
+
+        @Test
+        fun `a mixed english and te reo subject keeps the pointer`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce mana wairua"))
+        }
+
+        @Test
+        fun `te reo words with a macron or an unlisted te reo spelling keep the pointer`() {
+            listOf(
+                "how do you say pōwhiri", "how do you pronounce Māori",
+                "how do you say wairua", "how do you pronounce taurapa", "how do you say Waitangi",
+                "how do you say tangihanga", "how do you pronounce Matariki",
+            ).forEach { question ->
+                assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply(question), question)
+            }
+        }
+
+        @Test
+        fun `a te reo or Maori mention in the question keeps the pointer for an english-shaped word`() {
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce tomato te reo"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce tomato Maori"))
+            assertEquals(TE_AKA_PRONUNCIATION_POINTER, englishGateReply("how do you pronounce karate, te reo?"))
+            // "in" is the other-language phrase, so this stays null whatever the subject.
+            assertNull(englishGateReply("how do you say tomato in Japanese"))
+            assertNull(englishGateReply("how do you say tomato in te reo"))
+        }
+
+        @Test
+        fun `an english word that is a curated te reo entry still gets the curated reply`() {
+            val haka = listOf(entry("nz_h", "Haka", "A ceremonial dance.", category = "te_ao_maori"))
+            assertEquals(
+                "Here's how I say it: Haka. $TE_AKA_PRONUNCIATION_POINTER",
+                pronunciationReply("how do you say haka", haka, isEnglishWord = isCommonEnglish),
+            )
         }
 
         @Test

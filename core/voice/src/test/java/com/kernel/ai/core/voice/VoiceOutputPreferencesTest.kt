@@ -43,7 +43,7 @@ class VoiceOutputPreferencesTest {
         assertEquals(
             SherpaPiperVoice.CoriHigh,
             VoiceOutputPreferences.resolveReleaseBuildVoice(
-                SherpaPiperVoice.JennyDioco,
+                SherpaPiperVoice.SemaineMedium,
                 isReleaseBuild = true,
             ),
         )

@@ -1,0 +1,89 @@
+# Router golden phrase table
+
+`golden.jsonl` holds one router phrase per line, with the route it should give. Both runners read it:
+
+- JVM: `RouterGoldenTableTest` (`:core:skills`): `./gradlew :core:skills:testDebugUnitTest --tests '*RouterGoldenTable*'`.
+  It writes `core/skills/build/reports/router-golden/summary.json`.
+- Device: `RouterGoldenTableDeviceTest` (`:app` androidTest), run with `am instrument` (see the spec).
+
+The rules are in `RouterGolden.kt` (`parse`, `check`, `problem`) and are unit-tested by `RouterGoldenRulesTest`.
+The spec is `docs/testing/router-golden-table.md`.
+
+## Add a row
+
+One JSON object per line, sorted by `id`. Use a stable dotted id (`<area>.<shape>.<case>`) and never reuse one.
+
+```json
+{"id":"lists.dont_forget_to.add_milk","phrase":"don't forget to add milk","expect":{"route":"intent","intent":"add_to_list","slots":{"item":"milk","list_name":"shopping list"}},"status":"pass","source":"owner","review":"reviewed","tags":["frame:dont_forget_to"]}
+```
+
+- `phrase` is exactly what the user says. Keep curly apostrophes.
+- `source`: `router-test:<Class>`, `harness:<phase>:<case>`, `issue:<n>`, `review:<pr>` or `owner`.
+- `review`: `seeded` (copied from a source, not read by a person) or `reviewed`.
+- Unknown keys fail parsing, in the row and in `expect`. A typo is an error, not a silently ignored key.
+
+## Fields
+
+| Field | Meaning |
+|---|---|
+| `expect.route` | `intent`, `slot`, `classifier`, `fallthrough`, `not` or `clauses` (see below) |
+| `expect.intent`, `expect.slots` | the intent, and slot values (trimmed, lower-cased); unlisted slots are not checked |
+| `expect.missing` | `slot` only: the missing slot that `NeedsSlot` asks for |
+| `expect.forbidden` | intents that must not be the result, on any route |
+| `expect.allowed` | `fallthrough` only: intents that are also acceptable |
+| `expect.frame` | the frame verdict; `null` asserts none. Fails until ADR PR 2a adds `FallThrough.frame` |
+| `expect.bestGuess` | `null` asserts a fall-through with no best guess |
+| `expect.clauses` | `clauses` only: one expectation per clause. Fails until ADR PR 6 |
+| `status` | `pass` (must pass), `known_fail` (a measured failure), `decision` (not scored) |
+| `issue` | required for `known_fail` |
+| `observed` | required for `known_fail`: the result the router gave when recorded, e.g. `NeedsSlot(set_alarm, missing=time_of_day)` |
+| `reason` | optional: why a row fails |
+| `tags` | `frame:*`, `clause:multi`, `lead:*`, `caller:actions`, `direct`, `holdout`, `unpunctuated`, `probe:no_frame`, and others |
+| `config` | optional; see below |
+
+## Statuses and the gate
+
+- `pass`: must route as expected. A failure, or a thrown error, fails the build.
+- `known_fail`: must still fail, so a fix shows up as a ratchet failure (change it to `pass`). It fails the build only
+  if it gets worse: its result changes from `observed` to a forbidden intent, to an error, or to a different intent
+  (slot-only changes and fall-throughs stay green).
+- `decision`: reported, not scored. Voice rows are `decision` until ADR PR 1 adds voice input (owner ruling, 16 Dec).
+- Spy rule: a single-clause `frame:*` row fails if the router calls `classify()` at all.
+- CI: `scripts/router_golden_gate.py` compares `golden.jsonl` with the PR base. Every status change except
+  `known_fail` → `pass`, and every change to `expect`, `observed`, `phrase`, `config` or the tag set, must be named
+  inside the PR body's `## Unrequested changes` section; a deleted row must be named there too. The section must
+  exist while any change exists.
+
+## Config
+
+| Key | Values | Default |
+|---|---|---|
+| `classifier` | `spy` (never matches; records calls), `fake:<name>`, `real` (device only, reported, not gated) | `spy` |
+| `clock` | ISO local date-time, the router's constructor clock | `2026-12-14T09:00:00` |
+| `input` | `typed` or `voice` | `typed` |
+
+## Direct commands
+
+The `direct` tag marks single-clause direct commands: `intent` or `slot` route, no frame, clause, lead or
+caller tag, and no framing word (remember, don't forget, remind me, note that, write down, need to, if,
+when, should, can't you, text ... that, tell ... to). Tag the riskiest ones in particular: single-clause
+direct commands with a time adjunct ("tomorrow at 9am", "7:30 a.m.", "for 10 minutes") or an "and"-joined
+list item ("add bread and butter", "add eggs, milk, and bread") — those are the commands most likely to be
+wrongly blocked. The runners report the direct rows that fall through as the headline number.
+
+## Hold-out set
+
+Rows tagged `holdout` are a fixed sample (about 20%) that no fix is tuned against. The runners report the hold-out
+pass rate apart from the tuned pass rate. The sample is seeded: `random.Random(2631)`, and for each source prefix
+in sorted order, `round(0.2 × rows)` of that prefix's scored rows, sampled from the id-sorted list. The selection
+reproduces only against the table at 018fecda4; later table edits do not re-run it. New rows join by the same
+seeded rule applied to the new rows alone: for each source prefix, `round(0.2 × new rows)` of that prefix's new
+rows, sampled from the id-sorted list with `random.Random(2631)`. Existing rows are never re-sampled and no row
+leaves the set. Do not move rows into or out of it to change the rate.
+
+## Output
+
+The JVM run prints, and `summary.json` holds: pass and known_fail counts, the gate line
+`golden: X/Y (R%), +fixed -regressed`, the fall-through count and rate, the direct-command fall-through count
+and rate, the hold-out and tuned pass rates, and the changed rows. The device run logs the same numbers under
+the `RouterGolden` tag.

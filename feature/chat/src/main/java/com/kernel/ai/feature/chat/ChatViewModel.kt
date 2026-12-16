@@ -64,6 +64,7 @@ import com.kernel.ai.core.skills.AnaphoricListAddResolver
 import com.kernel.ai.core.skills.KernelAIToolSet
 import com.kernel.ai.core.skills.LocalToolDiagnosticCapture
 import com.kernel.ai.core.skills.QuickIntentRouter
+import com.kernel.ai.core.skills.StoredValueRecall
 import com.kernel.ai.core.skills.SkillCall
 import com.kernel.ai.core.skills.SkillOutcomeEvents
 import com.kernel.ai.core.inference.diagnostics.IntentRoute
@@ -663,6 +664,9 @@ class ChatViewModel @Inject constructor(
     private val _microphoneState = MutableStateFlow<MicrophoneState?>(null)
     private val _weatherLocationState = MutableStateFlow<WeatherLocationState?>(null)
     companion object {
+        /** Stands in for a user message with no saved reply (interrupted, stopped before any text, or cancelled) when replaying history; deliberately not the user-facing notice. */
+        internal const val UNANSWERED_TURN_PLACEHOLDER = "(no answer was given)"
+
         /** Set once the Kokoro memory notice is delivered, for the whole app process (#2522). Internal for tests. */
         internal val memoryNoticeShown = AtomicBoolean(false)
     }
@@ -3699,6 +3703,31 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            // #968: a question for one saved value is answered before the model runs, so the stored text reaches
+            // the user exactly as saved (the model restated digits from injected memory and corrupted them).
+            val storedValueAnswer = if (!safeRunIntentTest && matchedIntent == null &&
+                !looksLikeToolQuery(text) && !containsExplicitToolActionVerb(text)
+            ) {
+                val coreMemories = runCatching { ragRepository.getAllUserCoreMemories(limit = 200) }.getOrElse { emptyList() }
+                StoredValueRecall.answer(
+                    stripPronounceLeads(text),
+                    coreMemories.map { it.content },
+                    userName = runCatching { userProfileRepository.getName() }.getOrNull(),
+                )
+            } else {
+                null
+            }
+            if (storedValueAnswer != null) {
+                pendingConfirmationIntent = null
+                Log.i("KernelAI", "StoredValueRoute: fired")
+                appendAssistantMessage(
+                    convId,
+                    "You saved: \u201C$storedValueAnswer\u201D",
+                    shouldIndex = false,
+                )
+                return@launch
+            }
+
             val isCurrentConversationRecall =
                 !looksLikeToolQuery(text) &&
                     !containsExplicitToolActionVerb(text) &&
@@ -4490,9 +4519,22 @@ class ChatViewModel @Inject constructor(
                     }
                     else -> conversationMessages(dropLast = 2)
                 }
-                val rawTurns = contextWindowManager.extractTurns(
-                    allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
-                )
+                // A user message with no saved reply is an unanswered turn (interrupted, stopped before any text, or
+                // cancelled; the interrupted notice is filtered out above). extractTurns
+                // drops a user message that is not followed by an assistant message, so normalise first: give every
+                // unanswered user message — one followed by another user message or by nothing — a neutral placeholder
+                // reply. Otherwise a follow-up like "Retry" has no referent, and the question is lost again at the next
+                // replay once a later turn pairs past it.
+                val messagePairs = allMessages.map { it.content to (it.role == ChatMessage.Role.USER) }
+                val normalisedPairs = buildList<Pair<String, Boolean>> {
+                    messagePairs.forEachIndexed { index, (content, isUser) ->
+                        add(content to isUser)
+                        if (isUser && (index == messagePairs.lastIndex || messagePairs[index + 1].second)) {
+                            add(UNANSWERED_TURN_PLACEHOLDER to false)
+                        }
+                    }
+                }
+                val rawTurns = contextWindowManager.extractTurns(normalisedPairs)
                 // Apply turn-count cap before token-budget selection so both limits are enforced.
                 val turns = rawTurns.takeLast(maxTurns)
                 if (turns.size < rawTurns.size) {
@@ -4970,18 +5012,26 @@ class ChatViewModel @Inject constructor(
                                 eligible = pendingVoiceReply && autoSpeakEnabled && !suppressVoiceOutputForCurrentResponse && !isToolQueryForTurn,
                                 toolCalled = kernelAIToolSet.wasToolCalled(),
                             )
-                            // #2583: on a tool turn, a streamed raw call keeps the bubble in its working state. After a
-                            // terminal tool call only the shape is checked, so a source line does not blank the reply (#2589).
+                            // #2583: a streamed raw call keeps the bubble in its working state. The shape-only check runs on
+                            // every turn (#2609); the full check only on tool turns. After a terminal tool call only the
+                            // shape is checked, so a source line does not blank the reply (#2589).
                             val streamed = accumulatedContent.toString()
                             val streamedAfterTool = if (terminalToolStartOffset in 0..streamed.length) {
                                 streamed.substring(terminalToolStartOffset)
                             } else {
                                 null
                             }
-                            val rawStreamed = isToolQueryForTurn && (
-                                if (streamedAfterTool != null) looksLikeToolCallShape(streamedAfterTool)
-                                else looksLikeRawToolCall(streamed)
-                            )
+                            val rawStreamed = if (streamedAfterTool != null) {
+                                if (isToolQueryForTurn) {
+                                    looksLikeToolCallShape(streamedAfterTool)
+                                } else {
+                                    looksLikeUnambiguousToolCall(streamedAfterTool)
+                                }
+                            } else if (isToolQueryForTurn) {
+                                looksLikeRawToolCall(streamed)
+                            } else {
+                                looksLikeUnambiguousToolCall(streamed) || looksLikeUnfinishedCallLine(streamed)
+                            }
                             val showStreamed = if (rawStreamed) "" else streamed
                             _messages.update { msgs ->
                                 msgs.map { msg ->
@@ -5349,7 +5399,12 @@ class ChatViewModel @Inject constructor(
                                 // tight history budget, causing context amnesia (#446).
                             } else {
                                 val isHallucination = looksLikeToolConfirmation(fullContent)
-                                val isRawToolCall = isToolQueryForTurn && looksLikeRawToolCall(fullContent)
+                                // #2609: every turn is checked; a non-tool turn only for the unambiguous call shapes.
+                                val isRawToolCall = if (isToolQueryForTurn) {
+                                    looksLikeRawToolCall(fullContent)
+                                } else {
+                                    looksLikeUnambiguousToolCall(fullContent)
+                                }
                                 if (isHallucination || isRawToolCall) {
                                     localToolDiagnosticCapture.recordGenerationAttempt(fullContent, accumulatedThinking)
                                 }
@@ -5366,7 +5421,12 @@ class ChatViewModel @Inject constructor(
                                     } else {
                                         rawToolCallRetryAttempted = true
                                     }
-                                    val retryCorrection = if (isHallucination) HALLUCINATION_RETRY_CORRECTION else RAW_TOOL_CALL_RETRY_CORRECTION
+                                    // #2609: a non-tool turn is not asked to call a tool; it is asked for plain text.
+                                    val retryCorrection = when {
+                                        isHallucination -> HALLUCINATION_RETRY_CORRECTION
+                                        isToolQueryForTurn -> RAW_TOOL_CALL_RETRY_CORRECTION
+                                        else -> RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION
+                                    }
                                     val budgetOk = retryFitsWindow(retryCorrection + "\n\n" + prompt)
                                     if (budgetOk) {
                                         Log.w(
@@ -6732,6 +6792,11 @@ private const val RAW_TOOL_CALL_RETRY_CORRECTION =
         "call:name{...}, or bare name(...) function text. Silently call the appropriate native tool " +
         "function and then answer with " +
         "the final user-facing result only.]"
+
+/** #2609: retry correction for a non-tool turn, which asks for a plain-text answer rather than a tool call. */
+private const val RAW_TOOL_CALL_PLAIN_TEXT_RETRY_CORRECTION =
+    "[System: Your previous response was blocked. It contained tool-call syntax. Do not print tool-call " +
+        "syntax. Answer in plain text, and put code identifiers in backticks.]"
 
 private const val SYSTEM_ONLY_TOOL_RETRY_CORRECTION =
     "[System: You already loaded internal tool instructions. Do NOT quote, summarise, or paste " +
