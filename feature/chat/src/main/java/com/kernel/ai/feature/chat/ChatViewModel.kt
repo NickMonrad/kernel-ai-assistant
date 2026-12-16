@@ -3413,7 +3413,6 @@ class ChatViewModel @Inject constructor(
                     slotFillerManager.cancel()
                     pendingConfirmationIntent = null
                     forgetMemoryPending?.clear()
-                    LockedActionGate.cancelPending()
                 }
                 // A safe-run intent test replays history, and that rebuild is its reset (#1920).
                 if (safeRunIntentTest) {
