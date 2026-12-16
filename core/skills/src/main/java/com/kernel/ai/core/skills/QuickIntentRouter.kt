@@ -177,6 +177,9 @@ class QuickIntentRouter(
     /** #2551 — [input] without its leading app-name lead. Internal so the JVM tests can pin the rule directly. */
     internal fun stripWakeLead(input: String): String = stripAppNameLead(input)
 
+    private val SMART_HOME_TIMER_DEVICE_RE = Regex("""\b(?:timers?|alarms?|countdowns?)\b""", RegexOption.IGNORE_CASE)
+    private val SMART_HOME_VERB_DEVICE_RE = Regex("""^(?:shut|turn|switch)\b""", RegexOption.IGNORE_CASE)
+
     private val IMPORTANT_DATE_ALIAS_RE = Regex(
         """(?:favourite|favorite|special)\s+(?:date|day)(?=\s+for\b|\s+\d|\s+[A-Za-z]{3,}\s+\d|\s*$)""",
         RegexOption.IGNORE_CASE,
@@ -5855,13 +5858,8 @@ class QuickIntentRouter(
         else -> null
     }
 
-    /**
-     * [inputMode] is [RouterInputMode.Typed] by default. [RouterInputMode.Voice] is the seam for Actions' voice
-     * preparation (ADR-0023 step 1); that preparation still runs in ActionsViewModel and is not moved here yet.
-     */
-    @Suppress("UNUSED_PARAMETER")
-    fun route(input: String, inputMode: RouterInputMode = RouterInputMode.Typed): RouteResult = try {
-        routeUnguarded(input)
+    fun route(input: String): RouteResult = try {
+        guardSmartHomeTarget(input, routeUnguarded(input))
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
         // command; it falls through to the model rather than crashing the caller. Log the length only, never the text.
@@ -5936,10 +5934,32 @@ class QuickIntentRouter(
         return asCommand is RouteResult.RegexMatch && asCommand.intent.intentName != "forget_memory"
     }
 
+    /**
+     * Coordinator ruling (#2632): smart_home_on/off never takes a device that names a timer, alarm or countdown, and
+     * the device never begins with a command verb ("shut the timer off" would otherwise turn off a device called
+     * "the timer"). Such a match falls through, as it did before the lead step.
+     */
+    private fun guardSmartHomeTarget(input: String, result: RouteResult): RouteResult {
+        if (result !is RouteResult.RegexMatch) return result
+        val name = result.intent.intentName
+        if (name != "smart_home_off" && name != "smart_home_on") return result
+        val device = result.intent.params["device"]?.trim().orEmpty()
+        if (SMART_HOME_TIMER_DEVICE_RE.containsMatchIn(device) || SMART_HOME_VERB_DEVICE_RE.containsMatchIn(device)) {
+            return RouteResult.FallThrough(input = input.trim())
+        }
+        return result
+    }
+
     private fun routeUnguarded(input: String): RouteResult {
         // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
         // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
-        val trimmed = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(input).text)
+        val leadStripped = RouterLeads.strip(input).text
+        // Coordinator ruling (#2632): "don't forget" inputs keep the pre-#2632 lead rule; #2636 decides their frame.
+        val trimmed = if (RouterLeads.isForgetFrame(leadStripped)) {
+            RouterLeads.legacyStrip(input)
+        } else {
+            RouterLeads.stripTrailingSignOffs(leadStripped)
+        }
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
