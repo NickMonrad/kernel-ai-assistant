@@ -166,6 +166,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -176,9 +177,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -1653,10 +1656,11 @@ class ChatViewModel @Inject constructor(
         continuationProbe: Boolean,
         thinkingOff: Boolean,
         finalRetry: Boolean,
+        turnGate: FramedTurnGate?,
     ): Flow<GenerationResult> {
         // #2324: the single point where a turn commits to the model. Slot fills and skill-only routes never reach it.
         if (thermalRefusesModelTurn()) return flowOf(GenerationResult.Error(THERMAL_CRITICAL_NOTICE))
-        return when {
+        val source = when {
             abortProbe -> inferenceEngine.generateDebugLoadSkillAbortProbe(debugTraceId = debugGenerationId)
             continuationProbe -> inferenceEngine.generateDebugLoadSkillNativeContinuationProbe(debugTraceId = debugGenerationId)
             thinkingOff -> inferenceEngine.generateWithoutThinking(
@@ -1667,7 +1671,22 @@ class ChatViewModel @Inject constructor(
             BuildConfig.DEBUG && debugGenerationId != null -> inferenceEngine.generateWithDebugTrace(prompt, debugGenerationId)
             else -> inferenceEngine.generate(prompt)
         }
+        // #2668: the tool gate is armed for exactly this generation. Generations are serialised by the engine, and
+        // this lock keeps the gate's lifetime inside one generation, so an overlapping turn cannot clear or replace it.
+        // Sends are not blocked: only the generation itself waits, as the engine already makes it wait.
+        return flow {
+            framedGenerationGateMutex.withLock {
+                kernelAIToolSet.setFramedTurnGate(turnGate)
+                try {
+                    emitAll(source)
+                } finally {
+                    kernelAIToolSet.setFramedTurnGate(null)
+                }
+            }
+        }
     }
+
+    private val framedGenerationGateMutex = Mutex()
 
     /**
      * Loads Gemma-4 for a model turn if it is not ready. Returns false when the turn has already ended with a message:
@@ -1902,14 +1921,18 @@ class ChatViewModel @Inject constructor(
         conversationEpochSeen = inferenceEngine.conversationEpoch.value
     }
 
-    /** Arms the tool gate for a framed fall-through and keeps its hand-off in the engine history (ADR 0023 PR 2a). */
-    private fun beginFramedTurn(framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?, userMsgId: String): FramedTurnGate? {
+    /**
+     * Builds the gate for a framed fall-through and keeps its hand-off in the engine history (ADR 0023 PR 2a). The gate is
+     * not armed here: [passGeneration] arms it for this turn's own generation (#2668). The hand-off is saved on the user
+     * message, so a reopened chat replays it (#2668).
+     */
+    private suspend fun beginFramedTurn(framedFallThrough: QuickIntentRouter.RouteResult.FallThrough?, userMsgId: String): FramedTurnGate? {
         val gate = framedFallThrough?.let {
             FramedTurnGate(intentContractRegistry, it.framedIntents, FramedTurnGate.handOffText(it))
         }
-        kernelAIToolSet.setFramedTurnGate(gate)
         framedFallThrough?.let { fallThrough ->
             val handOff = FramedTurnGate.handOffText(fallThrough)
+            conversationRepository.saveEngineContent(userMsgId, handOff)
             _messages.update { messages ->
                 messages.map { if (it.id == userMsgId) it.copy(engineContent = handOff) else it }
             }
@@ -1947,8 +1970,6 @@ class ChatViewModel @Inject constructor(
             if (persisted.isNotEmpty()) {
                 val thinkingCount = persisted.count { !it.thinkingText.isNullOrBlank() }
                 if (thinkingCount > 0) Log.d("KernelAI", "thinking_restore: $thinkingCount/${persisted.size} messages have thinkingText")
-                // Stored messages load with engineContent = null, so a restored framed message replays its raw text.
-                // PR 2b persists engineContent in Room at send time, which removes this gap (follow-up filed).
                 _messages.value = persisted.map { entity ->
                     ChatMessage(
                         id = entity.id,
@@ -1956,7 +1977,8 @@ class ChatViewModel @Inject constructor(
                         content = entity.content,
                         thinkingText = entity.thinkingText,
                         toolCall = entity.toolCallJson?.let(::toolCallInfoFromJson),
-                        // ADR 0023 PR 2a: the engine keeps a framed message's hand-off, not the message (not persisted).
+                        // ADR 0023: the engine keeps a framed message's hand-off, saved at send time (#2668).
+                        engineContent = entity.engineContent,
                     )
                 }
                 // History is in Room but not in LiteRT's KV cache — replay on next send.
@@ -3457,8 +3479,6 @@ class ChatViewModel @Inject constructor(
             }
             try {
             _isPreparingResponse.value = true
-            // A turn starts with no framed gate; the route below may set one (ADR 0023, PR 2a).
-            kernelAIToolSet.setFramedTurnGate(null)
             val userMsgId = UUID.randomUUID().toString()
             val userMessage = ChatMessage(
                 id = userMsgId,
@@ -3692,7 +3712,7 @@ class ChatViewModel @Inject constructor(
             // and the engine history keeps the hand-off text and note, not the full message.
             val framedFallThrough = (routeResult as? QuickIntentRouter.RouteResult.FallThrough)
                 ?.takeIf { it.frame != null && !safeRunIntentTest }
-            // The gate lives in this send's closure, so an overlapping send cannot change it.
+            // The gate lives in this send's closure. It is armed only for this turn's generations (#2668).
             turnGate = beginFramedTurn(framedFallThrough, userMsgId)
             if (!safeRunIntentTest) {
                 val previousUserMessage = _messages.value.dropLast(1)
@@ -4871,7 +4891,7 @@ class ChatViewModel @Inject constructor(
                 if (safeRunIntentTest || isLoadSkillAbortProbeFollowUp) {
                     safeModelTestScope = kernelAIToolSet.beginSafeModelTestSandbox()
                 }
-                kernelAIToolSet.resetTurnState(userMessage = text, framedTurn = turnGate)
+                kernelAIToolSet.resetTurnState(userMessage = text)
                 voicePresynthesis.startTurn()
                 hallucinationRetryAttempted = false
                 var rawToolCallRetryAttempted = false
@@ -5008,6 +5028,7 @@ class ChatViewModel @Inject constructor(
                 continuationProbe = loadSkillNativeContinuationProbe,
                 thinkingOff = thinkingOffForPass,
                 finalRetry = blankResponseRetryAttempted || overflowRecoveryAttempted,
+                turnGate = turnGate,
             )
             // END is recorded however the flow ends: normal, error or cancel (#2389).
             // A completion at the window before any token means the prefill overflowed: retry (#1703, M3). After a streamed

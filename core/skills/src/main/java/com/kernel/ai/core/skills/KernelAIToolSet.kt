@@ -93,11 +93,15 @@ class KernelAIToolSet @Inject constructor(
 
     private val loadSkillResultBudget = AtomicReference<LoadSkillResultBudget?>(null)
 
-    /** The mutating-tool gate for the current turn, or null for an ordinary turn (ADR 0023, PR 2a). */
+    /**
+     * The mutating-tool gate for the turn whose generation is running, or null for an ordinary turn (ADR 0023, PR 2a).
+     * ChatViewModel arms it for exactly one turn's generation and clears it after, under its generation-gate lock
+     * (#2668). Tool calls only run during a generation, so this is the gate of the turn that issued the call.
+     */
     @Volatile
     private var framedTurnGate: FramedTurnGate? = null
 
-    /** Sets the gate for the turn about to run. ChatViewModel sets it each turn; null clears it. */
+    /** Sets the gate for the generation about to run. ChatViewModel sets it per generation; null clears it. */
     fun setFramedTurnGate(gate: FramedTurnGate?) {
         framedTurnGate = gate
     }
@@ -449,9 +453,9 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
-    fun resetTurnState(userMessage: String? = null, framedTurn: FramedTurnGate? = null) {
+    /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
+    fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
-        framedTurnGate = framedTurn
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false

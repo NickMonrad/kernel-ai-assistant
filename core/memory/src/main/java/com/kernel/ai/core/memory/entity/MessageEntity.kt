@@ -1,5 +1,6 @@
 package com.kernel.ai.core.memory.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -26,4 +27,6 @@ data class MessageEntity(
     val thinkingText: String?,
     val timestamp: Long,
     val toolCallJson: String? = null,
+    /** A framed turn's hand-off text, which the engine keeps in place of the full message (ADR 0023, #2668). Null otherwise. */
+    @ColumnInfo(name = "engine_content") val engineContent: String? = null,
 )
