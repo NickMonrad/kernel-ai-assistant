@@ -135,8 +135,8 @@ jobs:
           cat plan.env >> "$GITHUB_OUTPUT"
 
       # Before approval: an environment that does not exist is created silently with no protection, so
-      # refuse unless the approval environment exists with a required reviewer, admin bypass off and a
-      # branch policy. Dry runs name no environment.
+      # refuse unless the approval environment exists with a required reviewer, admin bypass off and custom
+      # branch policies naming exactly `main` (type `branch`). Dry runs name no environment.
       - name: Check the approval environment is protected
         if: ${{ !inputs.dry_run }}
         env:

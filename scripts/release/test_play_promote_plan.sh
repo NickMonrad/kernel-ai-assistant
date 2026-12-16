@@ -210,6 +210,17 @@ printf '{"protection_rules":[{"type":"required_reviewers","reviewers":[]}],"can_
 printf '{%s,"can_admins_bypass":false,"deployment_branch_policy":null}' "$REVIEWED" > "$fx/env_no_branch.json"
 printf '{%s,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' "$REVIEWED" > "$fx/env_bypass_missing.json"
 
+printf '{%s,"can_admins_bypass":false,"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}' "$REVIEWED" > "$fx/env_no_custom.json"
+printf '{%s,"can_admins_bypass":false,"deployment_branch_policy":{"protected_branches":false}}' "$REVIEWED" > "$fx/env_custom_missing.json"
+printf '{"total_count":1,"branch_policies":[{"id":1,"name":"main","type":"branch"}]}' > "$fx/pol_main.json"
+printf '{"total_count":2,"branch_policies":[{"id":1,"name":"main","type":"branch"},{"id":2,"name":"dev","type":"branch"}]}' > "$fx/pol_main_dev.json"
+printf '{"total_count":1,"branch_policies":[{"id":2,"name":"dev","type":"branch"}]}' > "$fx/pol_dev_only.json"
+printf '{"total_count":0,"branch_policies":[]}' > "$fx/pol_empty.json"
+printf '{"total_count":2,"branch_policies":[{"id":1,"name":"main","type":"branch"}]}' > "$fx/pol_short_page.json"
+printf '{"total_count":1,"branch_policies":[{"id":1,"name":"main","type":"tag"}]}' > "$fx/pol_main_tag.json"
+printf '{"total_count":1,"branch_policies":[{"id":1,"name":"main*","type":"branch"}]}' > "$fx/pol_glob.json"
+printf 'not json' > "$fx/pol_garbled.json"
+
 # expect_env <ok|refused> <label> <env_json>
 expect_env() {
   local want="$1" label="$2" json="$3" out rc
@@ -228,32 +239,67 @@ expect_env refused "admin bypass missing from the reply" "$fx/env_bypass_missing
 expect_env refused "no required reviewer" "$fx/env_no_reviewer.json"
 expect_env refused "required reviewers list empty" "$fx/env_empty_reviewers.json"
 expect_env refused "no deployment branch policy" "$fx/env_no_branch.json"
+expect_env refused "branch policy set but custom policies off (all branches)" "$fx/env_no_custom.json"
+expect_env refused "branch policy without the custom_branch_policies flag" "$fx/env_custom_missing.json"
 
-# main() with a stub API: HTTP 404 (environment missing) and HTTP 200 with a protected environment.
+# expect_policies <ok|refused> <label> <policies_json>
+expect_policies() {
+  local want="$1" label="$2" json="$3" out rc
+  out="$( (source "$envcheck"; check_branch_policies_json play-production "$json") 2>&1 )" && rc=0 || rc=$?
+  if [ "$want" = ok ] && [ "$rc" -ne 0 ]; then echo "FAIL (refused, expected ok): $label -> $out"; failures=$((failures + 1)); return; fi
+  if [ "$want" = refused ]; then
+    if [ "$rc" -eq 0 ]; then echo "FAIL (accepted, expected refusal): $label -> $out"; failures=$((failures + 1)); return; fi
+    if ! grep -q '::error::' <<<"$out"; then echo "FAIL (no ::error::): $label -> $out"; failures=$((failures + 1)); return; fi
+  fi
+  echo "ok: branch policies $want $label"
+}
+
+expect_policies ok "only main, type branch, total matches" "$fx/pol_main.json"
+expect_policies refused "main and dev" "$fx/pol_main_dev.json"
+expect_policies refused "dev only (main missing)" "$fx/pol_dev_only.json"
+expect_policies refused "no policies at all" "$fx/pol_empty.json"
+expect_policies refused "total_count says 2 but one listed (page missed)" "$fx/pol_short_page.json"
+expect_policies refused "main as a tag, not a branch" "$fx/pol_main_tag.json"
+expect_policies refused "glob main*" "$fx/pol_glob.json"
+expect_policies refused "reply not JSON" "$fx/pol_garbled.json"
+
+# main() with a stub API. The stub answers the environment read (FAKE_ENV_*) and the branch policy
+# read (FAKE_POL_*), chosen by the URL. HTTP 404 on the environment and a bad policy list are refused.
 estub="$fx/estub"; mkdir -p "$estub"
 cat > "$estub/curl" <<'STUB'
 #!/usr/bin/env bash
-# Stub GitHub API: copies FAKE_ENV_JSON to the -o file and prints FAKE_ENV_CODE.
-out=/dev/null
+# Stub GitHub API: the deployment-branch-policies URL gets FAKE_POL_JSON / FAKE_POL_CODE, anything else
+# gets FAKE_ENV_JSON / FAKE_ENV_CODE. The reply body is copied to the -o file.
+out=/dev/null; url=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
     -w|-H) shift 2 ;;
     -sS|-s) shift ;;
+    http*) url="$1"; shift ;;
     *) shift ;;
   esac
 done
-cp "$FAKE_ENV_JSON" "$out"
-printf '%s' "$FAKE_ENV_CODE"
+if [[ "$url" == */deployment-branch-policies ]]; then
+  cp "$FAKE_POL_JSON" "$out"; printf '%s' "$FAKE_POL_CODE"
+else
+  cp "$FAKE_ENV_JSON" "$out"; printf '%s' "$FAKE_ENV_CODE"
+fi
 STUB
 chmod +x "$estub/curl"
 env_main() { env PATH="$estub:$PATH" GH_TOKEN=t GITHUB_REPOSITORY=NickMonrad/kernel-ai-assistant \
-  FAKE_ENV_JSON="$fx/env_ok.json" "$@"; }
+  FAKE_ENV_JSON="$fx/env_ok.json" FAKE_POL_JSON="$fx/pol_main.json" FAKE_POL_CODE=200 "$@"; }
 
 out="$( (env_main FAKE_ENV_CODE=200 bash "$envcheck" play-release) 2>&1 )" && rc=0 || rc=$?
-if [ "$rc" -eq 0 ] && grep -q "environment check ok" <<<"$out"; then echo "ok: environment main, HTTP 200 and protected"; else echo "FAIL: environment main 200 -> $out"; failures=$((failures + 1)); fi
+if [ "$rc" -eq 0 ] && grep -q "environment check ok" <<<"$out" && grep -q "branch policy check ok" <<<"$out"; then echo "ok: environment main, HTTP 200 and protected, main only"; else echo "FAIL: environment main 200 -> $out"; failures=$((failures + 1)); fi
 out="$( (env_main FAKE_ENV_CODE=404 bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out" && grep -q "HTTP 404" <<<"$out"; then echo "ok: environment main refuses HTTP 404 (missing environment)"; else echo "FAIL: environment main 404 -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_POL_JSON="$fx/pol_main_dev.json" bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "must deploy from main only" <<<"$out"; then echo "ok: environment main refuses main plus dev"; else echo "FAIL: environment main main+dev -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_POL_CODE=403 bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "HTTP 403" <<<"$out"; then echo "ok: environment main refuses when the policy list is unreadable (fail closed)"; else echo "FAIL: environment main policy 403 -> $out"; failures=$((failures + 1)); fi
+out="$( (env_main FAKE_ENV_CODE=200 FAKE_ENV_JSON="$fx/env_no_custom.json" bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
+if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment main refuses all-branches environment"; else echo "FAIL: environment main all-branches -> $out"; failures=$((failures + 1)); fi
 out="$( (env -u GH_TOKEN bash "$envcheck" play-production) 2>&1 )" && rc=0 || rc=$?
 if [ "$rc" -ne 0 ] && grep -q "::error::" <<<"$out"; then echo "ok: environment main refuses without GH_TOKEN"; else echo "FAIL: environment main without token -> $out"; failures=$((failures + 1)); fi
 

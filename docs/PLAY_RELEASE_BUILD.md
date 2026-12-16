@@ -236,6 +236,8 @@ The workflow decodes the keystore and writes the signing properties file and ser
 
 #### Promote a release (`play-promote.yml`)
 
+The step-by-step production runbook (staged rollout, halt criteria, hotfixes, release notes and declaration checks) is in [docs/play-store/production-runbook.md](play-store/production-runbook.md). Start with its **First live use** checklist.
+
 **Play promote** moves a release that is already in Play to the next track. It never rebuilds, re-signs or uploads a bundle, so the build tested on internal is the build that reaches beta and production, with the same versionCode. It is `workflow_dispatch` only and refuses any ref other than `main`, like the upload workflow.
 
 The only allowed path is **internal → beta → production**. Each step is a separate dispatch with its own approval. There is no internal → production step and no step involving closed testing (`alpha`); the guard script refuses both.
@@ -341,7 +343,7 @@ Limits to know about:
 
 ##### Promote a release: one-time setup for `play-production`
 
-Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. GitHub creates an environment named in a job silently, with no protection rules, if it does not exist. So the **Validate promotion** job checks the approval environment before any approval is requested (`scripts/release/play_environment_check.sh`). It refuses unless the environment reads back as HTTP 200 with a required reviewer, `can_admins_bypass` false, and a deployment branch policy. A missing `play-production` therefore stops the run before anything else happens.
+Create **Settings › Environments › New environment › `play-production`** **before the first non-dry dispatch**. GitHub creates an environment named in a job silently, with no protection rules, if it does not exist. So the **Validate promotion** job checks the approval environment before any approval is requested (`scripts/release/play_environment_check.sh`). It refuses unless the environment reads back as HTTP 200 with a required reviewer, `can_admins_bypass` false, and custom branch policies naming exactly `main` (type `branch`). A missing `play-production` therefore stops the run before anything else happens.
 
 | Setting | Value |
 |---|---|
@@ -363,7 +365,7 @@ gh workflow run play-promote.yml --ref main \
   -f rollout=staged -f user_fraction= -f dry_run=true
 ```
 
-Then rerun with `-f dry_run=false` once the plan is right. The job waits for the `play-production` reviewer before it receives any secret.
+Then rerun with `-f dry_run=false` once the plan is right. The job waits for the `play-production` reviewer. It holds no secret, so the reviewer gate is the only stop before the keyless sign-in runs.
 
 #### Bundle only (manual Console upload)
 
