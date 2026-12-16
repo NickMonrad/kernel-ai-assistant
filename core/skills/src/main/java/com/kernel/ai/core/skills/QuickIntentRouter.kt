@@ -174,13 +174,6 @@ class QuickIntentRouter(
 
     // ── Intent prefix normalisation ───────────────────────────────────────────
 
-    /** Strips common conversational prefixes before pattern matching so that
-     *  "I want to turn on the torch" matches the same regex as "turn on the torch". */
-    private val INTENT_PREFIX_RE = Regex(
-        """^(?:(?:i\s+)?(?:want|need|would\s+like)\s+to|can\s+you|could\s+you|please|hey(?:\s+jandal)?)[,\s]+""",
-        RegexOption.IGNORE_CASE,
-    )
-
     /** #2551 — [input] without its leading app-name lead. Internal so the JVM tests can pin the rule directly. */
     internal fun stripWakeLead(input: String): String = stripAppNameLead(input)
 
@@ -4187,7 +4180,7 @@ class QuickIntentRouter(
         ),
         // "I'm looking for a cafe" — assumed nearby. Marked isFallback so non-location queries
         // like "I'm looking for my car keys" can fall through to the classifier / E4B first.
-        // Note: "I need to" is stripped by INTENT_PREFIX_RE before pattern matching, so
+        // Note: "I need to" is stripped by RouterLeads before pattern matching, so
         // "I need to find a gas station" arrives as "find a gas station" — caught by the
         // isFallback catch-all below. "I'm looking for" is NOT stripped.
         IntentPattern(
@@ -4200,7 +4193,7 @@ class QuickIntentRouter(
             isFallback = true,
         ),
         // "find a gas station" / "find an ATM" — catch-all after prefix strip (e.g. "I need to
-        // find a gas station" → "find a gas station" after INTENT_PREFIX_RE strips "I need to").
+        // find a gas station" → "find a gas station" after RouterLeads strips "I need to").
         // Requires article "a/an" to avoid stealing bare "find my way to X" phrases.
         // Negative lookahead blocks navigation nouns so "find a route/way/path to X" can
         // fall through to the navigate_to classifier.
@@ -5862,7 +5855,12 @@ class QuickIntentRouter(
         else -> null
     }
 
-    fun route(input: String): RouteResult = try {
+    /**
+     * [inputMode] is [RouterInputMode.Typed] by default. [RouterInputMode.Voice] is the seam for Actions' voice
+     * preparation (ADR-0023 step 1); that preparation still runs in ActionsViewModel and is not moved here yet.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun route(input: String, inputMode: RouterInputMode = RouterInputMode.Typed): RouteResult = try {
         routeUnguarded(input)
     } catch (_: StackOverflowError) {
         // A pathological input can overflow a regex engine's stack (#2488 review: "ok " repeated). Such input is not a
@@ -5939,8 +5937,9 @@ class QuickIntentRouter(
     }
 
     private fun routeUnguarded(input: String): RouteResult {
-        // #2551 — the wake lead goes first, so every pattern, guard and the classifier see the same stripped text.
-        val trimmed = INTENT_PREFIX_RE.replace(stripWakeLead(input), "")
+        // ADR-0023 step 1 (#2632): the lead step goes first, so every pattern, guard and the classifier see the same
+        // stripped text. Trailing sign-offs and fillers (#2652) are stripped from the same text.
+        val trimmed = RouterLeads.stripTrailingSignOffs(RouterLeads.strip(input).text)
         // #2455 review — a long input that ends in a request to the assistant skips all routing: the LLM answers it.
         if (trimmed.length > LONG_INPUT_CHARS && LONG_INPUT_REQUEST_TAIL_RE.containsMatchIn(trimmed)) {
             return RouteResult.FallThrough(input = trimmed)
@@ -5950,7 +5949,7 @@ class QuickIntentRouter(
             return RouteResult.FallThrough(input = trimmed)
         }
         // #2566 — a negated command at the head of the input is never a command: the LLM answers the whole input.
-        // Checked before INTENT_PREFIX_RE, which strips "can you" and "could you": "could you not set an alarm" is exempt.
+        // Checked before RouterLeads strips the lead, which removes "can you" and "could you": "could you not set an alarm" is exempt.
         if (NEGATED_COMMAND_HEAD_RE.containsMatchIn(stripWakeLead(input))) {
             return RouteResult.FallThrough(input = trimmed)
         }
@@ -6332,19 +6331,10 @@ class QuickIntentRouter(
 
     companion object {
         /**
-         * #2551 — the app-name lead ("Jandal, ", "Hey Jandal, ", "Hey, Jandal, ", "jandal "), stripped once before every
-         * pattern. A bare "list" right after the name ("Jandal list ...") is not a lead: it reads as a list name.
-         */
-        private val WAKE_LEAD_RE = Regex(
-            """^(?:hey[,\s]++)?jandal(?:,\s*+|\s++(?!list\b))""",
-            RegexOption.IGNORE_CASE,
-        )
-
-        /**
          * #2574 — [input] without its leading app-name lead. Public so feature:chat strips the same lead before its
-         * deterministic replies (pronunciation, NZ terms) that the router never sees.
+         * deterministic replies (pronunciation, NZ terms) that the router never sees. The rule lives in [RouterLeads].
          */
-        fun stripAppNameLead(input: String): String = WAKE_LEAD_RE.replace(input.trim(), "")
+        fun stripAppNameLead(input: String): String = RouterLeads.stripWake(input)
 
         /** #2543 — an optional app-name lead before a command: "Jandal, ", "Hey Jandal, ", "Hey, Jandal, ". */
         private const val WAKE_NAME_LEAD = """(?:(?:hey[,\s]++)?jandal[,\s]++)?"""
