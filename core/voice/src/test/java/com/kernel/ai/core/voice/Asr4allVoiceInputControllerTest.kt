@@ -83,6 +83,8 @@ class Asr4allVoiceInputControllerTest {
     @Volatile private var engineGate: CountDownLatch? = null
     /** Test-only: each read blocks on this latch. Holding it keeps a capture live; an unheld reader outruns the engine and reaches its 1 s silence endpoint (10 chunks) within microseconds. */
     @Volatile private var readGate: CountDownLatch? = null
+    /** Test-only: when true the recorder reports RECORDING and its stop() releases [readGate], so a held reader ends only via a supersede halt. */
+    @Volatile private var stopOpensReadGate = false
     private val engineEntered = CountDownLatch(1)
     /** Test-only: holds focus abandonment after it is entered, so a teardown can be parked mid-release. */
     @Volatile private var abandonGate: CountDownLatch? = null
@@ -161,6 +163,8 @@ class Asr4allVoiceInputControllerTest {
         return mockk(relaxed = true) {
             every { state } returns AudioRecord.STATE_INITIALIZED
             every { release() } answers { micReleases.incrementAndGet(); micReleasedSignal.release() }
+            every { recordingState } answers { if (stopOpensReadGate) AudioRecord.RECORDSTATE_RECORDING else AudioRecord.RECORDSTATE_STOPPED }
+            every { stop() } answers { if (stopOpensReadGate) readGate?.countDown() }
             every { read(any<ShortArray>(), any(), any()) } answers {
                 val buf = firstArg<ShortArray>()
                 val read = readCount.incrementAndGet()
@@ -482,11 +486,17 @@ class Asr4allVoiceInputControllerTest {
     }
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
     fun `deselection releases a cold mic immediately and stale release does not block reselection`() =
         runBlocking(Dispatchers.IO) {
             Dispatchers.setMain(UnconfinedTestDispatcher())
             val gate = CountDownLatch(1)
             engineGate = gate
+            // #2664: hold the reader on readGate and make stop() its only release, so the mic is freed only by the
+            // supersede's halt — which sets discard first. The micReleasedSignal handshake therefore proves the
+            // supersede ran, and the stale start returns Cancelled at its attach check instead of racing the gate release.
+            stopOpensReadGate = true
+            readGate = CountDownLatch(1)
             val selectedEngine = MutableStateFlow(VoiceInputEngine.Asr4all)
             val preferences = mockk<VoiceInputPreferences>()
             every { preferences.selectedEngine } returns selectedEngine
@@ -529,6 +539,8 @@ class Asr4allVoiceInputControllerTest {
                 selector.cancelListening((replacement as VoiceInputStartResult.Started).captureSessionId)
                 asr.releaseEngine()
             } finally {
+                stopOpensReadGate = false
+                readGate = null
                 gate.countDown()
                 engineGate = null
                 Dispatchers.resetMain()
