@@ -504,7 +504,7 @@ class QuickIntentRouter(
         """\b(?:cancell?ed|deleted|removed|dismissed|cleared|stopped|turned\s+off|got\s+rid\s+of)\b""",
         RegexOption.IGNORE_CASE,
     )
-    /** Intents that a "I need to …" clause may run (frame 3, D7). */
+    /** Clock intents (frame 3 D7, frame 4 "can I"): they run only with a clock verb at the payload's first token. */
     private val CLOCK_REQUEST_INTENTS = setOf("set_alarm", "set_timer")
     private val TIMER_OR_ALARM_NOUN_RE = Regex("""\b(?:timers?|countdowns?|alarms?)\b""", RegexOption.IGNORE_CASE)
 
@@ -6004,7 +6004,8 @@ class QuickIntentRouter(
      */
     private fun canIRun(payload: String): RouteResult? {
         if (RouterFrames.hasCapabilityMarker(payload)) return null
-        val read = routeUnguarded(payload, regexOnly = true)
+        // L1: guarded as route() guards it, so a smart-home target stays a fall-through here and the frame keeps it.
+        val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
         val intent = (read as? RouteResult.RegexMatch)?.intent ?: (read as? RouteResult.NeedsSlot)?.intent ?: return null
         if (intent.intentName in RouterFrames.CANCEL_INTENTS || riskOf(intent.intentName) == IntentRiskLevel.HIGH) return null
         if (intent.intentName in CLOCK_REQUEST_INTENTS && !RouterFrames.startsWithClockVerb(payload)) return null
@@ -6044,7 +6045,9 @@ class QuickIntentRouter(
             RouterFrames.needToRemainder(leadStripped.text)?.let { payload ->
                 // H2: a joined command after "I need to" runs nothing framed; it falls through unframed (pre-PR).
                 if (RouterFrames.joinedToCommand(payload)) return RouteResult.FallThrough(input = trimmed)
-                val read = routeUnguarded(payload, regexOnly = true)
+                // L1: the frame read goes through the same device guard as route(), so "I need to turn the alarm off" is
+                // guarded to a fall-through and stays framed (Statement) instead of escaping the frame.
+                val read = guardSmartHomeTarget(payload, routeUnguarded(payload, regexOnly = true))
                 val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
                     ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
                         (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))

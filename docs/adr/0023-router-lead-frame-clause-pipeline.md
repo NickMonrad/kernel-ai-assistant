@@ -511,12 +511,16 @@ Answered, 13 Dec 2026:
     1. X is a plain `RegexMatch` or `NeedsSlot`, read from the payload after "can I" (regex only), as in D7. A clock
        intent (`set_alarm`, `set_timer`) also needs a clock verb at X's first token.
     2. The intent's contracted risk is not `HIGH` (the rule in D7 below).
-    3. X and cancel or stop of an alarm or timer are excluded as in D7: a cancel or stop stays a Question. (Not in the owner's
-       list. It is carried over from the D7 amendment, so destructive clock intents stay framed. Owner to confirm.)
+    3. X is not a cancel or stop of an alarm or timer (the D7 amendment, carried over; owner to confirm). A cancel or
+       stop stays a Question.
     4. X holds no **capability marker**. The markers are: "from here", "on this", "on here", "on my phone",
        "through / with / using Jandal", "through / with / using you", "through / with / using the app", "from the lock
-       screen", "while …", "without …", "at once", "at the same time", "more than one". (Two or more things "at once"
+       screen", "while" before a clause ("while the…", "while I…", "while it…", "while you…", "while my…", and the other
+       subjects listed in the router; "for a while" is not a marker), "without …", "at once", "at the same time", "more than one". (Two or more things "at once"
        is covered by "at once".)
+
+    Adverbs ("just", "also", "really", "still", "now", "ever", "even", "actually"), "please", "quickly" and "go ahead
+    and" may sit between "can I" and the command; they are stripped from the payload before it is read.
 
     Otherwise it stays a framed `Question`. Examples that run: "can I set a timer for 5 minutes", "can I play some
     music", "can I add eggs to the shopping list", "can I turn on the torch". Examples that stay a Question: "can I set
@@ -531,7 +535,8 @@ Answered, 13 Dec 2026:
     to X" runs when X is a plain command, a RegexMatch or a NeedsSlot, e.g. "I need to find a pharmacy" →
     `find_nearby`, "I need to add milk to the shopping list" → `add_to_list`. Only destructive clock intents stay a
     Statement: cancelling or stopping an alarm or timer (`cancel_alarm`, `cancel_timer`, `cancel_timer_named`). Frame 3
-    is updated to match.
+    is updated to match. The "need to" head also takes adverbs ("I really need to", "I just gotta") and the gotta forms
+    ("I gotta", "I've gotta", "I've got to"), so the same rules apply to them.
   - **Owner amendment, 17 Dec 2026 (HIGH risk, rule A).** A HIGH-risk intent never runs straight from "I need to / have
     to / I've got to X", or from "can I X" (D6). The contracted risk is read from `IntentContractRegistry.riskLevel`,
     not a hard-coded list. Today the HIGH intents are `make_call`, `send_sms`, `send_email` and

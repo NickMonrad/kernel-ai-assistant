@@ -25,7 +25,7 @@ object RouterLeads {
 
     /**
      * "I want to" and "I'd like to" are politeness. "I need to", "I have to" and "I've got to" are not leads: they go to
-     * frame 3 (ADR-0023, D7), where only a set_alarm or set_timer payload runs.
+     * frame 3 (ADR-0023, D7), where the payload runs unless it is a cancel or stop of an alarm or timer, or a HIGH intent.
      */
     private val POLITE_RE = Regex(
         """^(?:please|hey(?:\s+jandal)?|(?:i\s+)?want\s+to|i\s+would\s+like\s+to|i['’]d\s+like\s+to|(?:can|could|would)\s+you|(?:can['’]?t|couldn['’]?t|won['’]?t)\s+you(?:\s+just)?)(?:,\s*|\s+)""",

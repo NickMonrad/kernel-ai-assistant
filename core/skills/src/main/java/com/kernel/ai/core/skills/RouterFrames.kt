@@ -49,11 +49,22 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
-    /** Frame 3 (D7). "I need to", "I have to" and "I've got to" before a clause that the frame reads for `set_alarm` or `set_timer`. */
+    /**
+     * Frame 3 (D7, owner 17 Dec 2026). The "need to" head: "I need to", "I have to", "I've got to", "I gotta", "I've gotta",
+     * with an optional adverb ("I really need to", "I just gotta"). The clause after it is read by the frame. A cancel or stop
+     * stays a Statement, and a HIGH intent never runs from here (rule A).
+     */
     private val NEED_TO_HEAD_RE = Regex(
-        """^(?:i\s+(?:need|have)\s+to|i['’]ve\s+got\s+to)\s+(\S.*)$""",
+        """^(?:i\s+$ANY_ADVERB(?:need|have)\s+to|i(?:['’]ve\s+|\s+)$ANY_ADVERB(?:got\s+to|gotta))\s+(\S.*)$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Adverbs allowed before a "need to" head (frame 3, M2). */
+    private const val ANY_ADVERB = "(?:(?:really|just|also|actually|still|now|definitely|seriously)\\s+)*"
+
+    /** Adverbs and phrases allowed after "can I" before the command (frame 4, M1 and M2). */
+    private const val CAN_I_ADVERB =
+        "(?:(?:just|also|really|ever|now|still|even|actually|please|quickly|definitely|seriously)\\s+|go\\s+ahead\\s+and\\s+)*"
 
     /** Command verbs that start a command clause. Shared by the question head and the joined-command check (H2). */
     private const val COMMAND_HEAD =
@@ -64,7 +75,7 @@ internal object RouterFrames {
     /** Frame 4. A question about acting: "should I", "did I", "how do I", "what happens if I", "can I" before a command verb. */
     private val QUESTION_ABOUT_ACTING_RE = Regex(
         """^(?:should|did|can|how\s+(?:do|can)|what\s+happens\s+if|what\s+if)\s+i\s+""" +
-            """(?:(?:just|also|really|ever|now|still|even|actually)\s+)*""" +
+            """$CAN_I_ADVERB""" +
             """(?:$COMMAND_HEAD)\b""",
         RegexOption.IGNORE_CASE,
     )
@@ -154,7 +165,7 @@ internal object RouterFrames {
     fun canIPayload(clause: String): String? =
         CAN_I_PAYLOAD_RE.matchEntire(withoutAdjunct(clause).trim())?.groupValues?.get(1)?.trim()
 
-    private val CAN_I_PAYLOAD_RE = Regex("""^can\s+i\s+(\S.*)$""", RegexOption.IGNORE_CASE)
+    private val CAN_I_PAYLOAD_RE = Regex("""^can\s+i\s+$CAN_I_ADVERB(\S.*)$""", RegexOption.IGNORE_CASE)
 
     /**
      * Capability markers (owner 17 Dec 2026): a "can I" payload with one of these asks about a capability (here, at once,
@@ -162,7 +173,8 @@ internal object RouterFrames {
      */
     private val CAPABILITY_MARKER_RE = Regex(
         """\b(?:from\s+here|on\s+(?:this|here)|on\s+my\s+phone|(?:through|with|using)\s+(?:jandal|you|the\s+app)""" +
-            """|from\s+the\s+lock\s+screen|while|without|at\s+once|at\s+the\s+same\s+time|more\s+than\s+one)\b""",
+            """|from\s+the\s+lock\s+screen|while\s+(?:the|i|it|you|my|we|this|that|they|he|she|someone|there)\b""" +
+            """|without|at\s+once|at\s+the\s+same\s+time|more\s+than\s+one)\b""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -172,6 +184,6 @@ internal object RouterFrames {
     /** True when [text] starts with a negated command head (frame 2). The bypass uses it for the pre-PR negation check. */
     fun negatedHead(text: String): Boolean = NEGATED_COMMAND_HEAD_RE.containsMatchIn(text)
 
-    /** Cancel intents that a "I need to …" statement never runs, even with the D7 switch on (#2671 F1). */
+    /** Cancel and stop intents that a "I need to …" or "can I …" clause never runs (D7 amendment, 17 Dec 2026). */
     val CANCEL_INTENTS: Set<String> = setOf("cancel_alarm", "cancel_timer", "cancel_timer_named")
 }

@@ -411,4 +411,101 @@ class RouterFramesTest {
             else -> null
         }
     }
+
+    @Nested
+    @DisplayName("Final review (17 Dec): adverbs, need-to variants, smart-home guard, while")
+    inner class FinalReview {
+
+        private fun intentName(r: RouteResult): String? = when (r) {
+            is RouteResult.RegexMatch -> r.intent.intentName
+            is RouteResult.NeedsSlot -> r.intent.intentName
+            else -> null
+        }
+
+        @Test
+        fun `M1 can I just set a timer runs set_timer`() {
+            assertEquals("set_timer", intentName(router.route("can I just set a timer for 5 minutes")))
+        }
+
+        @Test
+        fun `M1 can I also set an alarm for 7 runs the set_alarm path`() {
+            assertEquals("set_alarm", intentName(router.route("can I also set an alarm for 7")))
+        }
+
+        @Test
+        fun `M1 can I just stop the timer stays a question`() {
+            assertFrame("can I just stop the timer", FallThroughFrame.Question)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "I really need to cancel the alarm",
+                "I just need to stop the timer",
+                "I gotta cancel the alarm",
+                "I've gotta stop the alarm",
+                "I really gotta stop the timer",
+                "I've got to cancel my timer",
+            ],
+        )
+        fun `M2 a cancel or stop under any need-to variant stays a statement`(input: String) {
+            assertFrame(input, FallThroughFrame.Statement)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "I really need to call mum",
+                "I gotta call mum",
+                "I've gotta email Sarah the invoice",
+                "I just need to text Sarah running late",
+            ],
+        )
+        fun `M2 a HIGH intent under any need-to variant is a statement`(input: String) {
+            assertFrame(input, FallThroughFrame.Statement)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "can I please call mum",
+                "can I quickly text Sarah running late",
+                "can I go ahead and call mum",
+            ],
+        )
+        fun `M2 a HIGH intent under can I with a please, quickly or go ahead is a question`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+
+        @Test
+        fun `M2 a plain command under a need-to variant still runs`() {
+            assertEquals("add_to_list", intentName(router.route("I really need to add milk to the shopping list")))
+        }
+
+        @Test
+        fun `L1 can I turn the alarm off is framed and runs nothing`() {
+            assertFrame("can I turn the alarm off", FallThroughFrame.Question)
+        }
+
+        @Test
+        fun `L1 I need to turn the alarm off is framed and runs nothing`() {
+            assertFrame("I need to turn the alarm off", FallThroughFrame.Statement)
+        }
+
+        @Test
+        fun `L3 while as a duration is not a capability marker`() {
+            assertFalse(RouterFrames.hasCapabilityMarker("set a timer for a while"))
+            assertFalse(RouterFrames.hasCapabilityMarker("set a timer for a while please"))
+        }
+
+        @Test
+        fun `L3 while before a clause still is a marker`() {
+            assertTrue(RouterFrames.hasCapabilityMarker("play music while the timer is running"))
+        }
+
+        @Test
+        fun `can you set a timer stays unchanged`() {
+            assertEquals("set_timer", intentName(router.route("can you set a timer for 5 minutes")))
+        }
+    }
 }
