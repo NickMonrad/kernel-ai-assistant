@@ -120,6 +120,17 @@ revision 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd)
   Upstream MODEL_CARD: https://huggingface.co/rhasspy/piper-voices/blob/5041a7a49ae5b3a0f30e6837769eb03fdbb231bd/en/en_GB/northern_english_male/medium/MODEL_CARD
   Upstream licence question for this voice (rhasspy/piper-voices discussion #113) remains open.
 
+Piper voice "Jenny (Dioco)" (rhasspy/piper-voices en_GB-jenny_dioco-medium,
+  revision 5041a7a49ae5b3a0f30e6837769eb03fdbb231bd)
+  Voice: Jenny (Dioco). Trained on the Jenny TTS dataset by Dioco, recorded by Jenny,
+  https://github.com/dioco-group/jenny-tts-dataset (README terms: attribution required;
+  commercial use permitted). The dataset is Dioco's; Jandal does not claim it.
+  Base model: en_US-lessac-medium, trained on the Blizzard 2013 Lessac dataset. That dataset is
+  licensed for research use only, and the Piper project holds no permission from its rights
+  holders. These weights are fine-tuned from that base (pre-retrain version), converted to
+  ONNX and repackaged for sherpa-onnx.
+  Upstream MODEL_CARD: https://huggingface.co/rhasspy/piper-voices/blob/5041a7a49ae5b3a0f30e6837769eb03fdbb231bd/en/en_GB/jenny_dioco/medium/MODEL_CARD
+
 Inflect Micro v2 (owensong/Inflect-Micro-v2-ONNX)
   Licensed under the Apache License, Version 2.0 (upstream model repository)
   https://github.com/owensong/Inflect-Micro-v2-ONNX

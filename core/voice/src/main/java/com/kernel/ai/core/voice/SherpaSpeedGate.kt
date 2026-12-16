@@ -21,14 +21,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SPEED_GATE_TAG = "SherpaSpeedGate"
 
-/** Median synthesis RTF of the high voice above which the device counts as slow (#2267). */
-internal const val SHERPA_SLOW_MEDIAN_RTF = 0.8
+/**
+ * Median synthesis RTF of the high voice above which the device counts as slow (#2267).
+ * Set between the measured fast and slow phones: the S23U measured 0.50 to 0.51 (three clean runs), the S21 0.71 to 0.73.
+ * The 0.96 S23U figure came from a Gemma load competing for the CPU and is not a device speed (#2267 comments).
+ */
+internal const val SHERPA_SLOW_MEDIAN_RTF = 0.6
 
 /**
- * Shadow mode (#2267): the gate measures, stores and logs, but its decision does not pick the voice while this is false.
- * An undecided phone then speaks the high voice, as before the gate. Turn it on only after the device matrix in the PR.
+ * Applies the speed gate decision (#2267, Build 14). On, a slow phone defaults to the medium voice when its pack is on disk,
+ * and a fast phone keeps the high voice. Off, the gate only measures and logs (shadow mode) and the high voice is used.
  */
-const val SHERPA_SPEED_GATE_APPLY_DECISION = false
+const val SHERPA_SPEED_GATE_APPLY_DECISION = true
 
 /** The default voice on a slow device: the medium Jenny Dioco pack. The high voice (Cori) stays the default elsewhere. */
 internal val SHERPA_SLOW_DEFAULT_VOICE: SherpaPiperVoice = SherpaPiperVoice.JennyDioco
@@ -112,7 +116,8 @@ internal fun sherpaSpeedGateMedian(rtfs: List<Double>): Double? {
  * The voice a reply uses without a per-request override. A user's explicit choice always wins. With [applyDecision] off the
  * gate never changes the voice: the high voice is used (shadow mode, #2267). With it on, the medium voice is the safe default
  * while no decision is stored and its pack is on disk (#2370), and a slow decision picks it. Release builds only offer voices
- * marked releaseVisible, so the medium voice falls back to the high voice there until it is release-visible.
+ * marked releaseVisible; Jenny (Dioco) is release-visible under the owner decision of 13 Dec 2026, so release builds pick it
+ * the same way as debug builds. If the medium voice is ever hidden again, the release guards fall back to the high voice.
  */
 internal fun sherpaVoiceFor(
     explicit: SherpaPiperVoice?,
@@ -135,8 +140,8 @@ internal fun sherpaVoiceFor(
  *
  * [voiceForSpeech] never measures and never waits on a measurement. [measureIfUndecided] is the only measuring entry point.
  * It waits until the engine and the reply path have been idle for [settleMs], checks the device is not hot, runs the warm-up,
- * and discards the result if anything became busy while it ran: a contended RTF is not a device speed. A fast result is
- * stored at once; a slow or failed one is stored only once a second, separate measurement agrees.
+ * and discards the result if anything became busy while it ran: a contended RTF is not a device speed. A decision, fast or
+ * slow, is stored only when two consecutive idle measurements agree; on disagreement the newer result replaces the candidate.
  */
 @Singleton
 class SherpaSpeedGate(
@@ -308,26 +313,23 @@ class SherpaSpeedGate(
     }
 
     /**
-     * Stores a fast result at once. A slow or failed result is held as a candidate and stored only when a second, separate
-     * measurement of the same version and pack is also slow, so one loaded or hot window cannot pick the medium voice (#2267).
+     * Stores a decision only when two consecutive idle measurements of the same version and pack agree, fast or slow, so one
+     * loaded or hot window cannot pick a voice (#2267). On disagreement the newer result replaces the candidate. A confirmed
+     * slow decision keeps the minimum of the two medians; a confirmed fast decision keeps the maximum.
      */
     private suspend fun record(result: SherpaSpeedGateResult): SherpaSpeedGateResult? {
-        if (!result.slow) {
-            saveCandidate(null)
-            saveDecision(result)
-            return result
-        }
         val earlier = readCandidate()?.takeIf {
-            it.versionCode == result.versionCode && it.packStamp == result.packStamp && it.slow
+            it.versionCode == result.versionCode && it.packStamp == result.packStamp
         }
-        if (earlier == null) {
+        if (earlier == null || earlier.slow != result.slow) {
             saveCandidate(result)
-            Log.i(SPEED_GATE_TAG, "Speed gate: slow result held; the next idle measurement decides")
+            Log.i(SPEED_GATE_TAG, "Speed gate: result held (slow=${result.slow}); the next idle measurement decides")
             return null
         }
+        val medians = listOfNotNull(earlier.medianRtf, result.medianRtf)
         val confirmed = SherpaSpeedGateResult(
             versionCode = result.versionCode,
-            medianRtf = listOfNotNull(earlier.medianRtf, result.medianRtf).minOrNull(),
+            medianRtf = if (result.slow) medians.minOrNull() else medians.maxOrNull(),
             packStamp = result.packStamp,
         )
         saveCandidate(null)

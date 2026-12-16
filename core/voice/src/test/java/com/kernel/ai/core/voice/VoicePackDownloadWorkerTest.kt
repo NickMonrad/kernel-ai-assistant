@@ -23,7 +23,7 @@ class VoicePackDownloadWorkerTest {
         every { context.getSystemService(Context.NOTIFICATION_SERVICE) } returns notificationManager
 
         val inputData = Data.Builder()
-            .putString(KEY_VOICE_NAME, SherpaPiperVoice.JennyDioco.name)
+            .putString(KEY_VOICE_NAME, SherpaPiperVoice.SemaineMedium.name)
             .putString(KEY_VOICE_DOWNLOAD_URL, "not a URL")
             .build()
         val workerParameters = mockk<WorkerParameters>(relaxed = true)
