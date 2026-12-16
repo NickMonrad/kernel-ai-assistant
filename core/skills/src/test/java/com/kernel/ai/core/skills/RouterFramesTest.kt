@@ -4,6 +4,7 @@ import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 import com.kernel.ai.core.skills.QuickIntentRouter.IntentClassifier
 import com.kernel.ai.core.skills.QuickIntentRouter.RouteResult
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -44,13 +45,20 @@ class RouterFramesTest {
         val fall = result as RouteResult.FallThrough
         assertEquals(expected, fall.frame, "frame for '$input'")
         assertNull(fall.bestGuess, "a framed fall-through has no best guess for '$input'")
-        assertTrue(spy.calls.none { it.equals(input, ignoreCase = true) }, "classifier saw framed clause '$input'")
+        assertTrue(spy.calls.isEmpty(), "classifier was called for framed input '$input': ${spy.calls}")
     }
 
-    private fun assertNoCommand(input: String) {
+    /** Not framed: the route either runs, or falls through without a frame. */
+    private fun assertNotFramed(input: String, router: QuickIntentRouter = this.router) {
         val result = router.route(input)
-        val ran = result is RouteResult.RegexMatch || result is RouteResult.ClassifierMatch
-        assertTrue(!ran, "'$input' must not run a command, got $result")
+        assertFalse(result is RouteResult.FallThrough && result.frame != null, "'$input' must not be framed, got $result")
+    }
+
+    /** Joined to a command by a separator: an unframed fall-through, as before this PR (until the PR 6 clause split). */
+    private fun assertJoinedFallThrough(input: String) {
+        val result = router.route(input)
+        assertTrue(result is RouteResult.FallThrough && result.frame == null && result.bestGuess == null,
+            "'$input' should be an unframed fall-through, got $result")
     }
 
     @Nested
@@ -166,6 +174,61 @@ class RouterFramesTest {
         fun `a question without an acting verb is not framed`() {
             val result = router.route("when is my next alarm")
             assertTrue(result !is RouteResult.FallThrough || result.frame == null, "got $result")
+        }
+    }
+
+    @Nested
+    @DisplayName("Question head is I + should / did / can / how / what if only (H1)")
+    inner class QuestionHeadLimits {
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(strings = ["can we play some music", "shall we play some music", "could I set an alarm for 6am"])
+        fun `these are not framed`(input: String) {
+            assertNotFramed(input)
+        }
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(strings = ["should I set an alarm", "did I set an alarm"])
+        fun `these are framed as questions`(input: String) {
+            assertFrame(input, FallThroughFrame.Question)
+        }
+    }
+
+    @Nested
+    @DisplayName("A frame head joined to a command is not framed (H2)")
+    inner class JoinedCommands {
+
+        @ParameterizedTest(name = "[{index}] {0}")
+        @ValueSource(
+            strings = [
+                "don't play that, play some jazz",
+                "don't call mum, call dad",
+                "no, don't set it for 7, set it for 8",
+                "you didn't set my alarm, set it for 7 please",
+                "I've got to be up at 5 so set an alarm for 4:30",
+                "I have to leave at 7, can you remind me at 6:30",
+                "I have to wake up at 6, set an alarm",
+            ],
+        )
+        fun `joined to a command falls through unframed`(input: String) {
+            assertJoinedFallThrough(input)
+        }
+    }
+
+    @Nested
+    @DisplayName("Adjuncts and the bypass switch")
+    inner class AdjunctsAndBypass {
+
+        @Test
+        fun `three leading adjuncts still reach the negation`() {
+            assertFrame("tomorrow at 5 don't cancel the alarm", FallThroughFrame.Negation)
+        }
+
+        @Test
+        fun `the debug bypass skips the frame steps`() {
+            val bypassed = QuickIntentRouter(classifier = null, frameBypass = { true })
+            val result = bypassed.route("don't cancel the alarm")
+            assertFalse(result is RouteResult.FallThrough && result.frame != null, "bypass must not frame, got $result")
         }
     }
 

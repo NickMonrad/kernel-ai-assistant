@@ -1,5 +1,8 @@
 package com.kernel.ai.core.skills
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.provider.Settings
 import com.kernel.ai.core.skills.QuickIntentRouter.FallThroughFrame
 
 /**
@@ -52,19 +55,41 @@ internal object RouterFrames {
         RegexOption.IGNORE_CASE,
     )
 
+    /** Command verbs that start a command clause. Shared by the question head and the joined-command check (H2). */
+    private const val COMMAND_HEAD =
+        "set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|" +
+            "remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|" +
+            "email|open|navigate|wake|tell|find|check|show|get\\s+rid"
+
     /** Frame 4. A question about acting: "should I", "did I", "how do I", "what happens if I", "can I" before a command verb. */
     private val QUESTION_ABOUT_ACTING_RE = Regex(
-        """^(?:should|shall|do|did|can|could|would|will|how\s+(?:do|should|can|would)|what\s+happens\s+if|what\s+if)\s+(?:i|we)\s+""" +
+        """^(?:should|did|can|how\s+(?:do|can)|what\s+happens\s+if|what\s+if)\s+i\s+""" +
             """(?:(?:just|also|really|ever|now|still|even|actually)\s+)*""" +
-            """(?:set|setting|cancel|cancelling|stop|stopping|delete|remove|clear|dismiss|add|create|make|start|book|schedule|remind|text|send|call|play|turn|switch|enable|disable|save|note|write|reset|pause|end|ring|dial|message|email|open|get\s+rid)\b""",
+            """(?:$COMMAND_HEAD)\b""",
         RegexOption.IGNORE_CASE,
     )
 
-    /** The clause with its leading adjunct removed, for the head checks. */
+    /** The debug-only settings key that bypasses the frame steps (ADR-0023 migration). Set to 1 with adb to compare. */
+    const val BYPASS_SETTING = "jandal_router_frames_bypass"
+
+    /** True only in a debuggable build with [BYPASS_SETTING] = 1. Release builds ignore the setting (as #2641 does). */
+    fun bypassEnabled(context: Context): Boolean {
+        if (!BuildConfig.DEBUG || (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return false
+        return try {
+            Settings.Global.getInt(context.contentResolver, BYPASS_SETTING, 0) == 1
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** The clause with its leading adjunct removed, up to three adjuncts ("tomorrow at 5 don't cancel the alarm"). */
     fun withoutAdjunct(clause: String): String {
-        val text = clause.trim()
-        val match = ADJUNCT_RE.find(text) ?: return text
-        return text.substring(match.range.last + 1).trim()
+        var text = clause.trim()
+        repeat(3) {
+            val match = ADJUNCT_RE.find(text) ?: return text
+            text = text.substring(match.range.last + 1).trim()
+        }
+        return text
     }
 
     /** Frame 3 (D7): the payload's own first token is a clock verb, so its set_alarm or set_timer match starts at its start. */
@@ -76,12 +101,38 @@ internal object RouterFrames {
     /** True when [payload] (frame 3, D7) starts with a clock verb, so a clock match begins at its first token. */
     fun startsWithClockVerb(payload: String): Boolean = CLOCK_PAYLOAD_HEAD_RE.containsMatchIn(payload.trim())
 
-    /** The frame that owns [clause], or null when no frame 2 to 4 applies. Regex only; the classifier never sees [clause]. */
-    fun frameOf(clause: String, politeQuestion: Boolean): FallThroughFrame? {
+    /**
+     * A separator, then a command head ("don't call mum, call dad", "…so set an alarm"). When a frame head is joined to
+     * a command this way, the clause is not framed and falls through unframed, as before this PR, until the PR 6 clause split.
+     */
+    private val JOINED_COMMAND_RE = Regex(
+        """(?:,|;|\s(?:so|but|and|then)\s)\s*(?:(?:can|could|would|will|please)\s+)?(?:you\s+)?(?:$COMMAND_HEAD)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** True when [text] holds a separator followed by a command head (see [JOINED_COMMAND_RE]). */
+    fun joinedToCommand(text: String): Boolean = JOINED_COMMAND_RE.containsMatchIn(text)
+
+    /** What a clause with a frame head is: framed (no command runs), or joined to a command (unframed fall-through). */
+    sealed interface Verdict {
+        data class Framed(val frame: FallThroughFrame) : Verdict
+        data object Joined : Verdict
+    }
+
+    /** The verdict for [clause] (frames 2 to 4), or null when no frame owns it. Regex only. */
+    fun verdictOf(clause: String, politeQuestion: Boolean): Verdict? {
         val head = withoutAdjunct(clause)
-        if (!politeQuestion && NEGATED_COMMAND_HEAD_RE.containsMatchIn(head)) return FallThroughFrame.Negation
-        if (PAST_CLOCK_STATEMENT_RE.containsMatchIn(head)) return FallThroughFrame.Statement
-        if (QUESTION_ABOUT_ACTING_RE.containsMatchIn(head)) return FallThroughFrame.Question
+        val (frame, end) = frameHead(head, politeQuestion) ?: return null
+        return if (JOINED_COMMAND_RE.containsMatchIn(head.substring(end))) Verdict.Joined else Verdict.Framed(frame)
+    }
+
+    /** The frame whose head starts [head], with the index just past the head match. */
+    private fun frameHead(head: String, politeQuestion: Boolean): Pair<FallThroughFrame, Int>? {
+        if (!politeQuestion) {
+            NEGATED_COMMAND_HEAD_RE.find(head)?.let { return FallThroughFrame.Negation to it.range.last + 1 }
+        }
+        PAST_CLOCK_STATEMENT_RE.find(head)?.let { return FallThroughFrame.Statement to it.range.last + 1 }
+        QUESTION_ABOUT_ACTING_RE.find(head)?.let { return FallThroughFrame.Question to it.range.last + 1 }
         return null
     }
 
@@ -90,4 +141,10 @@ internal object RouterFrames {
      * The caller decides whether that clause is a direct request.
      */
     fun needToRemainder(clause: String): String? = NEED_TO_HEAD_RE.matchEntire(withoutAdjunct(clause))?.groupValues?.get(1)?.trim()
+
+    /**
+     * OWNER DECISION PENDING (ADR-0023 D7, #2671 review): does "I need to <non-clock command>" run the command? False: it
+     * is a Statement, nothing runs. True: a regex match on the payload runs. Changing this is the whole decision.
+     */
+    const val NEED_TO_RUNS_OTHER_COMMANDS = false
 }

@@ -86,6 +86,8 @@ class QuickIntentRouter(
     private val similarityThreshold: Float = 0.85f,
     private val intentContractRegistry: com.kernel.ai.core.skills.intent.IntentContractRegistry? = null,
     private val clock: () -> LocalDateTime = { LocalDateTime.now() },
+    /** Debug-only bypass of the frame steps (ADR-0023 migration; see [RouterFrames.bypassEnabled]). Default off. */
+    private val frameBypass: () -> Boolean = { false },
 ) {
 
     /** The router's clock as a [java.time.Clock] for [extractCalendarHints] (#2623: no hidden system clock). */
@@ -6002,15 +6004,22 @@ class QuickIntentRouter(
         // negation too. A polite "can / could / would you" lead is exempt from negation, as before.
         // Frame 3 (D7): "I need to set an alarm for 7" is a direct request when the clause after it is a set_alarm or
         // set_timer payload. The clause is read regex only, so the payload never reaches the classifier.
-        RouterFrames.needToRemainder(leadStripped.text)?.let { payload ->
-            val read = routeUnguarded(payload, regexOnly = true)
-            val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
-                ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
-                    (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))
-            return if (clockRequest) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
-        }
-        RouterFrames.frameOf(leadStripped.text, leadStripped.politeQuestion)?.let { frame ->
-            return RouteResult.FallThrough(input = trimmed, frame = frame)
+        if (!frameBypass()) {
+            RouterFrames.needToRemainder(leadStripped.text)?.let { payload ->
+                // H2: a joined command after "I need to" runs nothing framed; it falls through unframed (pre-PR).
+                if (RouterFrames.joinedToCommand(payload)) return RouteResult.FallThrough(input = trimmed)
+                val read = routeUnguarded(payload, regexOnly = true)
+                val clockRequest = RouterFrames.startsWithClockVerb(payload) &&
+                    ((read is RouteResult.RegexMatch && read.intent.intentName in CLOCK_REQUEST_INTENTS) ||
+                        (read is RouteResult.NeedsSlot && read.intent.intentName in CLOCK_REQUEST_INTENTS))
+                val runsOther = RouterFrames.NEED_TO_RUNS_OTHER_COMMANDS && read is RouteResult.RegexMatch
+                return if (clockRequest || runsOther) read else RouteResult.FallThrough(input = trimmed, frame = FallThroughFrame.Statement)
+            }
+            when (val verdict = RouterFrames.verdictOf(leadStripped.text, leadStripped.politeQuestion)) {
+                is RouterFrames.Verdict.Framed -> return RouteResult.FallThrough(input = trimmed, frame = verdict.frame)
+                RouterFrames.Verdict.Joined -> return RouteResult.FallThrough(input = trimmed)
+                null -> Unit
+            }
         }
         // #2217 — a past-tense cancel is never a request to create or cancel anything: the LLM answers it.
         if (PAST_CANCEL_RE.containsMatchIn(trimmed) && TIMER_OR_ALARM_NOUN_RE.containsMatchIn(trimmed)) {
