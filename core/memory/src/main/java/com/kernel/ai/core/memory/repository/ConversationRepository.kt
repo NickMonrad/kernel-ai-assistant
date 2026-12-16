@@ -114,6 +114,11 @@ class ConversationRepository @Inject constructor(
             userMsgId
         }
 
+    /** Saves a framed user message's hand-off text, which the engine keeps in place of the message (#2668). */
+    suspend fun saveEngineContent(userMsgId: String, engineContent: String) {
+        messageDao.updateEngineContent(userMsgId, engineContent)
+    }
+
     /** Clears the in-flight marker when its turn ends, whatever the outcome. Only clears [userMsgId]'s marker (#2389). */
     suspend fun clearPendingReply(conversationId: String, userMsgId: String) {
         conversationDao.clearPendingReply(conversationId, userMsgId)

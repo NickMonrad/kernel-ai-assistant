@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "KernelAI"
 
@@ -93,12 +95,36 @@ class KernelAIToolSet @Inject constructor(
 
     private val loadSkillResultBudget = AtomicReference<LoadSkillResultBudget?>(null)
 
-    /** The mutating-tool gate for the current turn, or null for an ordinary turn (ADR 0023, PR 2a). */
+    /**
+     * The mutating-tool gate for the turn whose generation is running, or null for an ordinary turn (ADR 0023, PR 2a).
+     * ChatViewModel arms it for exactly one turn's generation and clears it after, under its generation-gate lock
+     * (#2668). Tool calls only run during a generation, so this is the gate of the turn that issued the call.
+     */
     @Volatile
     private var framedTurnGate: FramedTurnGate? = null
 
-    /** Sets the gate for the turn about to run. ChatViewModel sets it each turn; null clears it. */
-    fun setFramedTurnGate(gate: FramedTurnGate?) {
+    /**
+     * Serialises framed-gate owners. The lock is on this singleton, so two chat ViewModels that share it (for example a
+     * chat opened from Actions while another chat's framed turn is still running) cannot interleave their generations (#2668).
+     */
+    private val framedGateMutex = Mutex()
+
+    /**
+     * Runs [block] with [gate] armed as the framed gate, then clears it. Tool calls run only inside a generation, so each
+     * tool call sees the gate of the turn whose generation is running (#2668). Waits while another owner holds the gate.
+     */
+    suspend fun <T> withFramedTurnGate(gate: FramedTurnGate?, block: suspend () -> T): T =
+        framedGateMutex.withLock {
+            framedTurnGate = gate
+            try {
+                block()
+            } finally {
+                framedTurnGate = null
+            }
+        }
+
+    /** Sets the gate directly. Production code arms it only through [withFramedTurnGate]; tests may set it. */
+    internal fun setFramedTurnGate(gate: FramedTurnGate?) {
         framedTurnGate = gate
     }
     private val safeModelTestRunIntents = setOf("get_stopwatch_status")
@@ -449,9 +475,9 @@ class KernelAIToolSet @Inject constructor(
         )
     }
 
-    fun resetTurnState(userMessage: String? = null, framedTurn: FramedTurnGate? = null) {
+    /** Resets per-turn state. The framed gate is not touched here: it is armed per generation (#2668). */
+    fun resetTurnState(userMessage: String? = null) {
         turnUserMessage = userMessage
-        framedTurnGate = framedTurn
         unknownIntentHintsThisTurn = 0
         terminalToolIsNoAction = false
         actionExecutedThisTurn = false
