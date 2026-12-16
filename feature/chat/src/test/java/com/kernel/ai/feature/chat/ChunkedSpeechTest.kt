@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -271,5 +272,27 @@ class ChunkedSpeechTest {
     @Test
     fun `a closing brace after a full stop gets no second full stop`() {
         assertEquals("it is ready.}", shapeSpeechChunkForPlayback("it is ready.}", SpeechChunkBoundaryType.FORCED))
+    }
+
+    // #2651: the heat start rule speaks the chunker's first chunk, so the cut never splits a value.
+
+    @Test
+    fun `firstSpeechChunk does not cut inside a decimal number`() {
+        val chunk = firstSpeechChunk("It's 12.5 degrees in Auckland today and sunny. Rain is later in the evening.")
+        assertTrue(chunk.contains("12.5"), "the cut split the number: $chunk")
+        assertFalse(chunk.contains("Rain"), "the cut did not stop at the sentence end: $chunk")
+    }
+
+    @Test
+    fun `firstSpeechChunk keeps a whole price`() {
+        val chunk = firstSpeechChunk("The total comes to $4.99 for the whole bundle today. The price may change later.")
+        assertTrue(chunk.contains("$4.99"), "the cut split the price: $chunk")
+        assertFalse(chunk.contains("may change"), "the cut did not stop at the sentence end: $chunk")
+    }
+
+    @Test
+    fun `firstSpeechChunk returns normalized text without raw markdown`() {
+        val chunk = firstSpeechChunk("**Important** notice for you today and tomorrow. It explains the whole change.")
+        assertFalse(chunk.contains("*"), "raw markdown survived the cut: $chunk")
     }
 }

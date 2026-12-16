@@ -6328,12 +6328,18 @@ class ChatViewModel @Inject constructor(
             return
         }
 
-        // #2651: speech that starts at CRITICAL heat speaks only the first sentence, then the notice, as the
-        // mid-reply rule does (#2579). The notice's own speech is excluded, so it never re-triggers.
+        // #2651: speech that starts at CRITICAL heat speaks only the first chunk, then the notice, as the
+        // mid-reply rule does (#2579). The notice's own speech is excluded, so it never re-triggers. A pending
+        // slot or did-you-mean question is spoken in full first: cutting it would reopen the mic for a question
+        // the user never heard. The hand-off ack's stop would end the notice's drain wait and cut sentence 1,
+        // so the start rule waits for the ack (#2290).
         val criticalAtStart = !heatSpeechHandled &&
             spokenText != THERMAL_CRITICAL_NOTICE &&
+            !handoffAckMayBePlaying &&
             thermalGovernor.tier.value == ThermalTier.CRITICAL
-        val textToSpeak = if (criticalAtStart) truncateForSpeech(spokenText, 1) else spokenText
+        val slotQuestionPending = conversationId?.let { slotFillerManager.pendingRequestFor(it) } != null ||
+            pendingPlaceDidYouMean != null
+        val textToSpeak = if (criticalAtStart && !slotQuestionPending) firstSpeechChunk(spokenText) else spokenText
 
         awaitingVoicePlaybackCompletion = true
         // A spoken slot question reopens a one-shot mic once it has played (#2083).

@@ -127,10 +127,18 @@ internal suspend fun speakInSentenceChunks(
             }
         }
         throw e
-    } finally {
-        if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended exit=$exit")
+        } finally {
+            if (BuildConfig.DEBUG) Log.d(VOICE_TIMING_TAG, "chunkLoopEnd appended=$appended exit=$exit")
+        }
     }
-}
+
+/**
+ * The first chunk [planSpeech] would queue for [text] (#2651): the heat start rule speaks exactly this, so the
+ * cut matches the chunker's cut and never splits a number, price or markdown. Falls back to [text] when the
+ * plan has no chunk, which cannot happen for non-blank text.
+ */
+internal fun firstSpeechChunk(text: String): String =
+    planSpeech(text).steps.firstOrNull { it is SpeechStep.Chunk }?.let { (it as SpeechStep.Chunk).text } ?: text
 
 /** One queued step of a planned reply: a chunk of speech, or the silence after a [SpeechPause.MARKER]. */
 internal sealed interface SpeechStep {

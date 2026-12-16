@@ -4576,6 +4576,73 @@ class ChatViewModelVoiceTest {
         assertTrue(streamedChunks.none { it.first.contains("too hot") }, "a notice was spoken below CRITICAL: $streamedChunks")
     }
 
+    @Test
+    fun `a pending slot question is spoken in full at CRITICAL, then the notice once`() = runTest(dispatcher) {
+        every { slotFillerManager.pendingRequestFor("conv-existing") } returns PendingSlotRequest(
+            intentName = "set_timer",
+            existingParams = emptyMap(),
+            missingSlot = SlotSpec(name = "duration", promptTemplate = "For how long?"),
+        )
+        // A pending timer slot makes the chat mic a Command capture.
+        coEvery { voiceInputController.startListening(VoiceCaptureMode.Command) } returns
+            VoiceInputStartResult.Started(1L)
+        every { quickIntentRouter.route("Tell me a story") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "Tell me a story")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Sure. I can set that up for you right now. What time should I set the alarm for?"))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        viewModel.startVoiceInput()
+        voiceInputEvents.emit(VoiceInputEvent.Transcript(VoiceCaptureMode.Command, "Tell me a story", captureSessionId = 1L))
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("What time should I set the alarm for"), "the slot question was cut: $streamedChunks")
+        assertFalse(spoken.contains("too hot"), "the notice spoke before the question ended: $streamedChunks")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        assertTrue(streamedChunks.any { it.first.contains("too hot") }, "the notice was not spoken: $streamedChunks")
+        assertEquals(1, streamedChunks.count { it.first.contains("too hot") }, "the notice must be spoken once: $streamedChunks")
+    }
+
+    @Test
+    fun `the start rule waits for the hand-off ack instead of cutting sentence 1`() = runTest(dispatcher) {
+        every { quickIntentRouter.route("tell me about jandals") } returns
+            QuickIntentRouter.RouteResult.FallThrough(input = "tell me about jandals")
+        val gate = CompletableDeferred<Unit>()
+        every { inferenceEngine.generate(any()) } returns flow {
+            emit(GenerationResult.Token("Jandals are sandals for the whole walk home in the sun. They dry quickly."))
+            gate.await()
+            emit(GenerationResult.Complete(durationMs = 1L))
+        }
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        // speakResponse=true sets handoffAckMayBePlaying: the reply waits for the ack line to stop.
+        viewModel.submitInitialQueryIfNeeded("tell me about jandals", speakResponse = true)
+        advanceUntilIdle()
+        heatGovernorForDrain.onStatus(android.os.PowerManager.THERMAL_STATUS_CRITICAL)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        // The reply has not spoken: it is waiting for the hand-off ack, and the start rule is skipped.
+        assertTrue(streamedChunks.isEmpty(), "the reply spoke over the hand-off line: $streamedChunks")
+
+        voiceOutputEvents.emit(VoiceOutputEvent.SpeakingStopped)
+        advanceUntilIdle()
+        val spoken = streamedChunks.joinToString(" ") { it.first }
+        assertTrue(spoken.contains("They dry quickly"), "the reply was cut at CRITICAL start: $streamedChunks")
+        assertTrue(streamedChunks.none { it.first.contains("too hot") }, "the start rule fired during the hand-off ack: $streamedChunks")
+    }
+
     /**
      * #2473 — a real KernelAIToolSet records the action, so the blank reply's confirmations come from the
      * real tool outcome. The toolset's three reply predicates delegate to it; nothing mocks the spoken text.
